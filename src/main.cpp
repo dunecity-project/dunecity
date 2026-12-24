@@ -1493,12 +1493,8 @@ int main(int argc, char *argv[]) {
             settings.gameOptions.sharedFactoryQueue = myINIFile.getBoolValue("Game Options", "Shared Factory Queue", true);
             settings.gameOptions.slowCityYear = myINIFile.getBoolValue("Game Options", "Slow City Year", true);
             settings.gameOptions.micropolisLandValue = myINIFile.getBoolValue("Game Options", "Micropolis Land Value", true);
-            settings.gameOptions.damageLowersLandValue = myINIFile.getBoolValue("Game Options", "Damage Lowers Land Value", false);
-            settings.gameOptions.mountainScenery = myINIFile.getBoolValue("Game Options", "Mountain Scenery", true);
-            settings.gameOptions.unpoweredZonesVacate = myINIFile.getBoolValue("Game Options", "Unpowered Zones Vacate", true);
             settings.gameOptions.researchLab = myINIFile.getBoolValue("Game Options", "Research Lab", false);
             settings.gameOptions.researchPace = TechResearch::sanitize(myINIFile.getIntValue("Game Options", "Research Pace", 1));
-            settings.gameOptions.technologyInstallments = myINIFile.getBoolValue("Game Options", "Technology Installments", false);
             settings.gameOptions.trooperAntiAir = myINIFile.getBoolValue("Game Options", "Trooper Anti-Air", true);
             settings.gameOptions.trooperOrnithopterReach = myINIFile.getBoolValue("Game Options", "Trooper Ornithopter Reach", true);
             settings.gameOptions.cityPlaneDefence = myINIFile.getBoolValue("Game Options", "City Plane Defence", true);

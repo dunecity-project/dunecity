@@ -92,9 +92,6 @@ private:
     Checkbox instantBuildCheckbox;                  ///< If checked the building of structures and units does not take any time
     Checkbox onlyOnePalaceCheckbox;                 ///< If checked only one palace can be build per house
     DamageRulesCheckbox originalUnitDamageCheckbox;
-    Checkbox damageLowersLandValueCheckbox;
-    Checkbox mountainSceneryCheckbox;
-    Checkbox unpoweredZonesVacateCheckbox;
     Checkbox rocketTurretsNeedPowerCheckbox;        ///< If checked rocket turrets are dysfunctional on power shortage
     Checkbox turretsFireOnBuildingsCheckbox;        ///< Turrets and city garrisons may fire on buildings; city default on, vanilla off.
     Checkbox sandwormsRespawnCheckbox;              ///< If checked killed sandworms respawn after some time
@@ -117,7 +114,6 @@ private:
     Checkbox        planBuildingSitesCheckbox;      ///< Match rule: Construction Yard orders pick their plot first (pre-placement queue)
     Checkbox rememberDefaults;
     Checkbox researchLabCheckbox;
-    Checkbox technologyInstallmentsCheckbox;
     DamageRulesCheckbox garrisoningAndCapturingCheckbox;
     DamageRulesCheckbox allUnitsForAllHousesCheckbox;
     DamageRulesCheckbox woundedInfantrySeekHospitalCheckbox;  ///< City games: Wounded infantry seek hospital

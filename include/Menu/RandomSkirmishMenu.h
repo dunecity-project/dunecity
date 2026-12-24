@@ -102,6 +102,7 @@ private:
     /// Terrain shares always total 100; the unedited shares give way in a fixed order.
     void onTerrainChanged(Slider& changed);
     void onModChanged();
+    bool offersResearch() const;    ///< the Research Lab is a Dune City rule, below tech level 9
     void refreshFamilyRoster();
     /// Spectate toggled: the AI that plays the watched house is chosen only while watching.
     void onSpectateChanged();

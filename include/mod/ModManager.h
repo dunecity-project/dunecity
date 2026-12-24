@@ -229,6 +229,10 @@ public:
      * \return ModChecksums with hashes for multiplayer verification
      */
     ModChecksums getEffectiveChecksums() const;
+
+    /// True if a game saved with combined checksum \a saved can run on the active mod: the same rules, or
+    /// the rules of a release whose GameOptions.ini alone differed (the save carries its own options).
+    bool acceptsSavedChecksum(const std::string& saved) const;
     
     /**
      * Recalculate and cache checksums for current state.

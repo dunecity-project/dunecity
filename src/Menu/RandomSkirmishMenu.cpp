@@ -68,7 +68,7 @@ GameInitSettings makeInit(const Result& result, const SettingsClass::GameOptions
     for(const HouseSetup& house : result.houses)
         sharedHouse = sharedHouse || (house.role == Role::Human && PlayerFactory::getByPlayerClass(house.partnerClass) != nullptr);
     auto matchOptions = rules;
-    matchOptions.researchLab = params.techLevel < 9 && params.researchLab;
+    matchOptions.researchLab = params.mode == Mode::DuneCity && params.techLevel < 9 && params.researchLab;
     // The generated map carries the level chosen here; no Custom Game override applies.
     matchOptions.startTechLevel = 0;
     GameInitSettings init(result.name, result.ini, sharedHouse, matchOptions);
@@ -236,7 +236,7 @@ RandomSkirmishMenu::RandomSkirmishMenu(bool multiplayer, const std::string& host
     for(int level = 1; level <= 9; ++level) techBox.addEntry(std::to_string(level), level);
     researchLabBox.setText(_("Research Lab"));
     researchLabBox.setTooltipText(_("Build a Research Lab to research your house's next tech level. No lab is granted at the start."));
-    techBox.setOnSelectionChange([this](bool) { researchLabBox.setVisible(techBox.getSelectedEntryIntData() < 9); });
+    techBox.setOnSelectionChange([this](bool) { researchLabBox.setVisible(offersResearch()); });
 
     int row = 0;
     addHeader(0, row++, _("Map"), &fixedSeedBox);
@@ -483,7 +483,7 @@ void RandomSkirmishMenu::showParams(const Params& params) {
     selectData(creditsBox, params.credits);
     selectData(techBox, params.techLevel);
     researchLabBox.setChecked(params.researchLab);
-    researchLabBox.setVisible(params.techLevel < 9);
+    researchLabBox.setVisible(offersResearch());
     enemiesAlliedBox.setChecked(params.enemiesAllied);
     for(auto [side, ai, base, army, city] : {std::tuple{&params.allySide, &allyAI, &allyBaseBox, &allyArmyBox, &allyCityBox},
                                              std::tuple{&params.enemySide, &enemyAI, &enemyBaseBox, &enemyArmyBox, &enemyCityBox}}) {
@@ -610,10 +610,15 @@ void RandomSkirmishMenu::refreshFamilyRoster() {
     }
 }
 
+bool RandomSkirmishMenu::offersResearch() const {
+    return RandomSkirmish::modeForMod(selectedMod()) == Mode::DuneCity && techBox.getSelectedEntryIntData() < 9;
+}
+
 void RandomSkirmishMenu::onModChanged() {
     refreshFamilyRoster();
     // City size exists only for a mod that runs the city simulation; other mods hide the rows.
     const bool city = RandomSkirmish::modeForMod(selectedMod()) == Mode::DuneCity;
+    researchLabBox.setVisible(offersResearch());
     for(Widget* widget : std::initializer_list<Widget*>{&allyCityBox, &enemyCityBox, &playerCityBox, &startCityBox,
                                                         allyCityCaption, enemyCityCaption, playerCityCaption, startCityCaption})
         if(widget != nullptr) widget->setVisible(city);
@@ -818,7 +823,7 @@ void RandomSkirmishMenu::onCancel() {
 
 SettingsClass::GameOptionsClass RandomSkirmishMenu::getMatchRules() const {
     auto options = rulesChosen ? rules : effectiveGameOptions;
-    options.researchLab = techBox.getSelectedEntryIntData() < 9 && researchLabBox.isChecked();
+    options.researchLab = offersResearch() && researchLabBox.isChecked();
     options.startTechLevel = 0;
     return options;
 }
@@ -840,6 +845,6 @@ void RandomSkirmishMenu::onChildWindowClose(Window* pChildWindow) {
     if(auto* pRulesWindow = dynamic_cast<GameOptionsWindow*>(pChildWindow)) {
         rules = pRulesWindow->getGameOptions();
         rulesChosen = true;
-        researchLabBox.setChecked(rules.researchLab);
+        if(offersResearch()) researchLabBox.setChecked(rules.researchLab);
     }
 }

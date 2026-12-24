@@ -29,6 +29,7 @@ GameInitSettings makeInit(const SkirmishGenerator::Result& result,
                           const SettingsClass::GameOptionsClass& rules,
                           const CivWarsGenerator::Params& params) {
     SkirmishGenerator::Params roster;
+    roster.mode = SkirmishGenerator::Mode::DuneCity;
     roster.techLevel = 1;
     roster.researchLab = true;
     roster.spectate = params.spectate;

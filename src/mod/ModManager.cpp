@@ -391,12 +391,8 @@ void applyGameOptionsFile(const std::string& path, SettingsClass::GameOptionsCla
             else if (key == "Shared Factory Queue") result.sharedFactoryQueue = parseBool(value);
             else if (key == "Slow City Year") result.slowCityYear = parseBool(value);
             else if (key == "Micropolis Land Value") result.micropolisLandValue = parseBool(value);
-            else if (key == "Damage Lowers Land Value") result.damageLowersLandValue = parseBool(value);
-            else if (key == "Mountain Scenery") result.mountainScenery = parseBool(value);
-            else if (key == "Unpowered Zones Vacate") result.unpoweredZonesVacate = parseBool(value);
             else if (key == "Research Lab") result.researchLab = parseBool(value);
             else if (key == "Research Pace") result.researchPace = TechResearch::sanitize(std::stoi(value));
-            else if (key == "Technology Installments") result.technologyInstallments = parseBool(value);
             else if (key == "Trooper Anti-Air") result.trooperAntiAir = parseBool(value);
             else if (key == "Trooper Ornithopter Reach") result.trooperOrnithopterReach = parseBool(value);
             else if (key == "City Plane Defence") result.cityPlaneDefence = parseBool(value);
@@ -1225,9 +1221,17 @@ SettingsClass::GameOptionsClass ModManager::loadEffectiveGameOptions(
     // Start with base options
     SettingsClass::GameOptionsClass result = baseOptions;
     
+    // The Research Lab belongs to Dune City. Elsewhere the Game Rules do not list it, so a choice kept
+    // from an older version must not stay on where nobody can turn it off.
+    const auto withoutResearch = [](SettingsClass::GameOptionsClass options) {
+        options.researchLab = false;
+        options.researchPace = TechResearch::Pace::Normal;
+        return options;
+    };
+
     // If vanilla mod or no mod system, just return base options
     if (!initialized || activeMod == VANILLA_MOD_NAME) {
-        return result;
+        return withoutResearch(result);
     }
 
     // The rules owner's GameOptions.ini, then the player's own choices for that mod (saved from
@@ -1244,7 +1248,7 @@ SettingsClass::GameOptionsClass ModManager::loadEffectiveGameOptions(
             SDL_Log("ModManager: Warning - could not read the player's game option overrides: %s", e.what());
         }
     }
-    return result;
+    return isCityModeActive() ? result : withoutResearch(result);
 }
 
 ModChecksums ModManager::getEffectiveChecksums() const {
@@ -1415,6 +1419,14 @@ std::string ModManager::computeCombinedChecksumForDirectory(const std::string& m
 
     return combineChecksumParts(objectDataHash, quantBotHash, gameOptionsHash,
                                 customHouseHash, engineCompatibility);
+}
+
+bool ModManager::acceptsSavedChecksum(const std::string& saved) const {
+    const ModChecksums current = getEffectiveChecksums();
+    if(saved == current.combined) return true;
+    // Razor's GameOptions.ini before manual carryall drops became its default.
+    return activeMod == "Razor"
+        && saved == combineChecksumParts(current.objectData, current.quantBotConfig, "735b3895d9b652d0", current.customHouse, "");
 }
 
 void ModManager::updateChecksums() {

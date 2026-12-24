@@ -81,6 +81,7 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
 
     // Keep the existing crest-safe frame and row sizes. Extra rules scroll
     // inside it rather than pushing the confirmation controls off 640x480.
+    const bool cityMode = ModManager::instance().isCityModeActive();
     const int ruleGap = ModManager::instance().isTornieFamilyContentActive() ? 0 : 2;
 
     setWindowWidget(&vbox);
@@ -102,7 +103,6 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     hbox.addWidget(HSpacer::create(20));
     hbox.addWidget(&vboxRight);
     hbox.addWidget(Spacer::create());
-    vboxLeft.addWidget(Spacer::create());
 
     startWithExploredMapCheckbox.setText(_("Start with Explored Map"));
     startWithExploredMapCheckbox.setTooltipText(_("If checked the complete map is unhidden at the beginning of the game."));
@@ -176,19 +176,17 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxLeft.addWidget(&planBuildingSitesCheckbox);
     vboxLeft.addWidget(VSpacer::create(ruleGap));
 
-    researchLabCheckbox.setText(_("Research Lab"));
-    researchLabCheckbox.setTooltipText(_("Enable buildable Research Labs and independent house technology, starting at the match's tech level."));
-    researchLabCheckbox.setChecked(gameOptions.researchLab);
-    vboxLeft.addWidget(&researchLabCheckbox);
-    vboxLeft.addWidget(VSpacer::create(ruleGap));
+    // Research and city rules mean nothing outside Dune City, so other mods do not list them.
+    researchLabCheckbox.setVisible(cityMode);
+    if(cityMode) {
+        researchLabCheckbox.setText(_("Research Lab"));
+        researchLabCheckbox.setTooltipText(_("Enable buildable Research Labs and independent house technology, starting at the match's tech level."));
+        researchLabCheckbox.setChecked(gameOptions.researchLab);
+        vboxLeft.addWidget(&researchLabCheckbox);
+        vboxLeft.addWidget(VSpacer::create(ruleGap));
+    }
 
-    technologyInstallmentsCheckbox.setText(_("Technology Installments"));
-    technologyInstallmentsCheckbox.setTooltipText(_("Research + yard/factory upgrades: any cash to start; per-tick drain/pause, humans + AI."));
-    technologyInstallmentsCheckbox.setChecked(gameOptions.technologyInstallments);
-    vboxLeft.addWidget(&technologyInstallmentsCheckbox);
-    vboxLeft.addWidget(VSpacer::create(ruleGap));
-
-    garrisoningAndCapturingCheckbox.setVisible(ModManager::instance().isCityModeActive());
+    garrisoningAndCapturingCheckbox.setVisible(cityMode);
     if(garrisoningAndCapturingCheckbox.isVisible()) {
         garrisoningAndCapturingCheckbox.setText(_("Garrisoning and Capturing"));
         garrisoningAndCapturingCheckbox.setChecked(gameOptions.garrisoningAndCapturing);
@@ -198,17 +196,19 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
         vboxLeft.addWidget(VSpacer::create(ruleGap));
     }
 
-    researchPaceLabel.setText(_("Research Pace"));
-    researchPaceHBox.addWidget(&researchPaceLabel, 110);
-    researchPaceDropDownBox.addEntry(_("Fast"), static_cast<int>(TechResearch::Pace::Fast));
-    researchPaceDropDownBox.addEntry(_("Normal"), static_cast<int>(TechResearch::Pace::Normal));
-    researchPaceDropDownBox.addEntry(_("Slow"), static_cast<int>(TechResearch::Pace::Slow));
-    researchPaceDropDownBox.addEntry(_("Very slow"), static_cast<int>(TechResearch::Pace::VerySlow));
-    researchPaceDropDownBox.setSelectedItem(static_cast<int>(gameOptions.researchPace));
-    researchPaceDropDownBox.setTooltipText(_("Research cost and time: Fast 1/2, Normal 1x, Slow 2x, Very slow 4x."));
-    researchPaceHBox.addWidget(&researchPaceDropDownBox);
-    vboxLeft.addWidget(&researchPaceHBox, 24);
-    vboxLeft.addWidget(VSpacer::create(ruleGap));
+    if(cityMode) {
+        researchPaceLabel.setText(_("Research Pace"));
+        researchPaceHBox.addWidget(&researchPaceLabel, 110);
+        researchPaceDropDownBox.addEntry(_("Fast"), static_cast<int>(TechResearch::Pace::Fast));
+        researchPaceDropDownBox.addEntry(_("Normal"), static_cast<int>(TechResearch::Pace::Normal));
+        researchPaceDropDownBox.addEntry(_("Slow"), static_cast<int>(TechResearch::Pace::Slow));
+        researchPaceDropDownBox.addEntry(_("Very slow"), static_cast<int>(TechResearch::Pace::VerySlow));
+        researchPaceDropDownBox.setSelectedItem(static_cast<int>(gameOptions.researchPace));
+        researchPaceDropDownBox.setTooltipText(_("Research cost and time: Fast 1/2, Normal 1x, Slow 2x, Very slow 4x."));
+        researchPaceHBox.addWidget(&researchPaceDropDownBox);
+        vboxLeft.addWidget(&researchPaceHBox, 24);
+        vboxLeft.addWidget(VSpacer::create(ruleGap));
+    }
 
     if(ModManager::instance().isTornieFamilyContentActive()) {
         // The two allied rules share a row and Building sales sits in this column, so both columns
@@ -230,6 +230,8 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
         vboxLeft.addWidget(&sellingBuildingsCheckbox);
         vboxLeft.addWidget(VSpacer::create(ruleGap));
     }
+
+    vboxLeft.addWidget(Spacer::create());
 
     concreteRequiredCheckbox.setText(_("Concrete is required"));
     /* xgettext:no-c-format */
@@ -275,31 +277,15 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxRight.addWidget(&originalUnitDamageCheckbox);
     vboxRight.addWidget(VSpacer::create(ruleGap));
 
-    damageLowersLandValueCheckbox.setText(_("Damage Lowers Land Value"));
-    damageLowersLandValueCheckbox.setTooltipText(_("Damaged buildings reduce the land value of their occupied tiles; repairs restore it."));
-    damageLowersLandValueCheckbox.setChecked(gameOptions.damageLowersLandValue);
-    vboxRight.addWidget(&damageLowersLandValueCheckbox);
-    vboxRight.addWidget(VSpacer::create(ruleGap));
+    if(cityMode) {
+        trooperAntiAirCheckbox.setText(_("Trooper Anti-Air"));
+        trooperAntiAirCheckbox.setTooltipText(_("Trooper small rockets track aircraft."));
+        trooperAntiAirCheckbox.setChecked(gameOptions.trooperAntiAir);
+        vboxRight.addWidget(&trooperAntiAirCheckbox);
+        vboxRight.addWidget(VSpacer::create(ruleGap));
+    }
 
-    mountainSceneryCheckbox.setText(_("Mountain Scenery"));
-    mountainSceneryCheckbox.setTooltipText(_("Mountains and ridges raise nearby land value like forests in Micropolis."));
-    mountainSceneryCheckbox.setChecked(gameOptions.mountainScenery);
-    vboxRight.addWidget(&mountainSceneryCheckbox);
-    vboxRight.addWidget(VSpacer::create(ruleGap));
-
-    unpoweredZonesVacateCheckbox.setText(_("Unpowered Zones Vacate"));
-    unpoweredZonesVacateCheckbox.setTooltipText(_("Unpowered city zones lose one population step per city day until empty. Power restoration permits normal growth."));
-    unpoweredZonesVacateCheckbox.setChecked(gameOptions.unpoweredZonesVacate);
-    vboxRight.addWidget(&unpoweredZonesVacateCheckbox);
-    vboxRight.addWidget(VSpacer::create(ruleGap));
-
-    trooperAntiAirCheckbox.setText(_("Trooper Anti-Air"));
-    trooperAntiAirCheckbox.setTooltipText(_("DuneCity content: trooper small rockets track aircraft. Other content keeps its original combat."));
-    trooperAntiAirCheckbox.setChecked(gameOptions.trooperAntiAir);
-    vboxRight.addWidget(&trooperAntiAirCheckbox);
-    vboxRight.addWidget(VSpacer::create(ruleGap));
-
-    allUnitsForAllHousesCheckbox.setVisible(ModManager::instance().isCityModeActive());
+    allUnitsForAllHousesCheckbox.setVisible(cityMode);
     if(allUnitsForAllHousesCheckbox.isVisible()) {
         allUnitsForAllHousesCheckbox.setText(_("All Units for All Houses"));
         allUnitsForAllHousesCheckbox.setChecked(gameOptions.allUnitsForAllHouses);
@@ -310,7 +296,7 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
         vboxRight.addWidget(VSpacer::create(ruleGap));
     }
 
-    woundedInfantrySeekHospitalCheckbox.setVisible(ModManager::instance().isCityModeActive());
+    woundedInfantrySeekHospitalCheckbox.setVisible(cityMode);
     if(woundedInfantrySeekHospitalCheckbox.isVisible()) {
         woundedInfantrySeekHospitalCheckbox.setText(_("Wounded infantry seek hospital"));
         woundedInfantrySeekHospitalCheckbox.setChecked(gameOptions.woundedInfantrySeekHospital);
@@ -381,17 +367,15 @@ void GameOptionsWindow::onOK() {
     gameOptions.instantBuild = instantBuildCheckbox.isChecked();
     gameOptions.onlyOnePalace = onlyOnePalaceCheckbox.isChecked();
     gameOptions.originalUnitDamage = originalUnitDamageCheckbox.isChecked();
-    gameOptions.damageLowersLandValue = damageLowersLandValueCheckbox.isChecked();
-    gameOptions.mountainScenery = mountainSceneryCheckbox.isChecked();
-    gameOptions.unpoweredZonesVacate = unpoweredZonesVacateCheckbox.isChecked();
     gameOptions.planBuildingSites = planBuildingSitesCheckbox.isChecked();
-    gameOptions.researchLab = researchLabCheckbox.isChecked();
-    gameOptions.technologyInstallments = technologyInstallmentsCheckbox.isChecked();
+    if(researchLabCheckbox.isVisible()) {
+        gameOptions.researchLab = researchLabCheckbox.isChecked();
+        gameOptions.researchPace = static_cast<TechResearch::Pace>(researchPaceDropDownBox.getSelectedEntryIntData());
+        gameOptions.trooperAntiAir = trooperAntiAirCheckbox.isChecked();
+    }
     if(garrisoningAndCapturingCheckbox.isVisible()) gameOptions.garrisoningAndCapturing = garrisoningAndCapturingCheckbox.isChecked();
     if(allUnitsForAllHousesCheckbox.isVisible()) gameOptions.allUnitsForAllHouses = allUnitsForAllHousesCheckbox.isChecked();
     if(woundedInfantrySeekHospitalCheckbox.isVisible()) gameOptions.woundedInfantrySeekHospital = woundedInfantrySeekHospitalCheckbox.isChecked();
-    gameOptions.researchPace = static_cast<TechResearch::Pace>(researchPaceDropDownBox.getSelectedEntryIntData());
-    gameOptions.trooperAntiAir = trooperAntiAirCheckbox.isChecked();
     gameOptions.rocketTurretsNeedPower = rocketTurretsNeedPowerCheckbox.isChecked();
     gameOptions.turretsFireOnBuildings = turretsFireOnBuildingsCheckbox.isChecked();
     gameOptions.sandwormsRespawn = sandwormsRespawnCheckbox.isChecked();

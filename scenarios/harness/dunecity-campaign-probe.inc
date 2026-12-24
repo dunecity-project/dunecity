@@ -342,6 +342,11 @@ int runDuneCityCampaignProbe() {
         };
 
         auto razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+        require(razorOptions.manualCarryallDrops, "Razor must start with Manual Carryall Drops on");
+        auto researching = settings.gameOptions;
+        researching.researchLab = true;
+        require(!ModManager::instance().loadEffectiveGameOptions(researching).researchLab,
+                "The Research Lab must stay a Dune City rule");
         const auto start = [&](HOUSETYPE chosen, int mission) {
             GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions);
             init.randomSeed = 100 + mission;

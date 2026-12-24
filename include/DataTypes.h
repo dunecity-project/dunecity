@@ -493,16 +493,18 @@ public:
         /// buildings; off keeps the per-building-origin average measured from the centre of
         /// every developed block (docs/city-economy-balance.md, "Land value for tax").
         bool        micropolisLandValue;
-        /// Damaged buildings lower their city's land value; opt-in, city content only.
+        /// Damaged buildings lower their city's land value. Always off; only older saves and replays carry it on.
         bool        damageLowersLandValue = false;
-        /// Mountain/ridge terrain supplies Micropolis forest scenery to nearby developed land.
+        /// Mountain/ridge terrain supplies Micropolis forest scenery to nearby developed land. No longer a choice:
+        /// a new game always has it and only an older save or replay can carry it off.
         bool        mountainScenery = true;
-        /// Unpowered R/C/I lots lose one population step per city day down to empty.
+        /// Unpowered R/C/I lots lose one population step per city day down to empty. Not a choice either.
         bool        unpoweredZonesVacate = true;
-        /// Optional Research Lab and per-house technology progression (levels 1-9).
+        /// Optional Research Lab and per-house technology progression (levels 1-9); Dune City only.
         bool        researchLab;
         TechResearch::Pace researchPace = TechResearch::Pace::Normal;
-        /// Opt-in: start research and builder upgrades without their full price; pay while they run.
+        /// Start research and builder upgrades without their full price and pay while they run. Retired from the
+        /// Game Rules: always off, and kept for the saves and replays that were made with it on.
         bool        technologyInstallments = false;
         /// Custom Game "Tech level": 1-9 replaces the map's [BASIC] TechLevel for the match;
         /// 0 keeps the map's level. A per-match choice: never written to the saved defaults.
