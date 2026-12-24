@@ -20,6 +20,7 @@ EXTRA_DIST = include \
              data/maps \
              data/locale \
             config/ObjectData.ini.default \
+            config/ObjectData.dunecity.default \
             config/QuantBot\ Config.ini.default \
             config/Dune\ Legacy.ini \
              Doxyfile \
@@ -56,6 +57,7 @@ datafilesdir = $(dunelegacydatadir)
 
 # Install configuration template files
 configfiles_DATA = config/ObjectData.ini.default \
+                   config/ObjectData.dunecity.default \
                    config/QuantBot\ Config.ini.default \
                    config/Dune\ Legacy.ini
 

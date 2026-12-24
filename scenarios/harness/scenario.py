@@ -16,8 +16,9 @@ from native_probe import HERE, ROOT, build_probe, profile_env
 from probe_profile import discard_profile_assets, restore_fixture_revisions
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
-         'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income', 'dune2r_local_art',
-         'agent_seat', 'dunecity_sit', 'planned_concrete')
+         'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
+         'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map',
+         'bench_log_budget', 'dunecity_campaign', 'menu_skin_modern', 'dune2r_local_art')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -73,6 +74,53 @@ def four_ai(build, out, mod):
                 failed.append(dict(house=number, zones=zones, income=income))
         if failed:
             raise AssertionError(f'DuneCity AI did not zone and earn income: {failed}')
+        tech_samples = [row for row in rows(text, 'DUNECITY_TECH_SAMPLE') if row.get('allocation_ready') == '1']
+        if not tech_samples:
+            raise AssertionError('Expected at least one ready DUNECITY_TECH_SAMPLE allocation snapshot')
+        bad_totals = [row for row in tech_samples if int(row.get('display_goal_total_bps', -1)) != 10000]
+        if bad_totals:
+            raise AssertionError(f'Army allocation Goal % did not sum to 100.00%: {bad_totals[:4]}')
+
+
+def turret_upkeep(build, out):
+    """Concrete Required campaign with a support partner: every turret an AI places stands on concrete
+    (or had its own concrete slab laid on that tile right before combat blew it up mid-build),
+    and no AI leaves a damaged turret unrepaired while it has the credits to repair it."""
+    text, _ = campaign(build, out, '--scenario', '--level', '8', '--minutes', '25', '--seed', '7301')
+    houses = {row['house']: row for row in rows(text, 'SCENARIO_HOUSE')}
+    turrets = [row for row in rows(text, 'SCENARIO_TURRETS') if 'qBot' in row['players']]
+    if not any(int(row['turrets']) for row in turrets):
+        raise AssertionError('No AI house built a turret, so the scenario measured nothing')
+    bare = []
+    if any(int(row['bare']) for row in turrets):
+        slabs_laid = {}
+        turrets_built = {}
+        for telemetry in (out / 'profile').rglob('events.jsonl'):
+            for line in telemetry.read_text(errors='replace').splitlines():
+                record = json.loads(line)
+                house_id = str(record.get('house'))
+                event = record.get('event')
+                data = record.get('data') or {}
+                if event == 'placement_result' and data.get('item') == 14 and data.get('success') == 1:
+                    slabs_laid.setdefault((house_id, data.get('x'), data.get('y')), []).append(record['cycle'])
+                elif event == 'object_built' and data.get('item') in (3, 12):
+                    turrets_built.setdefault((house_id, data.get('x'), data.get('y')), []).append(record['cycle'])
+        for row in turrets:
+            if not int(row['bare']):
+                continue
+            coords = [tuple(int(part) for part in pair.split(':'))
+                      for pair in row.get('bare_at', '-').split(',') if ':' in pair]
+            unprepared = []
+            for x, y in coords:
+                built_cycles = turrets_built.get((row['house'], x, y), [])
+                slab_cycles = slabs_laid.get((row['house'], x, y), [])
+                if not built_cycles or not any(0 < built_cycles[-1] - s <= 2500 for s in slab_cycles):
+                    unprepared.append((x, y))
+            if not coords or unprepared:
+                bare.append(dict(row, unprepared=unprepared))
+    neglected = [row for row in turrets if int(row['unrepaired']) and int(houses[row['house']]['credits']) >= 5]
+    if bare or neglected:
+        raise AssertionError(f'AI turrets on bare rock {bare} or left damaged {neglected}')
 
 
 def deterministic(build, out):
@@ -84,9 +132,9 @@ def deterministic(build, out):
         raise AssertionError(f'Same-seed games have different final state digests: {digests}')
 
 
-def feature(build, out, include, entry):
+def feature(build, out, include, entry, *, skin=3):
     binary = build_probe(build, include, entry)
-    env = profile_env(out, 'dunecity')
+    env = profile_env(out, 'dunecity', skin=skin)
     env.update(SCENARIO_OUT=str(out), BALANCE_SEED='42')
     with (out / 'run.log').open('w') as log:
         subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
@@ -585,6 +633,56 @@ def hosted_seat(build, out):
 
 def dunecity_sit(build, out):
     from agent_seat import Game
+
+    # Vanilla and DuneCity must keep separate pricing and availability tables.
+    catalog_spec = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    catalog_sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard'
+    city_only_ids = (20, 21, 22, 23, 25, 26, 48, 49, 89)
+
+    def load_catalog(mod):
+        with Game(build, out / f'catalog-{mod}', mod=mod, skirmish=catalog_spec, scenario_sides=catalog_sides,
+                  house='atreides', observer=True, informed=2, minutes=1, seed=42, timeout=120) as game:
+            cat = game.request('get_catalog')
+            game.end_game()
+        return {item['id']: item['houses'] for item in cat['items']}
+
+    vanilla = load_catalog('vanilla')
+    dunecity = load_catalog('dunecity')
+
+    # Vanilla retains classic prices, stats, and house/unit availability.
+    if (vanilla[8]['Atreides']['price'], vanilla[8]['Atreides']['power']) != (999, 80):
+        raise AssertionError(f"Vanilla Palace drifted from 999/80: {vanilla[8]['Atreides']}")
+    if (vanilla[13]['Atreides']['price'], vanilla[13]['Atreides']['capacity']) != (150, 1000):
+        raise AssertionError(f"Vanilla Spice Silo drifted from 150/1000: {vanilla[13]['Atreides']}")
+    if vanilla[2]['Atreides']['capacity'] != 0:
+        raise AssertionError(f"Vanilla Construction Yard should have 0 capacity: {vanilla[2]['Atreides']}")
+    if (vanilla[32]['Atreides']['price'], vanilla[32]['Atreides']['range']) != (60, 2):
+        raise AssertionError(f"Vanilla Soldier drifted from price 60 / range 2: {vanilla[32]['Atreides']}")
+    if 46 in vanilla or 47 in vanilla:
+        raise AssertionError('Vanilla should not expose DuneCity Infantry/Troopers squads')
+    if vanilla[33]['Ordos']['builder'] is not None or vanilla[33]['Atreides']['builder'] is None:
+        raise AssertionError(f"Vanilla Launcher availability wrong: {vanilla[33]}")
+    leaked_city = [item_id for item_id in city_only_ids if item_id in vanilla]
+    if leaked_city:
+        raise AssertionError(f'Vanilla exposed DuneCity-only structures: {leaked_city}')
+
+    # DuneCity keeps its own pricing, stats, squads, and city-only structures.
+    if (dunecity[8]['Atreides']['price'], dunecity[8]['Atreides']['power']) != (2000, 100):
+        raise AssertionError(f"DuneCity Palace drifted from 2000/100: {dunecity[8]['Atreides']}")
+    if (dunecity[13]['Atreides']['price'], dunecity[13]['Atreides']['capacity']) != (300, 10000):
+        raise AssertionError(f"DuneCity Spice Silo drifted from 300/10000: {dunecity[13]['Atreides']}")
+    if dunecity[2]['Atreides']['capacity'] != 1000:
+        raise AssertionError(f"DuneCity Construction Yard should have 1000 capacity: {dunecity[2]['Atreides']}")
+    if (dunecity[32]['Atreides']['price'], dunecity[32]['Atreides']['range']) != (30, 3):
+        raise AssertionError(f"DuneCity Soldier drifted from price 30 / range 3: {dunecity[32]['Atreides']}")
+    if (dunecity[46]['Atreides']['price'], dunecity[46]['Atreides']['range']) != (50, 3) or dunecity[47]['Atreides']['price'] != 200:
+        raise AssertionError(f"DuneCity squads drifted: {dunecity.get(46)} / {dunecity.get(47)}")
+    if dunecity[33]['Ordos']['builder'] is None:
+        raise AssertionError(f"DuneCity Ordos should be able to build Launchers: {dunecity[33]}")
+    missing_city = [item_id for item_id in city_only_ids if item_id not in dunecity]
+    if missing_city:
+        raise AssertionError(f'DuneCity missing expected city structures: {missing_city}')
+
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
     with Game(build, out, mod='dunecity', skirmish=spec, minutes=2, seed=42, timeout=180) as game:
         city = game.state['economy'].get('city')
@@ -618,6 +716,212 @@ def dunecity_sit(build, out):
             raise AssertionError(f'Road count did not decrease after bulldoze: {roads_before} -> {after["economy"]["city"]["road_tiles"]}')
         final = game.end_game()
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def street_fight_map(build, out):
+    """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 9 with research disabled,
+    all units enabled in Starport, 2 spread Nuclear Plants per house (4200 power), central Stadium,
+    layered Rocket Turrets, Repair Yard, and no Airports or Palaces."""
+    from agent_seat import Game
+
+    map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
+    sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard,3:1:qBotHard'
+    expected_starport = {27, 28, 29, 31, 32, 33, 34, 35, 36, 39, 40, 41, 42, 43, 44, 46, 47}
+    opts = out / 'options.ini'
+    opts.write_text('[Game Options]\nResearch Lab = true\nAll Units for All Houses = true\n')
+
+    for seed in (42, 101, 7301):
+        run_out = out / f'seed-{seed}'
+        with Game(build, run_out, mod='dunecity', custom_map=map_path, scenario_sides=sides,
+                  house='harkonnen', minutes=2, seed=seed, game_options=opts,
+                  observer=True, informed=2, timeout=180) as game:
+            state = game.advance(1)
+            catalog = game.request('get_catalog')
+            seat_house = next(h for h in catalog['houses'] if h['seat'])
+            if seat_house['tech_level'] != 9:
+                raise AssertionError(f'Expected tech level 9, got {seat_house["tech_level"]}')
+            if catalog['rules'].get('research_lab'):
+                raise AssertionError('Map Research=false did not disable Research Lab')
+
+            buildings = state.get('buildings') or []
+            repair_yards = [b for b in buildings if b['item'] == 11]
+            if len(repair_yards) != 1:
+                raise AssertionError(f'Expected 1 Repair Yard per house, got {len(repair_yards)}')
+            builders = state.get('builders') or []
+            yards = [b for b in builders if b['item'] == 2]
+            starports = [b for b in builders if b['item'] == 16]
+            if len(yards) != 1 or len(starports) != 1:
+                raise AssertionError(f'Expected 1 yard and 1 starport, got {len(yards)} and {len(starports)}')
+            yard_opts = {o['item'] for o in yards[0].get('options') or ()}
+            if 88 in yard_opts:
+                raise AssertionError(f'Construction Yard exposed forbidden Research Lab: {sorted(yard_opts)}')
+            sp_opts = {o['item'] for o in starports[0].get('options') or ()}
+            if sp_opts != expected_starport:
+                raise AssertionError(f'Starport catalogue mismatch: got {sorted(sp_opts)}, expected {sorted(expected_starport)}')
+
+            made, needed = state['economy']['power']
+            if made != 4200 or needed > made:
+                raise AssertionError(f'Unexpected power balance (expected 4200 from 2 Nuclear + 2 Windtraps): made={made}, needed={needed}')
+
+            if seed == 42:
+                sp_id = starports[0]['id']
+                receipt = game.send_orders([
+                    dict(op='queue', builder=sp_id, item=28),
+                    dict(op='queue', builder=sp_id, item=27),
+                    dict(op='queue', builder=sp_id, item=47),
+                    dict(op='dispatch', builder=sp_id),
+                ])
+                if not all(r['ok'] for r in receipt['results']):
+                    raise AssertionError(f'Starport order/dispatch failed: {receipt}')
+                after = game.advance(60)
+                if after['economy']['power'][0] < after['economy']['power'][1]:
+                    raise AssertionError(f'Power fell into deficit during play: {after["economy"]["power"]}')
+                city = after['economy'].get('city') or {}
+                if city.get('population', 0) <= 0:
+                    raise AssertionError(f'Expected city population > 0 after scan: {city}')
+                civic = city.get('civic') or {}
+                if civic.get('airport') or civic.get('palace') or not (civic.get('stadium') and civic.get('starport')):
+                    raise AssertionError(f'Expected stadium and starport without airport or palace: {civic}')
+                if city.get('civic_demand_blocked_mask', 0) != 0:
+                    raise AssertionError(f'Civic demand cap tripped on Street Fight: {city}')
+                demand = city.get('demand') or {}
+                if not (demand.get('residential', 0) > 0 and demand.get('commercial', 0) > 0
+                        and demand.get('industrial', 0) > 0):
+                    raise AssertionError(f'Expected positive live R/C/I demand valves: {demand}')
+                env = city.get('environment') or {}
+                if env.get('crime', 999) >= 40:
+                    raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
+                # Starport-supplied units (Launchers, Devastators, Tanks, Quads, etc.) must
+                # participate in QuantBot's unit performance ratio and Goal % allocation even
+                # when the house has no Heavy Factory.
+                unit_mix = (after.get('partner') or {}).get('unit_mix') or {}
+                if not unit_mix.get('ready'):
+                    raise AssertionError(f'Expected partner unit_mix snapshot to be ready: {unit_mix}')
+                slots_by_item = {slot['item']: slot for slot in unit_mix.get('slots') or ()}
+                for item_id in (28, 29, 33, 35, 36, 39, 40, 41):
+                    slot = slots_by_item.get(item_id)
+                    if not slot or not slot.get('available') or slot.get('target_bps', 0) <= 0:
+                        raise AssertionError(
+                            f'Starport unit {item_id} missing from unit_mix allocation without Heavy Factory: {slot}'
+                        )
+                total_bps = sum(slot.get('target_bps', 0) for slot in unit_mix.get('slots') or ())
+                if total_bps != 10000:
+                    raise AssertionError(f'Expected unit_mix slots to sum to 10000 bps, got {total_bps}')
+            final = game.end_game()
+
+        log_text = (run_out / 'game' / 'run.log').read_text(errors='replace')
+        for line in log_text.splitlines():
+            if 'INIMapLoader' in line and ('Warning' in line or 'Invalid' in line):
+                raise AssertionError(f'Map loader warning on Street Fight: {line}')
+        airports = rows(log_text, 'AIRPORT_FOOTPRINT')
+        if airports:
+            raise AssertionError(f'Expected no Airports on Street Fight: {airports}')
+        if seed == 42:
+            sp_buys = rows(log_text, 'STARPORT_RATIO_BUY')
+            if not sp_buys:
+                raise AssertionError('Expected AI Starport combat purchases on Street Fight')
+            for buy in sp_buys:
+                price, fair = int(buy['price']), int(buy['fair'])
+                base_bps, eff_bps = int(buy['base_bps']), int(buy['effective_bps'])
+                if price > fair or base_bps <= 0:
+                    raise AssertionError(f'Invalid Starport ratio buy: {buy}')
+                if price == fair and eff_bps != base_bps:
+                    raise AssertionError(f'Fair-price Starport buy did not match base ratio: {buy}')
+                if price < fair and base_bps < 10000 and eff_bps <= base_bps:
+                    raise AssertionError(f'Discounted Starport buy did not scale above base ratio: {buy}')
+        setup = {}
+        for line in log_text.splitlines():
+            m = re.search(r'INIMapLoader: player setup .*resolvedHouse=(\d+).*section=(player\d+)', line)
+            if m:
+                setup[int(m.group(1))] = m.group(2)
+        team1_slots = {setup.get(0), setup.get(3)}
+        team2_slots = {setup.get(1), setup.get(2)}
+        opposite_pairs = ({'player1', 'player4'}, {'player2', 'player3'})
+        if team1_slots not in opposite_pairs or team2_slots not in opposite_pairs or team1_slots == team2_slots:
+            raise AssertionError(f'Seed {seed}: 2v2 allies not in opposite corners: {setup}')
+        if seed == 42:
+            (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def bench_log_budget(build, out):
+    """Dune Bench disk-size guard rail: compact turns.jsonl.gz (delta management.events, no observed
+    duplicates, no repeated builder options/sites or enemy_units/spice_cells), no raw events.jsonl
+    written by default, while keeping economy ledger, watch timeline, benchmark series and QuantBot
+    reflection summary intact."""
+    from agent_seat import Game, trace_rows
+    import agent_seat_informed as informed
+    from agent_seat_watch import watch_data
+    from builder_policy import scripted_orders
+
+    spec = 'size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    order_turns = set()
+    with Game(build, out, skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+              observer=True, informed=2, compact_log=True, minutes=4, seed=42, timeout=180) as game:
+        orders = scripted_orders(game.state) + [dict(op='army', command='attack')]
+        order_turns.add(game.turn_id)
+        game.send_orders(orders)
+        while not game.state['done']:
+            state = game.advance(30)
+            if state['done']:
+                break
+            batch = scripted_orders(state)
+            if batch:
+                order_turns.add(game.turn_id)
+                game.send_orders(batch)
+        final = game.end_game()
+    (out / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+
+    # 1. No raw events.jsonl telemetry written by default, yet economy ledger still works.
+    raw_telemetry = list((out / 'game' / 'profile').rglob('events.jsonl'))
+    if raw_telemetry:
+        raise AssertionError(f'Agent seat wrote raw events.jsonl by default: {raw_telemetry}')
+    if final['economy'].get('spent_total', 0) <= 0:
+        raise AssertionError(f"Economy ledger spent_total missing without events.jsonl: {final['economy']}")
+
+    # 2. Compact turns.jsonl.gz invariants and size budget.
+    trace = out / 'turns.jsonl.gz'
+    if not trace.is_file():
+        raise AssertionError('Expected compressed turns.jsonl.gz')
+    trace_bytes = trace.stat().st_size
+    if trace_bytes > 256 * 1024:
+        raise AssertionError(f'turns.jsonl.gz exceeded 256 KiB budget for 4-min combat game: {trace_bytes} bytes')
+    trace_event_count = 0
+    seen_option_items = set()
+    state_turns = set()
+    for row in trace_rows(out):
+        kind, data = row['kind'], row['data']
+        if kind == 'observed':
+            raise AssertionError('Trace still records redundant observed snapshots')
+        if kind in ('state', 'end', 'disconnect'):
+            if kind == 'state':
+                state_turns.add(row['turn_id'])
+            if 'enemy_units' in data or 'spice_cells' in data:
+                raise AssertionError('Trace still dumps enemy_units or spice_cells on disk')
+            trace_event_count += len((data.get('management') or {}).get('events') or ())
+            for b in data.get('builders') or ():
+                for opt in b.get('options') or ():
+                    if 'sites' in opt or 'cost' in opt:
+                        raise AssertionError(f'Trace builder option still carries full payload: {opt}')
+                    if opt['item'] in seen_option_items:
+                        raise AssertionError(f"Trace repeated already-logged option item {opt['item']}")
+                    seen_option_items.add(opt['item'])
+    missing_order_states = order_turns - state_turns
+    if missing_order_states:
+        raise AssertionError(f'Order turns missing pre-decision state rows: {sorted(missing_order_states)}')
+    expected_events = len((final.get('management') or {}).get('events') or ())
+    if expected_events <= 0 or trace_event_count != expected_events:
+        raise AssertionError(f'Trace delta event count {trace_event_count} != final event count {expected_events}')
+
+    # 3. Downstream consumers (watch_data, quantbot_page, benchmark_series) all work without events.jsonl.
+    watch = watch_data(out)
+    if watch['cycle'] != final['cycle'] or watch['digest'] != final['digest'] or not watch['events']:
+        raise AssertionError(f"watch_data mismatch: cycle={watch['cycle']} events={len(watch['events'])}")
+    qb_page = informed.quantbot_page(out, 1, final, revision=2)
+    if 'No QuantBot decision log' in qb_page or 'ground attacks 0' in qb_page:
+        raise AssertionError(f'quantbot_page did not populate from seat summary:\n{qb_page}')
+    series = informed.benchmark_series(out)
+    if not series.get('launches'):
+        raise AssertionError(f'benchmark_series missed wave launches without events.jsonl: {series}')
 
 
 def main():
@@ -656,6 +960,12 @@ def main():
         dunecity_sit(build, out)
     elif args.scenario == 'planned_concrete':
         planned_concrete(build, out)
+    elif args.scenario == 'ai_turret_upkeep':
+        turret_upkeep(build, out)
+    elif args.scenario == 'street_fight_map':
+        street_fight_map(build, out)
+    elif args.scenario == 'bench_log_budget':
+        bench_log_budget(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),
@@ -665,8 +975,10 @@ def main():
             'ai_turrets': ('turret-front-probe.inc', 'runTurretFrontProbe'),
             'dune2r_local_art': ('dune2r-local-art.inc', 'runDune2RLocalArtProbe'),
             'spice_income': ('spice-income-probe.inc', 'runSpiceIncomeProbe'),
+            'dunecity_campaign': ('dunecity-campaign-probe.inc', 'runDuneCityCampaignProbe'),
+            'menu_skin_modern': ('menu-skin-probe.inc', 'runMenuSkinProbe'),
         }[args.scenario]
-        feature(build, out, include, entry)
+        feature(build, out, include, entry, skin=None if args.scenario == 'menu_skin_modern' else 3)
     elapsed = time.monotonic() - start
     result = dict(scenario=args.scenario, passed=True, seconds=round(elapsed, 3), output=str(out))
     (out / 'scenario-result.json').write_text(json.dumps(result) + '\n')

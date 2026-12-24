@@ -43,13 +43,13 @@ public:
     sdl2::surface_ptr createSurfaceWithMultilineText(const std::string& text, Uint32 color, unsigned int fontSize, bool bCentered = false);
     sdl2::texture_ptr createTextureWithMultilineText(const std::string& text, Uint32 color, unsigned int fontSize, bool bCentered = false);
 
-    // Optional Lapis Enamel display lettering. Each method chooses one font
+    // Cinematic menu lettering. Each method chooses one font
     // for the whole string, falling back to the normal face for missing glyphs.
     int getDisplayTextWidth(const std::string& text, unsigned int fontSize);
     int getDisplayTextHeight(const std::string& text, unsigned int fontSize);
     sdl2::surface_ptr createDisplaySurfaceWithText(const std::string& text, Uint32 color, unsigned int fontSize);
 
-    // Classic Desert's original bitmap lettering. All three methods choose the
+    // Dune Legacy Classic's original bitmap lettering. All three methods choose the
     // same whole-label fallback for localized/unsupported text.
     int getRetroTextWidth(const std::string& text, unsigned int fontSize);
     int getRetroTextHeight(const std::string& text, unsigned int fontSize);

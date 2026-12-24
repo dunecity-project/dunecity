@@ -324,10 +324,9 @@ bool Sandworm::attack() {
                                         && pTarget->getOwner() == pLocalHouse);
                 
                 if(targetIsImmortal) {
-                    // Sandworm dies trying to eat an immortal unit (chokes on it)
-                    // Skip attack animation and immediately trigger sleep/die
-                    kills = palaceWorm ? PalaceWorm::kMeals : 3; // Set to max so it triggers death/sleep
-                    sleepOrDie();
+                    // The worm chokes on it. The callers still use this worm, so update()
+                    // puts it to sleep or destroys it once they are done.
+                    choked = true;
                     return false;
                 }
             }
@@ -634,6 +633,17 @@ bool Sandworm::update() {
     } else {
         if(GroundUnit::update() == false) {
             return false;
+        }
+
+        if(choked) {
+            choked = false;
+            if(palaceWorm) {
+                palaceWormLeave("sated");
+                return false;
+            }
+            if(sleepOrDie() == false) {
+                return false;
+            }
         }
 
         if(isActive() && (moving || justStoppedMoving) && !currentGame->isGamePaused() && !currentGame->isGameFinished()) {

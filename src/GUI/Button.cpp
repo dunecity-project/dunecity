@@ -173,6 +173,9 @@ void Button::drawOverlay(Point position) {
 
     SDL_Rect renderRect = getRendererSize();
     SDL_Rect dest = calcDrawingRect(tooltipTexture.get(), drawnMouseX, drawnMouseY, HAlign::Left, VAlign::Bottom);
+    // Never over the button's own label: shifted left at the screen edge, a tooltip drawn at the
+    // pointer covered the button it describes. Sit just above the button (below at the top).
+    dest.y = position.y - dest.h - 2 >= 0 ? position.y - dest.h - 2 : position.y + getSize().y + 2;
     if(dest.x + dest.w >= renderRect.w) {
         // do not draw tooltip outside screen
         dest.x = renderRect.w - dest.w;

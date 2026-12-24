@@ -91,6 +91,9 @@ public:
     void restoreObserverAI(bool enabled) { ai = enabled; }
     bool isAutoRepairEnabled() const { return autoRepairEnabled; }
     void setAutoRepairEnabled(bool enabled) { autoRepairEnabled = enabled; }
+    /// The sidebar's "Auto upgrade" switch (CMD_HOUSE_AUTO_UPGRADE): updateAutoUpgrades.
+    bool isAutoUpgradeEnabled() const { return autoUpgradeEnabled; }
+    void setAutoUpgradeEnabled(bool enabled) { autoUpgradeEnabled = enabled; }
     /// The Repair Yard side panel's "Return units" switch (CMD_HOUSE_REPAIR_RETURN). On: a free
     /// Carryall flies a repaired unit back to where it was picked up (a unit that drove in goes
     /// back to the spot it guarded). Off: the yard releases it beside itself. One switch for the
@@ -400,6 +403,7 @@ protected:
     bool autoRepairEnabled = false;
     bool repairReturnEnabled = true;   ///< saved from SAVEGAMEVERSION_REPAIR_RETURN; on is the behaviour before it
     bool concreteFirstEnabled = true;  ///< saved from SAVEGAMEVERSION_CONCRETE_FIRST; an older save loads it on
+    bool autoUpgradeEnabled = false;   ///< saved from SAVEGAMEVERSION_AUTO_UPGRADE; an older save loads it off
     QuantBotAirDefencePolicy::RaidRecord airRaid;   ///< saved from SAVEGAMEVERSION_AIR_RAID_RECORD; an older save has none
     void decrementHarvesters(int itemID);
 
@@ -413,6 +417,9 @@ protected:
     void enforceCreditCeiling();
     FixPoint nextTechResearchDue() const;
     void updateTechResearch();
+    /// Once a second, with the Auto upgrade switch on: starts the next upgrade of the house's
+    /// builders, cheapest first, while the credits cover it and what the running ones still cost.
+    void updateAutoUpgrades();
 
     /// Tells the local player that storage is full, at most once every 5 seconds.
     /// \a cityTax names city tax income as what is lost instead of spice.

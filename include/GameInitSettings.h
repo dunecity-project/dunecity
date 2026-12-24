@@ -29,6 +29,8 @@
 #include <string>
 
 
+namespace DuneCityCampaign { struct Campaign; }
+
 class GameInitSettings
 {
 public:
@@ -246,15 +248,10 @@ public:
     bool isReworkedCampaign() const;
     /// Switches a campaign or single mission to its reworked map. Call before the game starts.
     void useReworkedMaps();
-    /// Plays the DuneCity campaign's DCITY_M?? missions (misc/DuneCityCampaign.h).
+    const DuneCityCampaign::Campaign* cityCampaign() const;
     bool isDuneCityCampaign() const;
-    /// Switches a campaign to DuneCity campaign mission `mission` (1..10) as Atreides.
-    void useDuneCityCampaign(int mission);
-    /// The DuneCity campaign from `mission` (1..10) as the DuneCity Campaign screen starts it: the whole
-    /// campaign, or that mission alone. Never maps the mission through an original campaign level, which
-    /// has no counterpart for Mission 10.
-    static GameInitSettings duneCityCampaign(int mission, bool singleMission,
-                                             const SettingsClass::GameOptionsClass& gameOptions);
+    static GameInitSettings duneCityCampaign(const DuneCityCampaign::Campaign& campaign, int mission,
+                                             bool singleMission, const SettingsClass::GameOptionsClass& gameOptions);
     inline const std::string& getFiledata() const { return filedata; };
     inline const std::string& getServername() const { return servername; };
     GameInitSettings networkSnapshot(const std::string& data) const {
@@ -322,6 +319,8 @@ public:
     void setSavedGameVersion(const std::string& version) { savedGameVersion = version; }
     inline void setGameSpeed(int gameSpeed) { gameOptions.gameSpeed = gameSpeed; };
     inline void setImmortalHumanPlayer(bool immortal) { gameOptions.immortalHumanPlayer = immortal; };
+    inline void disableResearch() { gameOptions.researchLab = false; };
+    bool hasStrictChoam() const;
 
     inline void addHouseInfo(const HouseInfo& newHouseInfo) { houseInfoList.push_back(newHouseInfo); };
     inline void clearHouseInfo() { houseInfoList.clear(); };
@@ -369,6 +368,8 @@ private:
     mutable CoopHarvestObjective coopHarvestObjective;
     mutable bool    civilizationWarsCached = false;
     mutable bool    civilizationWars = false;
+    mutable bool    strictChoamCached = false;
+    mutable bool    strictChoam = false;
     mutable int     initialSpiceTilePermille = -2;
     mutable bool    initialTerrainCached = false;
     mutable InitialTerrain initialTerrain;

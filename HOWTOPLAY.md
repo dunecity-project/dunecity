@@ -54,6 +54,11 @@ Before zoning, build the core infrastructure:
   planned, and the yard's **Concrete first** button (on by default) plans the
   missing slabs under each building you plan, ahead of it, so it is placed at
   full health. Cancelling the building cancels those slabs.
+- **Auto repair / Auto upgrade** — two switches in the sidebar while nothing
+  is selected. Auto repair starts paid repairs on every damaged building. Auto
+  upgrade starts the next upgrade of your factories and yards, cheapest first,
+  whenever your credits cover it. To repair one building, select it and click
+  the wrench above its picture.
 - **Wind Traps / Nuclear Plants** — power everything else. Without
   surplus power, zones decay. In city-sim mode the AI also builds
   nuclear aggressively, so keep up.

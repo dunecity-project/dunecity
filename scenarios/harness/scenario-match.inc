@@ -1,5 +1,6 @@
 #include <MapEditor/SkirmishGenerator.h>
 #include <dunecity/CitySimulation.h>
+#include <dunecity/StructureDegradation.h>
 #include <Menu/RandomSkirmishMenu.h>
 #include <players/PlayerFactory.h>
 #include <units/MCV.h>
@@ -271,8 +272,30 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
                 armyValue += currentGame->objectData.data[unit->getItemID()][house->getHouseID()].price;
                 ++armyUnits;
             }
-        for (const auto* structure : structureList)
-            if (structure->getOwner() == house && structure->getHealth() > 0) ++structures;
+        // Gun and Rocket Turrets: how many stand on an incomplete foundation, and their condition.
+        int turrets = 0, bareTurrets = 0, damagedTurrets = 0, neglectedTurrets = 0;
+        std::string bareCoords;
+        FixPoint turretHealth = 0, turretMaxHealth = 0;
+        for (const auto* structure : structureList) {
+            if (structure->getOwner() != house || structure->getHealth() <= 0) continue;
+            ++structures;
+            if (structure->getItemID() != Structure_GunTurret && structure->getItemID() != Structure_RocketTurret) continue;
+            ++turrets;
+            if (structure->foundationDegrades) {
+                ++bareTurrets;
+                if (!bareCoords.empty()) bareCoords += ',';
+                bareCoords += std::to_string(structure->getX()) + ':' + std::to_string(structure->getY());
+            }
+            damagedTurrets += structure->getHealth() < structure->getMaxHealth();
+            // A single 1-HP power-degradation tick fires asynchronously every 15s and is
+            // repaired on QuantBot's next ~1.6s build pass; only count a turret as neglected
+            // when it has lost more than one power tick without being repaired.
+            neglectedTurrets += structure->getHealth() + DuneCity::Degradation::kPowerDamagePerInterval
+                                    < structure->getMaxHealth()
+                                && !structure->isRepairing();
+            turretHealth += structure->getHealth();
+            turretMaxHealth += structure->getMaxHealth();
+        }
         const HouseTrack& track = tracks[house->getHouseID()];
         const int population = city && game.isCitySimEnabled() && city->isInitialized()
             ? city->getHouseState(house->getHouseID()).getTotalPop() * DuneCity::CitySimulation::kPopDisplayMultiplier : -1;
@@ -287,6 +310,10 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
                 house->getKillValue(), house->getLossValue(), house->getNumDestroyedStructures(),
                 house->getNumDestroyedUnits(), structures, armyValue, armyUnits, track.awayPeak, track.sortieMinutes,
                 track.start.x, track.start.y, EliminationMatch::crushCount.of(house->getHouseID()), population, landValue);
+        SDL_Log("SCENARIO_TURRETS: house=%d players=%s turrets=%d bare=%d bare_at=%s damaged=%d unrepaired=%d health_pct=%d",
+                house->getHouseID(), classesOf(house).c_str(), turrets, bareTurrets,
+                bareCoords.empty() ? "-" : bareCoords.c_str(), damagedTurrets, neglectedTurrets,
+                turrets ? (turretHealth * 100 / turretMaxHealth).lround() : 100);
         // What the house's QuantBot redevelopment switches did (houses.csv switch_activity).
         for (const auto& player : house->getPlayerList())
             if (const auto* bot = dynamic_cast<const QuantBot*>(player.get())) {

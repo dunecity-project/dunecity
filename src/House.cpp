@@ -117,6 +117,9 @@ House::House(InputStream& stream) : choam(this) {
     concreteFirstEnabled = currentGame
             && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_CONCRETE_FIRST
         ? stream.readBool() : true;
+    autoUpgradeEnabled = currentGame
+            && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_AUTO_UPGRADE
+        ? stream.readBool() : false;
 
     // Storage capacity is reconstructed after the houses, but the absolute
     // credit ceiling applies immediately, even while loading an older save.
@@ -326,6 +329,7 @@ void House::save(OutputStream& stream) const {
     stream.writeBool(autoRepairEnabled);
     stream.writeBool(repairReturnEnabled);
     stream.writeBool(concreteFirstEnabled);
+    stream.writeBool(autoUpgradeEnabled);
 
     stream.writeFixPoint(storedCredits);
     stream.writeFixPoint(startingCredits);
@@ -996,6 +1000,27 @@ void House::updateTechResearch() {
     if(this == pLocalHouse) currentGame->addToNewsTicker(_("Technology level ") + std::to_string(researchedTechLevel));
 }
 
+void House::updateAutoUpgrades() {
+    if(!autoUpgradeEnabled || currentGame->getGameCycleCount() % MILLI2CYCLES(1000) != 0) return;
+    // An upgrade is paid while it runs, so the running ones have a claim on the balance.
+    FixPoint available = getCredits();
+    std::vector<BuilderBase*> waiting;
+    for(StructureBase* structure : structureList) {
+        if(structure->getOwner() != this || !structure->isABuilder()) continue;
+        auto* builder = static_cast<BuilderBase*>(structure);
+        if(builder->isUpgrading()) available -= FixPoint(builder->getUpgradeCost()) - builder->getUpgradeProgress();
+        else if(builder->isAllowedToUpgrade()) waiting.push_back(builder);
+    }
+    std::sort(waiting.begin(), waiting.end(), [](const BuilderBase* a, const BuilderBase* b) {
+        return std::make_pair(a->getUpgradeCost(), a->getObjectID()) < std::make_pair(b->getUpgradeCost(), b->getObjectID());
+    });
+    for(BuilderBase* builder : waiting) {
+        const FixPoint cost = builder->getUpgradeCost();
+        if(cost > available) break;
+        if(builder->doUpgrade()) available -= cost;
+    }
+}
+
 void House::updateBuildLists() {
     for(StructureBase* pStructure : structureList) {
         if(pStructure->isABuilder() && (pStructure->getOwner() == this)) {
@@ -1023,6 +1048,7 @@ void House::update() {
     enforceCreditCapacity();
     updateTechResearch();
     updateRadarResearch();
+    updateAutoUpgrades();
     // The Starport appears in (or leaves) the yard's list when the city crosses the threshold.
     if(const bool met = meetsStarportPopulation(); met != starportPopulationMet) {
         starportPopulationMet = met;

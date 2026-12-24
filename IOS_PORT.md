@@ -50,8 +50,9 @@ on what is drawn.
 On phones "Left-click orders" (Options) is on by default: with units
 selected, a tap on an enemy attacks it and a tap on the ground moves there. A
 tap on one of your own units selects it, and a two-finger tap clears the
-selection or cancels an Attack/Move cursor. The sidebar order icons are 36 px,
-three per row; the unit panels drop the unit picture to make room. Tooltips
+selection or cancels an Attack/Move cursor. The sidebar order buttons carry
+their names, two per row; a group with too many orders for the screen gets plain
+36 px icons, three per row. Tooltips
 stay hidden while the pointer is a finger, since a lifted finger would leave
 one open over the map.
 

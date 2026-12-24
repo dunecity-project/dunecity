@@ -425,6 +425,29 @@ def summarize(cells, total, tier, pending_attempts=(), gap_fill=False, *,
     return result
 
 
+LOCAL_PATH = re.compile(r'''/(?:Users|home|private|tmp)/[^\s'"]*|\b[A-Za-z]:[\\/][^\s'"]*''')
+
+
+def public_reason(reason, results):
+    """An attempt's reason without this computer's paths: run-relative inside the results folder, else the file name."""
+    if reason is None:
+        return None
+    return LOCAL_PATH.sub(lambda path: re.split(r'[\\/]', path[0].rstrip('\\/'))[-1],
+                          reason.replace(f'{results}/', ''))
+
+
+def reject_local_paths(value, where='result'):
+    """A published result must not reveal the submitter's folders; the website refuses it as well."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            reject_local_paths(item, f'{where}.{key}')
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            reject_local_paths(item, f'{where}[{index}]')
+    elif isinstance(value, str) and (path := LOCAL_PATH.search(value)):
+        raise ValueError(f'{where} contains a local path: {path[0]}')
+
+
 def validate_result(result, manifest):
     validate_document(result, 'result')
     route = result['harness']['seat_route']

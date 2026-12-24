@@ -29,7 +29,10 @@ workflows, then checks the published downloads and live website.
   `VR48/dunelegacy.com`; that repository deploys the website.
 - Signed desktop update feeds, archive SHA-256 hashes and a publication manifest
   accompany the GitHub release. SourceForge mirrors those exact desktop bytes
-  and changes the platform defaults only after upload.
+  and changes the platform defaults only after upload. It never fails a
+  release: when SourceForge's upload server is down, the mirror run warns and
+  a daily scheduled run of `sourceforge.yml` copies the latest release once
+  it is back.
 - Android candidates and internal-only iOS exports remain separate builds.
   iOS exports never upload to TestFlight. CI has no game test jobs.
 
@@ -68,7 +71,10 @@ python3 scripts/ship-fast.py --mac --version X.Y.Z --dry-run
 python3 scripts/ship-fast.py --bench --mac --version X.Y.Z --execute
 ```
 
-`--bench` pushes staging HEAD and updates `dunelegacy.com/website/dune-bench/source.json`.
+`--bench` pushes staging HEAD, then runs the website's `scripts/build-dune-bench.py` to import the
+newest suite, its native controls and the agent guide and to refresh the public results. It stops
+without changing the website when that suite still has unmeasured native controls, or when
+`benchmarks/dune-bench/publish-controls.py` has not published them to the website yet.
 `--mac` builds, signs, notarizes, and publishes `vX.Y.Z-mac` (`--latest=false`) on the
 Mac mini and updates only the macOS download links on `dunelegacy.com`, leaving Windows,
 Linux, Browser, SourceForge, and GitHub `Latest` on the previous full release.

@@ -377,15 +377,15 @@ sdl2::RWops_ptr FileManager::openFile(const std::string& filename) {
 
 sdl2::RWops_ptr FileManager::openCampaignFile(const std::string& filename) {
     // The DuneCity campaign's missions are bundled city maps (misc/DuneCityCampaign.h).
-    if(DuneCityCampaign::isCampaignFilename(filename)) {
+    if(const auto* map = DuneCityCampaign::mapFor(filename)) {
         std::vector<std::string> candidates;
         for(const auto& searchPath : getSearchPath()) {
-            addCampaignCandidates(candidates, searchPath + "/" + DuneCityCampaign::kMapDirectory, filename);
+            addCampaignCandidates(candidates, searchPath + "/" + map->directory, map->file);
         }
         for(const auto& candidate : candidates) {
             if(auto rwop = openExternalFileIfPresent(candidate)) return rwop;
         }
-        THROW(io_error, "Cannot find DuneCity campaign file '%s' in %s!", filename, DuneCityCampaign::kMapDirectory);
+        THROW(io_error, "Cannot find DuneCity campaign file '%s' in %s!", map->file, map->directory);
     }
 
     // Reworked missions are the bundled RWRK_ maps, the same files the Custom Game list shows.

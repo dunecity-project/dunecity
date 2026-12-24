@@ -23,7 +23,14 @@
 #include <GUI/dune/AchievementsWindow.h>
 
 #include <globals.h>
+#include <main.h>
+#include <misc/WebRuntime.h>
+#include <FileClasses/INIFile.h>
 
+#include <FileClasses/Cpsfile.h>
+#include <FileClasses/FileManager.h>
+#include <FileClasses/FontManager.h>
+#include <FileClasses/Palfile.h>
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/music/MusicPlayer.h>
@@ -56,6 +63,8 @@
 #include <mod/ModInfo.h>
 #include <config.h>
 
+#include <algorithm>
+#include <initializer_list>
 #include <cstdio>
 #include <cctype>
 #include <fstream>
@@ -152,6 +161,38 @@ std::unique_ptr<MenuBase> createExtrasMenu(bool editors) {
     return std::make_unique<ModesMenu>(editors);
 }
 
+// Dynasty's title menu is a list of shadowed text on a single bevel. Keep
+// the full row as the hit target, including the space after shorter labels.
+void MainMenu::MenuAction::updateTextures() {
+    if(!MenuTheme::isClassic()) {
+        TextButton::updateTextures();
+        return;
+    }
+    if(pUnpressedTexture) return;
+
+    const auto size = getSize();
+    int font = std::min(26, size.y - 2);
+    while(font > 8 && (pFontManager->getRetroTextWidth(getText(), font) > size.x - 8
+                    || pFontManager->getRetroTextHeight(getText(), font) > size.y - 2))
+        --font;
+    const auto shadow = pFontManager->createRetroSurfaceWithText(getText(), COLOR_BLACK, font);
+    const auto row = [&](Uint32 ink) {
+        sdl2::surface_ptr image{SDL_CreateRGBSurfaceWithFormat(0, size.x, size.y, 32, SCREEN_FORMAT)};
+        auto label = pFontManager->createRetroSurfaceWithText(getText(), ink, font);
+        if(!image || !label || !shadow) THROW(sdl_error, "Cannot draw menu action: %s", SDL_GetError());
+        SDL_FillRect(image.get(), nullptr, COLOR_TRANSPARENT);
+        SDL_SetSurfaceBlendMode(image.get(), SDL_BLENDMODE_BLEND);
+        const int y = (size.y - label->h)/2;
+        const int offset = std::max(1, font/9);
+        SDL_Rect back{offset, y + offset, label->w, label->h};
+        SDL_Rect front{0, y, label->w, label->h};
+        SDL_BlitSurface(shadow.get(), nullptr, image.get(), &back);
+        SDL_BlitSurface(label.get(), nullptr, image.get(), &front);
+        return image;
+    };
+    setSurfaces(row(COLOR_WHITE), row(COLOR_RGB(255,0,0)), row(COLOR_RGB(255,85,85)));
+}
+
 bool MainMenu::updatePromptOfferedThisLaunch = false;
 
 MainMenu::MainMenu()
@@ -160,12 +201,20 @@ MainMenu::MainMenu()
     DiscordManager::instance().setMainMenu();
     
     // set up window
-    SDL_Texture *pBackground = pGFXManager->getUIGraphic(UI_MenuBackground);
-    setBackground(pBackground);
-    resize(getTextureSize(pBackground));
+    const bool cinematic = MenuTheme::isCinematic();
+    const bool classic = MenuTheme::isClassic();
+    if(cinematic) {
+        auto* scene = pGFXManager->getUIGraphicSurface(UI_MenuBackground);
+        setBackground(scene);
+        resize(scene->w, scene->h);
+    } else {
+        auto* background = pGFXManager->getUIGraphic(UI_MenuBackground);
+        setBackground(background);
+        resize(getTextureSize(background));
+    }
 
     setWindowWidget(&windowWidget);
-    enlargedStartMenus = validatedStartMenuMode(settings.video.startMenuMode) == 1;
+    const bool enlargedStartMenus = validatedStartMenuMode(settings.video.startMenuMode) == 1;
 
     customButton.setText(_("Custom Game"));
     customButton.setOnClick([]() { playCustomGame(settings.general.customGameOnline); });
@@ -182,10 +231,9 @@ MainMenu::MainMenu()
     onlineButton.setOnClick([]() { CrossplayMenu().showMenu(); });
     loadButton.setText(_("Load Game"));
     loadButton.setOnClick([]() { showGameLibrary(); });
-    campaignButton.setText(_("Campaign"));
+    campaignButton.setText(_("Classic Campaign"));
     campaignButton.setOnClick([]() { SinglePlayerMenu::playCampaign(); });
-    // Stefan, 2026-11-21: the DuneCity campaign is its own menu item, in place of Continue.
-    duneCityCampaignButton.setText(_("DuneCity Campaign"));
+    duneCityCampaignButton.setText(_("Dune City Campaign"));
     duneCityCampaignButton.setOnClick([]() { SinglePlayerMenu::playDuneCityCampaign(); });
     editorsButton.setText(_("Editors"));
     editorsButton.setOnClick([]() { createExtrasMenu(true)->showMenu(); });
@@ -203,38 +251,7 @@ MainMenu::MainMenu()
     aboutButton.setOnClick(std::bind(&MainMenu::onAbout, this));
     quitButton.setText(_("QUIT"));
     quitButton.setOnClick(std::bind(&MainMenu::onQuit, this));
-    SDL_Texture* pPlanet = pGFXManager->getUIGraphic(UI_PlanetBackground);
-    SDL_Texture* pLogo = pGFXManager->getUIGraphic(UI_DuneLegacy);
-    planetPicture.setTexture(pPlanet);
-    logoPicture.setTexture(pLogo);
 
-    if(enlargedStartMenus) {
-        const StartMenuLayout layout{getSize().x, getSize().y, 6};
-        planetPicture.setFitToSize(true);
-        windowWidget.addWidget(&planetPicture, layout.planetBounds());
-        logoPicture.setFitToSize(true);
-        windowWidget.addWidget(&logoPicture, layout.logoBounds());
-
-        SDL_Texture* pBorder = pGFXManager->getUIGraphic(UI_MenuButtonBorder);
-        buttonBorder.setTexture(pBorder);
-        buttonBorder.setStretchToSize(true);
-        windowWidget.addWidget(&buttonBorder, layout.borderBounds());
-    } else {
-        SDL_Rect planetBounds = calcAlignedDrawingRect(pPlanet);
-        planetBounds.y = planetBounds.y - getHeight(pPlanet) / 2 + 10;
-        windowWidget.addWidget(&planetPicture, planetBounds);
-
-        SDL_Rect logoBounds = calcAlignedDrawingRect(pLogo);
-        logoBounds.y = logoBounds.y + getHeight(pLogo) / 2 + 28;
-        windowWidget.addWidget(&logoPicture, logoBounds);
-
-        SDL_Texture* pBorder = pGFXManager->getUIGraphic(UI_MenuButtonBorder);
-        buttonBorder.setTexture(pBorder);
-        SDL_Rect borderBounds = calcAlignedDrawingRect(pBorder);
-        borderBounds.y = borderBounds.y + getHeight(pBorder) / 2 + 59;
-        windowWidget.addWidget(&buttonBorder, borderBounds);
-
-    }
     // Only visible destinations participate in keyboard navigation, in screen order.
     TextButton* allButtons[] = {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
                                 &civWarsButton,
@@ -246,42 +263,108 @@ MainMenu::MainMenu()
                                 , &quitButton
 #endif
     };
-    for(TextButton* button : allButtons) {
-        button->setKeyboardFocusVisible(false);
-        windowWidget.addWidget(button, Point(0, 0), Point(1, 1));
+    const int w = getSize().x, h = getSize().y;
+    const int count = sizeof(allButtons) / sizeof(allButtons[0]);
+    const int columns = cinematic ? 2 : 1;
+    const int rows = (count + columns - 1) / columns;
+    const int gap = cinematic ? std::clamp(h/100, 4, 10) : classic ? 0 : 5;
+    const int width = cinematic ? std::min((w-60)/2, std::clamp(h/2, 232, enlargedStartMenus ? 384 : 316))
+                                : enlargedStartMenus ? 320 : 280;
+    const int top = cinematic ? h*51/100 : classic ? h*39/100 : std::max(132, (h-340)/2);
+    const int height = std::min(cinematic ? (enlargedStartMenus ? 56 : 44) : 36,
+                                (h-top-48)/rows-gap);
+    const int left = (w - columns*width - (columns-1)*gap*2)/2;
+    const auto centred = static_cast<Alignment_Enum>(Alignment_HCenter | Alignment_VCenter);
+    titlePicture.setFitToSize(true);
+    if(cinematic) {
+        const int size = std::clamp(h/19, 24, 52);
+        titlePicture.setSurface(pFontManager->createDisplaySurfaceWithText(
+            "D U N E   L E G A C Y", MenuTheme::text, size));
+        windowWidget.addWidget(&titlePicture, Point(20,top-38-size*3/2), Point(w-40,size*3/2));
+    } else if(classic) {
+        // Use the title already in the player's language pack. Leave its
+        // subtitle strip free for the live mod name, as in Dynasty.
+        const auto file = "TITLE." + _("LanguageFileExtension");
+        auto title = LoadCPS_RW(pFileManager->openFile(pFileManager->exists(file) ? file : "TITLE.ENG").get());
+        // The runtime Rebels ramp replaces the original title reds with grey.
+        // Restore IBM.PAL only on this image, never on the shared palette.
+        const auto titlePalette = LoadPalette_RW(pFileManager->openFile("IBM.PAL").get());
+        titlePalette.applyToSurface(title.get());
+        auto logo = getSubPicture(title.get(), 0, 20, 320, 84);
+        SDL_SetColorKey(logo.get(), SDL_TRUE, 0);
+        titlePicture.setSurface(std::move(logo));
+        windowWidget.addWidget(&titlePicture, Point(0,4), Point(w,top-46));
+        const int bevel = std::max(2, height/5);
+        const int padding = 4*bevel;
+        const int panelWidth = width + 2*padding;
+        const int panelHeight = rows*height + 16;
+        sdl2::surface_ptr panel{SDL_CreateRGBSurfaceWithFormat(0, panelWidth, panelHeight, 32, SCREEN_FORMAT)};
+        if(!panel) THROW(sdl_error, "Cannot draw menu panel: %s", SDL_GetError());
+        SDL_FillRect(panel.get(), nullptr, SDL2RGB(titlePalette[233]));
+        const auto light = SDL2RGB(titlePalette[232]);
+        const auto dark = SDL2RGB(titlePalette[235]);
+        for(int i = 0; i < bevel; ++i) {
+            const int right = panelWidth-1-i, bottom = panelHeight-1-i;
+            drawHLine(panel.get(), i, i, right-1, light);
+            drawVLine(panel.get(), i, i, bottom-1, light);
+            drawHLine(panel.get(), i+1, bottom, right, dark);
+            drawVLine(panel.get(), right, i+1, bottom, dark);
+        }
+        buttonBorder.setSurface(std::move(panel));
+        windowWidget.addWidget(&buttonBorder, Point(left-padding,top-8), Point(panelWidth,panelHeight));
+    } else {
+        titlePicture.setTexture(pGFXManager->getUIGraphic(UI_PlanetBackground));
+        windowWidget.addWidget(&titlePicture, Point((w-176)/2,top-122), Point(176,80));
     }
-    // The generic product logo must not imply DuneCity rules when Vanilla is active.
-    logoPicture.setVisible(false);
-    activeModLabel.setTextFontSize(24);
+    for(int i = 0; i < count; ++i) {
+        auto* button = allButtons[i];
+        button->setKeyboardFocusVisible(false);
+        const int x = i == count-1 && count%columns ? (w-width)/2 : left + (i%columns)*(width+gap*2);
+        windowWidget.addWidget(button, Point(x,top+(i/columns)*(height+gap)), Point(width,height));
+    }
     activeModLabel.setTextColor(MenuTheme::isDesertUISkin()
-        ? buttonPalette(settings.video.menuPalette, settings.video.uiSkin).foreground : COLOR_RGB(115,220,210),
-        COLOR_TRANSPARENT, COLOR_TRANSPARENT);
-    activeModLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_HCenter | Alignment_VCenter));
-    windowWidget.addWidget(&activeModLabel, Point(0, 0), Point(1, 1));
-    refreshContextButtons();
+        ? buttonPalette(settings.video.menuPalette, settings.video.uiSkin).foreground : MenuTheme::text,
+        cinematic ? COLOR_BLACK : COLOR_TRANSPARENT, COLOR_TRANSPARENT);
+    activeModLabel.setAlignment(centred);
+    windowWidget.addWidget(&activeModLabel, Point(24,top-40), Point(w-48,30));
     modVersionLabel.setTextFontSize(14);
     modVersionLabel.setTextColor(COLOR_WHITE, COLOR_BLACK);
-    modVersionLabel.setAlignment(enlargedStartMenus
-        ? Alignment_HCenter
-        : static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
+    modVersionLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
     refreshModVersionLabel();
-    // Desert skins draw the original background's house crest (53x54 at 11 px) in the
-    // bottom-left corner: start the version label beside it.
-    const int versionX = MenuTheme::isDesertUISkin() ? 11 + 53 + 6 : 12;
-    if(enlargedStartMenus) {
-        windowWidget.addWidget(&modVersionLabel, Point(24, getSize().y - 30), Point(getSize().x - 48, 24));
-    } else {
-        windowWidget.addWidget(&modVersionLabel, Point(versionX, getSize().y - 58),
-                               Point(getSize().x - versionX - 12, 50));
-    }
+    // Leave the bottom-left house crest clear on Dune Legacy Classic.
+    const int versionX = MenuTheme::isDesertUISkin() ? 70 : 12;
+    const int versionWidth = modVersionLabel.getMinimumSize().x;
+    windowWidget.addWidget(&modVersionLabel, Point(versionX,h-38), Point(versionWidth,28));
+
+    const auto& nextSkin = uiSkins[(uiSkinIndex(settings.video.uiSkin) + 1) % uiSkins.size()];
+    skinButton.setKeyboardFocusVisible(false);
+    skinButton.setText(_(nextSkin.switchLabel));
+    skinButton.setOnClick([this, id = nextSkin.id]() {
+        const auto path = getConfigFilepath();
+        INIFile config(path);
+        config.setIntValue("Video", "UI Skin", id);
+        if(!config.saveChangesTo(path)) {
+            openWindow(MsgBox::create(_("Could not save the menu skin.")));
+            return;
+        }
+        WebRuntime::syncPersistentFiles();
+        quit(MENU_QUIT_REINITIALIZE);
+    });
+
+    const int footerLeft = versionX + versionWidth + 12;
+    int footerRight = w - 12;
+#if defined(DUNECITY_DESKTOP_UPDATER)
+    const int updateWidth = std::min(220, w/4);
+    footerRight -= updateWidth + 12;
+#endif
+    const int skinWidth = std::min(cinematic ? 360 : width, footerRight - footerLeft);
+    const int skinX = std::clamp((w-skinWidth)/2, footerLeft, footerRight-skinWidth);
+    windowWidget.addWidget(&skinButton, Point(skinX,h-38), Point(skinWidth,28));
 #if defined(DUNECITY_DESKTOP_UPDATER)
     updateButton.setKeyboardFocusVisible(false);
     updateButton.setText(_("Check for updates"));
     updateButton.setOnClick([this]() { onUpdate(); });
-    windowWidget.addWidget(&updateButton, Point(getSize().x-232, getSize().y-38), Point(220,28));
-    windowWidget.setWidgetGeometry(&modVersionLabel, Point(versionX,getSize().y-38),
-                                   Point(getSize().x - versionX - 244,28));
-    modVersionLabel.setAlignment(Alignment_Left);
+    windowWidget.addWidget(&updateButton, Point(w-12-updateWidth,h-38), Point(updateWidth,28));
 #endif
     onlineButton.setActive();
 }
@@ -292,8 +375,10 @@ void MainMenu::handleInput(SDL_Event& event)
     if(!pChildWindow && (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEMOTION
                        || event.type == SDL_MOUSEBUTTONDOWN)) {
         const bool keyboard = event.type == SDL_KEYDOWN;
-        for(auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                            &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton, &updateButton}) {
+        for(auto* button : std::initializer_list<TextButton*>{
+                &onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
+                &civWarsButton, &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton,
+                &quitButton, &skinButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
             if(keyboard) button->handleMouseMovement(-1,-1,false);
         }
@@ -337,8 +422,8 @@ void MainMenu::refreshModVersionLabel()
         std::transform(modDisplayName.begin(), modDisplayName.end(), modDisplayName.begin(),
             [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
         const std::string bannerText = "MOD: " + modDisplayName;
-        int bannerFontSize = 24;
-        const int bannerWidth = std::min(getSize().x - 48, 420);
+        int bannerFontSize = 16;
+        const int bannerWidth = getSize().x - 48;
         while (bannerFontSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(bannerText, bannerFontSize).x > bannerWidth)
             --bannerFontSize;
         activeModLabel.setTextFontSize(bannerFontSize);
@@ -379,7 +464,6 @@ void MainMenu::update()
     // CustomGamePlayers); refresh the watermark on every tick so it
     // tracks the live ModManager state when control returns here.
     refreshModVersionLabel();
-    refreshContextButtons();
 
 #if defined(DUNECITY_DESKTOP_UPDATER)
     auto& updater = DesktopUpdater::instance();
@@ -393,8 +477,9 @@ void MainMenu::update()
     updateButton.setEnabled(state != State::Checking && state != State::Installing);
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.
-    for (auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                         &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton}) {
+    for (auto* button : std::initializer_list<TextButton*>{
+            &onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
+            &civWarsButton, &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &skinButton}) {
         button->setEnabled(!updater.busy());
     }
     if (state == State::Restart) { quit(); return; }
@@ -490,49 +575,6 @@ void MainMenu::onModes() const
 void MainMenu::onDune2REditor() const
 {
     ModMenu(ModMenu::Purpose::AssetEditors).showMenu();
-}
-
-void MainMenu::refreshContextButtons()
-{
-    dune2rEditorButton.setEnabled(false);
-    howToPlayButton.setEnabled(false);
-    aboutButton.setEnabled(false);
-    displayButton.setEnabled(false);
-    dune2rEditorButton.setVisible(false);
-    howToPlayButton.setVisible(false);
-    aboutButton.setVisible(false);
-    displayButton.setVisible(false);
-    TextButton* const buttons[]{&onlineButton,&campaignButton,&duneCityCampaignButton,&customButton,&randomSkirmishButton,
-                                &civWarsButton,
-#ifdef DUNECITY_AGENT_SEAT
-                                &aiButton,
-#endif
-                                &loadButton,&optionsButton,&editorsButton,&modesButton
-#ifndef DUNECITY_IOS
-                                , &quitButton
-#endif
-    };
-    const int width = enlargedStartMenus ? 320 : 280;
-    const int x = (getSize().x-width)/2;
-    const int top = std::max(132, (getSize().y-340)/2);
-    planetPicture.setFitToSize(true);
-    // Called every frame (update()): setWidgetGeometry resizes, and a resize throws away the
-    // widget's rendered texture. Only move what moved, or every button and the banner are
-    // re-rendered each frame (17-33 ms a frame with the Classic Desert pixel lettering).
-    const auto place = [this](Widget* widget, Point position, Point size) {
-        if(windowWidget.getWidgetPosition(widget) == position && widget->getSize() == size) return;
-        windowWidget.setWidgetGeometry(widget, position, size);
-    };
-    place(&planetPicture, Point((getSize().x-176)/2,top-122), Point(176,80));
-    if(activeModLabel.getTextFontSize() != 16) activeModLabel.setTextFontSize(16);
-    place(&activeModLabel, Point(x-30,top-40), Point(width+60,30));
-    buttonBorder.setVisible(false);
-    const int gap = 5;
-    const int buttonCount = sizeof(buttons) / sizeof(buttons[0]);
-    const int height = std::min(36, (getSize().y-top-48)/buttonCount-gap);
-    for(int i=0; i<buttonCount; ++i) {
-        place(buttons[i], Point(x,top+static_cast<int>(i)*(height+gap)), Point(width,height));
-    }
 }
 
 void MainMenu::onOptions() {

@@ -20,7 +20,7 @@
 
 #include <GUI/StaticContainer.h>
 #include <GUI/PictureButton.h>
-#include <GUI/TextButton.h>
+#include <GUI/SidebarButton.h>
 #include <GUI/dune/BuilderListLayout.h>
 #include <misc/SDL2pp.h>
 #include <array>
@@ -149,8 +149,8 @@ private:
     PictureButton   downButton;
     Uint32          builderObjectID;
 
-    TextButton  orderButton;
-    TextButton  concreteButton;    ///< Construction Yards: the house's Concrete first switch, where the Order button sits
+    SidebarButton orderButton;
+    SidebarButton concreteButton;  ///< Construction Yards: the house's Concrete first switch, where the Order button sits
 
     int mouseLeftButton;
     int mouseRightButton;

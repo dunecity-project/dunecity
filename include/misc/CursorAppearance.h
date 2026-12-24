@@ -120,32 +120,5 @@ inline SDL_Surface* create(Action action, float scale, bool targeting = true) {
     }
     return surface;
 }
-// A compact version of the same geometry for the sidebar action buttons: 20px in the 26px
-// desktop buttons, 28px in the finger-sized 36px ones on mobile (UnitActionBar.h).
-#ifdef DUNECITY_MOBILE
-constexpr float kIconScale = 1.4f;
-#else
-constexpr float kIconScale = 1.0f;
-#endif
-inline SDL_Surface* createIcon(Action action, float scale = kIconScale) {
-    SDL_Surface* source = create(action,scale);
-    if(!source) return nullptr;
-    const int size = static_cast<int>(std::lround(20*scale));
-    SDL_Surface* icon = SDL_CreateRGBSurfaceWithFormat(0,size,size,32,SDL_PIXELFORMAT_RGBA32);
-    if(icon) {
-        const int margin = static_cast<int>(std::lround(scale));
-        const SDL_Rect crop{margin,margin,size,size};
-        SDL_SetSurfaceBlendMode(source,SDL_BLENDMODE_NONE);
-        SDL_BlitSurface(source,&crop,icon,nullptr);
-        for(int y=0;y<icon->h;++y) for(int x=0;x<icon->w;++x) {
-            auto* row=reinterpret_cast<Uint32*>(static_cast<Uint8*>(icon->pixels)+y*icon->pitch);
-            Uint8 red,green,blue,alpha;SDL_GetRGBA(row[x],icon->format,&red,&green,&blue,&alpha);
-            row[x]=SDL_MapRGBA(icon->format,250,248,240,alpha);
-        }
-        SDL_SetSurfaceBlendMode(icon,SDL_BLENDMODE_BLEND);
-    }
-    SDL_FreeSurface(source);
-    return icon;
-}
 }
 #endif

@@ -1,5 +1,5 @@
 /*
- * Original Classic Desert pixel lettering for DuneCity.
+ * Original Dune Legacy Classic pixel lettering for DuneCity.
  * Distributed under the same GPL-2.0-or-later terms as DuneCity.
  */
 

@@ -28,6 +28,7 @@
 #include <dunecity/CityAircraftPolicy.h>
 #include <dunecity/RefineryPlacement.h>
 #include <players/QuantBotArmyCounterPolicy.h>
+#include <players/StarportBuyingPolicy.h>
 #include <cstdlib>
 #include <map>
 #include <string_view>
@@ -102,7 +103,7 @@ bool QuantBot::campaignHelperNoConcrete(Uint32 item) const {
         && item != Structure_LightFactory && item != Structure_HeavyFactory && item != Structure_HighTechFactory
         && item != Structure_WOR && item != Structure_Barracks && item != Structure_ConstructionYard
         && item != Structure_GunTurret && item != Structure_RocketTurret) return true;
-    // CampaignHelperTurretConcrete (default off): a turret's one slab is cheaper than fighting
+    // CampaignHelperTurretConcrete (default on): a turret's one slab is cheaper than fighting
     // at half health or repairing it.
     if ((item == Structure_GunTurret || item == Structure_RocketTurret)
         && botConfig().force.campaignHelperTurretConcrete && campaignEconomySupport()) return false;
@@ -2780,7 +2781,8 @@ Uint32 QuantBot::chooseCityZone(BuildPass& pass, const BuilderBase* builder, boo
 
     auto ranked = QuantBotBuildPolicy::rankZones(
         pass.itemCount[Structure_ZoneResidential], pass.itemCount[Structure_ZoneCommercial],
-        pass.itemCount[Structure_ZoneIndustrial], pass.ownResValve, pass.ownComValve, pass.ownIndValve, bootstrap);
+        pass.itemCount[Structure_ZoneIndustrial], pass.ownResValve, pass.ownComValve, pass.ownIndValve, bootstrap,
+        botConfig().force.housingBeforeJobs);
     // The site scorer still rewards residential infill. It must not
     // override the chosen zone type and suppress stronger jobs demand.
     Uint32 selected = NONE_ID;
@@ -3413,7 +3415,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         if (!builder || builder->getOwner() != getHouse()
             || (builder->getItemID() != Structure_LightFactory && builder->getItemID() != Structure_HeavyFactory
                 && builder->getItemID() != Structure_HighTechFactory
-                && !(pass.techSavings && builder->getItemID() == Structure_StarPort))) continue;
+                && builder->getItemID() != Structure_StarPort)) continue;
         for (size_t i=0; i<kSlots; ++i) {
             const bool producible = campaignAvailableToBuild(builder,mixItems[i]);
             available[i] |= producible;
@@ -3422,9 +3424,10 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                 && !getHouse()->isUnitLimitReached(mixItems[i])
                 && (builder->getItemID() != Structure_StarPort
                     || (getHouse()->getChoam().getNumAvailable(mixItems[i]) > 0
-                        && purchasePrice(builder, mixItems[i]) < data[mixItems[i]][houseID].price)))
+                        && purchasePrice(builder, mixItems[i]) <= data[mixItems[i]][houseID].price)))
                 pass.compositionAvailable[i] = true;
-            if (i == 2 && builder->getHealth() > 0 && builder->isActive())
+            if (i == 2 && builder->getItemID() != Structure_StarPort
+                && builder->getHealth() > 0 && builder->isActive())
                 launcherProductionAvailable |= producible;
         }
     }
@@ -3460,8 +3463,10 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         rewardMilli[i] = getHouse()->getCombatReward(item).total();
         killBonusMilli[i] = getHouse()->getCombatReward(item).killBonusMilli;
         lostValue[i] = int64_t(getHouse()->getNumLostItems(item)) * data[item][houseID].price;
+        const bool strictChoamAvailable = currentGame->getGameInitSettings().hasStrictChoam()
+            && getHouse()->getChoam().getNumAvailable(item) != INVALID;
         const bool enabled = data[item][houseID].enabled && data[item][houseID].price > 0
-            && data[item][houseID].techLevel <= getHouse()->getTechLevel();
+            && (data[item][houseID].techLevel <= getHouse()->getTechLevel() || strictChoamAvailable);
         totalDamage += damage[i];
         totalRewardMilli += rewardMilli[i];
         totalLostValue += lostValue[i];
@@ -6233,11 +6238,16 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             const Uint32 orderItem = infantrySingleEmergency(pass, builder, item)
                 ? item : infantryOrderFor(builder, item);
             const int value=data[item][houseID].price;
+            const int fairPrice = !ModManager::instance().isTornieFamilyContentActive()
+                ? getHouse()->radarUnitPrice(item,
+                    currentGame->getGameInitSettings().campaignPurchasePrice(value, houseID))
+                : value;
             const int price=int(offer.price);
             int bps=0;
             // Every special has its own mix slot (and so its own share) since 9868.
             for (size_t i=0;i<mixItems.size();++i) if (mixItems[i]==item) bps=pass.unitMix[i];
             if (item==Unit_Soldier || item==Unit_Infantry || item==Unit_Trooper || item==Unit_Troopers) bps=pass.infantryPercent*100;
+            if (port) bps = StarportBuyingPolicy::effectiveTargetBps(bps, price, fairPrice);
             // A squad's men are fielded as singles: count them, at the single's value, as the squad's commitment.
             const Uint32 squadSingle = item==Unit_Infantry ? Unit_Soldier : item==Unit_Troopers ? Unit_Trooper : item;
             const int64_t committed = squadSingle==item || !botConfig().force.squadOrders ? int64_t(pass.itemCount[item])*value
@@ -6249,9 +6259,9 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             else if (const char* squad = squadOrderRefusal(pass, builder, orderItem)) reason=squad;
             else if (getHouse()->isUnitLimitReached(item)) reason="unit_limit";
             else if (port && getHouse()->getChoam().getNumAvailable(item)<=0) reason="sold_out";
-            else if (port && price >= value) reason="not_discounted";
+            else if (port && price > fairPrice) reason="above_fair_price";
             else if (pass.techSavings && !compositionAdmits(pass, item)) reason="existing_composition_satisfied";
-            else if (!pass.techSavings && !port && (bps<=0 || deficit<=0)) reason="mix_satisfied";
+            else if (!pass.techSavings && (bps<=0 || deficit<=0)) reason="mix_satisfied";
             // City infantry answer an observed wing and claim the aggregate infantry
             // share, not a full share each. Without this a finished air raid would go
             // on reserving cash for troops nobody is going to order.
@@ -6651,6 +6661,29 @@ void QuantBot::chooseCapitalPlan(BuildPass& pass) {
                 && pass.capitalCandidates[i].score>0
                 && (growth<0 || pass.capitalCandidates[i].score>pass.capitalCandidates[growth].score)) growth=int(i);
         if (growth>=0) {pass.capitalChoice=growth;pass.cityGrowthProtected=true;}
+    }
+    // HousingDemandGrowth: strong housing demand takes the capital turn from routine (non-urgent)
+    // military and service spending. A 100-credit lot otherwise lost to every army candidate,
+    // so a single-yard ally sat at 11 R plots with R demand pinned at its maximum.
+    // The lot is offered whether or not the economy ranking listed R this pass.
+    if (botConfig().force.housingDemandGrowth && !pass.cityGrowthProtected && pass.citySimEnabled
+        && !pass.airEngaged && pass.ownResValve >= 1500
+        && getHouse()->getProducedPower()-getHouse()->getPowerRequirement() >= 24
+        && (pass.capitalChoice < 0 || !pass.capitalCandidates[pass.capitalChoice].urgent)) {
+        for (const auto* builder : pass.capitalBuilders) {
+            if (builder->getItemID() != Structure_ConstructionYard || builder->isUpgrading() || builder->isOnHold()
+                || pass.money < int64_t(purchasePrice(builder, Structure_ZoneResidential))) continue;
+            CapitalCandidate growth;
+            growth.builder = builder->getObjectID(); growth.item = Structure_ZoneResidential;
+            growth.price = purchasePrice(builder, Structure_ZoneResidential);
+            growth.cost = buildingCapitalCost(pass, Structure_ZoneResidential);
+            growth.kind = "city_growth"; growth.reason = "housing_demand_growth";
+            growth.score = 1;
+            pass.capitalChoice = int(pass.capitalCandidates.size()); pass.capitalCandidates.push_back(growth);
+            pass.protectionCapital = false;
+            pass.cityGrowthProtected = true;
+            break;
+        }
     }
     if (pass.vanillaBoldCapital >= 0 && !pass.defendingEconomy
         && !(pass.protectionCapital && pass.airEngaged)) {

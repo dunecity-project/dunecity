@@ -90,6 +90,36 @@ add_test(NAME planned_concrete
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/planned_concrete")
 set_tests_properties(planned_concrete PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME ai_turret_upkeep
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" ai_turret_upkeep
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/ai_turret_upkeep")
+set_tests_properties(ai_turret_upkeep PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME street_fight_map
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" street_fight_map
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/street_fight_map")
+set_tests_properties(street_fight_map PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME bench_log_budget
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" bench_log_budget
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/bench_log_budget")
+set_tests_properties(bench_log_budget PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME dunecity_campaign
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dunecity_campaign
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_campaign")
+set_tests_properties(dunecity_campaign PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME menu_skin_modern
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" menu_skin_modern
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/menu_skin_modern")
+set_tests_properties(menu_skin_modern PROPERTIES LABELS scenario TIMEOUT 300)
+
 add_test(NAME dune2r_local_art
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dune2r_local_art
         --build-dir "${CMAKE_BINARY_DIR}"

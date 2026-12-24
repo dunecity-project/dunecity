@@ -85,7 +85,7 @@ CampaignStatsMenu::CampaignStatsMenu(int level) : MenuBase()
         auto row = getSubPicture(background.get(), getSize().x / 2 - 304, getSize().y / 2 - 40, 610, 74);
         for(int group = 0; group < 4; ++group) {
             SDL_Rect dest{getSize().x / 2 - 304, getSize().y / 2 - 40 + group * 56, 610, 56};
-            SDL_BlitScaled(row.get(), nullptr, background.get(), &dest);
+            blitScaled(row.get(), nullptr, background.get(), &dest);
         }
         setBackground(std::move(background));
     }

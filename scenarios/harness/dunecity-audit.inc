@@ -336,14 +336,29 @@ inline void sampleComposition(Game& game, const House* house, const QuantBot* bo
             static_cast<long long>(queuedCount[slot]),static_cast<long long>(queuedValue[slot]),
             target,int(allocation.ready),allocation.cycle);
     }
+    int displayGoalTotalBps=0;
+    if (allocation.ready) {
+        UnitMixPolicy::Mix rawVehicleBps{};
+        UnitMixPolicy::Slots allocatedSlots{};
+        for (size_t i=0; i<UnitMixPolicy::kSlots; ++i) {
+            rawVehicleBps[i]=allocation.slots[i].targetBps;
+            allocatedSlots[i]=allocation.slots[i].allocated;
+        }
+        const auto& trooper=game.objectData.data[Unit_Trooper][houseID];
+        const auto shares=UnitMixPolicy::displayArmyShares(
+            rawVehicleBps,allocatedSlots,allocation.infantryQuotaBps,trooper.enabled && trooper.price>0);
+        for (size_t i=0; i<UnitMixPolicy::kSlots; ++i)
+            if (allocatedSlots[i]) displayGoalTotalBps+=shares.slots[i];
+        displayGoalTotalBps+=shares.trooperBps;
+    }
     SDL_Log("DUNECITY_TECH_SAMPLE: minute=%d cycle=%u house=%d credits=%d"
             " military_live_count=%lld military_live_value=%lld military_queued_count=%lld military_queued_value=%lld"
-            " allocation_ready=%d allocation_cycle=%u infantry_quota_bps=%d"
+            " allocation_ready=%d allocation_cycle=%u infantry_quota_bps=%d display_goal_total_bps=%d"
             " tech_level=%d research_target=%d research_remaining=%d research_enabled=%d city_sim=%d",
         minute,game.getGameCycleCount(),houseID,house->getCredits(),
         static_cast<long long>(totalLiveCount),static_cast<long long>(totalLiveValue),
         static_cast<long long>(totalQueuedCount),static_cast<long long>(totalQueuedValue),
-        int(allocation.ready),allocation.cycle,allocation.infantryQuotaBps,house->getTechLevel(),
+        int(allocation.ready),allocation.cycle,allocation.infantryQuotaBps,displayGoalTotalBps,house->getTechLevel(),
         house->getTechResearchTarget(),house->getTechResearchRemaining(),
         int(game.getGameInitSettings().getGameOptions().researchLab),int(game.isCitySimEnabled()));
     const auto& state=technology[houseID];

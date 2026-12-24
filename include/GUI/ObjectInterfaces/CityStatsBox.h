@@ -16,7 +16,7 @@
 
 #include <GUI/GUIStyle.h>
 #include <GUI/Label.h>
-#include <GUI/Spacer.h>
+#include <GUI/StaticContainer.h>
 #include <GUI/VBox.h>
 #include <GUI/ObjectInterfaces/CityStatText.h>
 
@@ -61,19 +61,19 @@ public:
 
         for(auto* label : {&roleLabel_, &populationLabel_, &landValueLabel_,
                            &pollutionLabel_, &emissionsLabel_, &crimeLabel_}) {
-            label->setTextFontSize(isZone ? 14 : 12);
+            label->setTextFontSize(12);
             label->setTextColor(COLOR_WHITE, COLOR_TRANSPARENT);
         }
         emissionsLabel_.setVisible(false);
 
-        const Sint32 lineH = isZone ? 32 : 24;
         // The zone name above already identifies its role.
-        if(!isZone) parent.addWidget(&roleLabel_, lineH);
-        parent.addWidget(&populationLabel_, lineH);
-        parent.addWidget(&landValueLabel_, lineH);
-        if (showEmissions) parent.addWidget(&emissionsLabel_, lineH);
-        parent.addWidget(&pollutionLabel_, lineH);
-        parent.addWidget(&crimeLabel_,     lineH);
+        if(!isZone) rows_.add(roleLabel_, columnWidth);
+        rows_.add(populationLabel_, columnWidth);
+        rows_.add(landValueLabel_, columnWidth);
+        if (showEmissions) rows_.add(emissionsLabel_, columnWidth);
+        rows_.add(pollutionLabel_, columnWidth);
+        rows_.add(crimeLabel_, columnWidth);
+        parent.addWidget(&rows_, rows_.height());
     }
 
     void update(StructureBase* pStructure) {
@@ -113,7 +113,7 @@ public:
         const bool showPop = forceShowPop_ || (role != DuneCity::CityRole::None);
         const bool isTurret = itemID == Structure_RocketTurret || itemID == Structure_GunTurret;
         populationLabel_.setVisible(showPop || isTurret);
-        if (isTurret) setFitted(populationLabel_, "Police: 15%");
+        if (isTurret) setFitted(populationLabel_, " Police: 15%");
         if (showPop) {
             // A Palace is one residential zone since 2026-11-22 (no commercial half), so it
             // shows a plain population like any residential building.
@@ -161,6 +161,7 @@ public:
                                     + "\xE2\x80\x94");
             setFitted(crimeLabel_, " Crime: \xE2\x80\x94");
         }
+        rows_.pack();
     }
 
 private:
@@ -201,6 +202,24 @@ private:
             default:                         return "Role: \xE2\x80\x94";
         }
     }
+
+    /// Rows that close up when one of them hides, so no building's panel shows a hole.
+    class PackedRows : public StaticContainer {
+    public:
+        static constexpr int kRow = 18;
+        void add(Label& label, int width) {
+            addWidget(&label, Point(0, height()), Point(width, kRow));
+        }
+        int height() const { return static_cast<int>(containedWidgets.size()) * kRow; }
+        void pack() {
+            int y = 0;
+            for(auto& row : containedWidgets) {
+                if(!row.pWidget->isVisible()) continue;
+                row.position.y = y;
+                y += kRow;
+            }
+        }
+    } rows_;
 
     Label roleLabel_;
     Label populationLabel_;

@@ -142,7 +142,7 @@ struct QuantBotConfig {
     /// FinishWeakest, FortifiedWaves, SonicClearLane, SpendAtCap, SiegeStandoff, MassAssault,
     /// FinishWhenLeading, JoinAllyWaves, OpeningCombatBudget, CampaignCombatBudget,
     /// SingleMissionCampaignPolicy, CampaignPlayerHouse, CapacityMcvRunway,
-    /// RespectServiceOwnership, ClearMcvFootprint, SmallMapYardCap, DeathHandTurrets,
+    /// RespectServiceOwnership, ClearMcvFootprint, HousingBeforeJobs, HousingDemandGrowth, SmallMapYardCap, DeathHandTurrets,
     /// SpreadVsDeathHand, DefencePrerequisites, HardCityMatch, ResearchLab, ResearchLabProgression,
     /// CityGrowthPower, CityPowerSizing, CityOpeningCapital, CityConstructionCapital, CityProductionPrerequisites,
     /// CityFirstFactorySaving, ThreatTurrets, MoreRocketTurrets, CityStarportSupply,
@@ -552,7 +552,7 @@ struct QuantBotConfig {
         int campaignHelperLateConcrete;
         /// Classic campaign support with CampaignHelperNoConcrete still lays the one-tile
         /// foundation under Gun and Rocket Turrets: 5 credits against starting at half health
-        /// (repairing that costs 20-39). Hashed; default off.
+        /// (repairing that costs 20-39). Hashed; default on.
         bool campaignHelperTurretConcrete;
         /// Vanilla custom/skirmish QuantBots (no campaign, no city, vanilla power rules) buy the
         /// windtraps that close a power shortage when its running cost (repairs plus lost refinery
@@ -640,6 +640,13 @@ struct QuantBotConfig {
         /// An undeployed MCV steps its own units off its Construction Yard footprint (and the
         /// ring hemming them in) instead of waiting for ever. On by default: a bug fix.
         bool clearMcvFootprint;
+        /// City zoning keeps housing ahead of jobs: while committed C+I plots outnumber R
+        /// plots and housing has demand, R ranks first. Without it the opening's maxed C/I
+        /// valves built a dozen job zones before any housing. On by default: a bug fix.
+        bool housingBeforeJobs;
+        /// Housing demand at 1500+ takes the capital turn from non-urgent spending when a
+        /// powered R lot is affordable. On by default: a bug fix (allies starved housing).
+        bool housingDemandGrowth;
         /// 2026-10-31 tuning candidates (off until same-build acceptance).
         /// Short-map ladder: Hard/Brutal on small maps keep Medium's city-yard target and
         /// opening tempo instead of buying MCVs for a third yard.

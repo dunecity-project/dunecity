@@ -173,7 +173,8 @@ BuilderList::BuilderList(Uint32 builderObjectID) {
                 Point(Layout::BodyLeft, Layout::ArrowButtonHeight + 2*Layout::Spacing),
                 Point(Layout::BodyWidth, Layout::OrderButtonHeight));
     orderButton.setOnClick(std::bind(&BuilderList::onOrder, this));
-    orderButton.setText(_("Order"));
+    orderButton.setCaption(_("Order"));
+    orderButton.setLayout(SidebarButton::Layout::CaptionOnly);
     // Construction Yards: the house's Concrete first switch (House::isConcreteFirstEnabled) in
     // the Order button's place. The click is an ordinary command, so it takes effect a few
     // cycles later on every peer and in replays.
@@ -181,7 +182,9 @@ BuilderList::BuilderList(Uint32 builderObjectID) {
                 Point(Layout::BodyLeft, Layout::ArrowButtonHeight + 2*Layout::Spacing),
                 Point(Layout::BodyWidth, Layout::OrderButtonHeight));
     concreteButton.setOnClick(std::bind(&BuilderList::onConcreteFirst, this));
-    concreteButton.setText(_("Concrete first on"));
+    concreteButton.setCaption(_("Concrete first"));
+    concreteButton.setLayout(SidebarButton::Layout::CaptionOnly);
+    concreteButton.setToggleButton(true);
     concreteButton.setTooltipText(_("On: each building you plan gets concrete slabs planned under it first, so it is placed at full health. Off: it goes straight onto the ground."));
     concreteButton.setVisible(false);
     const auto* builder = dynamic_cast<const BuilderBase*>(currentGame->getObjectManager().getObject(builderObjectID));
@@ -401,8 +404,7 @@ void BuilderList::draw(Point position) {
         if(concreteSwitch) {
             const House* owner = pYard->getOwner();
             concreteButton.setEnabled(owner == pLocalHouse && pLocalPlayer != nullptr && !currentGame->isObserving());
-            const std::string text = owner->isConcreteFirstEnabled() ? _("Concrete first on") : _("Concrete first off");
-            if(concreteButton.getText() != text) concreteButton.setText(text);
+            concreteButton.setToggleState(owner->isConcreteFirstEnabled());
         }
 
         const int numItems = static_cast<int>(pBuilder->getBuildList().size());

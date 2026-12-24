@@ -18,6 +18,8 @@
 #include <Menu/HouseChoiceMenu.h>
 #include <sand.h>
 #include <Menu/PlaySetup.h>
+#include <Menu/CivWarsMenu.h>
+#include <Menu/RandomSkirmishMenu.h>
 #include <Menu/SinglePlayerSkirmishMenu.h>
 #include <mod/ModManager.h>
 #include <Network/OnlineModPolicy.h>
@@ -44,6 +46,7 @@
 namespace {
 
 constexpr int kVisibleHouseButtons = 3;
+constexpr int kCivilizationWars = -1;
 }
 
 // Static member definitions
@@ -58,6 +61,7 @@ std::string HouseChoiceMenu::s_enemyClass = EnemyDifficultyPolicy::kDefaultEnemy
 int HouseChoiceMenu::s_campaignSkin = 0;
 bool HouseChoiceMenu::s_reworkedMaps = false;
 bool HouseChoiceMenu::s_duneCityCampaign = false;
+int HouseChoiceMenu::s_cityIndex = 0;
 SettingsClass::GameOptionsClass HouseChoiceMenu::s_currentGameOptions;
 
 HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bool duneCity)
@@ -89,17 +93,19 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     setWindowWidget(&windowWidget);
 
 
-    titleLabel.setText(duneCityOnly ? _("DuneCity Campaign") : _("Campaign"));
+    const int titleWidth = duneCityOnly ? 544 : 174;
+    titleLabel.setText(duneCityOnly ? _("Select Your Dune City Campaign") : _("Campaign"));
     titleLabel.setTextColor(COLOR_WHITE);
     int titleSize = 20;
-    while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > 174) --titleSize;
+    while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > titleWidth) --titleSize;
     titleLabel.setTextFontSize(titleSize);
     titleLabel.setAlignment(Alignment_HCenter);
-    windowWidget.addWidget(&titleLabel, Point(48,0), Point(174,26));
-    onlineDescription.setTextFontSize(10);
+    windowWidget.addWidget(&titleLabel, Point(48,0), Point(titleWidth,26));
+    onlineDescription.setTextFontSize(duneCityOnly ? 12 : 10);
     onlineDescription.setTextColor(COLOR_WHITE);
     onlineDescription.setAlignment(Alignment_Left);
-    windowWidget.addWidget(&onlineDescription, Point(232,0), Point(360,28));
+    if(duneCityOnly) windowWidget.addWidget(&onlineDescription, Point(416,30), Point(176,24));
+    else windowWidget.addWidget(&onlineDescription, Point(232,0), Point(360,28));
     populateConnections();
     connectionDropDown.setOnSelectionChange([this](bool interactive) {
         const int connection = connectionDropDown.getSelectedEntryIntData();
@@ -109,28 +115,67 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
         if(interactive) rememberPlayMode(PlayModeScope::Campaign, s_online);
         updateConnection();
     });
-    if(!duneCityOnly) windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
+    if(duneCityOnly) {
+        // Keep the guide clear of the open dropdown, which covers the Atreides crest.
+        auto addChoice = [this](const std::string& name, int id, const char* description) {
+            const int y = 64 + 56 * campaignMapsDropDown.getNumEntries();
+            campaignMapsDropDown.addEntry(name, id);
+            auto* heading = Label::create(name, COLOR_RGB(255, 195, 92));
+            heading->setAlignment(Alignment_Left);
+            windowWidget.addWidget(heading, Point(232, y), Point(360, 20));
+            auto* detail = Label::create(_(description), COLOR_WHITE);
+            detail->setTextFontSize(12);
+            detail->setAlignment(Alignment_Left);
+            windowWidget.addWidget(detail, Point(232, y + 20), Point(360, 20));
+        };
+        int index = 0;
+        for(const auto& campaign : DuneCityCampaign::campaigns)
+            addChoice(campaign.name, index++, campaign.description);
+        addChoice(_("Civilization Wars"), kCivilizationWars, "Research new weapons and fight across three lanes.");
+        campaignMapsDropDown.setSelectedItem(s_cityIndex);
+        campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
+            if(!interactive) return;
+            const int choice = campaignMapsDropDown.getSelectedEntryIntData();
+            if(choice == kCivilizationWars) {
+                // Generated games have their own setup, not a numbered mission list.
+                campaignMapsDropDown.setSelectedItem(s_cityIndex);
+                CivWarsMenu().showMenu();
+                RandomSkirmish::activateMod(DuneCityCampaign::kMod);
+                updateConnection();
+                refreshHouseChoices();
+                return;
+            }
+            s_cityIndex = choice;
+            s_startLevel = 1;
+            populateLevels();
+            updateConnection();
+            updateHouseChoice();
+        });
+        windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
+    } else {
+        windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
+    }
     journeyDropDown.addEntry(_("Full campaign"), 0);
     journeyDropDown.addEntry(_("Single mission"), 1);
     journeyDropDown.setSelectedItem(s_singleMission ? 1 : 0);
     journeyDropDown.setOnSelectionChange([this](bool interactive) { if(interactive) { s_singleMission = journeyDropDown.getSelectedIndex() == 1; populateLevels(); updateConnection(); } });
-    windowWidget.addWidget(&journeyDropDown, Point(duneCityOnly ? 48 : 232,30), Point(174,24));
+    windowWidget.addWidget(&journeyDropDown, Point(232,30), Point(174,24));
     visibilityDropDown.addEntry(_("Private - invite code"), 0);
     visibilityDropDown.addEntry(_("Public - anyone"), 1);
     visibilityDropDown.setSelectedItem(s_publicGame ? 1 : 0);
     visibilityDropDown.setOnSelectionChange([this](bool) { s_publicGame = visibilityDropDown.getSelectedIndex() == 1; });
-    windowWidget.addWidget(&visibilityDropDown, Point(416,30), Point(176,24));
+    if(!duneCityOnly) windowWidget.addWidget(&visibilityDropDown, Point(416,30), Point(176,24));
     selectedHouseLabel.setTextColor(COLOR_WHITE);
     selectedHouseLabel.setTextFontSize(12);
     selectedHouseLabel.setAlignment(Alignment_HCenter);
-    windowWidget.addWidget(&selectedHouseLabel, Point(232,250), Point(176,40));
+    windowWidget.addWidget(&selectedHouseLabel, Point(duneCityOnly ? 48 : 232,250), Point(176,40));
 
     // set up buttons
     house1Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 0));
     windowWidget.addWidget(&house1Button, Point(40,60),    Point(168,182));
 
     house2Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 1));
-    windowWidget.addWidget(&house2Button, Point(235,60),   Point(168,182));
+    windowWidget.addWidget(&house2Button, Point(duneCityOnly ? 51 : 235,60), Point(168,182));
 
     house3Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 2));
     windowWidget.addWidget(&house3Button, Point(430,60),   Point(168,182));
@@ -164,7 +209,6 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     });
     windowWidget.addWidget(&startLevelDropDown, Point(48, 315), Point(124, 22));
     // Reworked maps: the RWRK_ missions, played like the campaign (same AI, briefings and map choice).
-    // The DuneCity campaign has its own screen (duneCityOnly), so it is no choice here.
     if(!duneCityOnly) {
         auto* mapsLabel = Label::create(_("Maps"));
         mapsLabel->setTextFontSize(12);
@@ -280,13 +324,16 @@ HouseChoiceMenu::~HouseChoiceMenu() = default;
 
 void HouseChoiceMenu::updateMissionDescription() {
     if(!duneCityOnly) return;
-    const int mission = std::clamp(s_startLevel, 1, DuneCityCampaign::kMissions);
+    const auto& campaign = cityCampaign();
+    const int mission = std::clamp(s_startLevel, 1, campaign.count);
     std::string name;
     std::string goals;
     try {
-        auto file = pFileManager->openCampaignFile(DuneCityCampaign::scenarioFilename(mission));
+        auto file = pFileManager->openCampaignFile(campaign.filename(mission));
         INIFile ini(file.get());
-        name = ini.getStringValue("BRIEFING", "Name", "");
+        DuneCityCampaign::applySettings(campaign.filename(mission), ini);
+        const auto& map = campaign.maps[mission - 1];
+        name = map.title ? map.title : ini.getStringValue("BRIEFING", "Name", "");
         // The enemy AI's difficulty sets the enemy strength, and with it the first attack.
         const auto* enemy = PlayerFactory::getByPlayerClass(s_enemyClass);
         const std::string difficulty = enemy != nullptr ? enemy->getDifficulty() : std::string();
@@ -300,8 +347,7 @@ void HouseChoiceMenu::updateMissionDescription() {
 }
 
 bool HouseChoiceMenu::duneCityCampaignAllowed() const {
-    // City-sim missions: they need the DuneCity mod and the ten bundled maps.
-    return ModManager::instance().getActiveModName() == DuneCityCampaign::kMod && DuneCityCampaign::isAvailable();
+    return ModManager::instance().getActiveModName() == DuneCityCampaign::kMod && cityCampaign().available();
 }
 
 bool HouseChoiceMenu::reworkedMapsAllowed() const {
@@ -434,8 +480,7 @@ void HouseChoiceMenu::onHouseButton(int button) {
 
 void HouseChoiceMenu::populateLevels() {
     startLevelDropDown.clearAllEntries();
-    // The DuneCity campaign has one mission per level, ten of them.
-    const int levels = s_duneCityCampaign ? DuneCityCampaign::kMissions : s_singleMission ? 22 : 9;
+    const int levels = s_duneCityCampaign ? cityCampaign().count : s_singleMission ? 22 : 9;
     s_startLevel = std::clamp(s_startLevel, 1, levels);
     for(int i = 1; i <= levels; ++i)
         startLevelDropDown.addEntry((s_singleMission || s_duneCityCampaign ? _("Mission ") : _("Level ")) + std::to_string(i), i);
@@ -459,19 +504,20 @@ void HouseChoiceMenu::populateConnections() {
 void HouseChoiceMenu::updateConnection() {
     const bool lobby = showLobby || !OnlineModPolicy::approved();
     const bool separate = isSeparateFactionCoop();
-    onlineDescription.setText(s_online
-        ? _("Public: others can watch or ask to join.\nChoose Private for invite-only play.")
-        : _("Play the campaign on this computer.\nStart directly with your chosen house and rules."));
     hostCoopButton.setText(separate ? _("Choose faction co-op")
         : s_online && lobby ? _("Create Lobby") : s_singleMission ? _("Start Mission") : _("Start Campaign"));
-    if(s_online && !OnlineModPolicy::approved())
-        onlineDescription.setText(_("New mods use a pregame lobby.\nPlayers must join before the game starts."));
-    if(separate)
-        onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
     if(duneCityOnly)
         onlineDescription.setText(duneCityCampaignAllowed()
-            ? _("Ten Atreides city missions, one after another.\nA lost mission is played again.")
-            : _("The DuneCity mod or its campaign maps are missing."));
+            ? fmt::sprintf(_("%d missions as Atreides"), cityCampaign().count)
+            : _("Missing mod or maps"));
+    else if(separate)
+        onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
+    else if(s_online && !OnlineModPolicy::approved())
+        onlineDescription.setText(_("New mods use a pregame lobby.\nPlayers must join before the game starts."));
+    else
+        onlineDescription.setText(s_online
+            ? _("Public: others can watch or ask to join.\nChoose Private for invite-only play.")
+            : _("Play the campaign on this computer.\nStart directly with your chosen house and rules."));
     visibilityDropDown.setEnabled(s_online && !separate);
     visibilityDropDown.setVisible(s_online && !separate);
     journeyDropDown.setEnabled(!separate);

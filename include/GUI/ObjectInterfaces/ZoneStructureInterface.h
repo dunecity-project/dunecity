@@ -56,9 +56,10 @@ protected:
     explicit ZoneStructureInterface(int objectID) : DefaultStructureInterface(objectID) {
         constexpr Uint32 color = COLOR_WHITE;
         objPicture.setVisible(false);
-        // The roster holds the portrait's place, so the captured line takes the Destroy button's,
-        // which a captured zone never shows (StructureBase::mayBeRemovedBy).
-        topBox.setWidgetGeometry(&capturedLabel, Point(28, 0), Point(SIDEBARWIDTH - 53, 24));
+        // The roster holds the portrait's place, so the captured line takes the strip above it:
+        // a captured zone never shows Destroy there (StructureBase::mayBeRemovedBy).
+        topBox.setWidgetGeometry(&capturedLabel, Point(kHeaderButtonWidth + 2, 0),
+                                 Point(SidebarGrid::kWidth - kHeaderButtonWidth - 2, 24));
         zonePreview.objectID = objectID;
         topBox.addWidget(&zonePreview, Point(4,24), Point(SIDEBARWIDTH-33,54));
         // Use the existing portrait area: a 3-by-2 grid fits five occupants even
@@ -68,17 +69,13 @@ protected:
 
         mainHBox.addWidget(&textVBox);
 
-        zoneNameLabel.setTextFontSize(14);
-        zoneNameLabel.setTextColor(color, COLOR_TRANSPARENT);
-        textVBox.addWidget(&zoneNameLabel, (Sint32)34);
-
-        densityLabel.setTextFontSize(14);
-        densityLabel.setTextColor(color, COLOR_TRANSPARENT);
-        textVBox.addWidget(&densityLabel, (Sint32)22);
-
-        poweredLabel.setTextFontSize(14);
-        poweredLabel.setTextColor(color, COLOR_TRANSPARENT);
-        textVBox.addWidget(&poweredLabel, (Sint32)22);
+        for(Label* label : {&zoneNameLabel, &densityLabel, &poweredLabel}) {
+            label->setTextFontSize(12);
+            label->setTextColor(color, COLOR_TRANSPARENT);
+            textVBox.addWidget(label, (Sint32)18);
+        }
+        cityStats_.attachTo(textVBox, color, /*isZone=*/true);
+        textVBox.addWidget(VSpacer::create(6));
 
         // Zone Garrisons: how many soldiers hold the zone, and the order to bring them out.
         // Keep the complete captured marker on one line in the bitmap skin too.
@@ -102,8 +99,6 @@ protected:
         hospitalLabel.setVisible(false);
         gapRows.addWidget(&hospitalLabel, Point(0,0), Point(1,46));
         textVBox.addWidget(&gapRows, (Sint32)46);
-
-        cityStats_.attachTo(textVBox, color, /*isZone=*/true);
 
         textVBox.addWidget(Spacer::create(), 0.99);
     }
@@ -144,9 +139,9 @@ protected:
 
         std::string name;
         switch (pZone->getZoneType()) {
-            case DuneCity::ZoneType::Residential: name = _("Residential") + std::string("\n") + _("Zone"); break;
-            case DuneCity::ZoneType::Commercial:  name = _("Commercial") + std::string("\n") + _("Zone");  break;
-            case DuneCity::ZoneType::Industrial:  name = _("Industrial") + std::string("\n") + _("Zone");  break;
+            case DuneCity::ZoneType::Residential: name = _("Residential") + std::string(" ") + _("Zone"); break;
+            case DuneCity::ZoneType::Commercial:  name = _("Commercial") + std::string(" ") + _("Zone");  break;
+            case DuneCity::ZoneType::Industrial:  name = _("Industrial") + std::string(" ") + _("Zone");  break;
             default:                              name = _("Zone");             break;
         }
         if(pZone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital) name = _("Hospital");

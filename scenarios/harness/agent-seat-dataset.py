@@ -217,13 +217,16 @@ def situation(state):
     management = state.get('management', {})
     events = management.get('events')
     combat = management.get('combat_types')
+    lost_value = management.get('lost_value')
+    if lost_value is None and events is not None:
+        lost_value = sum(e['price'] for e in events if e['event'] == 'lost')
     return dict(credits=economy.get('credits'), income_per_minute=income_rate(economy),
                 income_total=(economy['spice_delivered'] + economy['tax_received'])
                 if all(k in economy for k in ('spice_delivered', 'tax_received')) else None,
                 refineries=economy.get('refineries'), harvesters=economy.get('harvesters'),
                 army_value=management.get('army_value', state.get('partner', {}).get('military_value')),
                 value_killed=sum(e['killed_value'] for e in combat.values()) if combat is not None else None,
-                value_lost=sum(e['price'] for e in events if e['event'] == 'lost') if events is not None else None,
+                value_lost=lost_value,
                 producers=[{k: v for k, v in b.items() if k != 'options'} for b in state.get('builders', [])])
 
 

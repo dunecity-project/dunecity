@@ -63,26 +63,21 @@ private:
     /// Refresh the footer mod/version label from the current
     /// active mod. Cheap; no-op when the displayed mod hasn't changed.
     void refreshModVersionLabel();
-    void refreshContextButtons();
 
     StaticContainer windowWidget;
-    PictureLabel planetPicture;
-    PictureLabel logoPicture;
+    PictureLabel titlePicture;
     PictureLabel buttonBorder;
 
-    TextButton      customButton, randomSkirmishButton, civWarsButton, onlineButton, loadButton;
-    TextButton      aiButton;       ///< Connect Your AI: the AI Models screen (agent seat builds only).
-    TextButton      campaignButton;
-    TextButton      duneCityCampaignButton; ///< The ten-mission DuneCity campaign (misc/DuneCityCampaign.h).
-    TextButton      modesButton;
-    TextButton      editorsButton;
-    TextButton      dune2rEditorButton;
-    bool            enlargedStartMenus = false;
-    TextButton      optionsButton;
-    TextButton      displayButton;
-    TextButton      howToPlayButton;
-    TextButton      aboutButton;
-    TextButton      quitButton;
+    class MenuAction final : public TextButton {
+        void updateTextures() override;
+    };
+
+    MenuAction customButton, randomSkirmishButton, civWarsButton, onlineButton, loadButton;
+    MenuAction aiButton;       ///< Connect Your AI: the AI Models screen (agent seat builds only).
+    MenuAction campaignButton, duneCityCampaignButton;
+    MenuAction modesButton, editorsButton, optionsButton, quitButton;
+    TextButton dune2rEditorButton, displayButton, howToPlayButton, aboutButton;
+    TextButton skinButton;
 
 
     Label           activeModLabel;  ///< Prominent active mod banner above the menu buttons.

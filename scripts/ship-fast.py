@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Fast-path production updates for Dune Bench and/or macOS without a full release.
 
-Lets Dune Bench (source.json pin) and macOS (signed/notarized DMG+ZIP under
+Lets Dune Bench (suite, agent guide and public results page) and macOS (signed/notarized DMG+ZIP under
 tag vX.Y.Z-mac, non-Latest) drift ahead while Windows, Linux, Browser, and
 SourceForge stay on the previous full release.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,12 +26,12 @@ MAC_IDENTITY = 'Developer ID Application: Stefan van der Wel (34X7AYJZ93)'
 SIGNING_KEYCHAIN = Path.home() / 'Library/Keychains/DuneCity-Signing.keychain-db'
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            h.update(block)
-    return h.hexdigest()
+# Everything scripts/build-dune-bench.py writes in the website repository.
+BENCH_WEBSITE_PATHS = (
+    'bench-results', 'website/bench-results', 'website/dune-bench', 'website/data/dune-bench.json',
+    'website/dune-bench.html', 'website/dune-bench-run.html',
+    'website/dune-bench-method.html', 'website/dune-bench-harness.html',
+)
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -56,32 +55,6 @@ def update_mac_website_html(html: str, version: str, tag: str) -> str:
     html = re.sub(r'(macOS )' + ver, lambda m: m[1] + version, html)
     html = re.sub(r'(>Download )' + ver + r'( DMG</a>)', lambda m: m[1] + version + m[2], html)
     return html
-
-
-def update_bench_source_json(source_json_path: Path, sha: str, execute: bool):
-    pin = json.loads(source_json_path.read_text())
-    base_raw = f'https://raw.githubusercontent.com/{REPO}/{sha}'
-    manifest = ROOT / 'benchmarks/dune-bench/1.0.0.json'
-    agents = ROOT / 'docs/dune-bench/AGENTS.md'
-    result_schema = ROOT / 'tools/dune-bench/result.schema.json'
-    suite_schema = ROOT / 'tools/dune-bench/suite.schema.json'
-    for p in (manifest, agents, result_schema, suite_schema):
-        if not p.is_file():
-            raise SystemExit(f'Missing Dune Bench file: {p}')
-
-    pin['source_sha'] = sha
-    pin['manifest_sha256'] = sha256_file(manifest)
-    pin['manifest_url'] = f'{base_raw}/benchmarks/dune-bench/1.0.0.json'
-    pin['protocol_url'] = f'{base_raw}/docs/dune-bench/PROTOCOL.md'
-    pin['agents_url'] = f'{base_raw}/docs/dune-bench/AGENTS.md'
-    pin['agents_sha256'] = sha256_file(agents)
-    pin['result_schema_url'] = f'{base_raw}/tools/dune-bench/result.schema.json'
-    pin['result_schema_sha256'] = sha256_file(result_schema)
-    pin['suite_schema_sha256'] = sha256_file(suite_schema)
-
-    print(f'Update {source_json_path} -> source_sha={sha}', flush=True)
-    if execute:
-        source_json_path.write_text(json.dumps(pin, indent=2) + '\n')
 
 
 def build_and_sign_mac(version: str, owner: str, execute: bool) -> tuple[Path, Path]:
@@ -158,7 +131,7 @@ def build_and_sign_mac(version: str, owner: str, execute: bool) -> tuple[Path, P
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bench', action='store_true', help='Update Dune Bench source.json pin in production')
+    parser.add_argument('--bench', action='store_true', help='Update the Dune Bench suite, agent guide and results page in production')
     parser.add_argument('--mac', action='store_true', help='Build, sign, notarize, and publish macOS-only release')
     parser.add_argument('--version', help='X.Y.Z version (required with --mac)')
     parser.add_argument('--website', type=Path, default=DEFAULT_WEBSITE, help='Path to dunelegacy.com checkout')
@@ -235,9 +208,10 @@ def main():
     commit_parts = []
 
     if args.bench:
-        source_json = args.website / 'website/dune-bench/source.json'
-        update_bench_source_json(source_json, sha, args.execute)
-        website_files.append('website/dune-bench/source.json')
+        run(['uv', 'run', '--with-requirements', 'requirements-bench.txt', 'python', 'scripts/build-dune-bench.py',
+             '--import-suite', ROOT, '--suite-sha', sha, '--register-controls', '--refresh-submissions'],
+            args.website, args.execute)
+        website_files += BENCH_WEBSITE_PATHS
         commit_parts.append(f'Dune Bench {sha[:9]}')
 
     if args.mac:

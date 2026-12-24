@@ -344,5 +344,62 @@ inline std::array<bool, kGroupSlots> groupSlots(const Slots& slots) {
     for (size_t i = 0; i < kSlots; ++i) result[groupOf(i)] = result[groupOf(i)] || slots[i];
     return result;
 }
+
+/// Whole-army Goal % breakdown for Stats display (basis points, 0..10000).
+/// QuantBot budgets infantry up to \a infantryQuotaBps of total army value and splits the
+/// remaining (10000 - infantryQuotaBps) vehicle budget according to \a vehicleBps.
+/// Scaling the allocated vehicle slots into that remaining budget guarantees that the displayed
+/// Goal % column (allocated vehicles + Trooper) sums to 100.00% (10000 bps).
+struct DisplayArmyShares {
+    Mix slots{};
+    int trooperBps = 0;
+};
+
+inline DisplayArmyShares displayArmyShares(const Mix& vehicleBps, const Slots& allocated,
+                                           int infantryQuotaBps, bool showTrooper) {
+    DisplayArmyShares out{};
+    bool anyAllocated = false;
+    int64_t vehicleSum = 0;
+    for (size_t i = 0; i < kSlots; ++i) {
+        if (!allocated[i]) continue;
+        anyAllocated = true;
+        vehicleSum += std::max(0, vehicleBps[i]);
+    }
+    const int clampedInfantry = showTrooper ? std::clamp(infantryQuotaBps, 0, 10000) : 0;
+    if (!anyAllocated) {
+        out.trooperBps = (showTrooper && clampedInfantry > 0) ? 10000 : 0;
+        return out;
+    }
+    out.trooperBps = clampedInfantry;
+    const int vehicleBudget = 10000 - out.trooperBps;
+    if (vehicleBudget > 0 && vehicleSum > 0) {
+        std::array<int64_t, kSlots> rem{};
+        int assigned = 0;
+        for (size_t i = 0; i < kSlots; ++i) {
+            if (!allocated[i]) continue;
+            const int64_t num = int64_t(std::max(0, vehicleBps[i])) * vehicleBudget;
+            out.slots[i] = static_cast<int>(num / vehicleSum);
+            rem[i] = num % vehicleSum;
+            assigned += out.slots[i];
+        }
+        std::array<bool, kSlots> bumped{};
+        for (int leftover = vehicleBudget - assigned; leftover > 0; --leftover) {
+            size_t best = kSlots;
+            for (size_t i = 0; i < kSlots; ++i) {
+                if (!allocated[i] || bumped[i]) continue;
+                if (best == kSlots || rem[i] > rem[best]
+                    || (rem[i] == rem[best] && vehicleBps[i] > vehicleBps[best])) {
+                    best = i;
+                }
+            }
+            if (best == kSlots) break;
+            ++out.slots[best];
+            bumped[best] = true;
+        }
+    } else if (vehicleBudget > 0 && showTrooper && clampedInfantry > 0) {
+        out.trooperBps = 10000;
+    }
+    return out;
+}
 }
 #endif

@@ -240,6 +240,13 @@ public:
     void setGameLost();
 
     /**
+        The local player skipped the current campaign mission. Advances to the
+        next mission without counting as a victory in stats, leaderboard, or
+        achievements.
+    */
+    void setGameSkipped();
+
+    /**
         Ends the game for a local view that has no side in it any more - an observer (offline
         Spectate or a network spectator), or a player whose whole team is out on a map that lets
         it keep watching - once the match is decided for everybody: one team is left (or none)
@@ -473,6 +480,7 @@ public:
     bool isCoopCampaign() const { return getCoopCampaignContext().has_value(); }
     bool hasFinished() const { return finished && !bQuitGame; }
     bool hasWon() const { return hasFinished() && won; }
+    bool wasMissionSkipped() const { return hasFinished() && missionSkipped; }
     void updateCoopParticipants(const std::string& mapData,
                                const GameInitSettings::HouseInfoList& participants) {
         gameInitSettings.setScenarioData(mapData);
@@ -586,6 +594,8 @@ public:
         Selects all currently active ornithopters owned by the local house.
     */
     void selectAllOrnithopters();
+    /// Keeps only this type of the selected units (a click on its picture in the group panel).
+    void keepOnlyUnitType(int itemID);
     void selectAllChemicalCarryalls();
     /// Selects the local house's least busy builder of @a itemID (a sidebar shortcut).
     void selectBuilderOfType(int itemID);
@@ -779,11 +789,12 @@ public:
     bool mayUseBulldozeTool() const;
     /// The sidebar Bulldoze button: opens the Bulldoze cursor, or closes it when it is open.
     void toggleBulldozeTool();
+    /// Builds the match analytics / leaderboard JSON payload (start or end).
+    std::string buildMatchAnalyticsPayload(bool finishedMatch) const;
 private:
 
     void startMatchAnalytics();
     void finishMatchAnalytics();
-    std::string buildMatchAnalyticsPayload(bool finishedMatch) const;
 
     /// Two-finger pan and pinch over the game view on phones and tablets.
     void handleMapGesture(const TouchInput::MapGesture& gesture);
@@ -1385,6 +1396,7 @@ private:
 
     bool    finished = false;                   ///< Is the game finished (won or lost) and we are just waiting for the end message to be shown
     bool    won = false;                        ///< If the game is finished, is it won or lost
+    bool    missionSkipped = false;             ///< True when ended via CMD_CAMPAIGN_SKIP (never counts as a victory)
     // Local profile checkpoint identity only; never serialized or used by simulation.
     std::string achievementCheckpointKey;
     bool achievementResumed = false;

@@ -256,9 +256,8 @@ GameInitSettings::GameInitSettings(const GameInitSettings& prevGameInitInfoClass
     mission = nextMission;
     this->alreadyPlayedRegions = alreadyPlayedRegions;
     this->alreadyShownTutorialHints = alreadyShownTutorialHints;
-    if(prevGameInitInfoClass.isDuneCityCampaign()) {
-        // The DuneCity campaign is a fixed list: no region map, no house scenario letter.
-        filename = DuneCityCampaign::scenarioFilename(mission);
+    if(const auto* campaign = prevGameInitInfoClass.cityCampaign()) {
+        filename = campaign->filename(mission);
     } else {
         filename = getScenarioFilename(houseID, mission);
         // A reworked campaign continues (or retries) with the reworked map of the next mission.
@@ -913,6 +912,25 @@ bool GameInitSettings::isCivilizationWars() const {
     return civilizationWars;
 }
 
+bool GameInitSettings::hasStrictChoam() const {
+    if(gameType != GameType::CustomGame && gameType != GameType::CustomMultiplayer) return false;
+    if(!strictChoamCached) {
+        strictChoam = false;
+        if(!filedata.empty() && filedata.size() <= static_cast<size_t>(std::numeric_limits<int>::max())) {
+            try {
+                auto source = sdl2::RWops_ptr{SDL_RWFromConstMem(filedata.data(), static_cast<int>(filedata.size()))};
+                if(source) {
+                    INIFile map(source.get());
+                    strictChoam = map.getBoolValue("BASIC", "StrictChoam", false);
+                }
+            } catch(const std::exception&) {
+            }
+        }
+        strictChoamCached = true;
+    }
+    return strictChoam;
+}
+
 const std::optional<coop::Context>& GameInitSettings::getCoopCampaignContext() const {
     if(!coopContextCached) {
         coopContext.reset();
@@ -1001,26 +1019,20 @@ bool GameInitSettings::isReworkedCampaign() const {
     return isScenarioGameType(gameType) && ReworkedCampaign::isReworkedFilename(filename);
 }
 
+const DuneCityCampaign::Campaign* GameInitSettings::cityCampaign() const {
+    return isScenarioGameType(gameType) ? DuneCityCampaign::find(filename) : nullptr;
+}
+
 bool GameInitSettings::isDuneCityCampaign() const {
-    return isScenarioGameType(gameType) && DuneCityCampaign::isCampaignFilename(filename);
+    return cityCampaign() != nullptr;
 }
 
-void GameInitSettings::useDuneCityCampaign(int newMission) {
-    if(!isScenarioGameType(gameType) || newMission < 1 || newMission > DuneCityCampaign::kMissions) {
-        THROW(std::invalid_argument, "GameInitSettings::useDuneCityCampaign(): only campaign missions 1-%d.",
-              DuneCityCampaign::kMissions);
-    }
-    houseID = DuneCityCampaign::kHouse;
-    mission = newMission;
-    filename = DuneCityCampaign::scenarioFilename(newMission);
-}
-
-GameInitSettings GameInitSettings::duneCityCampaign(int mission, bool singleMission,
-                                                    const SettingsClass::GameOptionsClass& gameOptions) {
-    // Built on the first original mission, then switched: the mission number is the DuneCity one.
+GameInitSettings GameInitSettings::duneCityCampaign(const DuneCityCampaign::Campaign& campaign, int mission,
+                                                    bool singleMission, const SettingsClass::GameOptionsClass& gameOptions) {
     GameInitSettings init = singleMission ? GameInitSettings(DuneCityCampaign::kHouse, 1, gameOptions)
                                           : GameInitSettings(DuneCityCampaign::kHouse, gameOptions, 1);
-    init.useDuneCityCampaign(mission);
+    init.mission = mission;
+    init.filename = campaign.filename(mission);
     return init;
 }
 

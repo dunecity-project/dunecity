@@ -97,7 +97,7 @@ public:
 
     typename std::add_lvalue_reference<T>::type operator*() const
     {
-        return ptr.get();
+        return *ptr;
     }
 
     pointer operator->() const noexcept

@@ -213,9 +213,10 @@ int runHospitalCareProbe() {
     const Uint32 id=wounded->getObjectID();
     step(*game,hospitals,2);
     auto* panel=dynamic_cast<UnitInterface*>(select(*game,{id}));
-    require(panel && panel->sendToRepairButton.isVisible() && panel->sendToRepairButton.isEnabled(),
+    require(panel && panel->orders.orders[UnitOrders::Repair].isVisible()
+                && panel->orders.orders[UnitOrders::Repair].isEnabled(),
             "Wounded soldier cannot request Hospital care from its panel");
-    clickButton(panel->sendToRepairButton);
+    clickButton(panel->orders.orders[UnitOrders::Repair]);
     bool healed=false, treated=false;
     for(int i=0;i<20000 && !healed;++i) {
         step(*game,hospitals);

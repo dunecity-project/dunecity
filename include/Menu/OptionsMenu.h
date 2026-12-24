@@ -90,9 +90,11 @@ private:
     VBox        pages[6];
     TextButton  pageButtons[6];
     static int lastPage;
+#ifndef DUNECITY_MOBILE // Interface Resolution sets the size and the shape there
     HBox        interfaceHBox;
     DropDownBox interfaceSizeDropDownBox;
     DropDownBox aspectDropDownBox;
+#endif
     HBox        scrollHBox;
     HBox        cameraKeysHBox, mouseOrdersHBox, movementPathsHBox, formationMovesHBox;
     Checkbox    wasdCameraCheckbox, leftClickOrdersCheckbox, movementPathsCheckbox, formationMovesCheckbox;

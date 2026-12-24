@@ -72,10 +72,15 @@ static constexpr const char* TORNIE_FAMILY_MOD_NAMES[] = {
 
 // Install config file names (with .default suffix)
 static const char* OBJECT_DATA_DEFAULT = "ObjectData.ini.default";
+static const char* DUNECITY_OBJECT_DATA_DEFAULT = "ObjectData.dunecity.default";
 static const char* QUANTBOT_CONFIG_DEFAULT = "QuantBot Config.ini.default";
 static const char* CUSTOM_HOUSE_CONFIG = "CustomHouse.ini";
 
 namespace {
+const char* defaultObjectDataTemplateFor(const std::string& modName) {
+    return modName == DUNECITY_MOD_NAME ? DUNECITY_OBJECT_DATA_DEFAULT : OBJECT_DATA_DEFAULT;
+}
+
 bool isTornieFamilyBase(const std::string& name) {
     return std::any_of(std::begin(TORNIE_FAMILY_MOD_NAMES), std::end(TORNIE_FAMILY_MOD_NAMES),
                        [&](const char* candidate) { return name == candidate; });
@@ -532,7 +537,7 @@ std::string ModManager::installerContentHash(const std::string& name) const {
         if(expectedValues.empty()) expectedValues = metadata(expectedMetadata);
         const fs::path defaults = getInstallConfigPath();
         if(!submod) {
-            if(!expected.count(OBJECT_DATA_FILE)) expected[OBJECT_DATA_FILE] = digest(defaults / OBJECT_DATA_DEFAULT);
+            if(!expected.count(OBJECT_DATA_FILE)) expected[OBJECT_DATA_FILE] = digest(defaults / defaultObjectDataTemplateFor(name));
             if(!expected.count(QUANTBOT_CONFIG_FILE)) expected[QUANTBOT_CONFIG_FILE] = digest(defaults / QUANTBOT_CONFIG_DEFAULT);
             if(!expected.count(GAME_OPTIONS_FILE)) expected[GAME_OPTIONS_FILE] = Workshop::hashBytes(BundledGameOptions::vanilla());
         }
@@ -957,6 +962,11 @@ std::vector<ModInfo> ModManager::listMods() const {
             mods.push_back(getModInfo(entry));
         }
     }
+
+    // Keep Vanilla at the top of every mod selection list.
+    std::stable_partition(mods.begin(), mods.end(), [](const ModInfo& mod) {
+        return mod.name == VANILLA_MOD_NAME;
+    });
     
     SDL_Log("ModManager::listMods() - returning %zu mods", mods.size());
     return mods;
@@ -1137,8 +1147,10 @@ std::vector<std::string> ModManager::getActiveSubmodGameOptionKeys() const {
 }
 
 std::string ModManager::getObjectDataPath(const std::string& name) const {
-    return resolveRuleFile(ruleDirectories(getRuleChain(name), getModPath(name)),
-                           name == VANILLA_MOD_NAME, OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT);
+    const auto chain = getRuleChain(name);
+    return resolveRuleFile(ruleDirectories(chain, getModPath(name)),
+                           name == VANILLA_MOD_NAME, OBJECT_DATA_FILE,
+                           defaultObjectDataTemplateFor(chain.back()));
 }
 
 std::string ModManager::getQuantBotConfigPath(const std::string& name) const {
@@ -1261,7 +1273,7 @@ std::string ModManager::hashGameOptionsLayers(const std::vector<std::string>& la
 
 bool ModManager::installedObjectDataDiffersFromDefaults(const std::string& modName) const {
     const std::string installed = getModPath(modName) + "/" + OBJECT_DATA_FILE;
-    std::string defaults = getInstallConfigPath() + "/" + OBJECT_DATA_DEFAULT;
+    std::string defaults = getInstallConfigPath() + "/" + defaultObjectDataTemplateFor(modName);
 
     if(isTornieFamilyBase(modName)) {
         const auto bundled = findBundledModPath(modName);
@@ -1280,7 +1292,8 @@ const char* ModManager::seededRulesDrift(const std::string& modName) const {
     const std::string defaults = getInstallConfigPath() + "/";
     // The two files seeding copies. Without the shipped file there is nothing to reseed from.
     const std::pair<const char*, const char*> copied[] = {
-        {OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT}, {QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT}};
+        {OBJECT_DATA_FILE, defaultObjectDataTemplateFor(modName)},
+        {QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT}};
     for(const auto& [file, shipped] : copied) {
         if(existsFile(defaults + shipped) && readCompleteFile(installed + file) != readCompleteFile(defaults + shipped))
             return file;
@@ -1314,12 +1327,14 @@ std::string ModManager::computeCombinedChecksumForDirectory(const std::string& m
                                                             const std::filesystem::path& directory) const {
     // Mirrors updateChecksums(), but resolves the mod's own files inside 'directory' instead
     // of inside the installed mod, so a staged payload can be checked before it is installed.
-    const auto directories = ruleDirectories(ruleChainFrom(modName, directory), directory);
+    const auto chain = ruleChainFrom(modName, directory);
+    const auto directories = ruleDirectories(chain, directory);
     const bool vanillaItself = modName == VANILLA_MOD_NAME;
     const std::string root = directory.string();
 
     const std::string objectDataHash =
-        hashFileCanonical(resolveRuleFile(directories, vanillaItself, OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT));
+        hashFileCanonical(resolveRuleFile(directories, vanillaItself, OBJECT_DATA_FILE,
+                                          defaultObjectDataTemplateFor(chain.back())));
     const std::string quantBotHash =
         hashFileCanonical(resolveRuleFile(directories, vanillaItself, QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT));
     const std::string gameOptionsHash = hashGameOptionsLayers(gameOptionsLayers(directories, vanillaItself));
@@ -1759,14 +1774,14 @@ void ModManager::seedDunecityFromDefaults() {
 
     createDir(dunecityPath);
 
-    // Copy ObjectData.ini.default -> ObjectData.ini
-    std::string srcObjectData = installConfigPath + "/" + OBJECT_DATA_DEFAULT;
+    // Copy ObjectData.dunecity.default -> ObjectData.ini (separate from vanilla's ObjectData.ini.default)
+    std::string srcObjectData = installConfigPath + "/" + DUNECITY_OBJECT_DATA_DEFAULT;
     std::string dstObjectData = dunecityPath + "/" + OBJECT_DATA_FILE;
     if (existsFile(srcObjectData)) {
         copyFile(srcObjectData, dstObjectData);
-        SDL_Log("ModManager: Copied %s (dunecity)", OBJECT_DATA_FILE);
+        SDL_Log("ModManager: Copied %s -> %s (dunecity)", DUNECITY_OBJECT_DATA_DEFAULT, OBJECT_DATA_FILE);
     } else {
-        SDL_Log("ModManager: Warning - %s not found at %s", OBJECT_DATA_DEFAULT, srcObjectData.c_str());
+        SDL_Log("ModManager: Warning - %s not found at %s", DUNECITY_OBJECT_DATA_DEFAULT, srcObjectData.c_str());
     }
 
     // Copy QuantBot Config.ini.default -> QuantBot Config.ini

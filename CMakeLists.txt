@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 # Project name and version
-project(DuneCity VERSION 1.0.887 LANGUAGES C CXX)
+project(DuneCity VERSION 1.0.892 LANGUAGES C CXX)
 
 # Release optimizations do not make a build an official release. Keep the
 # numeric project version for packages, updates, saves and multiplayer matching.
@@ -320,6 +320,7 @@ if(NOT APPLE)
     else()
         install(FILES 
             config/ObjectData.ini.default
+            config/ObjectData.dunecity.default
             config/Achievements.ini
             "config/QuantBot Config.ini.default"
             "config/Dune City.ini"

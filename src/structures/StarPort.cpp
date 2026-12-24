@@ -289,8 +289,10 @@ void StarPort::updateBuildList() {
                                         && !currentGame->getGameInitSettings().isDuneCityCampaign());
         // The expanded city catalogue is not a shortcut past a product's normal
         // technology or prerequisite structures. Starports have no factory upgrades.
+        // Maps with StrictChoam=true explicitly author their Starport catalogue.
         bool prerequisitesMet = true;
-        if(allUnits && DuneCity::AllUnitsRules::builderFor(itemOrder[i]) != ItemID_Invalid) {
+        if(allUnits && !currentGame->getGameInitSettings().hasStrictChoam()
+           && DuneCity::AllUnitsRules::builderFor(itemOrder[i]) != ItemID_Invalid) {
             prerequisitesMet = objData.techLevel <= owner->getTechLevel();
             for(int prerequisite = Structure_FirstID;
                 prerequisitesMet && prerequisite <= Structure_LastID; ++prerequisite) {
