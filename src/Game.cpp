@@ -5327,10 +5327,6 @@ void Game::toggleDune2RVisuals() {
 }
 
 void Game::cycleGraphicsStyle() {
-    if(ModManager::instance().isRazorContentActive()) {
-        addToNewsTicker(_("Razor Missions always uses its Mega Drive graphics"));
-        return;
-    }
     const int currentStyle = (pGFXManager && pGFXManager->isDune2RGraphicsActive())
         ? GRAPHICS_STYLE_DUNE2R
         : validatedGraphicsStyle(settings.video.graphicsStyle);

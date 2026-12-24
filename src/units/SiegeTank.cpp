@@ -57,7 +57,7 @@ void SiegeTank::init() {
 SiegeTank::~SiegeTank() = default;
 
 void SiegeTank::blitToScreen() {
-    if(ModManager::instance().isRazorContentActive()) {
+    if(GFXManager::usesRazorSheets()) {
         blitRazorTank();
         return;
     }

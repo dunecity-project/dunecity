@@ -173,7 +173,7 @@ typedef enum {
     ObjPic_NapalmRocket,
     ObjPic_SlowRocket,
     ObjPic_Park,           ///< DuneCity: Micropolis park tiles (WOODS2-5 + fountain, 1x1 footprint)
-    ObjPic_RhinoBase,      ///< Razor: tank hulls that exist only as Mega Drive sheets
+    ObjPic_RhinoBase,      ///< Razor: tank hulls with their own Mega Drive sheets, vanilla hulls in Classic
     ObjPic_WolverineBase,
     ObjPic_EradicatorBase,
     NUM_OBJPICS
@@ -771,8 +771,9 @@ public:
     void             setDune2RVisualsEnabled(bool enabled, bool immediate = false);
     void             toggleDune2RVisuals();
     void             ensureMegaDriveSpritesLoaded();
-    /// The style in use: the player's choice, except that the Razor mod is always Mega Drive.
     static int       activeGraphicsStyle();
+    /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
+    static bool      usesRazorSheets();
     Uint32           getEnhancedUnitAnimationDuration(int itemID, int house,
                                                       EnhancedUnitState state,
                                                       int direction);

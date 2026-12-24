@@ -67,7 +67,7 @@ bool Tank::canAttack(const ObjectBase* object) const {
 
 
 void Tank::blitToScreen() {
-    if(ModManager::instance().isRazorContentActive()) {
+    if(GFXManager::usesRazorSheets()) {
         blitRazorTank();
         return;
     }

@@ -93,7 +93,7 @@ void Devastator::save(OutputStream& stream) const
 
 void Devastator::blitToScreen()
 {
-    if(ModManager::instance().isRazorContentActive()) {
+    if(GFXManager::usesRazorSheets()) {
         // Hull and turret sheets are both centred on the unit.
         const int x = screenborder->world2screenX(realX);
         const int y = screenborder->world2screenY(realY);

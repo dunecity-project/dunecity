@@ -47,11 +47,10 @@ void Deviator::init()
     registerUnit();
 
     usesFullSprite = false;
-    // The Razor mod draws it as one picture without a separate chassis.
-    graphicID = ModManager::instance().isRazorContentActive() ? ObjPic_DeviatorGunTornie : ObjPic_Tank_Base;
+    graphicID = ObjPic_Tank_Base;
     const bool tornieActive = ModManager::instance().isInitialized()
         && ModManager::instance().isTornieFamilyContentActive();
-    gunGraphicID = tornieActive ? ObjPic_DeviatorGunTornie : ObjPic_Launcher_Gun;
+    gunGraphicID = tornieActive || ModManager::instance().isRazorContentActive() ? ObjPic_DeviatorGunTornie : ObjPic_Launcher_Gun;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
     turretGraphic = pGFXManager->getObjPic(gunGraphicID, tornieActive ? HOUSE_HARKONNEN : getOwner()->getHouseID());
 
@@ -75,8 +74,8 @@ void Deviator::refreshGraphics() {
 
 void Deviator::blitToScreen()
 {
-    if(ModManager::instance().isRazorContentActive()) {
-        UnitBase::blitToScreen();
+    if(GFXManager::usesRazorSheets()) {
+        blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }
     int x1 = screenborder->world2screenX(realX);

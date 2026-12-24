@@ -41,8 +41,7 @@ void Launcher::init() {
     itemID = Unit_Launcher;
     registerUnit();
 
-    // The Razor mod draws it as one picture without a separate chassis.
-    graphicID = ModManager::instance().isRazorContentActive() ? ObjPic_Launcher_Gun : ObjPic_Tank_Base;
+    graphicID = ObjPic_Tank_Base;
     gunGraphicID = ObjPic_Launcher_Gun;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
     turretGraphic = pGFXManager->getObjPic(gunGraphicID,getOwner()->getHouseID());
@@ -64,8 +63,8 @@ void Launcher::refreshGraphics() {
 }
 
 void Launcher::blitToScreen() {
-    if(ModManager::instance().isRazorContentActive()) {
-        UnitBase::blitToScreen();
+    if(GFXManager::usesRazorSheets()) {
+        blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }
     int x1 = screenborder->world2screenX(realX);

@@ -63,7 +63,7 @@ SDL_Texture* resolveItemPicture(int itemID, HOUSETYPE house) {
     }
     if(ModManager::instance().isRazorContentActive()) {
         if(itemID == Unit_Trooper || itemID == Unit_Troopers) return pGFXManager->getSmallDetailPic(Picture_Trooper);
-        if(itemID == Unit_EliteOrnithopter) return pGFXManager->getSmallDetailPic(Picture_Orka);
+        if(itemID == Unit_EliteOrnithopter && GFXManager::usesRazorSheets()) return pGFXManager->getSmallDetailPic(Picture_Orka);
     }
     int newPicID;
 

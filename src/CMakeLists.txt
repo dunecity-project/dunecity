@@ -850,7 +850,7 @@ if(NOT EMSCRIPTEN)
     file(GLOB_RECURSE BUNDLED_TERRAIN CONFIGURE_DEPENDS "${MODS_DIR}/Dune2R/graphics_hd/terrain/*")
     file(GLOB_RECURSE COMMUNITY_MOD_FILES CONFIGURE_DEPENDS
         "${MODS_DIR}/community-*/*" "${MODS_DIR}/new/*")
-    file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*" "${MODS_DIR}/Razor/*")
+    file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*" "${MODS_DIR}/Razor/*" "${MODS_DIR}/Razor/data/*")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
         "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"

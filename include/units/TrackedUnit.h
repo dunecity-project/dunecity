@@ -37,6 +37,9 @@ public:
 
     void save(OutputStream& stream) const override;
 
+    /// Draws a sheet that holds the whole vehicle, as the Razor mod's Mega Drive launchers do.
+    void blitWholeVehicle(SDL_Texture* sheet);
+
     void checkPos() override;
     bool canPass(int xPos, int yPos) const override;
 

@@ -28,6 +28,7 @@
 
 #include <House.h>
 #include <Map.h>
+#include <ScreenBorder.h>
 
 
 TrackedUnit::TrackedUnit(House* newOwner) : GroundUnit(newOwner)
@@ -109,4 +110,13 @@ bool TrackedUnit::canPass(int xPos, int yPos) const
     }
 
     return true;
+}
+
+void TrackedUnit::blitWholeVehicle(SDL_Texture* sheet) {
+    const int x = screenborder->world2screenX(realX);
+    const int y = screenborder->world2screenY(realY);
+    const SDL_Rect source = calcSpriteSourceRect(sheet, drawnAngle, NUM_ANGLES);
+    const SDL_Rect dest = calcSpriteDrawingRect(sheet, x, y, NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
+    SDL_RenderCopy(renderer, sheet, &source, &dest);
+    if(isBadlyDamaged()) drawSmoke(x, y);
 }

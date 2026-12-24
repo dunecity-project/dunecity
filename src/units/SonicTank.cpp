@@ -46,8 +46,7 @@ void SonicTank::init() {
     numWeapons = 1;
     bulletType = Bullet_Sonic;
 
-    // The Razor mod draws it as one picture without a separate chassis.
-    graphicID = ModManager::instance().isRazorContentActive() ? ObjPic_Sonictank_Gun : ObjPic_Tank_Base;
+    graphicID = ObjPic_Tank_Base;
     gunGraphicID = ObjPic_Sonictank_Gun;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
     turretGraphic = pGFXManager->getObjPic(gunGraphicID,getOwner()->getHouseID());
@@ -66,8 +65,8 @@ void SonicTank::refreshGraphics() {
 }
 
 void SonicTank::blitToScreen() {
-    if(ModManager::instance().isRazorContentActive()) {
-        UnitBase::blitToScreen();
+    if(GFXManager::usesRazorSheets()) {
+        blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }
     int x1 = screenborder->world2screenX(realX);

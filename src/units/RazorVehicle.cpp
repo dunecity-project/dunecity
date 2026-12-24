@@ -27,6 +27,19 @@
 #include <ScreenBorder.h>
 #include <SoundPlayer.h>
 
+namespace {
+// Classic graphics put the turret on a vanilla hull, at the offsets of the Launcher and of the Siege Tank.
+constexpr int kLauncherOffset[NUM_ANGLES][2] = {{0,-12}, {0,-8}, {0,-8}, {0,-8}, {0,-12}, {0,-8}, {0,-8}, {0,-8}};
+constexpr int kSiegeTankOffset[NUM_ANGLES][2] = {{8,-12}, {0,-20}, {0,-20}, {-4,-20}, {-8,-12}, {-8,-4}, {-4,-12}, {8,-4}};
+
+void blitSprite(SDL_Texture* sheet, int angle, FixPoint worldX, FixPoint worldY) {
+    const SDL_Rect source = calcSpriteSourceRect(sheet, angle, NUM_ANGLES);
+    const SDL_Rect dest = calcSpriteDrawingRect(sheet, screenborder->world2screenX(worldX), screenborder->world2screenY(worldY),
+                                                NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
+    SDL_RenderCopy(renderer, sheet, &source, &dest);
+}
+}
+
 RazorTank::RazorTank(House* newOwner, int unitType) : TankBase(newOwner) {
     RazorTank::init(unitType);
 
@@ -70,7 +83,14 @@ void RazorTank::init(int unitType) {
 RazorTank::~RazorTank() = default;
 
 void RazorTank::blitToScreen() {
-    blitRazorTank();
+    if(GFXManager::usesRazorSheets()) {
+        blitRazorTank();
+        return;
+    }
+    const auto& offset = (itemID == Unit_FlameTank ? kLauncherOffset : kSiegeTankOffset)[drawnTurretAngle];
+    blitSprite(graphic[currentZoomlevel], drawnAngle, realX, realY);
+    blitSprite(turretGraphic[currentZoomlevel], drawnTurretAngle, realX + offset[0], realY + offset[1]);
+    if(isBadlyDamaged()) drawSmoke(screenborder->world2screenX(realX), screenborder->world2screenY(realY));
 }
 
 bool RazorTank::canAttack(const ObjectBase* object) const {
@@ -115,15 +135,16 @@ void RazorVehicle::init(int unitType) {
     registerUnit();
 
     numWeapons = 2;
+    graphicID = ObjPic_Tank_Base;
 
     switch(unitType) {
         case Unit_EliteLauncher:        // Hurricane
             bulletType = Bullet_Rocket;
-            graphicID = ObjPic_EliteLauncherGunTornie;
+            gunGraphicID = ObjPic_EliteLauncherGunTornie;
             break;
         case Unit_SonicTrike:           // Stingray
             bulletType = Bullet_TurretRocket;
-            graphicID = ObjPic_SonicTrike;
+            gunGraphicID = ObjPic_SonicTrike;           // mods/Razor/data has its own sheet for this
             break;
         default:                        // Pitbull, on wheels
             tracked = false;
@@ -132,12 +153,35 @@ void RazorVehicle::init(int unitType) {
             break;
     }
     graphic = pGFXManager->getObjPic(graphicID, getOwner()->getHouseID());
+    if(gunGraphicID >= 0) turretGraphic = pGFXManager->getObjPic(gunGraphicID, getOwner()->getHouseID());
 
     numImagesX = NUM_ANGLES;
     numImagesY = 1;
 }
 
 RazorVehicle::~RazorVehicle() = default;
+
+void RazorVehicle::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, owner->getHouseID());
+    }
+}
+
+void RazorVehicle::blitToScreen() {
+    if(gunGraphicID < 0) {
+        TrackedUnit::blitToScreen();
+        return;
+    }
+    if(GFXManager::usesRazorSheets()) {
+        blitWholeVehicle(turretGraphic[currentZoomlevel]);
+        return;
+    }
+    const auto& offset = kLauncherOffset[drawnAngle];
+    blitSprite(graphic[currentZoomlevel], drawnAngle, realX, realY);
+    blitSprite(turretGraphic[currentZoomlevel], drawnAngle, realX + offset[0], realY + offset[1]);
+    if(isBadlyDamaged()) drawSmoke(screenborder->world2screenX(realX), screenborder->world2screenY(realY));
+}
 
 void RazorVehicle::checkPos() {
     if(itemID == Unit_RocketTrike) GroundUnit::checkPos();     // wheels crush nobody

@@ -333,6 +333,47 @@ static sdl2::surface_ptr scaleDuneCitySkinEdgeAware(SDL_Surface* source, int fac
 static std::unique_ptr<Animation> loadPngStripAnimation(const std::string& filename, int frameCount, double frameRate, bool bDoublePic = true, int transparentColorKey = -1);
 
 
+/// The Razor mod swaps the footprints of the Light Factory (3x2) and the Hi-Tech Factory (2x2), so their Classic
+/// sheets are recomposed from the original art: a second yard beside the light plant, and a Hi-Tech Factory
+/// whose landing pad is cut away.
+static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, sdl2::surface_ptr& highTech) {
+    constexpr int T = D2_TILESIZE, buildFrames = 2, lightFrames = 6, highTechFrames = 8;
+    const auto sheet = [&](int width) {
+        sdl2::surface_ptr result{ SDL_CreateRGBSurface(0, width, 2 * T, 8, 0, 0, 0, 0) };
+        SDL_SetPaletteColors(result->format->palette, light->format->palette->colors, 0, light->format->palette->ncolors);
+        return result;
+    };
+    const auto copy = [](SDL_Surface* from, int x, int width, SDL_Surface* to, int toX) {
+        SDL_Rect source{ x, 0, width, 2 * D2_TILESIZE }, target{ toX, 0, width, 2 * D2_TILESIZE };
+        SDL_BlitSurface(from, &source, to, &target);
+    };
+    auto wide = sheet(lightFrames * 3 * T), small = sheet(highTechFrames * 2 * T);
+    for(int f = 0; f < lightFrames; ++f) {
+        if(f < buildFrames) {
+            copy(heavy, f * 3 * T, 3 * T, wide.get(), f * 3 * T);
+        } else {
+            copy(light.get(), f * 2 * T, 2 * T, wide.get(), f * 3 * T);
+            copy(heavy, buildFrames * 3 * T + 2 * T, T, wide.get(), f * 3 * T + 2 * T);
+        }
+    }
+    for(int f = 0; f < highTechFrames; ++f) {
+        if(f < buildFrames) {
+            copy(light.get(), f * 2 * T, 2 * T, small.get(), f * 2 * T);
+            continue;
+        }
+        constexpr int left = 4, edge = 2 * T - 1;       // the 32 columns that hold the laboratory and the dome
+        copy(highTech.get(), f * 3 * T + left, 2 * T, small.get(), f * 2 * T);
+        for(int y = 0; y < 2 * T; ++y) {
+            const int padStart = y < 11 ? 25 : y == 11 ? 29 : y == 12 ? 31 : y == 13 ? 32 : 34;
+            const Uint32 ground = y == 0 ? getPixel(highTech.get(), f * 3 * T + 23, 0) : getPixel(highTech.get(), f * 3 * T + 44, 22);
+            for(int x = padStart - left; y < 22 && x < edge; ++x) putPixel(small.get(), f * 2 * T + x, y, ground);
+            putPixel(small.get(), f * 2 * T + edge, y, getPixel(highTech.get(), f * 3 * T + 3 * T - 1, std::max(y, 22)));
+        }
+    }
+    light = std::move(wide);
+    highTech = std::move(small);
+}
+
 GFXManager::GFXManager() {
     const HeadlessAssets::StartupTimer startupTimer("graphics");
     if(HeadlessAssets::enabled()) {
@@ -447,6 +488,10 @@ GFXManager::GFXManager() {
     objPic[ObjPic_Silo][HOUSE_HARKONNEN][0] = icon->getPictureArray(25);
     objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN][0] = icon->getPictureArray(13);
     objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0] = icon->getPictureArray(14);
+    if(ModManager::instance().isInitialized() && ModManager::instance().isRazorContentActive()) {
+        swapRazorFactorySizes(objPic[ObjPic_LightFactory][HOUSE_HARKONNEN][0], objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN][0].get(),
+                              objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0]);
+    }
     objPic[ObjPic_IX][HOUSE_HARKONNEN][0] = icon->getPictureArray(15);
     objPic[ObjPic_Palace][HOUSE_HARKONNEN][0] = icon->getPictureArray(11);
     objPic[ObjPic_RepairYard][HOUSE_HARKONNEN][0] = icon->getPictureArray(22);
@@ -848,8 +893,9 @@ GFXManager::GFXManager() {
     }
 
     auto openTornieAsset = [&](const char* filename, const char* label) -> sdl2::RWops_ptr {
+        // The Razor mod borrows Tornie's sprites for its new units in Classic graphics.
         const bool tornieActive = ModManager::instance().isInitialized()
-            && ModManager::instance().isTornieFamilyContentActive();
+            && (ModManager::instance().isTornieFamilyContentActive() || ModManager::instance().isRazorContentActive());
 
         // Research Labs share this authored building/portrait in every content family.
         const std::string_view asset(filename);
@@ -2979,9 +3025,9 @@ GFXManager::GFXManager() {
         // Fallback to vanilla WOR sprite if Tornie Worfinery.png missing
         uiGraphic[UI_MapEditor_Worfinery][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_WOR][HOUSE_HARKONNEN][0].get(),2*2*D2_TILESIZE,0,2*D2_TILESIZE,2*D2_TILESIZE);
     }
-    uiGraphic[UI_MapEditor_LightFactory][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_LightFactory][HOUSE_HARKONNEN][0].get(),2*2*D2_TILESIZE,0,2*D2_TILESIZE,2*D2_TILESIZE);
+    uiGraphic[UI_MapEditor_LightFactory][HOUSE_HARKONNEN] = getSubFrame(objPic[ObjPic_LightFactory][HOUSE_HARKONNEN][0].get(),2,0,6,1);
     uiGraphic[UI_MapEditor_Refinery][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_Refinery][HOUSE_HARKONNEN][0].get(),2*3*D2_TILESIZE,0,3*D2_TILESIZE,2*D2_TILESIZE);
-    uiGraphic[UI_MapEditor_HighTechFactory][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0].get(),2*3*D2_TILESIZE,0,3*D2_TILESIZE,2*D2_TILESIZE);
+    uiGraphic[UI_MapEditor_HighTechFactory][HOUSE_HARKONNEN] = getSubFrame(objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0].get(),2,0,8,1);
     uiGraphic[UI_MapEditor_HeavyFactory][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN][0].get(),2*3*D2_TILESIZE,0,3*D2_TILESIZE,2*D2_TILESIZE);
     uiGraphic[UI_MapEditor_RepairYard][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_RepairYard][HOUSE_HARKONNEN][0].get(),2*3*D2_TILESIZE,0,3*D2_TILESIZE,2*D2_TILESIZE);
     uiGraphic[UI_MapEditor_Starport][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_Starport][HOUSE_HARKONNEN][0].get(),2*3*D2_TILESIZE,0,3*D2_TILESIZE,3*D2_TILESIZE);
@@ -5606,7 +5652,7 @@ void GFXManager::reloadModDependentObjectGraphics() {
 
     const bool tornieGraphicsVisible = torniePostsActive;
     auto openTornieAsset = [&](const char* filename, const char*) -> sdl2::RWops_ptr {
-        return tornieGraphicsVisible && pFileManager->exists(filename)
+        return (tornieGraphicsVisible || ModManager::instance().isRazorContentActive()) && pFileManager->exists(filename)
             ? pFileManager->openFile(filename) : nullptr;
     };
     // Supplied 543 sprites: preserve the PNG files; normalize their contact-sheet
@@ -5614,7 +5660,7 @@ void GFXManager::reloadModDependentObjectGraphics() {
     // later rows contain squad arrangements, not extra walking frames.
     auto installSuppliedAtlas=[&](int id,int fallback,const char* name,bool gas) {
         sdl2::surface_ptr atlas;
-        if(tornieGraphicsVisible) {
+        {
             auto asset=openTornieAsset(name,"unit");auto raw=asset?LoadPNG_RW(asset.get()):nullptr;
             if(raw) {
                 const bool valid=gas?(raw->w==101 && raw->h==42):(raw->w==88 && raw->h==58);
@@ -5717,10 +5763,7 @@ void GFXManager::reloadModDependentObjectGraphics() {
             {85,85,85,255},{64,64,89,255},{40,40,60,255},{28,28,20,255}
         }};
         sdl2::surface_ptr raw;
-        if(tornieGraphicsVisible) {
-            auto asset=openTornieAsset(filename,"unit");
-            if(asset)raw=LoadPNG_RW(asset.get());
-        }
+        if(auto asset=openTornieAsset(filename,"unit"))raw=LoadPNG_RW(asset.get());
         auto* reference=objPic[fallback][HOUSE_HARKONNEN][0].get();
         // Supplied contact sheets are preserved on disk. Normalize their
         // layouts here so rendering, editor previews and zooms share one atlas.
@@ -5934,12 +5977,14 @@ void GFXManager::reloadRuntimeModPortraits() {
         }
     }
 
-    loadPortrait(Picture_RocketTrike, "RocketTrikeIcon.png", "TRIKE.WSA", tornieContentActive);
-    loadPortrait(Picture_SonicTrike, "SonicTrikeIcon.png", "TRIKE.WSA", tornieContentActive);
-    loadPortrait(Picture_FlameTank, "FlameTankIcon.png", "HTANK.WSA", tornieContentActive);
-    loadPortrait(Picture_EliteLauncher, "EliteLauncherIcon.png", "HTANK.WSA", tornieContentActive);
-    loadPortrait(Picture_EliteSiegeTank, "EliteSiegeTankIcon.png", "HTANK.WSA", tornieContentActive);
-    loadPortrait(Picture_ChemicalSiegeTank, "ChemicalSiegeTankIcon.png", "HTANK.WSA", tornieContentActive);
+    // The Razor mod uses these for its own new units.
+    const bool newUnitArt = tornieContentActive || ModManager::instance().isRazorContentActive();
+    loadPortrait(Picture_RocketTrike, "RocketTrikeIcon.png", "TRIKE.WSA", newUnitArt);
+    loadPortrait(Picture_SonicTrike, "SonicTrikeIcon.png", "TRIKE.WSA", newUnitArt);
+    loadPortrait(Picture_FlameTank, "FlameTankIcon.png", "HTANK.WSA", newUnitArt);
+    loadPortrait(Picture_EliteLauncher, "EliteLauncherIcon.png", "HTANK.WSA", newUnitArt);
+    loadPortrait(Picture_EliteSiegeTank, "EliteSiegeTankIcon.png", "HTANK.WSA", newUnitArt);
+    loadPortrait(Picture_ChemicalSiegeTank, "ChemicalSiegeTankIcon.png", "HTANK.WSA", newUnitArt);
     loadPortrait(Picture_ChemicalCarryall, "ChemicalCarryallIcon.png", "CARRYALL.WSA", tornieContentActive);
     loadPortrait(Picture_AdvancedWindTrap, "Tornie_AdvancedWindtrap_icon.png", "WINDTRAP.WSA", tornieContentActive);
     loadPortrait(Picture_Worfinery, "WorfineryIcon.png", "WOR.WSA", tornieContentActive);
@@ -5955,7 +6000,7 @@ void GFXManager::reloadRuntimeModPortraits() {
     loadPortrait(Picture_Harvestank, "HarvestankIcon.png", "HARVEST.WSA", tornieContentActive);
     loadPortrait(Picture_Doublefinery, "DoublefineryIcon.png", "REFINERY.WSA", tornieContentActive);
     loadPortrait(Picture_FlameQuad, "FlameQuadIcon.png", "QUAD.WSA", tornieContentActive);
-    loadPortrait(Picture_GasInfantry, "ProductionTrooperGazInfantry.png", "HYINFY.WSA", tornieContentActive);
+    loadPortrait(Picture_GasInfantry, "ProductionTrooperGazInfantry.png", "HYINFY.WSA", newUnitArt);
     loadPortrait(Picture_FlameTrooper, "ProductionTrooperFlames.png", "HYINFY.WSA", tornieContentActive);
     loadPortrait(Picture_RaiderQuad, "RaiderQuadIcon.png", "QUAD.WSA", tornieContentActive);
     loadPortrait(Picture_RangedTank, "RangedCombatTankIcon.png", "LTANK.WSA", tornieContentActive);
@@ -6499,6 +6544,7 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
                 ObjPic_EliteLauncherGunTornie, ObjPic_RebelSonicTankGun,
                 ObjPic_HarvestankGunTornie, ObjPic_ChemicalCarryall,
                 ObjPic_AdvancedWindTrap, ObjPic_AdvancedWindTrap2x3, ObjPic_AdvancedWindTrap3x2,
+                ObjPic_RhinoBase, ObjPic_WolverineBase, ObjPic_EradicatorBase,  // vanilla tank hulls
                 ObjPic_RebelHarvester,  // falls back to vanilla Harvester
                 ObjPic_Worfinery,       // falls back to vanilla WOR
                 ObjPic_TechCenter,      // falls back to vanilla Palace
@@ -6526,6 +6572,8 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
                 unsigned int fallbackId = ObjPic_Tank_Base;
                 if(id == ObjPic_RebelHarvester) {
                     fallbackId = ObjPic_Harvester;
+                } else if(id == ObjPic_WolverineBase || id == ObjPic_EradicatorBase) {
+                    fallbackId = ObjPic_Siegetank_Base;
                 } else if(id == ObjPic_SonicTrike) {
                     fallbackId = ObjPic_Trike;
                 } else if(id == ObjPic_ChemicalCarryall) {
@@ -7296,8 +7344,11 @@ sdl2::surface_ptr GFXManager::generateMapChoiceArrowFrames(SDL_Surface* arrowPic
 }
 
 int GFXManager::activeGraphicsStyle() {
-    return ModManager::instance().isRazorContentActive() ? GRAPHICS_STYLE_MEGADRIVE
-                                                         : validatedGraphicsStyle(settings.video.graphicsStyle);
+    return validatedGraphicsStyle(settings.video.graphicsStyle);
+}
+
+bool GFXManager::usesRazorSheets() {
+    return ModManager::instance().isRazorContentActive() && activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
 }
 
 void GFXManager::ensureMegaDriveSpritesLoaded() {
@@ -7332,9 +7383,9 @@ std::string GFXManager::findMegaDriveDirectory() {
     return {};
 }
 
-/// The hack's 32x24 build icon for a Picture id, or nullptr outside the Razor mod.
+/// The hack's 32x24 build icon for a Picture id, or nullptr outside the Razor mod's Mega Drive graphics.
 SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
-    if(!ModManager::instance().isRazorContentActive() || HeadlessAssets::enabled()) return nullptr;
+    if(!usesRazorSheets() || HeadlessAssets::enabled()) return nullptr;
     if(const auto it = razorDetailPicTex.find(id); it != razorDetailPicTex.end()) return it->second.get();
 
     static const std::map<unsigned int, const char*> icons = {
