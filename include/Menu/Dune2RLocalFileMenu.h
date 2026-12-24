@@ -12,6 +12,7 @@
 #include <globals.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <vector>
 
@@ -55,7 +56,10 @@ public:
         container.addWidget(&choose, Point(x + 124, y + height - 38), Point(160, 28));
         container.addWidget(&cancel, Point(x + width - 124, y + height - 38), Point(112, 28));
         std::error_code error;
-        auto start = initial.empty() ? std::filesystem::current_path(error) : initial;
+        // A macOS app opened from Finder runs in "/", which is read-only: start at home instead.
+        const char* home = std::getenv("HOME");
+        auto start = !initial.empty() ? initial
+            : home && *home ? std::filesystem::path(home) : std::filesystem::current_path(error);
         if(!std::filesystem::is_directory(start, error)) start = start.parent_path();
         openPath(start);
     }
