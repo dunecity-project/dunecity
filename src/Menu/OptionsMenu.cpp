@@ -46,6 +46,7 @@
 #include <misc/FileSystem.h>
 #include <misc/format.h>
 #include <misc/MenuPalette.h>
+#include <misc/MegaDriveGraphics.h>
 #include <misc/MenuLayout.h>
 #include <GUI/ObjectInterfaces/UnitCommandTooltips.h>
 #include <misc/MobilePlatform.h>
@@ -243,8 +244,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
 
     resolutionHBox.addWidget(Spacer::create(), 0.5);
 
-    pages[1].addWidget(&resolutionHBox, 32);
-    pages[1].addWidget(VSpacer::create(6));
+    pages[1].addWidget(&resolutionHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
 
     videoHBox.addWidget(Spacer::create(), 0.5);
     fullScreenCheckbox.setText(_("Full Screen"));
@@ -262,8 +263,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
     flagsHBox.addWidget(&showTutorialHintsCheckbox, 240);
     videoHBox.addWidget(Spacer::create(), 0.5);
 
-    pages[1].addWidget(&videoHBox, 32);
-    pages[1].addWidget(VSpacer::create(6));
+    pages[1].addWidget(&videoHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
 
     videoHBox2.addWidget(Spacer::create(), 0.5);
     showWatermarkCheckbox.setText(_("Show Watermark"));
@@ -292,8 +293,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
         harvesterCountHBox.addWidget(Spacer::create(), 0.5);
         harvesterCountHBox.addWidget(&showHarvesterCountCheckbox, 480);
         harvesterCountHBox.addWidget(Spacer::create(), 0.5);
-        pages[1].addWidget(&harvesterCountHBox, 32);
-        pages[1].addWidget(VSpacer::create(6));
+        pages[1].addWidget(&harvesterCountHBox, 28);
+        pages[1].addWidget(VSpacer::create(4));
     }
     videoHBox2.addWidget(optionLabel(_("Cursor")), 110);
     cursorVisibilityDropDownBox.addEntry(_("Auto"), 0);
@@ -316,8 +317,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
     videoHBox2.addWidget(&cursorScaleDropDownBox, 170);
     videoHBox2.addWidget(Spacer::create(), 0.5);
 
-    pages[1].addWidget(&videoHBox2, 32);
-    pages[1].addWidget(VSpacer::create(6));
+    pages[1].addWidget(&videoHBox2, 28);
+    pages[1].addWidget(VSpacer::create(4));
 
     paletteHBox.addWidget(Spacer::create(), 0.5);
     paletteHBox.addWidget(optionLabel(_("Menu Layout")), 110);
@@ -336,8 +337,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
     });
     paletteHBox.addWidget(&paletteDropDownBox, 180);
     paletteHBox.addWidget(Spacer::create(), 0.5);
-    pages[1].addWidget(&paletteHBox, 32);
-    pages[1].addWidget(VSpacer::create(6));
+    pages[1].addWidget(&paletteHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
     uiSkinHBox.addWidget(Spacer::create(), 0.5);
     uiSkinHBox.addWidget(optionLabel(_("UI Skin")), 140);
     for(const auto& skin : uiSkins)
@@ -353,8 +354,27 @@ OptionsMenu::OptionsMenu() : MenuBase()
     uiSkinHBox.addWidget(&palettePreview, 110);
     uiSkinHBox.addWidget(Spacer::create(), 0.5);
     updatePalettePreview();
-    pages[1].addWidget(&uiSkinHBox, 32);
-    pages[1].addWidget(VSpacer::create(6));
+    pages[1].addWidget(&uiSkinHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
+
+    graphicsStyleHBox.addWidget(Spacer::create(), 0.5);
+    graphicsStyleHBox.addWidget(optionLabel(_("Graphics Style")), 140);
+    graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
+    graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
+    graphicsStyleDropDownBox.setSelectedItem(validatedGraphicsStyle(settings.video.graphicsStyle));
+    graphicsStyleDropDownBox.setTooltipText(_("Classic: original PC Dune II palette. Mega Drive: 16-bit Sega console palette with golden desert, cool slate rock and vivid house colors."));
+    graphicsStyleDropDownBox.setOnSelectionChange([this](bool interactive) {
+        updateGraphicsStylePreview();
+        onChangeOption(interactive);
+    });
+    graphicsStyleHBox.addWidget(&graphicsStyleDropDownBox, 220);
+    graphicsStyleHBox.addWidget(Spacer::create(), 10);
+    graphicsStylePreview.setFitToSize(true);
+    graphicsStyleHBox.addWidget(&graphicsStylePreview, 110);
+    graphicsStyleHBox.addWidget(Spacer::create(), 0.5);
+    updateGraphicsStylePreview();
+    pages[1].addWidget(&graphicsStyleHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
 
 #ifndef DUNECITY_MOBILE
     interfaceHBox.addWidget(Spacer::create(), 0.5);
@@ -382,8 +402,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
     interfaceHBox.addWidget(Spacer::create(), 160);
 #endif
     interfaceHBox.addWidget(Spacer::create(), 0.5);
-    pages[1].addWidget(&interfaceHBox, 32);
-    pages[1].addWidget(VSpacer::create(6));
+    pages[1].addWidget(&interfaceHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
 #endif
 
     scrollHBox.addWidget(Spacer::create(), 0.5);
@@ -592,8 +612,13 @@ void OptionsMenu::updatePalettePreview() {
     // existing main-menu reinitialization path after saving the selection.
     DuneStyle previewStyle(paletteDropDownBox.getSelectedEntryIntData(),
                            uiSkinDropDownBox.getSelectedEntryIntData());
-    palettePreview.setSurface(previewStyle.createButtonSurface(110, 32,
+    palettePreview.setSurface(previewStyle.createButtonSurface(110, 28,
         _("Dune City"), false, false));
+}
+
+void OptionsMenu::updateGraphicsStylePreview() {
+    graphicsStylePreview.setSurface(MegaDriveGraphics::createPreviewSwatchSurface(
+        110, 28, graphicsStyleDropDownBox.getSelectedEntryIntData()));
 }
 
 void OptionsMenu::onChangeOption(bool bInteractive) {
@@ -646,6 +671,7 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= (settings.video.cursorScale != cursorScaleDropDownBox.getSelectedEntryIntData());
     bChanged |= (settings.video.menuPalette != paletteDropDownBox.getSelectedEntryIntData());
     bChanged |= (settings.video.uiSkin != uiSkinDropDownBox.getSelectedEntryIntData());
+    bChanged |= (settings.video.graphicsStyle != graphicsStyleDropDownBox.getSelectedEntryIntData());
     bChanged |= (settings.video.startMenuMode != startMenuModeDropDownBox.getSelectedEntryIntData());
 
     bChanged |= (settings.audio.playSFX != playSFXCheckbox.isChecked());
@@ -766,6 +792,7 @@ void OptionsMenu::onOptionsOK() {
     settings.video.cursorScale = cursorScaleDropDownBox.getSelectedEntryIntData();
     settings.video.menuPalette = validatedMenuPalette(paletteDropDownBox.getSelectedEntryIntData());
     settings.video.uiSkin = validatedUISkin(uiSkinDropDownBox.getSelectedEntryIntData());
+    settings.video.graphicsStyle = validatedGraphicsStyle(graphicsStyleDropDownBox.getSelectedEntryIntData());
     settings.video.startMenuMode = validatedStartMenuMode(startMenuModeDropDownBox.getSelectedEntryIntData());
 
     const bool soundtrackChanged = settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked();
@@ -892,6 +919,7 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setIntValue("Video","Cursor Scale",settings.video.cursorScale);
     myINIFile.setIntValue("Video","Menu Palette",settings.video.menuPalette);
     myINIFile.setIntValue("Video","UI Skin",settings.video.uiSkin);
+    myINIFile.setIntValue("Video","Graphics Style",settings.video.graphicsStyle);
     myINIFile.setIntValue("Video","Start Menu Mode",settings.video.startMenuMode);
 
     myINIFile.setStringValue("General","Player Name",settings.general.playerName);

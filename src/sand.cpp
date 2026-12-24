@@ -33,6 +33,7 @@
 #include <Menu/MapChoice.h>
 #include <misc/DuneCityCampaign.h>
 #include <misc/RazorMissionsCampaign.h>
+#include <misc/MegaDriveGraphics.h>
 
 #include <CutScenes/Meanwhile.h>
 #include <CutScenes/Finale.h>
@@ -693,14 +694,15 @@ std::string getAttackModeNameByMode(ATTACKMODE attackMode) {
 
 
 Uint32 getColorByTerrainType(int terrainType) {
+    const bool megaDrive = validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE;
     Uint32 color = COLOR_BLACK;
     switch (terrainType) {
-        case Terrain_Dunes:         color = COLOR_DESERTSAND;  break;
-        case Terrain_Mountain:      color = COLOR_MOUNTAIN;    break;
-        case Terrain_Rock:          color = COLOR_ROCK;        break;
-        case Terrain_Sand:          color = COLOR_DESERTSAND;  break;
-        case Terrain_Spice:         color = COLOR_SPICE;       break;
-        case Terrain_ThickSpice:    color = COLOR_THICKSPICE;  break;
+        case Terrain_Dunes:         color = megaDrive ? COLOR_RGB(219, 146, 73) : COLOR_DESERTSAND;  break;
+        case Terrain_Mountain:      color = megaDrive ? COLOR_RGB( 73,  36, 36) : COLOR_MOUNTAIN;    break;
+        case Terrain_Rock:          color = megaDrive ? COLOR_RGB( 73,  73,109) : COLOR_ROCK;        break;
+        case Terrain_Sand:          color = megaDrive ? COLOR_RGB(219, 182, 73) : COLOR_DESERTSAND;  break;
+        case Terrain_Spice:         color = megaDrive ? COLOR_RGB(219,  73,  0) : COLOR_SPICE;       break;
+        case Terrain_ThickSpice:    color = megaDrive ? COLOR_RGB(146,  36,  0) : COLOR_THICKSPICE;  break;
         case Terrain_GreenSpice:    color = COLOR_RGB(28, 124, 48); break;
         case Terrain_ThickGreenSpice: color = COLOR_RGB(28, 124, 48); break;
         case Terrain_GreenSpiceBloom: color = COLOR_RGB(28, 124, 48); break;
@@ -713,10 +715,10 @@ Uint32 getColorByTerrainType(int terrainType) {
         case Terrain_WhiteSpice:
         case Terrain_ThickWhiteSpice:
         case Terrain_WhiteSpiceBloom: color = COLOR_RGB(72, 132, 148); break;
-        case Terrain_SpiceBloom:    color = COLOR_BLOOM;       break;
-        case Terrain_SpecialBloom:  color = COLOR_BLOOM;       break;
-        case Terrain_Slab:          color = COLOR_ROCK;        break;
-        default:                    color = COLOR_ROCK;        break;
+        case Terrain_SpiceBloom:    color = megaDrive ? COLOR_RGB(255,   0,  0) : COLOR_BLOOM;       break;
+        case Terrain_SpecialBloom:  color = megaDrive ? COLOR_RGB(255,   0,  0) : COLOR_BLOOM;       break;
+        case Terrain_Slab:          color = megaDrive ? COLOR_RGB(109, 109,146) : COLOR_ROCK;        break;
+        default:                    color = megaDrive ? COLOR_RGB( 73,  73,109) : COLOR_ROCK;        break;
     }
 
     return isDuneCityHouseColorSlot(HOUSE_HARKONNEN) ? DuneCity::radarTerrainColor(color) : color;
