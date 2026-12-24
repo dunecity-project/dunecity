@@ -1,8 +1,11 @@
+#include <FileClasses/GFXManager.h>
 #include <FileClasses/LoadSavePNG.h>
+#include <misc/MegaDriveGraphics.h>
 #include <misc/MenuPalette.h>
 #include <misc/draw_util.h>
 
 #include <dlfcn.h>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -29,6 +32,22 @@ int runMenuSkinProbe() {
     auto image = renderReadSurface(renderer);
     const std::string path = std::string(std::getenv("SCENARIO_OUT")) + "/modern.png";
     if(!image || SavePNG(image.get(), path.c_str()) != 0) throw std::runtime_error("The Modern title screen did not draw");
+
+    // Verify Mega Drive graphics mode initializes GFXManager cleanly (no crash during
+    // UI_MapEditor_* construction) and loads the real RGBA sprite sheets.
+    const int prevStyle = settings.video.graphicsStyle;
+    settings.video.graphicsStyle = GRAPHICS_STYLE_MEGADRIVE;
+    auto mdGfx = std::make_unique<GFXManager>();
+    settings.video.graphicsStyle = prevStyle;
+    SDL_Surface* mdTerrain = mdGfx->objPic[ObjPic_Terrain][HOUSE_HARKONNEN][1].get();
+    SDL_Surface* mdTank = mdGfx->objPic[ObjPic_Tank_Base][HOUSE_ATREIDES][1].get();
+    if(!mdTerrain || mdTerrain->format->BytesPerPixel != 4 || mdTerrain->w != 352 || mdTerrain->h != 256)
+        throw std::runtime_error("Mega Drive terrain sprite sheet failed to load");
+    if(!mdTank || mdTank->format->BytesPerPixel != 4)
+        throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to load");
+    if(!mdGfx->getZoomedObjPic(ObjPic_Windtrap, HOUSE_ATREIDES, 1))
+        throw std::runtime_error("Mega Drive Windtrap texture generation failed");
+
     SDL_Log("SCENARIO_PASS: menu_skin_modern");
     return MENU_QUIT_DEFAULT;
 }

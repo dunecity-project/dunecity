@@ -251,7 +251,8 @@ def main() -> None:
         for g in range(27)
     ]
 
-    def blit_metatile(img: Image.Image, meta_id: int, dx: int, dy: int, transparent0: bool = False) -> None:
+    def blit_metatile(img: Image.Image, meta_id: int, dx: int, dy: int,
+                      transparent0: bool = False, flip_x: bool = False) -> None:
         ws = struct.unpack_from(">16H", rom, meta_base + meta_id * 32)
         for idx16, w in enumerate(ws):
             tx, ty = (idx16 % 4) * 8, (idx16 // 4) * 8
@@ -270,7 +271,8 @@ def main() -> None:
                         continue
                     # For opaque tiles, avoid writing index 0 (transparent key) by mapping black to pal0[12]=black
                     out_ci = (pal_line * 16 + ci) if ci != 0 else (0 if transparent0 else 12)
-                    img.putpixel((dx + tx + x, dy + ty + y), out_ci)
+                    lx = 31 - (tx + x) if flip_x else (tx + x)
+                    img.putpixel((dx + lx, dy + ty + y), out_ci)
 
     # Build a crisp 10x10 glowing Mega Drive house-marker orb (using indices 64, 65, 66 + black border 12)
     def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
@@ -296,9 +298,35 @@ def main() -> None:
                         img.putpixel((px, py), cmap[ch])
 
     # 1. Terrain (11x8 of 32x32 = tiles 124..209)
+    # In the Mega Drive ROM, mountain slots 160..175 store sculpted mesa pieces
+    # (with unused slots 168 & 172 holding sand-dune tiles!) rather than DOS's
+    # 4-way neighbor bitmask. Map all 16 bitmasks (U=1, R=2, D=4, L=8) to real
+    # Mega Drive mountain rock/mesa metatiles so mountain ranges tile cleanly.
+    mountain_bitmask_map = [
+        (173, False),  # 0: Island (standalone Mega Drive peak)
+        (166, False),  # 1: U (south end dark cliff)
+        (170, False),  # 2: R (west ridge)
+        (165, False),  # 3: UR (SW corner)
+        (161, False),  # 4: D (north rim)
+        (169, False),  # 5: UD (N-S ridge)
+        (162, False),  # 6: RD (NW corner)
+        (164, True),   # 7: URD (west cliff edge, mirrored from east cliff)
+        (174, False),  # 8: L (east end cliff)
+        (164, False),  # 9: UL (SE corner cliff)
+        (166, False),  # 10: RL (E-W cliff ridge)
+        (166, False),  # 11: URL (south cliff edge)
+        (162, True),   # 12: DL (NE corner, mirrored from NW corner)
+        (164, False),  # 13: UDL (east cliff edge)
+        (161, False),  # 14: RDL (north rim edge)
+        (163, False),  # 15: URDL (iconic Mega Drive volcanic plateau interior)
+    ]
     terrain = new_indexed(11 * 32, 8 * 32)
     for i, mid in enumerate(range(124, 210)):
-        blit_metatile(terrain, mid, (i % 11) * 32, (i // 11) * 32, transparent0=False)
+        if 160 <= mid <= 175:
+            src_mid, flip_x = mountain_bitmask_map[mid - 160]
+            blit_metatile(terrain, src_mid, (i % 11) * 32, (i // 11) * 32, transparent0=False, flip_x=flip_x)
+        else:
+            blit_metatile(terrain, mid, (i % 11) * 32, (i // 11) * 32, transparent0=False)
     save_indexed(terrain, "terrain.png")
 
     # 2. Walls (25x3 of 32x32 = tiles 33..107)
