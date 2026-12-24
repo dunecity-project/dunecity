@@ -1920,8 +1920,6 @@ GFXManager::GFXManager() {
     objPic[ObjPic_OrnithopterShadow][HOUSE_HARKONNEN][1] = createShadowSurface(objPic[ObjPic_Ornithopter][HOUSE_HARKONNEN][1].get());
     objPic[ObjPic_OrnithopterShadow][HOUSE_HARKONNEN][2] = createShadowSurface(objPic[ObjPic_Ornithopter][HOUSE_HARKONNEN][2].get());
 
-    loadMegaDriveSpriteOverrides();
-
     // load small detail pics
     smallDetailPicTex[Picture_Barracks] = extractSmallDetailPic("BARRAC.WSA");
     smallDetailPicTex[Picture_ConstructionYard] = extractSmallDetailPic("CONSTRUC.WSA");
@@ -2910,7 +2908,9 @@ GFXManager::GFXManager() {
     uiGraphic[UI_MapEditor_ConstructionYard][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_ConstructionYard][HOUSE_HARKONNEN][0].get(),2*2*D2_TILESIZE,0,2*D2_TILESIZE,2*D2_TILESIZE);
     uiGraphic[UI_MapEditor_Windtrap][HOUSE_HARKONNEN] = getSubPicture(objPic[ObjPic_Windtrap][HOUSE_HARKONNEN][0].get(),2*2*D2_TILESIZE,0,2*D2_TILESIZE,2*D2_TILESIZE);
     SDL_Color windtrapColor = { 70, 70, 70, 255};
-    SDL_SetPaletteColors(uiGraphic[UI_MapEditor_Windtrap][HOUSE_HARKONNEN]->format->palette, &windtrapColor, PALCOLOR_WINDTRAP_COLORCYCLE, 1);
+    if(uiGraphic[UI_MapEditor_Windtrap][HOUSE_HARKONNEN] && uiGraphic[UI_MapEditor_Windtrap][HOUSE_HARKONNEN]->format->palette) {
+        SDL_SetPaletteColors(uiGraphic[UI_MapEditor_Windtrap][HOUSE_HARKONNEN]->format->palette, &windtrapColor, PALCOLOR_WINDTRAP_COLORCYCLE, 1);
+    }
     auto loadMapEditorStructurePreview = [&](const char* pngName, const char* label) -> sdl2::surface_ptr {
         auto rwop = openTornieAsset(pngName, label);
         if(!rwop) {
@@ -3381,6 +3381,10 @@ GFXManager::GFXManager() {
 
     // pBackgroundSurface is separate as we never draw it but use it to construct other sprites
     pBackgroundSurface = convertSurfaceToDisplayFormat(PicFactory->createBackground().get());
+
+    // Overlay real Sega Mega Drive gameplay sprite sheets after all 8-bit
+    // map-editor previews and UI graphics have been constructed.
+    loadMegaDriveSpriteOverrides();
 }
 
 GFXManager::~GFXManager() = default;

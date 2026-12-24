@@ -559,7 +559,7 @@ def main() -> None:
                                  fx, fy, True, 0)
     save_indexed(orni, "ornithopter.png")
 
-    # Infantry & Troopers (4 cols = [E, N, W, S], 3 rows = walk frames 0..2; multi = 4 cols x 3 rows!)
+    # Infantry & Troopers (4 cols = [E, N, W, S]; single = 3 rows, multi-squad = 4 rows)
     # MD single infantry (Soldier 311, Trooper 320, Saboteur 301): 3 dirs (N=0, E=1, S=2; W=E+fx) x 3 frames
     def export_infantry(fname: str, base_sid: int, cell: int, num_rows: int = 3) -> None:
         sheet = new_indexed(4 * cell, num_rows * cell)
@@ -570,9 +570,10 @@ def main() -> None:
             (1, True),   # W (E flipped horizontally)
             (2, False),  # S
         ]
+        walk_seq = [0, 1, 2, 1]
         for col, (vdir, fx) in enumerate(dir_map):
             for row in range(num_rows):
-                f = min(row, 2)
+                f = walk_seq[row % len(walk_seq)]
                 sid = base_sid + vdir * 3 + f
                 pieces, dyn = load_slot(sid)
                 cx, cy = col * cell + cell // 2, row * cell + cell // 2
@@ -584,8 +585,8 @@ def main() -> None:
     export_infantry("soldier.png",  311, 20, 3)
     export_infantry("trooper.png",  320, 20, 3)
     export_infantry("saboteur.png", 301, 20, 3)
-    export_infantry("infantry.png", 329, 28, 3)
-    export_infantry("troopers.png", 341, 28, 3)
+    export_infantry("infantry.png", 329, 28, 4)
+    export_infantry("troopers.png", 341, 28, 4)
 
     # Sandworm (1x9 of 48x48: slots 222=dust, 221=emerging, 218=opening, 219=wide, 220=full jaws)
     worm_sids = [222, 221, 218, 219, 220, 219, 218, 221, 222]
