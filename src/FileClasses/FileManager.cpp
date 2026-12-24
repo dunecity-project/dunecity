@@ -19,6 +19,7 @@
 #include <FileClasses/VocPlaceholder.h>
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 
 #include <globals.h>
 
@@ -386,6 +387,18 @@ sdl2::RWops_ptr FileManager::openCampaignFile(const std::string& filename) {
             if(auto rwop = openExternalFileIfPresent(candidate)) return rwop;
         }
         THROW(io_error, "Cannot find DuneCity campaign file '%s' in %s!", map->file, map->directory);
+    }
+
+    // Razor Missions campaign files live alongside singleplayer maps (misc/RazorMissionsCampaign.h).
+    if(RazorMissionsCampaign::isCampaignFilename(filename)) {
+        std::vector<std::string> candidates;
+        for(const auto& searchPath : getSearchPath()) {
+            addCampaignCandidates(candidates, searchPath + "/" + RazorMissionsCampaign::kMapDirectory, filename);
+        }
+        for(const auto& candidate : candidates) {
+            if(auto rwop = openExternalFileIfPresent(candidate)) return rwop;
+        }
+        THROW(io_error, "Cannot find Razor Missions campaign file '%s' in %s!", filename, RazorMissionsCampaign::kMapDirectory);
     }
 
     // Reworked missions are the bundled RWRK_ maps, the same files the Custom Game list shows.

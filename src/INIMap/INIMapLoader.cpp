@@ -675,12 +675,21 @@ void INIMapLoader::loadHouses()
     // named house, exchange sections so all units, roads, structures and credits follow.
     const auto& init = pGame->getGameInitSettings();
     const auto* cityMap = init.isDuneCityCampaign() ? DuneCityCampaign::mapFor(init.getFilename()) : nullptr;
+    const bool razorMap = init.isRazorMissionsCampaign();
     const bool fixedStart = cityMap && cityMap->playerSection;
     if(fixedStart && !playerSectionsOnMap.empty()) {
         const auto player = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), cityMap->playerSection);
         if(player == playerSectionsOnMap.end() || playerSectionsOnMap.size() <= HOUSE_ATREIDES)
             logError("Missing city campaign starting slot");
         std::iter_swap(player, playerSectionsOnMap.begin() + HOUSE_ATREIDES);
+    }
+    // Razor Missions binds Player1 to the chosen human house and Player2..N in order to enemies.
+    std::vector<std::string> razorEnemySections;
+    if(razorMap) {
+        for(const std::string& sec : playerSectionsOnMap) {
+            if(sec != "player1") razorEnemySections.push_back(sec);
+        }
+        std::sort(razorEnemySections.begin(), razorEnemySections.end());
     }
     const auto mapTeam = [&](const std::string& section, int fallback) {
         const auto brain = strToLower(inifile->getStringValue(section, "Brain", ""));
@@ -791,6 +800,14 @@ void INIMapLoader::loadHouses()
             const auto section = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), houseName);
             if(section == playerSectionsOnMap.end()) throw std::runtime_error("Missing co-op map player section.");
             playerSectionsOnMap.erase(section);
+        } else if(razorMap) {
+            if(houseID == init.getHouseID()) {
+                houseName = "player1";
+            } else {
+                if(razorEnemySections.empty()) continue;
+                houseName = razorEnemySections.front();
+                razorEnemySections.erase(razorEnemySections.begin());
+            }
         } else if(fixedStart && !playerSectionsOnMap.empty()) {
             if(static_cast<size_t>(houseID) >= playerSectionsOnMap.size()) continue;
             houseName = playerSectionsOnMap[houseID];
@@ -824,7 +841,7 @@ void INIMapLoader::loadHouses()
         }
 
         // Preserve map alliances and rivalries while making the player's team number 1.
-        if(cityMap && houseID != init.getHouseID()) {
+        if((cityMap || razorMap) && houseID != init.getHouseID()) {
             const int team = mapTeam(houseName, resolvedHouseInfo.team);
             resolvedHouseInfo.team = team == playerTeam ? 1 : team == 1 ? playerTeam : team;
         }
@@ -849,7 +866,7 @@ void INIMapLoader::loadHouses()
         }
 
         // The grace period follows the strongest enemy (loadObjectivesAndEvents).
-        if(cityMap && houseID != init.getHouseID()) {
+        if((cityMap || razorMap) && houseID != init.getHouseID()) {
             std::string difficulty;
             for(const auto& info : resolvedHouseInfo.playerInfoList) {
                 const auto* data = PlayerFactory::getByPlayerClass(info.playerClass);

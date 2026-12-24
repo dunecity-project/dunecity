@@ -39,7 +39,6 @@
 
 #include <Menu/SinglePlayerMenu.h>
 #include <Menu/RandomSkirmishMenu.h>
-#include <Menu/CivWarsMenu.h>
 #include <Menu/CrossplayMenu.h>
 #include <Menu/MultiPlayerMenu.h>
 #include <Menu/OptionsMenu.h>
@@ -220,8 +219,6 @@ MainMenu::MainMenu()
     customButton.setOnClick([]() { playCustomGame(settings.general.customGameOnline); });
     randomSkirmishButton.setText(_("Random Skirmish"));
     randomSkirmishButton.setOnClick([]() { RandomSkirmishMenu().showMenu(); });
-    civWarsButton.setText(_("Civilization Wars"));
-    civWarsButton.setOnClick([]() { CivWarsMenu().showMenu(); });
     // Stefan, 2026-12-13: language models are offered from the main menu, not only in Settings.
     aiButton.setText(_("Connect Your AI"));
 #ifdef DUNECITY_AGENT_SEAT
@@ -233,6 +230,8 @@ MainMenu::MainMenu()
     loadButton.setOnClick([]() { showGameLibrary(); });
     campaignButton.setText(_("Classic Campaign"));
     campaignButton.setOnClick([]() { SinglePlayerMenu::playCampaign(); });
+    razorMissionsCampaignButton.setText(_("Razor Missions Campaign"));
+    razorMissionsCampaignButton.setOnClick([]() { SinglePlayerMenu::playRazorMissionsCampaign(); });
     duneCityCampaignButton.setText(_("Dune City Campaign"));
     duneCityCampaignButton.setOnClick([]() { SinglePlayerMenu::playDuneCityCampaign(); });
     editorsButton.setText(_("Editors"));
@@ -253,8 +252,8 @@ MainMenu::MainMenu()
     quitButton.setOnClick(std::bind(&MainMenu::onQuit, this));
 
     // Only visible destinations participate in keyboard navigation, in screen order.
-    TextButton* allButtons[] = {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
-                                &civWarsButton,
+    TextButton* allButtons[] = {&onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
+                                &customButton, &randomSkirmishButton,
 #ifdef DUNECITY_AGENT_SEAT
                                 &aiButton,
 #endif
@@ -376,9 +375,9 @@ void MainMenu::handleInput(SDL_Event& event)
                        || event.type == SDL_MOUSEBUTTONDOWN)) {
         const bool keyboard = event.type == SDL_KEYDOWN;
         for(auto* button : std::initializer_list<TextButton*>{
-                &onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
-                &civWarsButton, &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton,
-                &quitButton, &skinButton, &updateButton}) {
+                &onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
+                &customButton, &randomSkirmishButton, &aiButton, &loadButton, &optionsButton,
+                &editorsButton, &modesButton, &quitButton, &skinButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
             if(keyboard) button->handleMouseMovement(-1,-1,false);
         }
@@ -478,8 +477,9 @@ void MainMenu::update()
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.
     for (auto* button : std::initializer_list<TextButton*>{
-            &onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
-            &civWarsButton, &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &skinButton}) {
+            &onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
+            &customButton, &randomSkirmishButton, &aiButton, &loadButton, &optionsButton,
+            &editorsButton, &modesButton, &skinButton}) {
         button->setEnabled(!updater.busy());
     }
     if (state == State::Restart) { quit(); return; }

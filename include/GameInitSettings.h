@@ -252,6 +252,9 @@ public:
     bool isDuneCityCampaign() const;
     static GameInitSettings duneCityCampaign(const DuneCityCampaign::Campaign& campaign, int mission,
                                              bool singleMission, const SettingsClass::GameOptionsClass& gameOptions);
+    bool isRazorMissionsCampaign() const;
+    static GameInitSettings razorMissionsCampaign(HOUSETYPE house, int mission,
+                                                  bool singleMission, const SettingsClass::GameOptionsClass& gameOptions);
     inline const std::string& getFiledata() const { return filedata; };
     inline const std::string& getServername() const { return servername; };
     GameInitSettings networkSnapshot(const std::string& data) const {

@@ -12,6 +12,7 @@
 #include <structures/StructureBase.h>
 #include <set>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <mod/ModManager.h>
 #include <players/HumanPlayer.h>
 #include <sand.h>
@@ -310,6 +311,100 @@ int runDuneCityCampaignProbe() {
     GameInitSettings generated;
     require(generator.prepareStart(generated) && generated.isCivilizationWars()
             && generated.getGameOptions().researchLab, "Civilization Wars did not generate a research match");
+
+    // Verify Razor Missions Campaign: 10 missions across all 5 playable houses on Vanilla.
+    {
+        require(RandomSkirmish::activateMod(RazorMissionsCampaign::kMod), "Could not activate vanilla for Razor Missions");
+        require(RazorMissionsCampaign::available(), "Missing Razor Missions campaign maps");
+        HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
+        require(razorMenu.hostCoopButton.isEnabled()
+                && razorMenu.startLevelDropDown.getNumEntries() == RazorMissionsCampaign::kMissionCount
+                && razorMenu.houseChoices.count == static_cast<int>(RazorMissionsCampaign::kPlayableHouses.size()),
+                "Razor Missions menu did not offer 5 houses and 10 playable missions");
+        capture(razorMenu, "razor-missions");
+
+        auto razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+        razorOptions.concreteRequired = false;
+        razorOptions.fogOfWar = false;
+        struct RazorExpect { int players; int alliance; int tech; };
+        constexpr RazorExpect razorExpected[RazorMissionsCampaign::kMissionCount] = {
+            {2, 1, 3}, {2, 1, 4}, {3, 1, 5}, {4, 1, 6}, {4, 2, 7},
+            {5, 1, 7}, {5, 2, 8}, {6, 1, 8}, {6, 3, 8}, {6, 4, 8}
+        };
+        for(int mission = 1; mission <= RazorMissionsCampaign::kMissionCount; ++mission) {
+            const HOUSETYPE chosen = RazorMissionsCampaign::kPlayableHouses[(mission - 1) % RazorMissionsCampaign::kPlayableHouses.size()];
+            GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions);
+            require(init.isRazorMissionsCampaign() && !init.isDuneCityCampaign(),
+                    "Razor Missions init flags mismatch");
+            require(!RazorMissionsCampaign::missionName(init.getFilename()).empty(),
+                    "Missing Razor Missions briefing name: " + init.getFilename());
+            init.randomSeed = 100 + mission;
+            for(int h = 0; h < NUM_HOUSES; ++h) {
+                if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
+                if(h == chosen) {
+                    GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), 1);
+                    info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+                    init.addHouseInfo(info);
+                } else {
+                    GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), 2);
+                    info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "qBotHard"});
+                    init.addHouseInfo(info);
+                }
+            }
+            auto game = std::make_unique<Game>();
+            currentGame = game.get();
+            game->bReplay = true;
+            game->initGame(init);
+            game->bReplay = false;
+            game->initializeGameLoop();
+
+            const auto& exp = razorExpected[mission - 1];
+            require(currentGameMap && currentGameMap->getSizeX() == 64 && currentGameMap->getSizeY() == 64,
+                    "Razor mission " + std::to_string(mission) + " wrong dimensions");
+            require(game->techLevel == exp.tech,
+                    "Razor mission " + std::to_string(mission) + " wrong techLevel");
+            const House* playerHouse = game->getHouse(chosen);
+            require(playerHouse && playerHouse->getTeamID() == 1 && pLocalHouse == playerHouse,
+                    "Razor mission " + std::to_string(mission) + " player house missing");
+            int active = 0;
+            std::map<int, int> enemyAlliances;
+            for(int h = 0; h < NUM_HOUSES; ++h) {
+                const House* house = game->getHouse(h);
+                if(!house || house->isNatives()) continue;
+                ++active;
+                if(h != chosen) ++enemyAlliances[house->getTeamID()];
+            }
+            int largestAlliance = 0;
+            for(const auto& [team, sz] : enemyAlliances) largestAlliance = std::max(largestAlliance, sz);
+            require(active == exp.players && largestAlliance == exp.alliance,
+                    "Razor mission " + std::to_string(mission) + " houses/alliance mismatch");
+
+            if(mission == 1) {
+                require(game->canSkipMission(), "Razor mission 1 should allow skip");
+                game->confirmSkipMission();
+                for(int step = 0; step < 32 && !game->hasFinished(); ++step) {
+                    game->cmdManager.executeCommands(game->getGameCycleCount());
+                    game->gameCycleCount++;
+                }
+                require(game->wasMissionSkipped() && game->whatNext() == GAME_NEXTMISSION
+                        && game->getNextGameInitSettings().getFilename() == RazorMissionsCampaign::filename(2),
+                        "Razor mission 1 skip did not advance to RAZOR_M02.INI");
+            }
+            if(mission == RazorMissionsCampaign::kMissionCount) {
+                game->setGameWon();
+                const std::string payload = game->buildMatchAnalyticsPayload(true);
+                require(contains(payload, "\"kind\":\"razor\"") && contains(payload, "\"total_missions\":10"),
+                        "Razor mission 10 win analytics mismatch: " + payload);
+                require(game->whatNext() == GAME_DEBRIEFING_WIN && game->whatNext() == GAME_RETURN_TO_MENU,
+                        "Razor mission 10 win did not finish campaign");
+            }
+            game.reset();
+            currentGame = nullptr;
+            pLocalHouse = nullptr;
+            pLocalPlayer = nullptr;
+            resetHouseVisualHouseMapping();
+        }
+    }
 
     SDL_Log("SCENARIO_PASS: dunecity_campaign");
     return MENU_QUIT_DEFAULT;

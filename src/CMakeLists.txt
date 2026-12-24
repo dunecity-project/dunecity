@@ -476,6 +476,7 @@ target_sources(dunecity
         misc/FrameYield.cpp
         misc/IFileStream.cpp
         misc/ReworkedCampaign.cpp
+        misc/RazorMissionsCampaign.cpp
         misc/md5.cpp
         misc/OFileStream.cpp
 

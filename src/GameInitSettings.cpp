@@ -18,6 +18,7 @@
 #include <GameInitSettings.h>
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <misc/CampaignControls.h>
 #include <FileClasses/INIFile.h>
 #include <FileClasses/FileManager.h>
@@ -258,6 +259,8 @@ GameInitSettings::GameInitSettings(const GameInitSettings& prevGameInitInfoClass
     this->alreadyShownTutorialHints = alreadyShownTutorialHints;
     if(const auto* campaign = prevGameInitInfoClass.cityCampaign()) {
         filename = campaign->filename(mission);
+    } else if(prevGameInitInfoClass.isRazorMissionsCampaign()) {
+        filename = RazorMissionsCampaign::filename(mission);
     } else {
         filename = getScenarioFilename(houseID, mission);
         // A reworked campaign continues (or retries) with the reworked map of the next mission.
@@ -1033,6 +1036,19 @@ GameInitSettings GameInitSettings::duneCityCampaign(const DuneCityCampaign::Camp
                                           : GameInitSettings(DuneCityCampaign::kHouse, gameOptions, 1);
     init.mission = mission;
     init.filename = campaign.filename(mission);
+    return init;
+}
+
+bool GameInitSettings::isRazorMissionsCampaign() const {
+    return isScenarioGameType(gameType) && RazorMissionsCampaign::isCampaignFilename(filename);
+}
+
+GameInitSettings GameInitSettings::razorMissionsCampaign(HOUSETYPE house, int mission,
+                                                         bool singleMission, const SettingsClass::GameOptionsClass& gameOptions) {
+    GameInitSettings init = singleMission ? GameInitSettings(house, 1, gameOptions)
+                                          : GameInitSettings(house, gameOptions, 1);
+    init.mission = mission;
+    init.filename = RazorMissionsCampaign::filename(mission);
     return init;
 }
 

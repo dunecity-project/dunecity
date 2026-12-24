@@ -35,6 +35,7 @@
 #include <SoundPlayer.h>
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <players/EnemyDifficultyPolicy.h>
 #include <misc/format.h>
 #include <FileClasses/FileManager.h>
@@ -60,12 +61,13 @@ std::string HouseChoiceMenu::s_partnerClass;
 std::string HouseChoiceMenu::s_enemyClass = EnemyDifficultyPolicy::kDefaultEnemy;
 int HouseChoiceMenu::s_campaignSkin = 0;
 bool HouseChoiceMenu::s_reworkedMaps = false;
-bool HouseChoiceMenu::s_duneCityCampaign = false;
+HouseChoiceMenu::CampaignMode HouseChoiceMenu::s_campaignMode = HouseChoiceMenu::CampaignMode::Classic;
 int HouseChoiceMenu::s_cityIndex = 0;
 SettingsClass::GameOptionsClass HouseChoiceMenu::s_currentGameOptions;
 
-HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bool duneCity)
- : MenuBase(), showLobby(showLobby), duneCityOnly(duneCity)
+HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, CampaignMode mode)
+ : MenuBase(), showLobby(showLobby), campaignMode(mode),
+   duneCityOnly(mode == CampaignMode::DuneCity), razorOnly(mode == CampaignMode::RazorMissions)
 {
     OnlineModPolicy::restoreApprovedSelection();
     houseChoices = CustomGamePlayerPolicy::selectableHouses(ModManager::instance().isTornieFamilyContentActive(),
@@ -73,9 +75,9 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     for(const int house : {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_MERCENARY, HOUSE_FREMEN, HOUSE_SARDAUKAR}) {
         if(ReworkedCampaign::isAvailableForHouse(static_cast<HOUSETYPE>(house))) reworkedHouses.push_back(house);
     }
-    // The DuneCity campaign is offline only for now (its co-op has not been played).
-    s_online = online && !duneCityOnly;
-    s_duneCityCampaign = duneCityOnly;
+    // DuneCity and Razor Missions campaigns are offline only for now.
+    s_online = online && !duneCityOnly && !razorOnly;
+    s_campaignMode = mode;
     currentHouseChoiceScrollPos = 0;
     if(!keepRules) {
         s_currentGameOptions = effectiveGameOptions;
@@ -93,8 +95,9 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     setWindowWidget(&windowWidget);
 
 
-    const int titleWidth = duneCityOnly ? 544 : 174;
-    titleLabel.setText(duneCityOnly ? _("Select Your Dune City Campaign") : _("Campaign"));
+    const int titleWidth = duneCityOnly ? 544 : razorOnly ? 260 : 174;
+    titleLabel.setText(duneCityOnly ? _("Select Your Dune City Campaign")
+                       : razorOnly ? _("Razor Missions Campaign") : _("Campaign"));
     titleLabel.setTextColor(COLOR_WHITE);
     int titleSize = 20;
     while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > titleWidth) --titleSize;
@@ -105,6 +108,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     onlineDescription.setTextColor(COLOR_WHITE);
     onlineDescription.setAlignment(Alignment_Left);
     if(duneCityOnly) windowWidget.addWidget(&onlineDescription, Point(416,30), Point(176,24));
+    else if(razorOnly) windowWidget.addWidget(&onlineDescription, Point(316,0), Point(276,28));
     else windowWidget.addWidget(&onlineDescription, Point(232,0), Point(360,28));
     populateConnections();
     connectionDropDown.setOnSelectionChange([this](bool interactive) {
@@ -152,7 +156,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
             updateHouseChoice();
         });
         windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
-    } else {
+    } else if(!razorOnly) {
         windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
     }
     journeyDropDown.addEntry(_("Full campaign"), 0);
@@ -164,7 +168,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     visibilityDropDown.addEntry(_("Public - anyone"), 1);
     visibilityDropDown.setSelectedItem(s_publicGame ? 1 : 0);
     visibilityDropDown.setOnSelectionChange([this](bool) { s_publicGame = visibilityDropDown.getSelectedIndex() == 1; });
-    if(!duneCityOnly) windowWidget.addWidget(&visibilityDropDown, Point(416,30), Point(176,24));
+    if(!duneCityOnly && !razorOnly) windowWidget.addWidget(&visibilityDropDown, Point(416,30), Point(176,24));
     selectedHouseLabel.setTextColor(COLOR_WHITE);
     selectedHouseLabel.setTextFontSize(12);
     selectedHouseLabel.setAlignment(Alignment_HCenter);
@@ -207,9 +211,9 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
         s_startLevel = startLevelDropDown.getSelectedEntryIntData();
         updateMissionDescription();
     });
-    windowWidget.addWidget(&startLevelDropDown, Point(48, 315), Point(124, 22));
+    windowWidget.addWidget(&startLevelDropDown, Point(48, 315), Point(razorOnly ? 256 : 124, 22));
     // Reworked maps: the RWRK_ missions, played like the campaign (same AI, briefings and map choice).
-    if(!duneCityOnly) {
+    if(!duneCityOnly && !razorOnly) {
         auto* mapsLabel = Label::create(_("Maps"));
         mapsLabel->setTextFontSize(12);
         mapsLabel->setTextColor(COLOR_WHITE);
@@ -229,25 +233,30 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
         });
         windowWidget.addWidget(&campaignMapsDropDown, Point(180, 315), Point(124, 22));
     }
-    label("DuneCity skin", 48, 339);
-    campaignSkinDropDown.addEntry(_("Classic"), 0);
-    campaignSkinDropDown.addEntry(_("Dune2"), 1);
-    campaignSkinDropDown.setSelectedItem(s_campaignSkin);
-    campaignSkinDropDown.setOnSelectionChange([this](bool interactive) {
-        if(interactive) s_campaignSkin = campaignSkinDropDown.getSelectedEntryIntData() == 1 ? 1 : 0;
-    });
-    campaignSkinDropDown.setEnabled(ModManager::instance().isCityModeActive());
-    windowWidget.addWidget(&campaignSkinDropDown, Point(160, 337), Point(144, 24));
+    if(!razorOnly) {
+        label("DuneCity skin", 48, 339);
+        campaignSkinDropDown.addEntry(_("Classic"), 0);
+        campaignSkinDropDown.addEntry(_("Dune2"), 1);
+        campaignSkinDropDown.setSelectedItem(s_campaignSkin);
+        campaignSkinDropDown.setOnSelectionChange([this](bool interactive) {
+            if(interactive) s_campaignSkin = campaignSkinDropDown.getSelectedEntryIntData() == 1 ? 1 : 0;
+        });
+        campaignSkinDropDown.setEnabled(ModManager::instance().isCityModeActive());
+        windowWidget.addWidget(&campaignSkinDropDown, Point(160, 337), Point(144, 24));
+    }
 
-    if(duneCityOnly) {
-        // No mod choice: the campaign plays the DuneCity mod. Its place shows the start mission.
+    if(duneCityOnly || razorOnly) {
+        // Dedicated campaign screens show the selected mission's title and goals in place of a mod picker.
+        const int labelY = razorOnly ? 345 : 365;
+        const int descY = razorOnly ? 365 : 385;
+        const int descH = razorOnly ? 84 : 66;
         missionLabel.setTextFontSize(12);
         missionLabel.setTextColor(COLOR_WHITE);
         missionLabel.setAlignment(Alignment_Left);
-        windowWidget.addWidget(&missionLabel, Point(48, 365), Point(256, 18));
+        windowWidget.addWidget(&missionLabel, Point(48, labelY), Point(256, 18));
         missionDescription.setTextFontSize(11);
         missionDescription.setTextColor(COLOR_WHITE);
-        windowWidget.addWidget(&missionDescription, Point(48, 385), Point(256, 66));
+        windowWidget.addWidget(&missionDescription, Point(48, descY), Point(256, descH));
     } else {
         label("Campaign mod", 48, 365);
         availableMods = ModManager::instance().listModChoices();
@@ -323,17 +332,24 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
 HouseChoiceMenu::~HouseChoiceMenu() = default;
 
 void HouseChoiceMenu::updateMissionDescription() {
-    if(!duneCityOnly) return;
-    const auto& campaign = cityCampaign();
-    const int mission = std::clamp(s_startLevel, 1, campaign.count);
+    if(!duneCityOnly && !razorOnly) return;
+    const int count = duneCityOnly ? cityCampaign().count : RazorMissionsCampaign::kMissionCount;
+    const int mission = std::clamp(s_startLevel, 1, count);
     std::string name;
     std::string goals;
     try {
-        auto file = pFileManager->openCampaignFile(campaign.filename(mission));
+        const std::string fileKey = duneCityOnly ? cityCampaign().filename(mission) : RazorMissionsCampaign::filename(mission);
+        auto file = pFileManager->openCampaignFile(fileKey);
         INIFile ini(file.get());
-        DuneCityCampaign::applySettings(campaign.filename(mission), ini);
-        const auto& map = campaign.maps[mission - 1];
-        name = map.title ? map.title : ini.getStringValue("BRIEFING", "Name", "");
+        if(duneCityOnly) {
+            DuneCityCampaign::applySettings(fileKey, ini);
+            const auto& map = cityCampaign().maps[mission - 1];
+            name = map.title ? map.title : ini.getStringValue("BRIEFING", "Name", "");
+        } else {
+            name = ini.getStringValue("BRIEFING", "Name", "");
+            const std::string brief = ini.getStringValue("BRIEFING", "Text", "");
+            if(!brief.empty()) goals = brief;
+        }
         // The enemy AI's difficulty sets the enemy strength, and with it the first attack.
         const auto* enemy = PlayerFactory::getByPlayerClass(s_enemyClass);
         const std::string difficulty = enemy != nullptr ? enemy->getDifficulty() : std::string();
@@ -350,6 +366,10 @@ bool HouseChoiceMenu::duneCityCampaignAllowed() const {
     return ModManager::instance().getActiveModName() == DuneCityCampaign::kMod && cityCampaign().available();
 }
 
+bool HouseChoiceMenu::razorMissionsCampaignAllowed() const {
+    return ModManager::instance().getActiveModName() == RazorMissionsCampaign::kMod && RazorMissionsCampaign::available();
+}
+
 bool HouseChoiceMenu::reworkedMapsAllowed() const {
     // The reworked missions are vanilla-house maps; family editions bring their own campaigns.
     return !reworkedHouses.empty() && !ModManager::instance().isTornieFamilyContentActive();
@@ -359,12 +379,19 @@ void HouseChoiceMenu::refreshHouseChoices() {
     auto& manager = ModManager::instance();
     houseChoices = CustomGamePlayerPolicy::selectableHouses(manager.isTornieFamilyContentActive(),
         isHouseAvailable(HOUSE_CUSTOM), manager.getPlayableHouses());
-    if(s_duneCityCampaign) {
+    if(duneCityOnly) {
         // The DuneCity campaign is an Atreides campaign.
         CustomGamePlayerPolicy::HouseRoster atreides;
         for(int i = 0; i < houseChoices.count; ++i)
             if(houseChoices[i] == DuneCityCampaign::kHouse) atreides.houses[atreides.count++] = houseChoices[i];
         houseChoices = atreides;
+    } else if(razorOnly) {
+        // Razor Missions lets the player lead any of its five classic houses.
+        CustomGamePlayerPolicy::HouseRoster razor;
+        for(HOUSETYPE h : RazorMissionsCampaign::kPlayableHouses) {
+            if(houseChoices.contains(h)) razor.houses[razor.count++] = h;
+        }
+        houseChoices = razor;
     } else if(s_reworkedMaps) {
         // Only houses whose whole campaign has been reworked can start a reworked campaign.
         CustomGamePlayerPolicy::HouseRoster reworked;
@@ -480,10 +507,12 @@ void HouseChoiceMenu::onHouseButton(int button) {
 
 void HouseChoiceMenu::populateLevels() {
     startLevelDropDown.clearAllEntries();
-    const int levels = s_duneCityCampaign ? cityCampaign().count : s_singleMission ? 22 : 9;
+    const int levels = duneCityOnly ? cityCampaign().count
+        : razorOnly ? RazorMissionsCampaign::kMissionCount
+        : s_singleMission ? 22 : 9;
     s_startLevel = std::clamp(s_startLevel, 1, levels);
     for(int i = 1; i <= levels; ++i)
-        startLevelDropDown.addEntry((s_singleMission || s_duneCityCampaign ? _("Mission ") : _("Level ")) + std::to_string(i), i);
+        startLevelDropDown.addEntry((s_singleMission || duneCityOnly || razorOnly ? _("Mission ") : _("Level ")) + std::to_string(i), i);
     startLevelDropDown.setSelectedItem(s_startLevel - 1);
     updateMissionDescription();
 }
@@ -510,6 +539,10 @@ void HouseChoiceMenu::updateConnection() {
         onlineDescription.setText(duneCityCampaignAllowed()
             ? fmt::sprintf(_("%d missions as Atreides"), cityCampaign().count)
             : _("Missing mod or maps"));
+    else if(razorOnly)
+        onlineDescription.setText(razorMissionsCampaignAllowed()
+            ? fmt::sprintf(_("%d Mega Drive Razor Missions.\nChoose your house and difficulty."), RazorMissionsCampaign::kMissionCount)
+            : _("Missing Razor Missions maps"));
     else if(separate)
         onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
     else if(s_online && !OnlineModPolicy::approved())
@@ -544,7 +577,9 @@ void HouseChoiceMenu::updateHouseChoice() {
     }
     houseLeftButton.setVisible(currentHouseChoiceScrollPos > 0);
     houseRightButton.setVisible(currentHouseChoiceScrollPos + kVisibleHouseButtons < houseChoices.count);
-    hostCoopButton.setEnabled(houseChoices.count > 0 && (!duneCityOnly || duneCityCampaignAllowed()));
+    hostCoopButton.setEnabled(houseChoices.count > 0
+        && (!duneCityOnly || duneCityCampaignAllowed())
+        && (!razorOnly || razorMissionsCampaignAllowed()));
 }
 
 void HouseChoiceMenu::onHouseLeft()

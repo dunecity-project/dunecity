@@ -98,6 +98,7 @@ std::mutex Game::performanceLogMutex;
 #include <Menu/MapChoice.h>
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 
 #include <House.h>
 #include <Map.h>
@@ -1012,8 +1013,8 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
             chaosMode.generate(objectData.data, gameInitSettings.isChaosModeEnabled(), randomGen);
             objectData.logSettings();
 
-            // DuneCity campaign missions keep their authored TechLevel (misc/DuneCityCampaign.h).
-            if(gameInitSettings.getMission() != 0 && !gameInitSettings.isDuneCityCampaign()) {
+            // DuneCity and Razor Missions campaigns keep their authored TechLevel.
+            if(gameInitSettings.getMission() != 0 && !gameInitSettings.isDuneCityCampaign() && !gameInitSettings.isRazorMissionsCampaign()) {
                 techLevel = ((gameInitSettings.getMission() + 1)/3) + 1 ;
             } else if(gameInitSettings.getMission() == 0
                       && gameInitSettings.getGameOptions().startTechLevel != 0) {
@@ -1049,8 +1050,8 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
                 /* do briefing */
                 SDL_Log("Briefing...");
                 BriefingMenu briefing(gameInitSettings.getHouseID(), gameInitSettings.getMission(),BRIEFING,gameInitSettings.getFilename());
-                // DuneCity campaign: the Mentat ends on the mission's goals (Stefan, 2026-11-21).
-                if(gameInitSettings.isDuneCityCampaign()) briefing.setObjectives(missionObjectives.briefing());
+                // DuneCity and Razor Missions campaigns: the Mentat ends on the mission's goals.
+                if(gameInitSettings.isDuneCityCampaign() || gameInitSettings.isRazorMissionsCampaign()) briefing.setObjectives(missionObjectives.briefing());
                 briefing.showMenu();
             }
         } break;
@@ -1376,12 +1377,14 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
             << ",\"players\":" << analyticsArray(playerRows);
     if (isScenarioGameType(gameInitSettings.getGameType())) {
         const auto* campaign = gameInitSettings.cityCampaign();
+        const bool razor = gameInitSettings.isRazorMissionsCampaign();
         const int mission = gameInitSettings.getMission();
         const char* campaignKind = campaign ? "dunecity"
+            : razor ? "razor"
             : gameInitSettings.isReworkedCampaign() ? "reworked" : "original";
         payload << ",\"campaign\":{\"kind\":" << AITelemetry::Record::quote(campaignKind)
                 << ",\"mission\":" << mission
-                << ",\"total_missions\":" << (campaign ? campaign->count : 9)
+                << ",\"total_missions\":" << (campaign ? campaign->count : razor ? RazorMissionsCampaign::kMissionCount : 9)
                 << ",\"skipped\":" << (missionSkipped ? "true" : "false");
         if (campaign) {
             const char* mode = campaign->code == 'S' ? "sprawl"
@@ -1390,6 +1393,9 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
             payload << ",\"name\":" << AITelemetry::Record::quote(campaign->name)
                     << ",\"mode\":" << AITelemetry::Record::quote(mode)
                     << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(gameInitSettings.getFilename()));
+        } else if (razor) {
+            payload << ",\"name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::kName)
+                    << ",\"mission_name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::missionName(gameInitSettings.getFilename()));
         }
         payload << '}';
     }
@@ -1404,7 +1410,7 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                 << ",\"total_units_destroyed\":" << totalUnitsDestroyed
                 << ",\"total_structures_destroyed\":" << totalStructuresDestroyed;
         if (isScenarioGameType(gameInitSettings.getGameType()) && !missionSkipped && won && pLocalHouse) {
-            const int scoreLevel = gameInitSettings.isDuneCityCampaign()
+            const int scoreLevel = (gameInitSettings.isDuneCityCampaign() || gameInitSettings.isRazorMissionsCampaign())
                 ? gameInitSettings.getMission()
                 : missionNumberToLevelNumber(gameInitSettings.getMission());
             const int localTeam = pLocalHouse->getTeamID();
@@ -5505,6 +5511,8 @@ GameInitSettings Game::getNextGameInitSettings()
             if(const auto* campaign = gameInitSettings.cityCampaign()) {
                 // A fixed mission list: the next one after a win or skip, the same one again after a loss.
                 if(advanceMission) nextMission = std::min(nextMission + 1, campaign->count);
+            } else if(gameInitSettings.isRazorMissionsCampaign()) {
+                if(advanceMission) nextMission = std::min(nextMission + 1, RazorMissionsCampaign::kMissionCount);
             } else if(currentMission >= -1) {
                 // do map choice
                 SDL_Log("Map Choice...");
@@ -5552,7 +5560,9 @@ int Game::whatNext()
         case GameType::CampaignCoop:
         case GameType::Campaign: {
             const auto* campaign = gameInitSettings.cityCampaign();
-            const bool last = gameInitSettings.getMission() >= (campaign ? campaign->count : 22);
+            const int totalMissions = campaign ? campaign->count
+                : gameInitSettings.isRazorMissionsCampaign() ? RazorMissionsCampaign::kMissionCount : 22;
+            const bool last = gameInitSettings.getMission() >= totalMissions;
             if(bQuitGame == true) {
                 return GAME_RETURN_TO_MENU;
             } else if(missionSkipped == true) {
