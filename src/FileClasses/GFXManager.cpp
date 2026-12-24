@@ -4884,11 +4884,15 @@ void GFXManager::invalidateAllSpriteTextures() {
                || id == ObjPic_Stadium || id == ObjPic_Airport
                || id == ObjPic_Hospital || id == ObjPic_Church || id >= ObjPic_Doublefinery;
     };
+    const bool preserveMegaDriveHouseSurfaces =
+        validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE;
     for(int id = 0; id < NUM_OBJPICS; id++) {
         for(int h = 0; h < NUM_HOUSE_COLOR_SLOTS; h++) {
             for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
                 objPicTex[id][h][z].reset();
-                if(h != HOUSE_HARKONNEN && !keepAllHouseSurfaces(id)) {
+                const bool isMegaDriveRGBA = preserveMegaDriveHouseSurfaces
+                    && objPic[id][h][z] && objPic[id][h][z]->format->BytesPerPixel != 1;
+                if(h != HOUSE_HARKONNEN && !keepAllHouseSurfaces(id) && !isMegaDriveRGBA) {
                     objPic[id][h][z].reset();
                 }
             }
