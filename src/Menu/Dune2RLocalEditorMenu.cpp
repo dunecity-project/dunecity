@@ -234,8 +234,8 @@ private:
         // getObjPic is the classic sheet. drawHDObjPic would pick up replacement art.
         SDL_Texture* texture = pGFXManager->getObjPic(graphic, house)[0];
         if(!texture) return;
-        // Same size as in a mission, so both previews compare like for like.
-        const Dune2RWorldDrawingScope missionScale(ModManager::instance().usesDune2RRemasterPresentation() ? 3 : 1);
+        // Same size as in a mission (Classic 1x zoom), so both previews compare like for like.
+        const Dune2RWorldDrawingScope missionScale(1);
         SDL_Rect source = calcSpriteSourceRect(texture, column, columns, row, rows);
         SDL_Rect destination = calcSpriteDrawingRect(texture, x, y, columns, rows, HAlign::Center, VAlign::Center);
         SDL_RenderCopy(renderer, texture, &source, &destination);

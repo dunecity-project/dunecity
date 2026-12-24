@@ -59,6 +59,15 @@ void FlameTank::init() {
 
 FlameTank::~FlameTank() = default;
 
+void FlameTank::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        const bool tornieActive = ModManager::instance().isInitialized()
+            && ModManager::instance().isTornieFamilyContentActive();
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, tornieActive ? HOUSE_HARKONNEN : owner->getHouseID());
+    }
+}
+
 void FlameTank::blitToScreen() {
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);

@@ -143,6 +143,12 @@ ObjectBase::ObjectBase(House* newOwner) : originalHouseID(newOwner->getHouseID()
     gridHandle.invalidate();
 }
 
+void ObjectBase::refreshGraphics() {
+    if(owner != nullptr && graphicID >= 0 && pGFXManager != nullptr) {
+        graphic = pGFXManager->getObjPic(graphicID, owner->getHouseID());
+    }
+}
+
 ObjectBase::ObjectBase(InputStream& stream) {
     objectID = NONE_ID; // has to be set after loading
     originalHouseID = stream.readUint32();

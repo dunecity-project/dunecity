@@ -137,6 +137,7 @@ public:
         Start repairing this structure.
     */
     void doRepair() override;
+    void refreshGraphics() override;
 
     /**
         Updates this object.

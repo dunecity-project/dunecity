@@ -75,7 +75,8 @@ void Ornithopter::init(int unitType) {
 
     graphicID = itemID == Unit_EliteOrnithopter ? ObjPic_EliteOrnithopter : ObjPic_Ornithopter;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
-    shadowGraphic = pGFXManager->getObjPic(ObjPic_OrnithopterShadow,getOwner()->getHouseID());
+    shadowGraphicID = ObjPic_OrnithopterShadow;
+    shadowGraphic = pGFXManager->getObjPic(shadowGraphicID,getOwner()->getHouseID());
 
     numImagesX = NUM_ANGLES;
     numImagesY = 3;

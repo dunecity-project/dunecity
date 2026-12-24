@@ -261,8 +261,7 @@ void InfantryBase::blitToScreen() {
 
     const bool enhancedInfantry = getItemID() == Unit_Soldier
         && owner->getHouseID() == HOUSE_HARKONNEN
-        && ModManager::instance().isInitialized()
-        && ModManager::instance().usesDune2RRemasterPresentation();
+        && pGFXManager->isDune2RGraphicsActive();
     const Uint8 blend = enhancedInfantry ? pGFXManager->getDune2RVisualBlend() : 0;
     const bool classicAlreadyDrawn = blend > 0 && blend < SDL_ALPHA_OPAQUE;
     if(classicAlreadyDrawn) {

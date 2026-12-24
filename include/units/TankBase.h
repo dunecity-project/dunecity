@@ -43,6 +43,7 @@ public:
     void setTurretAngle(int newAngle);
 
     int getCurrentAttackAngle() const override;
+    void refreshGraphics() override;
 
 protected:
     void engageTarget() override;

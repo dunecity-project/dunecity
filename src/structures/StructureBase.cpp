@@ -283,6 +283,12 @@ void StructureBase::assignToMap(const Coord& pos) {
     foundationDegrades = bFoundNonConcreteTile;
 }
 
+void StructureBase::refreshGraphics() {
+    if(owner != nullptr && graphicID >= 0 && pGFXManager != nullptr) {
+        graphic = pGFXManager->getObjPic(graphicID, owner->getHouseID(), usesGreenPowerAnimation());
+    }
+}
+
 void StructureBase::blitToScreen() {
     int index = fogged ? lastVisibleFrame : curAnimFrame;
     int indexX = index % numImagesX;

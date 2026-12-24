@@ -471,6 +471,12 @@ void Tile::assignUndergroundUnit(Uint32 newObjectID) {
     Map::noteObjectAssigned(*this);
 }
 
+void Tile::refreshTerrainSprite() {
+    if(pGFXManager != nullptr) {
+        sprite = pGFXManager->getObjPic(ObjPic_Terrain);
+    }
+}
+
 void Tile::drawEnhancedGround(int terrainTile, bool observing, int localTeam, const SDL_Rect& drawLocation) const {
     // Animated art replaces the enhanced still only while a visible clip is
     // active. The classic terrain below remains the underlying fallback.
@@ -530,7 +536,7 @@ void Tile::blitGround(int xPos, int yPos) {
         }
         SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
 
-        if(ModManager::instance().usesDune2RRemasterPresentation() && pGFXManager->getDune2RVisualBlend() > 0) {
+        if(pGFXManager->isDune2RGraphicsActive() && pGFXManager->getDune2RVisualBlend() > 0) {
             drawEnhancedGround(terrainTile, currentGame->isObserving(),
                                pLocalHouse ? pLocalHouse->getTeamID() : -1, drawLocation);
         }

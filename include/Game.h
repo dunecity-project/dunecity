@@ -591,6 +591,21 @@ public:
     void toggleDune2RVisuals();
 
     /**
+        Cycles local presentation between Classic, Mega Drive, and Dune 2R graphics live in-game.
+    */
+    void cycleGraphicsStyle();
+
+    /**
+        Applies a graphics style (Classic, Mega Drive, or Dune 2R) live in-game and persists it.
+    */
+    void applyGraphicsStyle(int style, bool announce = true);
+
+    /**
+        Rebinds cached terrain, structure, and unit sprite textures after a live graphics style switch.
+    */
+    void refreshLiveGraphics();
+
+    /**
         This method selects all units/structures in the list aList.
         \param aList the list containing all the units/structures to be selected
     */

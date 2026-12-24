@@ -73,7 +73,8 @@ void Carryall::init(int unitItemID)
 
     graphicID = ObjPic_Carryall;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
-    shadowGraphic = pGFXManager->getObjPic(ObjPic_CarryallShadow,getOwner()->getHouseID());
+    shadowGraphicID = ObjPic_CarryallShadow;
+    shadowGraphic = pGFXManager->getObjPic(shadowGraphicID,getOwner()->getHouseID());
 
     numImagesX = NUM_ANGLES;
     numImagesY = 2;

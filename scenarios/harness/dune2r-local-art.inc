@@ -91,7 +91,7 @@ void runLocalTerrainMission() {
     pGFXManager->reloadEnhancedUnitMounts();
     SDL_Rect classic{};
     {
-        const Dune2RWorldDrawingScope missionScale(3);
+        const Dune2RWorldDrawingScope missionScale(1);
         classic = calcSpriteDrawingRect(pGFXManager->getZoomedObjPic(ObjPic_Tank_Base, HOUSE_ATREIDES, currentZoomlevel),
                                         160, 160, 8, 1, HAlign::Center, VAlign::Center);
     }

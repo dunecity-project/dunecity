@@ -104,6 +104,13 @@ void RebelHarvester::init()
 
 RebelHarvester::~RebelHarvester() = default;
 
+void RebelHarvester::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, owner->getHouseID());
+    }
+}
+
 void RebelHarvester::save(OutputStream& stream) const
 {
     TrackedUnit::save(stream);

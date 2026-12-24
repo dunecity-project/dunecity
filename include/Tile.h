@@ -589,6 +589,8 @@ public:
         damage.push_back(newDamage);
     }
 
+    void refreshTerrainSprite();
+
     Coord   location;   ///< location of this tile in map coordinates
 
 private:

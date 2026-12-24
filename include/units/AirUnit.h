@@ -43,6 +43,7 @@ public:
     void setProductionHouseID(int houseID) override;
 
     FixPoint getMaxSpeed() const override;
+    void refreshGraphics() override;
 
 protected:
     virtual FixPoint getDestinationAngle() const;
@@ -54,6 +55,7 @@ protected:
     FixPoint currentMaxSpeed;               ///< The current maximum allowed speed
 
     zoomable_texture shadowGraphic{};       ///< The graphic for the shadow of this air unit
+    int              shadowGraphicID = -1;  ///< The id of the shadow graphic for live reload
 };
 
 #endif // AIRUNIT_H

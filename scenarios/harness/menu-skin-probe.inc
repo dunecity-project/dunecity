@@ -40,9 +40,8 @@ int runMenuSkinProbe() {
     auto mdGfx = std::make_unique<GFXManager>();
     // Match start calls invalidateAllSpriteTextures(); pre-colored Mega Drive house surfaces must survive.
     mdGfx->invalidateAllSpriteTextures();
-    settings.video.graphicsStyle = prevStyle;
-    SDL_Surface* mdTerrain = mdGfx->objPic[ObjPic_Terrain][HOUSE_HARKONNEN][1].get();
-    SDL_Surface* mdTank = mdGfx->objPic[ObjPic_Tank_Base][HOUSE_ATREIDES][1].get();
+    SDL_Surface* mdTerrain = mdGfx->megaDriveObjPic[ObjPic_Terrain][HOUSE_HARKONNEN][1].get();
+    SDL_Surface* mdTank = mdGfx->megaDriveObjPic[ObjPic_Tank_Base][HOUSE_ATREIDES][1].get();
     if(!mdTerrain || mdTerrain->format->BytesPerPixel != 4 || mdTerrain->w != 352 || mdTerrain->h != 256)
         throw std::runtime_error("Mega Drive terrain sprite sheet failed to load");
     if(!mdTank || mdTank->format->BytesPerPixel != 4)
@@ -60,8 +59,8 @@ int runMenuSkinProbe() {
         }
         return {sumR, sumB};
     };
-    SDL_Surface* refHark = mdGfx->objPic[ObjPic_Refinery][HOUSE_HARKONNEN][1].get();
-    SDL_Surface* refAtr  = mdGfx->objPic[ObjPic_Refinery][HOUSE_ATREIDES][1].get();
+    SDL_Surface* refHark = mdGfx->megaDriveObjPic[ObjPic_Refinery][HOUSE_HARKONNEN][1].get();
+    SDL_Surface* refAtr  = mdGfx->megaDriveObjPic[ObjPic_Refinery][HOUSE_ATREIDES][1].get();
     if(!refHark || !refAtr) throw std::runtime_error("Mega Drive per-house Refinery surface missing after invalidation");
     const auto [hR, hB] = avgRB(refHark);
     const auto [aR, aB] = avgRB(refAtr);
@@ -69,11 +68,11 @@ int runMenuSkinProbe() {
         throw std::runtime_error("Mega Drive Harkonnen/Atreides Refinery colors lost after invalidateAllSpriteTextures");
     if(!mdGfx->getZoomedObjPic(ObjPic_Windtrap, HOUSE_ATREIDES, 1))
         throw std::runtime_error("Mega Drive Windtrap texture generation failed");
-    SDL_Surface* mdRadar = mdGfx->objPic[ObjPic_Radar][HOUSE_ATREIDES][1].get();
+    SDL_Surface* mdRadar = mdGfx->megaDriveObjPic[ObjPic_Radar][HOUSE_ATREIDES][1].get();
     if(!mdRadar || mdRadar->w != 6 * 64 || mdRadar->h != 64)
         throw std::runtime_error("Mega Drive Radar sheet must have 6 frames (384x64 at zoom 1)");
     for(const unsigned int bId : {ObjPic_LightFactory, ObjPic_HighTechFactory, ObjPic_IX, ObjPic_WOR}) {
-        SDL_Surface* bSurf = mdGfx->objPic[bId][HOUSE_HARKONNEN][1].get();
+        SDL_Surface* bSurf = mdGfx->megaDriveObjPic[bId][HOUSE_HARKONNEN][1].get();
         if(!bSurf || bSurf->format->BytesPerPixel != 4)
             throw std::runtime_error("Mega Drive building sheet missing");
         int nonBlack = 0;
@@ -89,6 +88,16 @@ int runMenuSkinProbe() {
         if(nonBlack < (bSurf->w - xStart) * bSurf->h / 2)
             throw std::runtime_error("Mega Drive building completed frame is unexpectedly black");
     }
+    // Verify Dune 2R style activates cleanly even while vanilla mod is active (no Dune2R mod required).
+    settings.video.graphicsStyle = GRAPHICS_STYLE_DUNE2R;
+    mdGfx->setDune2RVisualsEnabled(true, true);
+    mdGfx->prepareMissionGraphics();
+    if(!mdGfx->isDune2RGraphicsActive() || mdGfx->getDune2RVisualBlend() != SDL_ALPHA_OPAQUE)
+        throw std::runtime_error("Dune 2R graphics style failed to activate on vanilla mod");
+    const SDL_Rect d2rSample{0, 0, 32, 32};
+    if(!mdGfx->drawEnhancedTerrain(Terrain_Rock, 15, d2rSample, 0, 0, false))
+        throw std::runtime_error("Dune 2R bundled terrain did not render via Graphics Style toggle");
+    settings.video.graphicsStyle = prevStyle;
 
     SDL_Log("SCENARIO_PASS: menu_skin_modern");
     return MENU_QUIT_DEFAULT;

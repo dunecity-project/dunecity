@@ -54,6 +54,13 @@ void Launcher::init() {
 
 Launcher::~Launcher() = default;
 
+void Launcher::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, owner->getHouseID());
+    }
+}
+
 void Launcher::blitToScreen() {
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);

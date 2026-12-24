@@ -73,6 +73,13 @@ int TankBase::getCurrentAttackAngle() const {
     return drawnTurretAngle;
 }
 
+void TankBase::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, owner->getHouseID());
+    }
+}
+
 void TankBase::navigate() {
     if(moving && !justStoppedMoving) {
         if(location == destination) {

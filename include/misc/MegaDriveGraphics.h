@@ -17,9 +17,29 @@
 
 inline constexpr int GRAPHICS_STYLE_CLASSIC = 0;
 inline constexpr int GRAPHICS_STYLE_MEGADRIVE = 1;
+inline constexpr int GRAPHICS_STYLE_DUNE2R = 2;
 
 inline constexpr int validatedGraphicsStyle(int value) {
-    return value == GRAPHICS_STYLE_MEGADRIVE ? GRAPHICS_STYLE_MEGADRIVE : GRAPHICS_STYLE_CLASSIC;
+    if(value == GRAPHICS_STYLE_MEGADRIVE) return GRAPHICS_STYLE_MEGADRIVE;
+    if(value == GRAPHICS_STYLE_DUNE2R) return GRAPHICS_STYLE_DUNE2R;
+    return GRAPHICS_STYLE_CLASSIC;
+}
+
+inline constexpr int nextGraphicsStyle(int value) {
+    switch(validatedGraphicsStyle(value)) {
+        case GRAPHICS_STYLE_CLASSIC:   return GRAPHICS_STYLE_MEGADRIVE;
+        case GRAPHICS_STYLE_MEGADRIVE: return GRAPHICS_STYLE_DUNE2R;
+        case GRAPHICS_STYLE_DUNE2R:    return GRAPHICS_STYLE_CLASSIC;
+        default:                       return GRAPHICS_STYLE_CLASSIC;
+    }
+}
+
+inline const char* graphicsStyleName(int value) {
+    switch(validatedGraphicsStyle(value)) {
+        case GRAPHICS_STYLE_MEGADRIVE: return "Mega Drive";
+        case GRAPHICS_STYLE_DUNE2R:    return "Dune 2R";
+        default:                       return "Classic";
+    }
 }
 
 namespace MegaDriveGraphics {
@@ -54,15 +74,24 @@ inline sdl2::surface_ptr createPreviewSwatchSurface(int width, int height, int g
     };
     if(!surface) return nullptr;
 
-    const bool md = validatedGraphicsStyle(graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE;
-    const std::array<Uint32, 6> swatches = md
+    const int style = validatedGraphicsStyle(graphicsStyle);
+    const std::array<Uint32, 6> swatches = (style == GRAPHICS_STYLE_MEGADRIVE)
         ? std::array<Uint32, 6>{{
             COLOR_RGB(218, 182, 109), // Real MD pale desert sand
             COLOR_RGB( 72,  72,  36), // Real MD olive-khaki crag rock
             COLOR_RGB(182,  36,   0), // Real MD crimson spice
-            COLOR_RGB(  0,  72, 218), // Real MD Atreides blue
-            COLOR_RGB(182,   0,   0), // Real MD Harkonnen red
-            COLOR_RGB(  0, 182,   0), // Real MD Ordos green
+            COLOR_RGB( 16,  96, 255), // Real MD Atreides blue
+            COLOR_RGB(232,  16,  16), // Real MD Harkonnen red
+            COLOR_RGB(  0, 204,  32), // Real MD Ordos green
+        }}
+        : (style == GRAPHICS_STYLE_DUNE2R)
+        ? std::array<Uint32, 6>{{
+            COLOR_RGB(206, 166, 108), // Dune 2R HD desert sand
+            COLOR_RGB( 92,  86,  76), // Dune 2R HD gravel rock
+            COLOR_RGB(214, 114,  34), // Dune 2R HD spice
+            COLOR_RGB( 46, 128, 224), // Dune 2R Atreides blue
+            COLOR_RGB(210,  42,  36), // Dune 2R Harkonnen crimson
+            COLOR_RGB( 58, 188,  96), // Dune 2R Ordos emerald
         }}
         : std::array<Uint32, 6>{{
             COLOR_RGB(180, 120,  56), // PC DOS sand

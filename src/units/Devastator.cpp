@@ -76,6 +76,13 @@ void Devastator::init()
 
 Devastator::~Devastator() = default;
 
+void Devastator::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, owner->getHouseID());
+    }
+}
+
 void Devastator::save(OutputStream& stream) const
 {
     TrackedUnit::save(stream);

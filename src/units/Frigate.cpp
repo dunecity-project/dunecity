@@ -56,7 +56,8 @@ void Frigate::init()
 
     graphicID = ObjPic_Frigate;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
-    shadowGraphic = pGFXManager->getObjPic(ObjPic_FrigateShadow,getOwner()->getHouseID());
+    shadowGraphicID = ObjPic_FrigateShadow;
+    shadowGraphic = pGFXManager->getObjPic(shadowGraphicID,getOwner()->getHouseID());
 
     numImagesX = NUM_ANGLES;
     numImagesY = 1;

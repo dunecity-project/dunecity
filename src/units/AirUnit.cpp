@@ -67,6 +67,13 @@ FixPoint AirUnit::getMaxSpeed() const {
         ? currentMaxSpeed * owner->radarSpeedFactor(itemID) : currentMaxSpeed;
 }
 
+void AirUnit::refreshGraphics() {
+    UnitBase::refreshGraphics();
+    if(owner != nullptr && shadowGraphicID >= 0 && pGFXManager != nullptr) {
+        shadowGraphic = pGFXManager->getObjPic(shadowGraphicID, owner->getHouseID());
+    }
+}
+
 void AirUnit::save(OutputStream& stream) const
 {
     UnitBase::save(stream);

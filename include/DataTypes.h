@@ -223,7 +223,7 @@ public:
         int         interfaceHeight = 0; ///< 0=automatic; 480/600/768 with a persisted 4:3 or 16:9 logical width; -1=native 1:1 (INTERFACE_HEIGHT_NATIVE).
         int         menuPalette = 0; ///< 0=standard skin text; 1=high-contrast skin text.
         int         uiSkin = 0; ///< 0=Modern (default); 3=Classic; 2=Dune Legacy Classic. Presentation only.
-        int         graphicsStyle = 0; ///< 0=Classic PC palette (default); 1=Sega Mega Drive 16-bit palette. Presentation only.
+        int         graphicsStyle = 0; ///< 0=Classic PC (default); 1=Sega Mega Drive 16-bit; 2=Dune 2R HD. Presentation only.
         int         startMenuMode = 0; ///< 0=classic; 1=enlarged TV/tablet/accessibility layout.
         bool        frameLimit;
         int         preferredZoomLevel;

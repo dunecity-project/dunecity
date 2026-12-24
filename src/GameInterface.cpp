@@ -36,6 +36,7 @@
 
 #include <misc/SDL2pp.h>
 #include <misc/format.h>
+#include <misc/MegaDriveGraphics.h>
 #include <misc/MobilePlatform.h>
 
 #include <dunecity/CitySimulation.h>
@@ -179,43 +180,39 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     for(SidebarButton* zoom : {&zoomOutButton, &zoomInButton}) zoom->setLayout(SidebarButton::Layout::IconOnly);
     layoutTopBar();
 
-    dune2rZoomButton.setText(_("Zoom"));
-    dune2rZoomButton.setTooltipText(_("Cycle Dune2R view: Action, Tactical, Strategic"));
-    dune2rZoomButton.setOnClick(std::bind(&Game::cycleDune2RZoom, currentGame));
-
-    dune2rVisualButton.setText(_("Dune2R"));
-    dune2rVisualButton.setTooltipText(_("Crossfade between classic and Dune2R visuals"));
-    dune2rVisualButton.setOnClick(std::bind(&Game::toggleDune2RVisuals, currentGame));
-    // Keep presentation controls out of the crowded top bar. Reserve the
-    // larger toggle label so switching visuals never moves either button.
+    const auto activeGraphicsStyle = []() {
+        if(pGFXManager && pGFXManager->isDune2RGraphicsActive()) {
+            return GRAPHICS_STYLE_DUNE2R;
+        }
+        return validatedGraphicsStyle(settings.video.graphicsStyle);
+    };
+    graphicsStyleButton.setText(_(graphicsStyleName(activeGraphicsStyle())));
+    graphicsStyleButton.setTooltipText(_("Cycle graphics style: Classic, Mega Drive, Dune 2R"));
+    graphicsStyleButton.setOnClick(std::bind(&Game::cycleGraphicsStyle, currentGame));
+    // Keep the graphics toggle clear of the top bar and reserve the widest
+    // mode label ("Mega Drive") so cycling styles never resizes or shifts it.
     const Point classicButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Classic"));
-    const int viewButtonWidth = std::max({96, dune2rZoomButton.getMinimumSize().x,
-        dune2rVisualButton.getMinimumSize().x, classicButtonSize.x});
-    const int viewButtonHeight = std::max({32, dune2rZoomButton.getMinimumSize().y,
-        dune2rVisualButton.getMinimumSize().y, classicButtonSize.y});
-    const int viewButtonGap = 10;
+    const Point megaDriveButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Mega Drive"));
+    const Point dune2rButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Dune 2R"));
+    const int viewButtonWidth = std::max({104, classicButtonSize.x + 12,
+        megaDriveButtonSize.x + 12, dune2rButtonSize.x + 12});
+    const int viewButtonHeight = std::max({32, classicButtonSize.y,
+        megaDriveButtonSize.y, dune2rButtonSize.y});
     const int viewControlsRight = getRendererWidth() - sideBar.getSize().x - 10;
     const int viewControlsY = getHeight(pTopBarTex) + 6;
-    windowWidget.addWidget(&dune2rZoomButton,
-        Point(viewControlsRight - 2 * viewButtonWidth - viewButtonGap, viewControlsY),
-        Point(viewButtonWidth, viewButtonHeight));
-    windowWidget.addWidget(&dune2rVisualButton,
+    windowWidget.addWidget(&graphicsStyleButton,
         Point(viewControlsRight - viewButtonWidth, viewControlsY),
         Point(viewButtonWidth, viewButtonHeight));
-    const bool showViewControls = ModManager::instance().isInitialized()
-        && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "Dune2R";
-    dune2rZoomButton.setVisible(showViewControls);
-    dune2rVisualButton.setVisible(showViewControls);
-
-    if(showViewControls)
-        mapViewControlsRect = SDL_Rect{viewControlsRight - 2 * viewButtonWidth - viewButtonGap, viewControlsY,
-                                       2 * viewButtonWidth + viewButtonGap, viewButtonHeight};
+    graphicsStyleButton.setVisible(true);
+    mapViewControlsRect = SDL_Rect{viewControlsRight - viewButtonWidth, viewControlsY,
+                                   viewButtonWidth, viewButtonHeight};
 #ifdef DUNECITY_MOBILE
     // Zooming has no wheel here: the two buttons stay on the map, a fingertip in size, left of
-    // the Dune2R view controls.
+    // the graphics style toggle.
     {
+        const int viewButtonGap = 10;
         const int zoomSize = std::max(44, viewButtonHeight);
-        const int right = showViewControls ? mapViewControlsRect.x - viewButtonGap : viewControlsRight;
+        const int right = mapViewControlsRect.x - viewButtonGap;
         const int left = right - 2 * zoomSize - 6;
         windowWidget.setWidgetGeometry(&zoomOutButton, Point(left, viewControlsY), Point(zoomSize, zoomSize));
         windowWidget.setWidgetGeometry(&zoomInButton, Point(right - zoomSize, viewControlsY), Point(zoomSize, zoomSize));
@@ -602,15 +599,14 @@ void GameInterface::draw(Point position) {
     pauseButton.setIcon(currentGame->isGamePaused() ? SidebarIcons::Icon::Play : SidebarIcons::Icon::Pause);
     pauseButton.setEnabled(currentGame->canToggleMatchPause() && (currentGame->isGamePaused() || !currentGame->isPauseRequestPending()));
     updateJoinRequestButton();
-    const bool dune2rActive = ModManager::instance().isInitialized()
-        && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "Dune2R";
-    dune2rZoomButton.setVisible(dune2rActive);
-    dune2rVisualButton.setVisible(dune2rActive);
-    if(dune2rActive) {
-        const std::string visualLabel = pGFXManager->isDune2RVisualsEnabled() ? _("Dune2R") : _("Classic");
-        if(dune2rVisualButton.getText() != visualLabel) {
-            dune2rVisualButton.setText(visualLabel);
-        }
+    const int activeStyle = (pGFXManager && pGFXManager->isDune2RGraphicsActive())
+        ? GRAPHICS_STYLE_DUNE2R
+        : validatedGraphicsStyle(settings.video.graphicsStyle);
+    const std::string visualLabel = _(graphicsStyleName(activeStyle));
+    if(graphicsStyleButton.getText() != visualLabel) {
+        graphicsStyleButton.setText(visualLabel);
+    }
+    if(pGFXManager) {
         pGFXManager->getDune2RVisualBlend();
     }
 

@@ -45,6 +45,7 @@ public:
     bool update() override;
 
     void playAttackSound() override;
+    void refreshGraphics() override;
 
     /// True once a commanded detonation has been ordered and the fuse is running or spent.
     bool isArmedToDevastate() const { return armed; }

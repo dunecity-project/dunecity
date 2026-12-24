@@ -256,6 +256,7 @@ public:
     inline const House* getOwner() const { return owner; }
 
     inline void setOwner(House* no) { owner = no; }
+    virtual void refreshGraphics();
     inline SpatialGridHandle& getGridHandle() noexcept { return gridHandle; }
     inline const SpatialGridHandle& getGridHandle() const noexcept { return gridHandle; }
 

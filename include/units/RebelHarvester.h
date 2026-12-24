@@ -69,6 +69,7 @@ public:
 
     bool canAttack(const ObjectBase* object) const override;
     void playAttackSound() override;
+    void refreshGraphics() override;
 
     FixPoint extractSpice(FixPoint extractionSpeed);
 

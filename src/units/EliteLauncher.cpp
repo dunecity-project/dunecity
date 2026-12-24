@@ -58,6 +58,15 @@ void EliteLauncher::init() {
 
 EliteLauncher::~EliteLauncher() = default;
 
+void EliteLauncher::refreshGraphics() {
+    TrackedUnit::refreshGraphics();
+    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
+        const bool tornieActive = ModManager::instance().isInitialized()
+            && ModManager::instance().isTornieFamilyContentActive();
+        turretGraphic = pGFXManager->getObjPic(gunGraphicID, tornieActive ? HOUSE_HARKONNEN : owner->getHouseID());
+    }
+}
+
 void EliteLauncher::blitToScreen() {
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);

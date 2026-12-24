@@ -34,6 +34,7 @@ public:
     void blitToScreen() override;
     void destroy() override;
     void playAttackSound() override;
+    void refreshGraphics() override;
 
 private:
     zoomable_texture turretGraphic{};

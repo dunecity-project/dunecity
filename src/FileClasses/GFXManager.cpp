@@ -4884,15 +4884,12 @@ void GFXManager::invalidateAllSpriteTextures() {
                || id == ObjPic_Stadium || id == ObjPic_Airport
                || id == ObjPic_Hospital || id == ObjPic_Church || id >= ObjPic_Doublefinery;
     };
-    const bool preserveMegaDriveHouseSurfaces =
-        validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE;
     for(int id = 0; id < NUM_OBJPICS; id++) {
         for(int h = 0; h < NUM_HOUSE_COLOR_SLOTS; h++) {
             for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
                 objPicTex[id][h][z].reset();
-                const bool isMegaDriveRGBA = preserveMegaDriveHouseSurfaces
-                    && objPic[id][h][z] && objPic[id][h][z]->format->BytesPerPixel != 1;
-                if(h != HOUSE_HARKONNEN && !keepAllHouseSurfaces(id) && !isMegaDriveRGBA) {
+                megaDriveObjPicTex[id][h][z].reset();
+                if(h != HOUSE_HARKONNEN && !keepAllHouseSurfaces(id)) {
                     objPic[id][h][z].reset();
                 }
             }
@@ -6238,6 +6235,9 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
 
     objPic = std::move(refreshedGraphics->objPic);
     objPicTex = std::move(refreshedGraphics->objPicTex);
+    megaDriveObjPic = std::move(refreshedGraphics->megaDriveObjPic);
+    megaDriveObjPicTex = std::move(refreshedGraphics->megaDriveObjPicTex);
+    megaDriveLoaded = refreshedGraphics->megaDriveLoaded;
     greenWindtrapTex = std::move(refreshedGraphics->greenWindtrapTex);
     factionTrooperProductionPortraits = std::move(refreshedGraphics->factionTrooperProductionPortraits);
     factionTrooperSelectionPortraits = std::move(refreshedGraphics->factionTrooperSelectionPortraits);
@@ -6461,6 +6461,24 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
         house = HOUSE_HARKONNEN;
     }
 
+    if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
+        ensureMegaDriveSpritesLoaded();
+        if(megaDriveObjPic[id][house][z] != nullptr) {
+            if(megaDriveObjPicTex[id][house][z] == nullptr) {
+                if(id == ObjPic_Windtrap) {
+                    megaDriveObjPicTex[id][house][z] = convertSurfaceToTexture(
+                        generateWindtrapAnimationFrames(megaDriveObjPic[id][house][z].get()));
+                } else {
+                    megaDriveObjPicTex[id][house][z] = convertSurfaceToTexture(megaDriveObjPic[id][house][z].get());
+                }
+                if(megaDriveObjPicTex[id][house][z]) {
+                    SDL_SetTextureBlendMode(megaDriveObjPicTex[id][house][z].get(), SDL_BLENDMODE_BLEND);
+                }
+            }
+            return megaDriveObjPicTex[id][house][z].get();
+        }
+    }
+
     if(objPic[id][house][z] == nullptr) {
         // remap to this color
         if(objPic[id][HOUSE_HARKONNEN][z] == nullptr) {
@@ -6671,6 +6689,22 @@ zoomable_texture GFXManager::getObjPic(unsigned int id, int house, bool greenWin
     int visualHouse = usesSharedCityAtlas(id) ? HOUSE_HARKONNEN : getHouseVisualHouse(requestedHouse);
     if(!isValidHouseColorSlot(visualHouse)) {
         visualHouse = HOUSE_HARKONNEN;
+    }
+
+    if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
+        ensureMegaDriveSpritesLoaded();
+        if(megaDriveObjPic[id][visualHouse][0] != nullptr) {
+            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                if(megaDriveObjPicTex[id][visualHouse][z] == nullptr) {
+                    getZoomedObjPic(id, requestedHouse, z);
+                }
+            }
+            return zoomable_texture{
+                megaDriveObjPicTex[id][visualHouse][0].get(),
+                megaDriveObjPicTex[id][visualHouse][1].get(),
+                megaDriveObjPicTex[id][visualHouse][2].get()
+            };
+        }
     }
 
     for(int z = 0; z < NUM_ZOOMLEVEL; z++) {
@@ -7255,10 +7289,21 @@ sdl2::surface_ptr GFXManager::generateMapChoiceArrowFrames(SDL_Surface* arrowPic
     return returnPic;
 }
 
+void GFXManager::ensureMegaDriveSpritesLoaded() {
+    if(megaDriveLoaded) {
+        return;
+    }
+    loadMegaDriveSpriteOverrides();
+}
+
 void GFXManager::loadMegaDriveSpriteOverrides() {
     if(validatedGraphicsStyle(settings.video.graphicsStyle) != GRAPHICS_STYLE_MEGADRIVE) {
         return;
     }
+    if(megaDriveLoaded) {
+        return;
+    }
+    megaDriveLoaded = true;
 
     char* sdlBasePath = SDL_GetBasePath();
     std::string binDir = sdlBasePath ? sdlBasePath : "./";
@@ -7513,24 +7558,24 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
                 auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, &ramp,
                                                       nullptr, nullptr, tintMode));
                 for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-                    objPic[spec.id][slot][z] = std::move(zooms[z]);
-                    objPicTex[spec.id][slot][z].reset();
+                    megaDriveObjPic[spec.id][slot][z] = std::move(zooms[z]);
+                    megaDriveObjPicTex[spec.id][slot][z].reset();
                 }
             }
         } else {
             auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, nullptr));
             for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-                objPic[spec.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
-                objPicTex[spec.id][HOUSE_HARKONNEN][z].reset();
+                megaDriveObjPic[spec.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
+                megaDriveObjPicTex[spec.id][HOUSE_HARKONNEN][z].reset();
             }
-            // Clone non-terrain shared RGBA sheets into every house slot so getZoomedObjPic()
-            // never runs remapTruecolorHouseColorRange() on red explosions or wall tiles.
+            // Clone non-terrain shared RGBA sheets into every house slot so per-house lookup
+            // always hits the Mega Drive sheet cleanly.
             for(int slot = 1; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
                 for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-                    objPic[spec.id][slot][z] = (spec.id != ObjPic_Terrain && objPic[spec.id][HOUSE_HARKONNEN][z])
-                        ? copySurface(objPic[spec.id][HOUSE_HARKONNEN][z].get())
+                    megaDriveObjPic[spec.id][slot][z] = (spec.id != ObjPic_Terrain && megaDriveObjPic[spec.id][HOUSE_HARKONNEN][z])
+                        ? copySurface(megaDriveObjPic[spec.id][HOUSE_HARKONNEN][z].get())
                         : nullptr;
-                    objPicTex[spec.id][slot][z].reset();
+                    megaDriveObjPicTex[spec.id][slot][z].reset();
                 }
             }
         }
@@ -7556,8 +7601,8 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             if(v.onlyTornie && !tornie) continue;
             auto zooms = buildZooms(indexedToRGBA(terrainIndexed.get(), false, nullptr, &v.thin, &v.thick));
             for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-                objPic[v.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
-                objPicTex[v.id][HOUSE_HARKONNEN][z].reset();
+                megaDriveObjPic[v.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
+                megaDriveObjPicTex[v.id][HOUSE_HARKONNEN][z].reset();
             }
         }
     }
@@ -7568,9 +7613,13 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             { ObjPic_Frigate,     ObjPic_FrigateShadow     },
             { ObjPic_Ornithopter, ObjPic_OrnithopterShadow }}}) {
         for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-            if(objPic[srcId][HOUSE_HARKONNEN][z]) {
-                objPic[shadowId][HOUSE_HARKONNEN][z] = makeRGBAShadow(objPic[srcId][HOUSE_HARKONNEN][z].get());
-                objPicTex[shadowId][HOUSE_HARKONNEN][z].reset();
+            if(megaDriveObjPic[srcId][HOUSE_HARKONNEN][z]) {
+                megaDriveObjPic[shadowId][HOUSE_HARKONNEN][z] = makeRGBAShadow(megaDriveObjPic[srcId][HOUSE_HARKONNEN][z].get());
+                megaDriveObjPicTex[shadowId][HOUSE_HARKONNEN][z].reset();
+                for(int slot = 1; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
+                    megaDriveObjPic[shadowId][slot][z] = copySurface(megaDriveObjPic[shadowId][HOUSE_HARKONNEN][z].get());
+                    megaDriveObjPicTex[shadowId][slot][z].reset();
+                }
             }
         }
     }
@@ -7895,6 +7944,19 @@ void GFXManager::loadCompactObjPicOverrides() {
     }
 }
 
+static std::filesystem::path resolveDune2RGraphicsRoot() {
+    auto& mods = ModManager::instance();
+    if(!mods.isInitialized()) return {};
+    const std::string activeMod = mods.getActiveModName();
+    if(mods.getContentBase(activeMod) == "Dune2R") {
+        const std::string path = mods.getModPath(activeMod);
+        if(!path.empty()) return std::filesystem::path(path) / "graphics_hd";
+    }
+    const std::string d2rPath = mods.getModPath("Dune2R");
+    if(!d2rPath.empty()) return std::filesystem::path(d2rPath) / "graphics_hd";
+    return {};
+}
+
 bool GFXManager::loadHDObjPicOverride(unsigned int id) {
     if(id >= NUM_OBJPICS) {
         return false;
@@ -7911,13 +7973,20 @@ bool GFXManager::loadHDObjPicOverride(unsigned int id) {
     }
 
     const std::string activeMod = ModManager::instance().getActiveModName();
-    if(activeMod == "vanilla") {
+    std::filesystem::path overrideDir;
+    if(activeMod != "vanilla") {
+        overrideDir = std::filesystem::path(ModManager::instance().getModPath(activeMod))
+            / "graphics_hd" / "objpics";
+    }
+    if(overrideDir.empty() && isDune2RGraphicsActive()) {
+        const auto d2rRoot = resolveDune2RGraphicsRoot();
+        if(!d2rRoot.empty()) {
+            overrideDir = d2rRoot / "objpics";
+        }
+    }
+    if(overrideDir.empty()) {
         return false;
     }
-
-    const std::filesystem::path overrideDir =
-        std::filesystem::path(ModManager::instance().getModPath(activeMod))
-        / "graphics_hd" / "objpics";
 
     const std::filesystem::path preferredPng = overrideDir / ("ObjPic_" + ObjPicNames[id] + ".png");
     const std::filesystem::path legacyPng = overrideDir / (ObjPicNames[id] + ".png");
@@ -8004,8 +8073,9 @@ bool GFXManager::drawHDObjPic(unsigned int id, int house, unsigned int z,
     }
 
     Uint8 blend = SDL_ALPHA_OPAQUE;
-    if(ModManager::instance().isInitialized()
-       && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "Dune2R") {
+    if(isDune2RGraphicsActive()
+       || (ModManager::instance().isInitialized()
+           && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "Dune2R")) {
         blend = getDune2RVisualBlend();
         if(blend == 0) {
             return false;
@@ -8089,11 +8159,47 @@ void GFXManager::loadDune2RVisualPreference() {
     dune2rVisualBlend = dune2rVisualTargetEnabled ? SDL_ALPHA_OPAQUE : 0;
 }
 
+bool GFXManager::isDune2RGraphicsActive() {
+    const int style = validatedGraphicsStyle(settings.video.graphicsStyle);
+    if(style == GRAPHICS_STYLE_DUNE2R) {
+        return true;
+    }
+    if(style == GRAPHICS_STYLE_MEGADRIVE) {
+        return false;
+    }
+    if(ModManager::instance().isInitialized()
+       && ModManager::instance().usesDune2RRemasterPresentation()) {
+        loadDune2RVisualPreference();
+        return dune2rVisualTargetEnabled;
+    }
+    return false;
+}
+
 Uint8 GFXManager::getDune2RVisualBlend() {
-    if(!ModManager::instance().isDune2RContentActive()) {
+    const int style = validatedGraphicsStyle(settings.video.graphicsStyle);
+    if(style == GRAPHICS_STYLE_MEGADRIVE) {
         return 0;
     }
-    loadDune2RVisualPreference();
+    const bool dune2rMod = ModManager::instance().isInitialized()
+        && ModManager::instance().isDune2RContentActive();
+    if(style == GRAPHICS_STYLE_DUNE2R) {
+        if(!dune2rVisualPreferenceLoaded) {
+            dune2rVisualPreferenceLoaded = true;
+            dune2rVisualTargetEnabled = true;
+            dune2rVisualBlend = SDL_ALPHA_OPAQUE;
+            dune2rVisualTransitionActive = false;
+        } else if(!dune2rVisualTargetEnabled && !dune2rVisualTransitionActive) {
+            dune2rVisualTargetEnabled = true;
+            dune2rVisualBlend = SDL_ALPHA_OPAQUE;
+        }
+    } else if(!dune2rMod) {
+        if(!dune2rVisualTransitionActive) {
+            return 0;
+        }
+    } else {
+        loadDune2RVisualPreference();
+    }
+
     if(!dune2rVisualTransitionActive) {
         return dune2rVisualBlend;
     }
@@ -8115,22 +8221,35 @@ Uint8 GFXManager::getDune2RVisualBlend() {
 }
 
 bool GFXManager::isDune2RVisualsEnabled() {
-    loadDune2RVisualPreference();
-    return dune2rVisualTargetEnabled;
+    return isDune2RGraphicsActive();
 }
 
-void GFXManager::setDune2RVisualsEnabled(bool enabled) {
-    if(!ModManager::instance().isDune2RContentActive()) {
-        return;
+void GFXManager::setDune2RVisualsEnabled(bool enabled, bool immediate) {
+    loadDune2RVisualPreference();
+    if(immediate) {
+        dune2rVisualTargetEnabled = enabled;
+        dune2rVisualBlend = enabled ? SDL_ALPHA_OPAQUE : 0;
+        dune2rVisualTransitionActive = false;
+    } else {
+        const Uint8 currentBlend = getDune2RVisualBlend();
+        if(enabled != dune2rVisualTargetEnabled || dune2rVisualTransitionActive) {
+            dune2rVisualTargetEnabled = enabled;
+            dune2rVisualTransitionStartBlend = currentBlend;
+            dune2rVisualTransitionStartTicks = SDL_GetTicks();
+            dune2rVisualTransitionActive = true;
+        }
     }
-    const Uint8 currentBlend = getDune2RVisualBlend();
-    if(enabled == dune2rVisualTargetEnabled && !dune2rVisualTransitionActive) {
-        return;
+
+    if(enabled) {
+        // Ensure Dune 2R manifests load on demand if we were previously in Classic/Mega Drive.
+        if(enhancedWorldManifestsLoaded && enhancedTerrainDefinitions.empty() && enhancedBuildingDefinitions.empty()) {
+            enhancedWorldManifestsLoaded = false;
+            terrainGraphicsReady = false;
+        }
+        if(enhancedUnitManifestsLoaded && enhancedUnitDefinitions.empty()) {
+            enhancedUnitManifestsLoaded = false;
+        }
     }
-    dune2rVisualTargetEnabled = enabled;
-    dune2rVisualTransitionStartBlend = currentBlend;
-    dune2rVisualTransitionStartTicks = SDL_GetTicks();
-    dune2rVisualTransitionActive = true;
 
     try {
         const std::string path = getConfigFilepath();
@@ -8161,15 +8280,13 @@ void GFXManager::loadEnhancedUnitManifests() {
         return;
     }
 
-    const std::string activeMod = ModManager::instance().getActiveModName();
-    if(!ModManager::instance().usesDune2RRemasterPresentation()) {
+    if(!isDune2RGraphicsActive() && !ModManager::instance().usesDune2RRemasterPresentation()) {
         return;
     }
 
-    const auto hd = std::filesystem::path(ModManager::instance().getModPath(activeMod)) / "graphics_hd";
-    auto packs = ModManager::instance().usesDune2RRemasterPresentation()
-        ? dune2RLocalPackDirectories() : std::vector<std::filesystem::directory_entry>{};
-    if(std::filesystem::is_directory(hd / "units")) {
+    const auto hd = resolveDune2RGraphicsRoot();
+    auto packs = dune2RLocalPackDirectories();
+    if(!hd.empty() && std::filesystem::is_directory(hd / "units")) {
         for(const auto& pack : std::filesystem::directory_iterator(hd / "units")) packs.push_back(pack);
     }
     for(const auto& entry : packs) {
@@ -8278,8 +8395,8 @@ void GFXManager::loadEnhancedUnitManifests() {
                 value.itemID = slot.itemId;
                 value.houseID = slot.houseId;
                 value.sourceUnit = "Local unit " + std::to_string(slot.itemId);
-                // Remastered missions draw the classic sprite this replaces at three times its size.
-                const int worldScale = ModManager::instance().usesDune2RRemasterPresentation() ? 3 : 1;
+                // Dune 2R uses Classic zoom (1x world scale), so local sprites match classic base dimensions directly.
+                const int worldScale = 1;
                 value.baseWidth = D2_TILESIZE * worldScale;
                 value.baseHeight = D2_TILESIZE * worldScale;
                 if(const auto* art = dune2RClassicSprite(slot.itemId)) {
@@ -8323,16 +8440,18 @@ void GFXManager::loadEnhancedWorldManifests() {
     resetEnhancedTerrainGraphics();
 
     if(!ModManager::instance().isInitialized()
-       || ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R") {
+       || (!isDune2RGraphicsActive()
+           && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R")) {
         return;
     }
 
-    const auto hd = std::filesystem::path(ModManager::instance().getModPath(ModManager::instance().getActiveModName())) / "graphics_hd";
-    auto packs = ModManager::instance().usesDune2RRemasterPresentation()
-        ? dune2RLocalPackDirectories() : std::vector<std::filesystem::directory_entry>{};
-    for(const auto& folder : {hd / "terrain", hd / "units"}) {
-        if(std::filesystem::is_directory(folder)) {
-            for(const auto& pack : std::filesystem::directory_iterator(folder)) packs.push_back(pack);
+    const auto hd = resolveDune2RGraphicsRoot();
+    auto packs = dune2RLocalPackDirectories();
+    if(!hd.empty()) {
+        for(const auto& folder : {hd / "terrain", hd / "units"}) {
+            if(std::filesystem::is_directory(folder)) {
+                for(const auto& pack : std::filesystem::directory_iterator(folder)) packs.push_back(pack);
+            }
         }
     }
     for(const auto& entry : packs) {
@@ -8974,7 +9093,7 @@ bool GFXManager::loadEnhancedUnitTexture(EnhancedUnitAnimation& animation) {
 
 void GFXManager::prepareMissionGraphics() {
     invalidateEnhancedUnitMountsIfChanged();
-    if(ModManager::instance().usesDune2RRemasterPresentation() && isDune2RVisualsEnabled()) {
+    if(isDune2RGraphicsActive()) {
         preloadEnhancedTerrain();
         terrainOptions = loadDune2RTerrainOptions();
     }
@@ -9065,7 +9184,7 @@ void GFXManager::endEnhancedTerrainFrame() {
 }
 
 void GFXManager::notifyVehicleOnGravel(const Coord& location) {
-    if(!terrainGraphicsReady || !ModManager::instance().usesDune2RRemasterPresentation() || getDune2RVisualBlend() == 0
+    if(!terrainGraphicsReady || !isDune2RGraphicsActive() || getDune2RVisualBlend() == 0
        || !currentGame || !currentGameMap || !screenborder
        || !currentGameMap->tileExists(location) || !screenborder->isTileInsideScreen(location)) return;
     const auto* tile = currentGameMap->getTile(location);
@@ -9081,7 +9200,7 @@ bool GFXManager::drawEnhancedTerrain(int terrainType, int variant,
                                      int tileX, int tileY, bool animationVisible,
                                      Sint64 previewTime, bool previewInteraction) {
     const Uint8 blend = getDune2RVisualBlend();
-    if(blend == 0 || !ModManager::instance().usesDune2RRemasterPresentation() || variant < 0 || variant >= 16) return false;
+    if(blend == 0 || !isDune2RGraphicsActive() || variant < 0 || variant >= 16) return false;
     if(!terrainGraphicsReady) preloadEnhancedTerrain();
     for(const auto& definition : enhancedTerrainDefinitions) {
         if(definition.terrainType != terrainType) continue;
@@ -9470,8 +9589,14 @@ bool GFXManager::drawEnhancedUnit(int itemID, int house, unsigned int z,
     if(localScale == enhancedLocalUnitScales.end()) {
         localScale = enhancedLocalUnitScales.find(enhancedRenderModeKey(itemID, -1, state, direction));
     }
+    // Bundled unit.ini manifests authored BaseWidth/BaseHeight for the legacy 3x remaster scale;
+    // rescale them proportionally to dune2rWorldDrawingScale so they match Classic zoom (1x) cleanly.
+    const double worldScaleFactor = selectedAnimation->localImage
+        ? static_cast<double>(dune2rWorldDrawingScale)
+        : (static_cast<double>(dune2rWorldDrawingScale) / 3.0);
     const double scale = selectedDefinition->scale
-        * (localScale != enhancedLocalUnitScales.end() ? localScale->second : 1.0);
+        * (localScale != enhancedLocalUnitScales.end() ? localScale->second : 1.0)
+        * worldScaleFactor;
     const double baseHeight = selectedAnimation->localImage
         ? static_cast<double>(selectedDefinition->baseWidth) * frameH / frameW
         : selectedDefinition->baseHeight;
@@ -9491,8 +9616,7 @@ bool GFXManager::drawEnhancedUnit(int itemID, int house, unsigned int z,
 Uint32 GFXManager::recordEnhancedInfantryFall(int itemID, int house,
                                              int direction, Uint32 nowMs) {
     if(itemID != Unit_Soldier || house != HOUSE_HARKONNEN
-       || !ModManager::instance().isInitialized()
-       || !ModManager::instance().usesDune2RRemasterPresentation()) {
+       || !isDune2RGraphicsActive()) {
         return 0;
     }
     // No loading, RNG or gameplay work here: destroy() still removes the unit now.
@@ -9501,9 +9625,7 @@ Uint32 GFXManager::recordEnhancedInfantryFall(int itemID, int house,
 
 bool GFXManager::drawEnhancedInfantryFall(Uint32 token, int house,
                                            Uint32 nowMs, int x, int y) {
-    if(!ModManager::instance().isInitialized()
-       || !ModManager::instance().usesDune2RRemasterPresentation()
-       || getDune2RVisualBlend() == 0) {
+    if(!isDune2RGraphicsActive() || getDune2RVisualBlend() == 0) {
         return false;
     }
     // Loading may invalidate the mount cache and clear this presentation history.

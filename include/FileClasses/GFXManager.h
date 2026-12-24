@@ -763,8 +763,10 @@ public:
                                           const SDL_Rect& destination, int pictureID = -1);
     Uint8            getDune2RVisualBlend();
     bool             isDune2RVisualsEnabled();
-    void             setDune2RVisualsEnabled(bool enabled);
+    bool             isDune2RGraphicsActive();
+    void             setDune2RVisualsEnabled(bool enabled, bool immediate = false);
     void             toggleDune2RVisuals();
+    void             ensureMegaDriveSpritesLoaded();
     Uint32           getEnhancedUnitAnimationDuration(int itemID, int house,
                                                       EnhancedUnitState state,
                                                       int direction);
@@ -1020,6 +1022,11 @@ private:
 
     // 8-bit surfaces kept in main memory for processing as needed, e.g. color remapping
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> objPic;
+    // Separate 1993 Sega Mega Drive RGBA sheets & textures so live toggling between
+    // Classic, Mega Drive, and Dune 2R is instant and never frees live classic textures.
+    std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> megaDriveObjPic;
+    std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> megaDriveObjPicTex;
+    bool megaDriveLoaded = false;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 6> duneCitySimCityBuildingPic;

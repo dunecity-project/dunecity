@@ -22,6 +22,8 @@
 #include <FormationOrders.h>
 #include <misc/OMemoryStream.h>
 #include <misc/Dune2RPresentation.h>
+#include <misc/MegaDriveGraphics.h>
+#include <FileClasses/INIFile.h>
 #include <misc/GameActivity.h>
 #include <misc/MacTrackpad.h>
 #include <misc/WatchedResultLayout.h>
@@ -1059,7 +1061,7 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
         default: {
         } break;
     }
-    if(pGFXManager && ModManager::instance().usesDune2RRemasterPresentation()) pGFXManager->prepareMissionGraphics();
+    if(pGFXManager && pGFXManager->isDune2RGraphicsActive()) pGFXManager->prepareMissionGraphics();
     // Offline Custom Game observation. loadSaveGame() has already restored this from the
     // savegame's local-player byte, so only a fresh game takes it from the init settings.
     if(!localObserver && newGameInitSettings.isLocalSpectator() && !isNetworkGameType(gameType)) {
@@ -2701,8 +2703,8 @@ void Game::drawScreen()
     // Default movement rule (continuous ground steps off): chained Dynasty steps are drawn where
     // the step puts them, not where checkPos holds them. A no-op with the rule on.
     UnitBase::DrawnStepScope drawnSteps;
-    const int presentationScale = ModManager::instance().usesDune2RRemasterPresentation()
-        && pGFXManager->isDune2RVisualsEnabled() ? 3 : 1;
+    // Always use Classic zoom (1x presentation scale) across Classic, Mega Drive, and Dune 2R.
+    constexpr int presentationScale = 1;
     screenborder->setPresentationScale(presentationScale);
     Dune2RWorldDrawingScope worldDrawing(presentationScale);
     // Zoom steps between the sprite levels draw the map onto an offscreen board,
@@ -2741,7 +2743,7 @@ void Game::drawScreen()
     const int zoomedTileSize = world2zoomedWorld(TILESIZE);
     const int drawnTileSize = dune2rWorldExtent(zoomedTileSize);
 
-    const bool animateTerrain = dune2rBlend != 0 && ModManager::instance().usesDune2RRemasterPresentation();
+    const bool animateTerrain = dune2rBlend != 0 && pGFXManager->isDune2RGraphicsActive();
     if(animateTerrain) pGFXManager->beginEnhancedTerrainFrame();
 
     /* draw base ground in one uninterrupted batch and record overlays + occupied tiles */
@@ -5319,15 +5321,72 @@ void Game::zoomOut() {
 }
 
 void Game::toggleDune2RVisuals() {
-    if(!dune2RContentActive()) {
-        return;
+    cycleGraphicsStyle();
+}
+
+void Game::cycleGraphicsStyle() {
+    const int currentStyle = (pGFXManager && pGFXManager->isDune2RGraphicsActive())
+        ? GRAPHICS_STYLE_DUNE2R
+        : validatedGraphicsStyle(settings.video.graphicsStyle);
+    applyGraphicsStyle(nextGraphicsStyle(currentStyle), true);
+}
+
+void Game::applyGraphicsStyle(int style, bool announce) {
+    const int nextStyle = validatedGraphicsStyle(style);
+    settings.video.graphicsStyle = nextStyle;
+
+    if(pGFXManager) {
+        if(nextStyle == GRAPHICS_STYLE_MEGADRIVE) {
+            pGFXManager->ensureMegaDriveSpritesLoaded();
+            pGFXManager->setDune2RVisualsEnabled(false, true);
+        } else if(nextStyle == GRAPHICS_STYLE_DUNE2R) {
+            pGFXManager->setDune2RVisualsEnabled(true, false);
+            pGFXManager->prepareMissionGraphics();
+        } else {
+            pGFXManager->setDune2RVisualsEnabled(false, true);
+        }
     }
-    pGFXManager->toggleDune2RVisuals();
-    screenborder->setPresentationScale(ModManager::instance().usesDune2RRemasterPresentation()
-        && pGFXManager->isDune2RVisualsEnabled() ? 3 : 1);
-    addToNewsTicker(pGFXManager->isDune2RVisualsEnabled()
-        ? "Dune2R visuals enabled"
-        : "Classic visuals enabled");
+
+    if(screenborder) {
+        screenborder->setPresentationScale(1);
+    }
+
+    refreshLiveGraphics();
+
+    try {
+        const std::string configPath = getConfigFilepath();
+        INIFile myINIFile(configPath);
+        myINIFile.setIntValue("Video", "Graphics Style", settings.video.graphicsStyle);
+        myINIFile.saveChangesTo(configPath);
+    } catch(const std::exception& e) {
+        SDL_Log("Game::applyGraphicsStyle(): Could not save Graphics Style: %s", e.what());
+    }
+
+    if(announce) {
+        addToNewsTicker(std::string(_("Graphics: ")) + _(graphicsStyleName(nextStyle)));
+    }
+}
+
+void Game::refreshLiveGraphics() {
+    if(currentGameMap != nullptr) {
+        for(int y = 0; y < currentGameMap->getSizeY(); ++y) {
+            for(int x = 0; x < currentGameMap->getSizeX(); ++x) {
+                if(Tile* tile = currentGameMap->getTile(x, y)) {
+                    tile->refreshTerrainSprite();
+                }
+            }
+        }
+    }
+    for(StructureBase* structure : structureList) {
+        if(structure != nullptr) {
+            structure->refreshGraphics();
+        }
+    }
+    for(UnitBase* unit : unitList) {
+        if(unit != nullptr) {
+            unit->refreshGraphics();
+        }
+    }
 }
 
 void Game::handleMapGesture(const TouchInput::MapGesture& gesture) {
@@ -5409,15 +5468,7 @@ bool Game::setZoomStep(int step, int screenX, int screenY, bool announce) {
     screenborder->setNewScreenCenter(screenborder->getCurrentCenter() + anchor - moved);
 
     if(announce) {
-        const float scale = ZoomSteps::kScales[zoomStep];
-        if(dune2RContentActive() && scale == static_cast<float>(currentZoomlevel + 1)) {
-            const char* viewName = currentZoomlevel == 2 ? "Action"
-                                 : currentZoomlevel == 1 ? "Tactical"
-                                 : "Strategic";
-            addToNewsTicker(fmt::sprintf("Dune2R view: %s (%dx)", viewName, currentZoomlevel + 1));
-        } else {
-            addToNewsTicker(fmt::sprintf(_("Zoom %d%%"), ZoomSteps::percent(zoomStep)));
-        }
+        addToNewsTicker(fmt::sprintf(_("Zoom %d%%"), ZoomSteps::percent(zoomStep)));
     }
     return true;
 }

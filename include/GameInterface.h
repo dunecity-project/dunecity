@@ -148,8 +148,7 @@ private:
     SidebarButton       feedbackButton;
     SidebarButton       zoomOutButton;          ///< One zoom step out (Game::zoomOut)
     SidebarButton       zoomInButton;           ///< One zoom step in (Game::zoomIn)
-    TextButton          dune2rZoomButton;       ///< Dune2R only: cycles local presentation zoom
-    TextButton          dune2rVisualButton;     ///< Dune2R only: crossfades classic/enhanced visuals
+    TextButton          graphicsStyleButton;    ///< Live in-game toggle: Classic / Mega Drive / Dune 2R
     SDL_Rect            mapViewControlsRect{};  ///< The buttons on the map, excluded from touch edge scrolling.
     PictureLabel        topBar;                 ///< The background of the top bar
 

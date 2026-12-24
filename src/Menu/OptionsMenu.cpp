@@ -361,8 +361,9 @@ OptionsMenu::OptionsMenu() : MenuBase()
     graphicsStyleHBox.addWidget(optionLabel(_("Graphics Style")), 140);
     graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
     graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
+    graphicsStyleDropDownBox.addEntry(_("Dune 2R"), GRAPHICS_STYLE_DUNE2R);
     graphicsStyleDropDownBox.setSelectedItem(validatedGraphicsStyle(settings.video.graphicsStyle));
-    graphicsStyleDropDownBox.setTooltipText(_("Classic: original PC Dune II graphics. Mega Drive: 1993 Sega Mega Drive terrain, buildings, units and effects."));
+    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. Dune 2R: HD remastered graphics."));
     graphicsStyleDropDownBox.setOnSelectionChange([this](bool interactive) {
         updateGraphicsStylePreview();
         onChangeOption(interactive);
