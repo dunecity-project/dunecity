@@ -993,13 +993,14 @@ std::vector<ModInfo> ModManager::listMods() const {
         }
     }
 
-    // Keep Vanilla, Dune City, and Tornie at the top of every mod selection list,
+    // Keep Vanilla, Razor, Dune City, and Tornie at the top of every mod selection list,
     // followed by remaining mods sorted case-insensitively by display name.
     const auto priorityRank = [](const ModInfo& mod) -> int {
         if(mod.name == VANILLA_MOD_NAME) return 0;
-        if(mod.name == DUNECITY_MOD_NAME) return 1;
-        if(mod.name == TORNIE_MOD_NAME) return 2;
-        return 3;
+        if(mod.name == RAZOR_MOD_NAME) return 1;
+        if(mod.name == DUNECITY_MOD_NAME) return 2;
+        if(mod.name == TORNIE_MOD_NAME) return 3;
+        return 4;
     };
     const auto lowerStr = [](std::string s) {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
@@ -1011,7 +1012,7 @@ std::vector<ModInfo> ModManager::listMods() const {
         const int rankA = priorityRank(a);
         const int rankB = priorityRank(b);
         if(rankA != rankB) return rankA < rankB;
-        if(rankA < 3) return false;
+        if(rankA < 4) return false;
         const std::string nameA = lowerStr(a.displayName.empty() ? a.name : a.displayName);
         const std::string nameB = lowerStr(b.displayName.empty() ? b.name : b.displayName);
         if(nameA != nameB) return nameA < nameB;

@@ -114,12 +114,12 @@ int runDuneCityCampaignProbe() {
         const auto allMods = mods.listMods();
         const auto choices = mods.listModChoices();
         const auto editorChoices = mods.listModChoices(true);
-        require(allMods.size() >= 3 && allMods[0].name == "vanilla"
-                && allMods[1].name == "dunecity" && allMods[2].name == "Tornie",
-                "ModManager::listMods() must start with Vanilla, Dune City, Tornie");
-        require(choices.size() >= 3 && choices[0].name == "vanilla"
-                && choices[1].name == "dunecity" && choices[2].name == "Tornie",
-                "ModManager::listModChoices() must start with Vanilla, Dune City, Tornie");
+        require(allMods.size() >= 4 && allMods[0].name == "vanilla" && allMods[1].name == "Razor"
+                && allMods[2].name == "dunecity" && allMods[3].name == "Tornie",
+                "ModManager::listMods() must start with Vanilla, Razor, Dune City, Tornie");
+        require(choices.size() >= 4 && choices[0].name == "vanilla" && choices[1].name == "Razor"
+                && choices[2].name == "dunecity" && choices[3].name == "Tornie",
+                "ModManager::listModChoices() must start with Vanilla, Razor, Dune City, Tornie");
         require(std::none_of(choices.begin(), choices.end(),
                              [](const ModInfo& mod) { return mod.name == "Dune2R"; }),
                 "Dune2R must not appear in gameplay mod choices");
