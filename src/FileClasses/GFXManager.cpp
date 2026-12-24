@@ -7293,10 +7293,23 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         return {{ getHouseColorSDL(slot, 0), getHouseColorSDL(slot, 2), getHouseColorSDL(slot, 5) }};
     };
 
-    auto indexedToRGBA = [](SDL_Surface* indexed, bool transparent0,
-                            const std::array<SDL_Color, 3>* houseRamp,
-                            const SDL_Color* spiceThinTint = nullptr,
-                            const SDL_Color* spiceThickTint = nullptr) -> sdl2::surface_ptr {
+    enum class MegaDriveTintMode { None, Building, Turret };
+
+    auto blendColor = [](SDL_Color base, SDL_Color target, int weightNum, int weightDen) -> SDL_Color {
+        const int inv = weightDen - weightNum;
+        return SDL_Color{
+            static_cast<Uint8>((base.r * inv + target.r * weightNum) / weightDen),
+            static_cast<Uint8>((base.g * inv + target.g * weightNum) / weightDen),
+            static_cast<Uint8>((base.b * inv + target.b * weightNum) / weightDen),
+            255
+        };
+    };
+
+    auto indexedToRGBA = [&](SDL_Surface* indexed, bool transparent0,
+                             const std::array<SDL_Color, 3>* houseRamp,
+                             const SDL_Color* spiceThinTint = nullptr,
+                             const SDL_Color* spiceThickTint = nullptr,
+                             MegaDriveTintMode tintMode = MegaDriveTintMode::None) -> sdl2::surface_ptr {
         if(!indexed || indexed->format->BytesPerPixel != 1 || !indexed->format->palette) {
             return nullptr;
         }
@@ -7323,6 +7336,38 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
                 SDL_Color c = (ci < pal->ncolors) ? pal->colors[ci] : SDL_Color{0, 0, 0, 255};
                 if(houseRamp && ci >= 64 && ci <= 66) {
                     c = (*houseRamp)[ci - 64];
+                } else if(houseRamp && tintMode == MegaDriveTintMode::Turret) {
+                    // Paint turret armored housing (olive indices 17/18/19) boldly in house livery
+                    // while keeping silver barrels (25/26/27) and black outlines crisp.
+                    if(ci == 17) {
+                        c = blendColor(c, (*houseRamp)[0], 3, 4);
+                    } else if(ci == 18) {
+                        c = blendColor(c, (*houseRamp)[1], 3, 4);
+                    } else if(ci == 19) {
+                        c = blendColor(c, (*houseRamp)[2], 3, 4);
+                    }
+                } else if(houseRamp && tintMode == MegaDriveTintMode::Building) {
+                    // Tint building steel plates (10/11/26/27), brick (5), and olive base (17/18/19)
+                    // into unmistakable house livery while keeping white highlights & outlines sharp.
+                    if(ci == 26 || ci == 10) {
+                        const SDL_Color brightMid{
+                            static_cast<Uint8>(((*houseRamp)[0].r + (*houseRamp)[1].r) / 2),
+                            static_cast<Uint8>(((*houseRamp)[0].g + (*houseRamp)[1].g) / 2),
+                            static_cast<Uint8>(((*houseRamp)[0].b + (*houseRamp)[1].b) / 2),
+                            255
+                        };
+                        c = blendColor(c, brightMid, 9, 20);
+                    } else if(ci == 27 || ci == 11) {
+                        c = blendColor(c, (*houseRamp)[1], 1, 2);
+                    } else if(ci == 17) {
+                        c = blendColor(c, (*houseRamp)[0], 1, 4);
+                    } else if(ci == 18) {
+                        c = blendColor(c, (*houseRamp)[1], 1, 4);
+                    } else if(ci == 19) {
+                        c = blendColor(c, (*houseRamp)[2], 1, 4);
+                    } else if(ci == 5) {
+                        c = blendColor(c, (*houseRamp)[1], 2, 5);
+                    }
                 } else if(spiceThinTint && ci == 6) {
                     c = *spiceThinTint;
                 } else if(spiceThickTint && ci == 7) {
@@ -7447,9 +7492,22 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         if(!indexed) continue;
 
         if(spec.houseColored) {
+            MegaDriveTintMode tintMode = MegaDriveTintMode::None;
+            if(spec.id == ObjPic_GunTurret || spec.id == ObjPic_RocketTurret) {
+                tintMode = MegaDriveTintMode::Turret;
+            } else if(spec.id == ObjPic_Palace || spec.id == ObjPic_LightFactory
+                      || spec.id == ObjPic_HeavyFactory || spec.id == ObjPic_HighTechFactory
+                      || spec.id == ObjPic_IX || spec.id == ObjPic_WOR
+                      || spec.id == ObjPic_ConstructionYard || spec.id == ObjPic_Barracks
+                      || spec.id == ObjPic_Windtrap || spec.id == ObjPic_Starport
+                      || spec.id == ObjPic_Refinery || spec.id == ObjPic_RepairYard
+                      || spec.id == ObjPic_Silo || spec.id == ObjPic_Radar) {
+                tintMode = MegaDriveTintMode::Building;
+            }
             for(int slot = 0; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
                 const auto ramp = rampForSlot(slot);
-                auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, &ramp));
+                auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, &ramp,
+                                                      nullptr, nullptr, tintMode));
                 for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
                     objPic[spec.id][slot][z] = std::move(zooms[z]);
                     objPicTex[spec.id][slot][z].reset();

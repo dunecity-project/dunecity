@@ -47,6 +47,9 @@ int runMenuSkinProbe() {
         throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to load");
     if(!mdGfx->getZoomedObjPic(ObjPic_Windtrap, HOUSE_ATREIDES, 1))
         throw std::runtime_error("Mega Drive Windtrap texture generation failed");
+    SDL_Surface* mdRadar = mdGfx->objPic[ObjPic_Radar][HOUSE_ATREIDES][1].get();
+    if(!mdRadar || mdRadar->w != 6 * 64 || mdRadar->h != 64)
+        throw std::runtime_error("Mega Drive Radar sheet must have 6 frames (384x64 at zoom 1)");
     for(const unsigned int bId : {ObjPic_LightFactory, ObjPic_HighTechFactory, ObjPic_IX, ObjPic_WOR}) {
         SDL_Surface* bSurf = mdGfx->objPic[bId][HOUSE_HARKONNEN][1].get();
         if(!bSurf || bSurf->format->BytesPerPixel != 4)
