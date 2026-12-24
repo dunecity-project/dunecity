@@ -346,6 +346,14 @@ class Session : private SeatAudit {
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
+    // Only recent receipts are kept: each full response Json is large and the
+    // per-turn history grew without bound on long games.
+    unsigned submissions=0;
+    void trimReceipts() {
+        const unsigned keep=4;
+        while(!submitted.empty() && submitted.begin()->first+keep<turn) submitted.erase(submitted.begin());
+        while(!advanced.empty() && advanced.begin()->first+keep<turn) advanced.erase(advanced.begin());
+    }
     struct Seen { int item; Uint32 cycle; };
     std::map<Uint32,Seen> seen;
     std::map<Uint32,bool> idle;
@@ -1406,7 +1414,7 @@ public:
                 std::array<Json,2> results{Json::array(),Json::array()};
                 Json applicationOrder=Json::array(), receipts=Json::array();
                 for(unsigned n=0;n<2;++n) {
-                    const unsigned index=(submitted.size()+n)%2;
+                    const unsigned index=(submissions+n)%2;
                     applicationOrder.push(int(sessions[index]->house.getHouseID()));
                     results[index]=sessions[index]->applyOrders(*batches[index]);
                 }
@@ -1415,13 +1423,13 @@ public:
                     receipt["results"]=std::move(results[n]); receipts.push(std::move(receipt));
                 }
                 response["application_order"]=std::move(applicationOrder); response["seats"]=std::move(receipts);
-                response["application_round"]=unsigned(submitted.size());
+                response["application_round"]=submissions;
             } else {
                 const auto& orders=request.at("orders").items();
                 if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
                 beginMetrics(); response["results"]=applyOrders(orders);
             }
-            submitted[turn]={fingerprint,response}; record("orders",request); record("results",response); return response;
+            submitted[turn]={fingerprint,response}; ++submissions; record("orders",request); record("results",response); trimReceipts(); return response;
         }
         if(method=="advance") {
             if(hasEnded()) throw std::runtime_error("game has ended");
@@ -1445,7 +1453,7 @@ public:
                 if(!alerts.items().empty() || (opponent && !opponent->alerts.items().empty())) break;
             }
             ++turn; if(opponent) opponent->turn=turn;
-            Json response=state(); advanced[unsigned(requested)]={fingerprint,response}; record("state",response); return response;
+            Json response=state(); advanced[unsigned(requested)]={fingerprint,response}; record("state",response); trimReceipts(); return response;
         }
         if(method=="end_game") {
             recordVideo(true); ended=true; if(opponent) opponent->ended=true;
