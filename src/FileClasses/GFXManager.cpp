@@ -7385,9 +7385,6 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_Wall,                 "wall.png",                 false, false },
         { ObjPic_RockDamage,           "rock_damage.png",          true,  false },
         { ObjPic_SandDamage,           "sand_damage.png",          true,  false },
-        { ObjPic_Terrain_Tracks,       "tracks.png",               true,  false },
-        { ObjPic_DeadInfantry,         "dead_infantry.png",        true,  false },
-        { ObjPic_DeadAirUnit,          "dead_air.png",             true,  false },
         // Buildings & turrets (all 16 classic structures)
         { ObjPic_Palace,               "palace.png",               false, true  },
         { ObjPic_LightFactory,         "light_factory.png",        false, true  },

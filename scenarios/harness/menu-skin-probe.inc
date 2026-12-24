@@ -47,6 +47,23 @@ int runMenuSkinProbe() {
         throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to load");
     if(!mdGfx->getZoomedObjPic(ObjPic_Windtrap, HOUSE_ATREIDES, 1))
         throw std::runtime_error("Mega Drive Windtrap texture generation failed");
+    for(const unsigned int bId : {ObjPic_LightFactory, ObjPic_HighTechFactory, ObjPic_IX, ObjPic_WOR}) {
+        SDL_Surface* bSurf = mdGfx->objPic[bId][HOUSE_HARKONNEN][1].get();
+        if(!bSurf || bSurf->format->BytesPerPixel != 4)
+            throw std::runtime_error("Mega Drive building sheet missing");
+        int nonBlack = 0;
+        const int xStart = bSurf->w / 2;
+        for(int y = 0; y < bSurf->h; ++y) {
+            const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(bSurf->pixels) + y * bSurf->pitch);
+            for(int x = xStart; x < bSurf->w; ++x) {
+                Uint8 r, g, b, a;
+                SDL_GetRGBA(row[x], bSurf->format, &r, &g, &b, &a);
+                if(a > 0 && (r | g | b) != 0) ++nonBlack;
+            }
+        }
+        if(nonBlack < (bSurf->w - xStart) * bSurf->h / 2)
+            throw std::runtime_error("Mega Drive building completed frame is unexpectedly black");
+    }
 
     SDL_Log("SCENARIO_PASS: menu_skin_modern");
     return MENU_QUIT_DEFAULT;

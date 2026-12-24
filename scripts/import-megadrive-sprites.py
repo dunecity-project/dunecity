@@ -335,13 +335,12 @@ def main() -> None:
         blit_metatile(walls, mid, (i % 25) * 32, (i // 25) * 32, transparent0=False)
     save_indexed(walls, "wall.png")
 
-    # 3. Craters, tracks, dead infantry, dead air (transparent0=True)
+    # 3. Blast craters (transparent0=True)
+    # In Mega Drive ICON.MAP: group 1 = sand craters (1..6), group 2 = rock craters (7..12).
+    # Groups 3..5 are unused / house-beacon markers rather than DOS sand-damage/dead/tracks.
     for fname, tids in [
         ("rock_damage.png", groups[2][:6]),
-        ("sand_damage.png", groups[3][:3]),
-        ("tracks.png", groups[5][:8]),
-        ("dead_infantry.png", groups[1][:6]),
-        ("dead_air.png", groups[4][:6]),
+        ("sand_damage.png", groups[1][:3]),
     ]:
         strip = new_indexed(len(tids) * 32, 32)
         for i, mid in enumerate(tids):
@@ -351,6 +350,16 @@ def main() -> None:
     # 4. All 16 Buildings & Turrets
     # MD building sets have 3 frames: build1, build2, idle (each tw*th metatiles).
     # DuneCity buildings have N frames (4, 6, 8, or 10): 0=build1, 1=build2, 2..N-1=idle/working.
+    # Mega Drive streamlined the DOS tech tree (merging Light Factory into Heavy Factory,
+    # WOR into Barracks, IX into High-Tech, and making High-Tech 2x2), leaving metatiles
+    # 219..222, 233..234, 235..238, and 239..242 zeroed in the ROM. Supply completed-frame
+    # compositions built strictly from real Mega Drive building metatiles for those four.
+    completed_overrides = {
+        "light_factory.png":    [224, 225, 227, 228],           # MD vehicle factory yard with Quads/Trikes
+        "hightech_factory.png": [229, 230, 266, 231, 232, 269], # MD 2x2 High-Tech hangar + MD landing pad
+        "ix.png":               [297, 230, 231, 232],           # MD octagonal tech vault + blue lab + dome
+        "wor.png":              [247, 248, 249, 250],           # MD troop compound (Barracks/WOR)
+    }
     building_specs = [
         ("palace.png",            11, 3, 3,  4),
         ("light_factory.png",     12, 2, 2,  6),
@@ -374,8 +383,13 @@ def main() -> None:
         sheet = new_indexed(dc_frames * tw * 32, th * 32)
         for f in range(dc_frames):
             # MD frame 0 = construction site, frame 1 = destroyed rubble, frame 2 = completed building.
-            src_f = 0 if f < 2 else (md_frames - 1)
-            chunk = tids[src_f * per_frame:(src_f + 1) * per_frame]
+            if f < 2:
+                chunk = tids[0:per_frame]
+            elif fname in completed_overrides:
+                chunk = completed_overrides[fname]
+            else:
+                src_f = md_frames - 1
+                chunk = tids[src_f * per_frame:(src_f + 1) * per_frame]
             fx0 = f * tw * 32
             for idx_cell, mid in enumerate(chunk):
                 cx = (idx_cell % tw) * 32
