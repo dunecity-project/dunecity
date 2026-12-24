@@ -620,7 +620,7 @@ private:
     std::string observerBytes, observerRuntime;
     Uint32 observerDecodedSize=0;
     Uint32 observerEpoch=0, observerTotal=0, observerNextCycle=0, observerSendCursor=0;
-    Uint32 observerStartCycle=0, observerHostCycle=0, observerAppliedCycle=0, observerEndCycle=0;
+    Uint32 observerStartCycle=0, observerHostCycle=0, observerAppliedCycle=0, observerEndCycle=0, observerAckedCycle=0;
     bool observerCatchup=false, observerResyncPending=false;
     Uint32 observerResyncDeadline=0, observerSnapshotSerial=0;
     unsigned observerResyncAttempts=0;

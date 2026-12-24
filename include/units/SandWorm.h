@@ -37,6 +37,7 @@ public:
     void assignToMap(const Coord& pos) override;
     bool attack() override;
     void blitToScreen() override;
+    void blitJawsToScreen() const;
     void checkPos() override;
 
     inline void setLocation(const Coord& location) { setLocation(location.x, location.y); }

@@ -155,7 +155,7 @@ private:
     int mouseLeftButton;
     int mouseRightButton;
 
-    std::array<sdl2::texture_ptr, 6> productionPortraits;
+    bool            usesTornieProductionPortraits = false;
     sdl2::texture_ptr    pSoldOutTextTexture;
     sdl2::texture_ptr    pAlreadyBuiltTextTexture;
     sdl2::texture_ptr    pPlaceItTextTexture;

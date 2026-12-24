@@ -79,6 +79,8 @@ class UnitBase;
 class Carryall;
 class ConstructionYard;
 class MetaServerClient;
+class Sandworm;
+struct GroundRenderLists;
 
 
 #define END_WAIT_TIME               (6*1000)
@@ -365,6 +367,10 @@ public:
     bool localHumanImmortalityApplies() const;
 
     void setupSpectatorView();
+
+    bool isShimmerBatchActive() const noexcept { return shimmerBatchActive; }
+    void queueShimmer(SDL_Texture* maskTex, const SDL_Rect& source, const SDL_Rect& dest);
+    void queueDeferredSandwormJaws(const Sandworm* worm);
 
     /**
         This method starts the game. Will return when the game is finished or aborted.
@@ -1344,6 +1350,24 @@ private:
 
     int zoomStep = 1;                           ///< ZoomSteps::kScales index; local view only
     sdl2::texture_ptr zoomBoardTexture;         ///< offscreen map for steps between sprite levels (ScreenBorder::drawsOffscreen)
+
+    struct QueuedShimmer {
+        SDL_Texture* maskTex;
+        SDL_Rect source;
+        SDL_Rect dest;
+    };
+    std::unique_ptr<GroundRenderLists> groundRenderLists;
+    bool shimmerBatchActive = false;
+    int shimmerTargetW = 0;
+    int shimmerTargetH = 0;
+    std::vector<QueuedShimmer> queuedShimmers;
+    std::vector<const Sandworm*> deferredSandwormJaws;
+    sdl2::texture_ptr shimmerAtlasTexture;
+    SDL_Renderer* shimmerAtlasRenderer = nullptr;
+    int shimmerAtlasCellW = 0;
+    int shimmerAtlasCellH = 0;
+    void beginShimmerBatch();
+    void flushShimmerBatch();
 
 
     std::unique_ptr<SpatialGrid>    spatialGrid;            ///< Spatial partition for fast proximity queries

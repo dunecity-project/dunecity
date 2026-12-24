@@ -2721,12 +2721,32 @@ void Game::drawScreen()
     const auto x2 = BottomRightTile.x + 1;
     const auto y2 = BottomRightTile.y + 1;
 
-    /* draw ground */
+    if(!groundRenderLists) {
+        groundRenderLists = std::make_unique<GroundRenderLists>();
+    }
+    GroundRenderLists& drawLists = *groundRenderLists;
+    drawLists.clear();
+
+    const Uint8 dune2rBlend = pGFXManager->getDune2RVisualBlend();
+    const bool observing = isObserving();
+    const int localTeam = pLocalHouse ? pLocalHouse->getTeamID() : -1;
+    const bool citySimActive = isCitySimEnabled();
+    const int zoomedTileSize = world2zoomedWorld(TILESIZE);
+    const int drawnTileSize = dune2rWorldExtent(zoomedTileSize);
+
+    /* draw base ground in one uninterrupted batch and record overlays + occupied tiles */
     currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitGround(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
+        [&](Tile& t) {
+            t.collectAndBlitBaseGround(
+                screenborder->world2screenX(t.getLocation().x * TILESIZE),
+                screenborder->world2screenY(t.getLocation().y * TILESIZE),
+                dune2rBlend, observing, localTeam, citySimActive, gameCycleCount,
+                zoomedTileSize, drawnTileSize, drawLists);
         });
+
+    /* flush ground overlays grouped by texture/pipeline */
+    Tile::flushGroundRenderLists(drawLists, observing, localTeam, gameCycleCount,
+                                 zoomedTileSize, drawnTileSize);
 
     /* draw city overlay */
     if (currentCityOverlay_ != DuneCity::CityOverlayMode::None && citySimulation_) {
@@ -2737,43 +2757,45 @@ void Game::drawScreen()
     drawCityRoads(x1, y1, x2, y2);
 
     /* draw structures */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitStructures(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.nonInfantryTiles) {
+        pTile->blitStructures(0, 0);
+    }
 
-    /* draw underground units */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitUndergroundUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    /* draw underground units (batched sandworm shimmers, then worm jaws on top) */
+    if(!drawLists.undergroundTiles.empty()) {
+        beginShimmerBatch();
+        for(Tile* pTile : drawLists.undergroundTiles) {
+            pTile->blitUndergroundUnits(0, 0);
+        }
+        flushShimmerBatch();
+        for(const Sandworm* worm : deferredSandwormJaws) {
+            worm->blitJawsToScreen();
+        }
+        deferredSandwormJaws.clear();
+    }
 
     /* draw dead objects */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitDeadUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.deadUnitTiles) {
+        pTile->blitDeadUnits(0, 0);
+    }
 
     /* draw infantry */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitInfantry(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.infantryTiles) {
+        pTile->blitInfantry(0, 0);
+    }
 
     /* draw non-infantry ground units */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitNonInfantryGroundUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.nonInfantryTiles) {
+        pTile->blitNonInfantryGroundUnits(0, 0);
+    }
 
-    /* draw bullets */
-    for(const Bullet* pBullet : bulletList) {
-        pBullet->blitToScreen();
+    /* draw bullets (batch sonic shimmers into a single render-target switch) */
+    if(!bulletList.empty()) {
+        beginShimmerBatch();
+        for(const Bullet* pBullet : bulletList) {
+            pBullet->blitToScreen();
+        }
+        flushShimmerBatch();
     }
 
 
@@ -2783,11 +2805,9 @@ void Game::drawScreen()
     }
 
     /* draw air units */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [&](Tile& t) {
-            t.blitAirUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.airUnitTiles) {
+        pTile->blitAirUnits(0, 0);
+    }
 
     if(settings.general.showMovementPaths)drawMovementPaths();
     drawQueuedOrders();
@@ -2801,13 +2821,13 @@ void Game::drawScreen()
     }
 
     /* draw selection rectangles */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            if (debug || currentGame->isObserving() || t.isExploredByTeam(pLocalHouse->getTeamID())) {
-                t.blitSelectionRects(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                    screenborder->world2screenY(t.getLocation().y*TILESIZE));
+    if(!selectedList.empty()) {
+        for(Tile* pTile : drawLists.occupiedTiles) {
+            if (debug || observing || pTile->isExploredByTeam(localTeam)) {
+                pTile->blitSelectionRects(0, 0);
             }
-        });
+        }
+    }
 
 
 //////////////////////////////draw unexplored/shade
@@ -4271,8 +4291,10 @@ void Game::runMainLoop() {
             
             Uint64 networkWaitStart = SDL_GetPerformanceCounter();
             bool bWaitForNetwork = false;
+            double networkUpdateMs = 0.0;
             if(pNetworkManager != nullptr) {
                 bWaitForNetwork = handleNetworkUpdates();
+                networkUpdateMs = getElapsedMs(networkWaitStart, SDL_GetPerformanceCounter());
             }
 
             const Uint64 inputStart=SDL_GetPerformanceCounter();
@@ -4331,13 +4353,12 @@ void Game::runMainLoop() {
                     frameTime -= getGameSpeed();
                 }
             } else if(bWaitForNetwork || isGamePaused() || (pNetworkManager && pNetworkManager->lateJoinPaused())) {
-                // When waiting for network or paused, measure the wait time
+                // When waiting for network or paused, measure only the network poll itself
+                // (not processInput/Cocoa event pumping).
                 if(bWaitForNetwork) {
-                    Uint64 networkWaitEnd = SDL_GetPerformanceCounter();
-                    const double networkWaitMs = getElapsedMs(networkWaitStart, networkWaitEnd);
-                    frameTiming.networkWaitMs += networkWaitMs;
-                    frameTiming.networkWaitMsThisFrame += networkWaitMs;
-                    if(networkWaitMs > frameTiming.maxNetworkWaitMs) frameTiming.maxNetworkWaitMs = networkWaitMs;
+                    frameTiming.networkWaitMs += networkUpdateMs;
+                    frameTiming.networkWaitMsThisFrame += networkUpdateMs;
+                    if(networkUpdateMs > frameTiming.maxNetworkWaitMs) frameTiming.maxNetworkWaitMs = networkUpdateMs;
                     
                     // Don't reset frameTime - let the game catch up naturally.
                     // The guardrail (10 cycles/frame max) prevents excessive catch-up.
@@ -9075,7 +9096,116 @@ void Game::dumpCombatStats() {
     SDL_Log("[Combat Stats] ================================================================================");
 }
 
+void Game::beginShimmerBatch() {
+    queuedShimmers.clear();
+    deferredSandwormJaws.clear();
+    shimmerBatchActive = true;
+    SDL_Texture* target = SDL_GetRenderTarget(renderer);
+    if(target != nullptr) {
+        SDL_QueryTexture(target, nullptr, nullptr, &shimmerTargetW, &shimmerTargetH);
+    } else {
+        shimmerTargetW = getRendererWidth();
+        shimmerTargetH = getRendererHeight();
+    }
+}
+
+void Game::queueShimmer(SDL_Texture* maskTex, const SDL_Rect& source, const SDL_Rect& dest) {
+    if(maskTex == nullptr) return;
+    if(dest.x + dest.w <= 0 || dest.y + dest.h <= 0
+       || dest.x >= shimmerTargetW || dest.y >= shimmerTargetH) {
+        return;
+    }
+    queuedShimmers.push_back({maskTex, source, dest});
+}
+
+void Game::queueDeferredSandwormJaws(const Sandworm* worm) {
+    if(worm != nullptr) {
+        deferredSandwormJaws.push_back(worm);
+    }
+}
+
+void Game::flushShimmerBatch() {
+    shimmerBatchActive = false;
+    if(queuedShimmers.empty()) {
+        return;
+    }
+
+    constexpr int kCols = 8;
+    constexpr int kRows = 8;
+    constexpr size_t kCapacity = static_cast<size_t>(kCols * kRows);
+
+    SDL_Texture* oldRenderTarget = SDL_GetRenderTarget(renderer);
+    SDL_Texture* const sceneTex = oldRenderTarget != nullptr ? oldRenderTarget : screenTexture;
+    if(sceneTex == nullptr) {
+        queuedShimmers.clear();
+        return;
+    }
+
+    size_t idx = 0;
+    while(idx < queuedShimmers.size()) {
+        SDL_Texture* maskTex = queuedShimmers[idx].maskTex;
+        int cellW = 0;
+        int cellH = 0;
+        if(SDL_QueryTexture(maskTex, nullptr, nullptr, &cellW, &cellH) != 0 || cellW <= 0 || cellH <= 0) {
+            ++idx;
+            continue;
+        }
+
+        size_t groupEnd = idx + 1;
+        while(groupEnd < queuedShimmers.size()
+              && queuedShimmers[groupEnd].maskTex == maskTex
+              && (groupEnd - idx) < kCapacity) {
+            ++groupEnd;
+        }
+        const size_t count = groupEnd - idx;
+
+        if(!shimmerAtlasTexture || shimmerAtlasRenderer != renderer
+           || shimmerAtlasCellW != cellW || shimmerAtlasCellH != cellH) {
+            shimmerAtlasTexture.reset(SDL_CreateTexture(
+                renderer, SCREEN_FORMAT, SDL_TEXTUREACCESS_TARGET, cellW * kCols, cellH * kRows));
+            shimmerAtlasRenderer = renderer;
+            shimmerAtlasCellW = cellW;
+            shimmerAtlasCellH = cellH;
+        }
+        if(!shimmerAtlasTexture) {
+            idx = groupEnd;
+            continue;
+        }
+
+        SDL_SetRenderTarget(renderer, shimmerAtlasTexture.get());
+
+        SDL_SetTextureBlendMode(maskTex, SDL_BLENDMODE_NONE);
+        for(size_t k = 0; k < count; ++k) {
+            SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
+            SDL_RenderCopy(renderer, maskTex, nullptr, &slot);
+        }
+        SDL_SetTextureBlendMode(maskTex, SDL_BLENDMODE_BLEND);
+
+        SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_ADD);
+        for(size_t k = 0; k < count; ++k) {
+            SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
+            SDL_RenderCopy(renderer, sceneTex, &queuedShimmers[idx + k].source, &slot);
+        }
+        SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_NONE);
+
+        SDL_SetRenderTarget(renderer, oldRenderTarget);
+
+        SDL_SetTextureBlendMode(shimmerAtlasTexture.get(), SDL_BLENDMODE_BLEND);
+        for(size_t k = 0; k < count; ++k) {
+            SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
+            SDL_RenderCopy(renderer, shimmerAtlasTexture.get(), &slot, &queuedShimmers[idx + k].dest);
+        }
+
+        idx = groupEnd;
+    }
+
+    queuedShimmers.clear();
+}
+
 void Game::drawMovementPaths() {
+    if(selectedList.empty()) {
+        return;
+    }
     SDL_Rect previousClip{};
     const bool clipped=SDL_RenderIsClipEnabled(renderer);
     SDL_RenderGetClipRect(renderer,&previousClip);

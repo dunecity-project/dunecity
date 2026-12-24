@@ -361,14 +361,42 @@ void Sandworm::deploy(const Coord& newLocation) {
     }
 }
 
+void Sandworm::blitJawsToScreen() const {
+    if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+        SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],
+                                                screenborder->world2screenX(realX),
+                                                screenborder->world2screenY(realY),
+                                                numImagesX, numImagesY,
+                                                HAlign::Center, VAlign::Center);
+        SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], 0, numImagesX, drawnFrame == INVALID ? 5 : drawnFrame, numImagesY);
+        SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
+    }
+}
+
 void Sandworm::blitToScreen() {
     static const int shimmerOffset[]  = { 1, 3, 2, 5, 4, 3, 2, 1 };
 
     if(shimmerOffsetIndex >= 0) {
         // render sandworm's shimmer
+        SDL_Texture* shimmerMaskTex = pGFXManager->getZoomedObjPic(ObjPic_SandwormShimmerMask, currentZoomlevel);
+
+        if(currentGame != nullptr && currentGame->isShimmerBatchActive()) {
+            for(int i = 0; i < SANDWORM_SEGMENTS; i++) {
+                if(lastLocs[i].isInvalid()) {
+                    continue;
+                }
+                SDL_Rect dest = calcDrawingRect(shimmerMaskTex, screenborder->world2screenX(lastLocs[i].x), screenborder->world2screenY(lastLocs[i].y), HAlign::Center, VAlign::Center);
+                SDL_Rect source = dest;
+                source.x += shimmerOffset[(shimmerOffsetIndex + i) % 8] * 2;
+                currentGame->queueShimmer(shimmerMaskTex, source, dest);
+            }
+            if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+                currentGame->queueDeferredSandwormJaws(this);
+            }
+            return;
+        }
 
         SDL_Texture* shimmerTex = pGFXManager->getZoomedObjPic(ObjPic_SandwormShimmerTemp, currentZoomlevel);
-        SDL_Texture* shimmerMaskTex = pGFXManager->getZoomedObjPic(ObjPic_SandwormShimmerMask, currentZoomlevel);
 
         for(int i = 0; i < SANDWORM_SEGMENTS; i++) {
             if(lastLocs[i].isInvalid()) {
@@ -407,15 +435,7 @@ void Sandworm::blitToScreen() {
         }
     }
 
-    if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
-        SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],
-                                                screenborder->world2screenX(realX),
-                                                screenborder->world2screenY(realY),
-                                                numImagesX, numImagesY,
-                                                HAlign::Center, VAlign::Center);
-        SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], 0, numImagesX, drawnFrame == INVALID ? 5 : drawnFrame, numImagesY);
-        SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
-    }
+    blitJawsToScreen();
 }
 
 void Sandworm::checkPos() {

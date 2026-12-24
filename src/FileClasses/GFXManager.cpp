@@ -5900,6 +5900,18 @@ void GFXManager::reloadRuntimeModPortraits() {
             if(surface) texture = convertSurfaceToTexture(surface.get());
         }
     }
+    const char* tornieProdFiles[9] = {
+        "ProductionSoldier.png", "ProductionInfantry3.png", "ProductionInfantry5.png",
+        "ProductionTrooper.png", "ProductionTroopers3.png", "ProductionTroopers5.png",
+        "ProductionTrooperFlames.png", "ProductionTroopersFlames3.png", "ProductionTroopersFlames5.png"};
+    for(int slot = 0; slot < 9; ++slot) {
+        auto& texture = tornieProductionPortraits[slot];
+        texture.reset();
+        if(tornieContentActive && pFileManager->exists(tornieProdFiles[slot])) {
+            auto surface = LoadPNG_RW(pFileManager->openFile(tornieProdFiles[slot]).get());
+            if(surface) texture = convertSurfaceToTexture(surface.get());
+        }
+    }
 
     loadPortrait(Picture_RocketTrike, "RocketTrikeIcon.png", "TRIKE.WSA", tornieContentActive);
     loadPortrait(Picture_SonicTrike, "SonicTrikeIcon.png", "TRIKE.WSA", tornieContentActive);
@@ -6208,6 +6220,7 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
     greenWindtrapTex = std::move(refreshedGraphics->greenWindtrapTex);
     factionTrooperProductionPortraits = std::move(refreshedGraphics->factionTrooperProductionPortraits);
     factionTrooperSelectionPortraits = std::move(refreshedGraphics->factionTrooperSelectionPortraits);
+    tornieProductionPortraits = std::move(refreshedGraphics->tornieProductionPortraits);
     scoutpostBaseGraphics = std::move(refreshedGraphics->scoutpostBaseGraphics);
     chaosFactoryBaseGraphics = std::move(refreshedGraphics->chaosFactoryBaseGraphics);
     // Family spice icons are generated with the active palette. Unlike the
@@ -6663,6 +6676,23 @@ SDL_Texture* GFXManager::getFactionTrooperProductionPortrait(int itemID, int tec
     const int faction = identity == HOUSE_FREMEN || identity == HOUSE_ATREIDES ? 0
         : identity == HOUSE_SARDAUKAR ? 1 : -1;
     return faction < 0 ? nullptr : factionTrooperProductionPortraits[faction][size].get();
+}
+
+SDL_Texture* GFXManager::getTornieProductionPortrait(int itemID, int technologyHouse) {
+    if(!ModManager::instance().isTornieFamilyContentActive()) return nullptr;
+    const bool flame = technologyHouse >= 0 && technologyHouse < NUM_HOUSES
+        && isHouseFaction(static_cast<HOUSETYPE>(technologyHouse), HOUSE_KLESHMERSH);
+    int slot = -1;
+    switch(itemID) {
+        case Unit_Soldier:   slot = 0; break;
+        case Unit_Infantry:  slot = 1; break;
+        case Unit_Infantry5: slot = 2; break;
+        case Unit_Trooper:   slot = flame ? 6 : 3; break;
+        case Unit_Troopers:  slot = flame ? 7 : 4; break;
+        case Unit_Troopers5: slot = flame ? 8 : 5; break;
+        default: return nullptr;
+    }
+    return tornieProductionPortraits[slot].get();
 }
 
 SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id) {
@@ -7699,8 +7729,7 @@ void GFXManager::loadDune2RVisualPreference() {
 }
 
 Uint8 GFXManager::getDune2RVisualBlend() {
-    if(!ModManager::instance().isInitialized()
-       || ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R") {
+    if(!ModManager::instance().isDune2RContentActive()) {
         return 0;
     }
     loadDune2RVisualPreference();
@@ -7730,8 +7759,7 @@ bool GFXManager::isDune2RVisualsEnabled() {
 }
 
 void GFXManager::setDune2RVisualsEnabled(bool enabled) {
-    if(!ModManager::instance().isInitialized()
-       || ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R") {
+    if(!ModManager::instance().isDune2RContentActive()) {
         return;
     }
     const Uint8 currentBlend = getDune2RVisualBlend();

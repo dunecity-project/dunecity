@@ -82,6 +82,15 @@ public:
     bool isTornieContentActive() const {
         return activeContentBase == "Tornie";
     }
+    bool isDune2RContentActive() const {
+        return initialized && activeContentBase == "Dune2R";
+    }
+    bool isVanillaContentActive() const {
+        return initialized && activeContentBase == "vanilla";
+    }
+    const std::string& getActiveContentBase() const {
+        return activeContentBase;
+    }
     /**
      * Dune City or a mod built on it: a submod such as Civilization Wars, an editable copy, or a
      * pinned Workshop revision of either, by declared content base. Every Dune City rule gate

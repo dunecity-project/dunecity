@@ -77,9 +77,31 @@ void RadarView::draw(Point position)
 
             RadarScaleInfo scaleInfo = calculateScaleAndOffsets(mapSizeX, mapSizeY);
 
-            updateRadarSurface(mapSizeX, mapSizeY, scaleInfo);
+            const bool observing = currentGame->isObserving();
+            const Uint32 cycle = currentGame->getGameCycleCount();
+            const bool dirty = !radarSurfaceValid
+                || lastRadarCycle != cycle
+                || lastRadarMode != currentRadarMode
+                || lastRadarObserving != observing
+                || lastRadarDebug != debug
+                || lastRadarLocalHouse != pLocalHouse
+                || lastRadarMap != currentGameMap
+                || lastRadarScaledWidth != scaleInfo.scaledWidth
+                || lastRadarScaledHeight != scaleInfo.scaledHeight;
 
-            SDL_UpdateTexture(radarTexture.get(), nullptr, radarSurface->pixels, radarSurface->pitch);
+            if(dirty) {
+                updateRadarSurface(mapSizeX, mapSizeY, scaleInfo);
+                SDL_UpdateTexture(radarTexture.get(), nullptr, radarSurface->pixels, radarSurface->pitch);
+                radarSurfaceValid = true;
+                lastRadarCycle = cycle;
+                lastRadarMode = currentRadarMode;
+                lastRadarObserving = observing;
+                lastRadarDebug = debug;
+                lastRadarLocalHouse = pLocalHouse;
+                lastRadarMap = currentGameMap;
+                lastRadarScaledWidth = scaleInfo.scaledWidth;
+                lastRadarScaledHeight = scaleInfo.scaledHeight;
+            }
 
             SDL_Rect dest = calcDrawingRect(radarTexture.get(), radarPosition.x, radarPosition.y);
             SDL_RenderCopy(renderer, radarTexture.get(), nullptr, &dest);
@@ -208,30 +230,117 @@ void RadarView::switchRadarMode(bool bOn) {
 }
 
 void RadarView::updateRadarSurface(int mapSizeX, int mapSizeY, const RadarScaleInfo& scaleInfo) {
-    SDL_FillRect(radarSurface.get(), nullptr, COLOR_BLACK);
+    if(scaleInfo.offsetX != 0 || scaleInfo.offsetY != 0
+       || scaleInfo.scaledWidth != RADARWIDTH || scaleInfo.scaledHeight != RADARHEIGHT) {
+        SDL_FillRect(radarSurface.get(), nullptr, COLOR_BLACK);
+    }
 
     sdl2::surface_lock lock{ radarSurface.get() };
 
+    const SDL_PixelFormat* const fmt = radarSurface->format;
+    const bool observing = currentGame->isObserving();
+    const bool radarOn = (currentRadarMode == RadarMode::RadarOn) || (currentRadarMode == RadarMode::AnimationRadarOff);
+    const int localTeam = pLocalHouse ? pLocalHouse->getTeamID() : -1;
+
+    constexpr int kNumTerrainTypes = Terrain_WhiteSpiceBloom + 1;
+    Uint32 terrainRaw[kNumTerrainTypes];
+    Uint32 terrainMapped[kNumTerrainTypes];
+    for(int t = 0; t < kNumTerrainTypes; ++t) {
+        terrainRaw[t] = getColorByTerrainType(t);
+        terrainMapped[t] = MapRGBA(fmt, terrainRaw[t]);
+    }
+    const Uint32 fallbackTerrainRaw = getColorByTerrainType(-1);
+    const Uint32 fallbackTerrainMapped = MapRGBA(fmt, fallbackTerrainRaw);
+
+    Uint32 houseRaw[NUM_HOUSES];
+    Uint32 houseMapped[NUM_HOUSES];
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        houseRaw[h] = getHouseRadarColor(static_cast<HOUSETYPE>(h));
+        houseMapped[h] = MapRGBA(fmt, houseRaw[h]);
+    }
+    const Uint32 blackMapped = MapRGBA(fmt, COLOR_BLACK);
+    const Uint32 whiteMapped = MapRGBA(fmt, COLOR_WHITE);
+
     const int maxTileX = mapSizeX - 1;
     const int maxTileY = mapSizeY - 1;
+    const float invScale = 1.0f / scaleInfo.scale;
 
-    auto getTileColor = [&](int tileX, int tileY) {
-        Tile* pTile = currentGameMap->getTile(tileX, tileY);
+    int tileXTable[RADARWIDTH];
+    const int clampedWidth = std::min(scaleInfo.scaledWidth, static_cast<int>(RADARWIDTH));
+    for(int pixelX = 0; pixelX < clampedWidth; ++pixelX) {
+        tileXTable[pixelX] = std::clamp(static_cast<int>(pixelX * invScale), 0, maxTileX);
+    }
 
-        /* Selecting the right color is handled in Tile::getRadarColor() */
-        Uint32 color = pTile->getRadarColor(pLocalHouse, ((currentRadarMode == RadarMode::RadarOn) || (currentRadarMode == RadarMode::AnimationRadarOff)));
-        return MapRGBA(radarSurface->format, color);
-    };
+    if(observing) {
+        for(int pixelY = 0; pixelY < scaleInfo.scaledHeight; ++pixelY) {
+            const int tileY = std::clamp(static_cast<int>(pixelY * invScale), 0, maxTileY);
+            Uint32* p = reinterpret_cast<Uint32*>(reinterpret_cast<Uint8*>(radarSurface->pixels)
+                                + (scaleInfo.offsetY + pixelY) * radarSurface->pitch)
+                        + scaleInfo.offsetX;
 
-    for(int pixelY = 0; pixelY < scaleInfo.scaledHeight; ++pixelY) {
-        const int tileY = std::clamp(static_cast<int>(pixelY / scaleInfo.scale), 0, maxTileY);
-        Uint32* p = reinterpret_cast<Uint32*>(reinterpret_cast<Uint8*>(radarSurface->pixels)
-                            + (scaleInfo.offsetY + pixelY) * radarSurface->pitch)
-                    + scaleInfo.offsetX;
+            for(int pixelX = 0; pixelX < clampedWidth; ++pixelX, ++p) {
+                const Tile* pTile = currentGameMap->getTile(tileXTable[pixelX], tileY);
+                const ObjectBase* object = pTile->getObject();
+                if(object == nullptr) {
+                    const int type = pTile->getType();
+                    *p = (type >= 0 && type < kNumTerrainTypes) ? terrainMapped[type] : fallbackTerrainMapped;
+                } else if(object->getItemID() == Unit_Sandworm) {
+                    *p = whiteMapped;
+                } else {
+                    const int ownerID = object->getOwner()->getHouseID();
+                    *p = (ownerID >= 0 && ownerID < NUM_HOUSES) ? houseMapped[ownerID] : blackMapped;
+                }
+            }
+        }
+    } else {
+        for(int pixelY = 0; pixelY < scaleInfo.scaledHeight; ++pixelY) {
+            const int tileY = std::clamp(static_cast<int>(pixelY * invScale), 0, maxTileY);
+            Uint32* p = reinterpret_cast<Uint32*>(reinterpret_cast<Uint8*>(radarSurface->pixels)
+                                + (scaleInfo.offsetY + pixelY) * radarSurface->pitch)
+                        + scaleInfo.offsetX;
 
-        for(int pixelX = 0; pixelX < scaleInfo.scaledWidth; ++pixelX, ++p) {
-            const int tileX = std::clamp(static_cast<int>(pixelX / scaleInfo.scale), 0, maxTileX);
-            *p = getTileColor(tileX, tileY);
+            for(int pixelX = 0; pixelX < clampedWidth; ++pixelX, ++p) {
+                Tile* pTile = currentGameMap->getTile(tileXTable[pixelX], tileY);
+                if(!pTile->isExploredByTeam(localTeam) && !debug) {
+                    *p = blackMapped;
+                    continue;
+                }
+                if(pTile->isFoggedByTeam(localTeam) && radarOn) {
+                    *p = MapRGBA(fmt, pTile->getFogColor());
+                    continue;
+                }
+                const int type = pTile->getType();
+                const Uint32 tRaw = (type >= 0 && type < kNumTerrainTypes) ? terrainRaw[type] : fallbackTerrainRaw;
+                const Uint32 tMapped = (type >= 0 && type < kNumTerrainTypes) ? terrainMapped[type] : fallbackTerrainMapped;
+
+                const ObjectBase* pObject = pTile->getObject();
+                if(pObject != nullptr) {
+                    Uint32 objRaw = COLOR_BLACK;
+                    Uint32 objMapped = blackMapped;
+                    if(pObject->getItemID() == Unit_Sandworm) {
+                        objRaw = COLOR_WHITE;
+                        objMapped = whiteMapped;
+                    } else {
+                        const int ownerHouseID = pObject->getOwner()->getHouseID();
+                        if(ownerHouseID >= 0 && ownerHouseID < NUM_HOUSES) {
+                            objRaw = houseRaw[ownerHouseID];
+                            objMapped = houseMapped[ownerHouseID];
+                        }
+                    }
+
+                    pTile->setFogColor(pObject->isAUnit() ? tRaw : objRaw);
+
+                    if(!radarOn && !debug && (pObject->getOwner()->getTeamID() != localTeam)) {
+                        *p = blackMapped;
+                    } else {
+                        *p = objMapped;
+                    }
+                    continue;
+                }
+
+                pTile->setFogColor(tRaw);
+                *p = (!radarOn && !debug) ? blackMapped : tMapped;
+            }
         }
     }
 
@@ -245,8 +354,8 @@ void RadarView::updateRadarSurface(int mapSizeX, int mapSizeY, const RadarScaleI
     // them"). Drawing only: nothing here is read by the game.
     for(const AmbientAirplane* plane : AmbientAirplane::all()) {
         if(!radarShowsCityPlane(plane)) continue;
-        const Uint32 planeColor = MapRGBA(radarSurface->format,
-            getHouseRadarColor(static_cast<HOUSETYPE>(plane->getOwner()->getHouseID())));
+        const int ownerID = plane->getOwner()->getHouseID();
+        const Uint32 planeColor = (ownerID >= 0 && ownerID < NUM_HOUSES) ? houseMapped[ownerID] : blackMapped;
         const int centreX = static_cast<int>(std::floor(plane->getRealX().toFloat() / TILESIZE * scaleInfo.scale));
         const int centreY = static_cast<int>(std::floor(plane->getRealY().toFloat() / TILESIZE * scaleInfo.scale));
         for(int arm = -2; arm <= 2; ++arm) {
@@ -263,13 +372,11 @@ void RadarView::updateRadarSurface(int mapSizeX, int mapSizeY, const RadarScaleI
     // middle, for a spectator only (Stefan, 2026-11-27: watching, he could not see Saboteurs at
     // all). As a tile colour a Saboteur was one pixel in its house's colour on its house's own
     // territory, often skipped on a map wider than 128 tiles. Drawing only.
-    if(currentGame->isObserving()) {
-        const Uint32 black = MapRGBA(radarSurface->format, COLOR_BLACK);
-        const Uint32 white = MapRGBA(radarSurface->format, COLOR_WHITE);
+    if(observing) {
         for(const UnitBase* unit : unitList) {
             if(unit->getItemID() != Unit_Saboteur || !unit->isActive()) continue;
-            const Uint32 color = MapRGBA(radarSurface->format,
-                getHouseRadarColor(static_cast<HOUSETYPE>(unit->getOwner()->getHouseID())));
+            const int ownerID = unit->getOwner()->getHouseID();
+            const Uint32 color = (ownerID >= 0 && ownerID < NUM_HOUSES) ? houseMapped[ownerID] : blackMapped;
             const int centreX = static_cast<int>(std::floor(unit->getRealX().toFloat() / TILESIZE * scaleInfo.scale));
             const int centreY = static_cast<int>(std::floor(unit->getRealY().toFloat() / TILESIZE * scaleInfo.scale));
             for(int dy = -2; dy <= 2; ++dy) {
@@ -279,7 +386,7 @@ void RadarView::updateRadarSurface(int mapSizeX, int mapSizeY, const RadarScaleI
                     const int ring = std::max(std::abs(dx), std::abs(dy));
                     *(reinterpret_cast<Uint32*>(reinterpret_cast<Uint8*>(radarSurface->pixels)
                         + (scaleInfo.offsetY + y) * radarSurface->pitch) + scaleInfo.offsetX + x)
-                        = ring == 2 ? black : ring == 1 ? white : color;
+                        = ring == 2 ? blackMapped : ring == 1 ? whiteMapped : color;
                 }
             }
         }

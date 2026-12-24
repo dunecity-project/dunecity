@@ -25,6 +25,7 @@
 #include <misc/SDL2pp.h>
 
 class AmbientAirplane;
+class House;
 
 
 /// This class manages the mini map at the top right corner of the screen
@@ -112,6 +113,16 @@ private:
     sdl2::surface_ptr radarSurface;         ///< contains the image to be drawn when the radar is active
     sdl2::texture_ptr radarTexture;         ///< streaming texture to be used when the radar is active
     SDL_Texture* radarStaticAnimation;      ///< holds the animation graphic for radar static
+
+    bool radarSurfaceValid = false;
+    Uint32 lastRadarCycle = 0;
+    RadarMode lastRadarMode = RadarMode::RadarOff;
+    bool lastRadarObserving = false;
+    bool lastRadarDebug = false;
+    const House* lastRadarLocalHouse = nullptr;
+    const void* lastRadarMap = nullptr;
+    int lastRadarScaledWidth = 0;
+    int lastRadarScaledHeight = 0;
 
 };
 

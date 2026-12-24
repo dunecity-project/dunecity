@@ -97,6 +97,49 @@ enum destroyedStructureEnum {
 };
 
 
+class Tile;
+
+struct GroundTileDraw {
+    Tile* tile;
+    int xPos;
+    int yPos;
+    int tileIndex;
+};
+
+struct GroundRenderLists {
+    std::vector<GroundTileDraw> specialTerrain;
+    std::vector<GroundTileDraw> enhancedTerrain;
+    std::vector<GroundTileDraw> roads;
+    std::vector<GroundTileDraw> destroyedStructures;
+    std::vector<GroundTileDraw> tracks;
+    std::vector<GroundTileDraw> rockDamage;
+    std::vector<GroundTileDraw> sandDamage;
+    std::vector<GroundTileDraw> cityZones;
+    std::vector<Tile*> nonInfantryTiles;
+    std::vector<Tile*> undergroundTiles;
+    std::vector<Tile*> deadUnitTiles;
+    std::vector<Tile*> infantryTiles;
+    std::vector<Tile*> airUnitTiles;
+    std::vector<Tile*> occupiedTiles;
+
+    void clear() {
+        specialTerrain.clear();
+        enhancedTerrain.clear();
+        roads.clear();
+        destroyedStructures.clear();
+        tracks.clear();
+        rockDamage.clear();
+        sandDamage.clear();
+        cityZones.clear();
+        nonInfantryTiles.clear();
+        undergroundTiles.clear();
+        deadUnitTiles.clear();
+        infantryTiles.clear();
+        airUnitTiles.clear();
+        occupiedTiles.clear();
+    }
+};
+
 class Tile
 {
 public:
@@ -246,6 +289,20 @@ public:
         \param yPos the y position of the left top corner of this tile on the screen
     */
     void blitGround(int xPos, int yPos);
+
+    /**
+        Single-scan batched ground pass: draws standard terrain directly into the active
+        batch and records overlays and occupied tiles into \a lists so Game::drawScreen()
+        can flush each texture layer without breaking SDL render batching.
+    */
+    void collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool observing,
+                                  int localTeam, bool citySimEnabled, Uint32 gameCycle,
+                                  int zoomedTileSize, int drawnTileSize, GroundRenderLists& lists);
+
+    /// Flushes all ground overlay layers collected by collectAndBlitBaseGround().
+    static void flushGroundRenderLists(const GroundRenderLists& lists, bool observing,
+                                       int localTeam, Uint32 gameCycle,
+                                       int zoomedTileSize, int drawnTileSize);
 
     /**
         This method draws the structures.
@@ -481,6 +538,8 @@ public:
     const Coord& getLocation() const noexcept { return location; }
 
     Uint32 getRadarColor(House* pHouse, bool radar);
+    Uint32 getFogColor() const noexcept { return fogColor; }
+    void setFogColor(Uint32 color) noexcept { fogColor = color; }
     int getTerrainTile() const;
     int getHideTile(int teamID) const;
     int getFogTile(int teamID) const;

@@ -371,14 +371,12 @@ bool isTornieGuestHouseColorSlot(int colorSlot) {
 
 bool isTornieRebelsColorSlot(int colorSlot) {
     if(!ModManager::instance().isInitialized()) return colorSlot == HOUSE_REBELS;
-    const std::string activeMod = ModManager::instance().getActiveModName();
-    return ModManager::instance().getContentBase(activeMod) == "Tornie" && colorSlot == HOUSE_REBELS;
+    return ModManager::instance().isTornieContentActive() && colorSlot == HOUSE_REBELS;
 }
 
 bool isVanillaRebelsColorSlot(int colorSlot) {
     return colorSlot == HOUSE_REBELS
-        && ModManager::instance().isInitialized()
-        && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "vanilla";
+        && ModManager::instance().isVanillaContentActive();
 }
 
 int getHouseColorPaletteIndexFromSlot(int colorSlot) {
@@ -387,7 +385,7 @@ int getHouseColorPaletteIndexFromSlot(int colorSlot) {
     }
 
     const bool tornieMainActive = ModManager::instance().isInitialized()
-        && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "Tornie";
+        && ModManager::instance().isTornieContentActive();
     if(tornieMainActive && colorSlot == HOUSECOLOR_CUSTOM_BRIGHT_YELLOW) {
         return PALCOLOR_NEUTRAL;
     }
