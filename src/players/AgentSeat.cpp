@@ -7,6 +7,7 @@
 #include <Game.h>
 #include <GameInitSettings.h>
 #include <House.h>
+#include <MissionObjectives.h>
 #include <Map.h>
 #include <ScreenBorder.h>
 #include <sand.h>
@@ -14,6 +15,7 @@
 #include <players/QuantBot.h>
 #include <FileClasses/INIFile.h>
 #include <misc/FileSystem.h>
+#include <misc/RazorMissionRules.h>
 #include <misc/fnkdat.h>
 #include <Command.h>
 #include <CommandAuthorization.h>
@@ -1439,11 +1441,13 @@ class Access::Session : private SeatAudit {
         return house.getNumStructures()-house.getNumItems(Structure_Wall)-house.getNumItems(Structure_Park);
     }
     bool lostLastBuilding() const { return lossOnLastBuilding && ownedBuilding && ownBuildings()<=0; }
+    // Campaign missions can go on after the last enemy is gone (quota, mission goals), only the game knows when they end.
+    bool conquestEnds() const { return !isCampaignGameType(game.gameType); }
     std::string outcome() const {
         if(seatOptions.hosted) {
             // A game seat ends with its house, a team's victory or the game itself; never a deadline.
             if(!house.isAlive()) return "lost";
-            const int survivor=survivingTeam(game);
+            const int survivor=conquestEnds() ? survivingTeam(game) : 0;
             if(survivor<0) return "draw";
             if(survivor>0) return survivor==house.getTeamID() ? "won" : "lost";
             if(game.finished) {
@@ -1467,10 +1471,26 @@ class Access::Session : private SeatAudit {
         return game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running";
     }
     bool hasEnded() const {
-        if(seatOptions.hosted) return ended || !house.isAlive() || game.finished || survivingTeam(game)!=0;
+        if(seatOptions.hosted) return ended || !house.isAlive() || game.finished || (conquestEnds() && survivingTeam(game)!=0);
         if(ended || game.finished || game.getGameCycleCount()>=endCycle || lostLastBuilding()) return true;
         if(versus) return !house.isAlive() || !game.getHouse(opponentHouse(house.getHouseID()))->isAlive();
         return observer && !game.getOutcomeHouse() && survivingTeam(game)!=0;
+    }
+    // Campaign missions can have their own goals or a spice quota.
+    std::string objective() const {
+        auto goals=game.getMissionObjectives().describe(game);
+        if(goals.empty()) goals=RazorMissionRules::describe(game);
+        if(!goals.empty()) {
+            std::string text="Win the mission by its goals: ";
+            for(const auto& goal:goals) text+=goal.first+"; ";
+            return text+"the game never waits for you.";
+        }
+        const std::string pace="; there is no time limit and the game never waits for you.";
+        const int quota=(game.winFlags & WINLOSEFLAGS_QUOTA) ? house.getQuota() : 0;
+        if(quota==0) return "Defeat every opposing house"+pace;
+        const int stored=(game.isCitySimEnabled() ? house.getEarnedCredits() : house.getStoredCredits()).floor();
+        return "Win by having "+std::to_string(quota)+" credits of harvested spice in store at once (now "+std::to_string(stored)
+            +"; the credits you started with do not count)"+((game.winFlags & WINLOSEFLAGS_AI_NO_BUILDINGS) ? ", or by defeating every opposing house" : "")+pace;
     }
     std::string seatID() const {
         return versus ? gameID+"-h"+std::to_string(house.getHouseID()) : gameID;
@@ -1484,7 +1504,7 @@ class Access::Session : private SeatAudit {
         Json match=Json::object();
         if(seatOptions.hosted) {
             match["deadline_seconds"]=Json(); match["remaining_seconds"]=Json(); match["hosted"]=true;
-            match["objective"]="Defeat every opposing house; there is no time limit and the game never waits for you.";
+            match["objective"]=objective();
             Json opponents=Json::array(), allies=Json::array();
             for(const House* other:playingHouses(game)) if(other!=&house) {
                 Json row=Json::object();
@@ -1511,6 +1531,7 @@ class Access::Session : private SeatAudit {
         research["total_cost"]=house.getTechResearchTotalCost(); research["next_cost"]=house.getTechResearchCost(); s["research"]=research;
         Json commander=Json::object(); commander["preset"]=preset;
         commander["player_id"]=int(partner->getPlayerID());
+        if(seatOptions.hosted) commander["role"]=aiRoleName(partner->getRole());
         Json ownership=Json::object();
         for(const char* group:{"construction.items","construction.placement","production.queues","research"}) ownership[group]=agentBuild ? "agent" : "quantbot";
         for(const char* group:{"economy.harvester_movement","army.control","defence"}) ownership[group]="quantbot";
@@ -1998,6 +2019,9 @@ class Access::Session : private SeatAudit {
         try {
             if(hasEnded()) throw std::runtime_error("game has ended");
             if(!agentBuild && !scriptedCohortUnits) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
+            // The player took over building with the AI button.
+            if(seatOptions.hosted && (partner->fighterOnly() || partner->switchedOff()))
+                throw std::runtime_error("the player builds for now: the AI role is "+std::string(aiRoleName(partner->getRole())));
             auto op=o.at("op").text();
             if(scriptedCohortUnits && op!="test_cohort" && op!="move" && op!="attack" && op!="hold")
                 throw std::runtime_error("fixed pressure delegates all economic commands to its native controller");

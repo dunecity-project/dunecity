@@ -36,6 +36,7 @@
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
 #include <misc/RazorMissionsCampaign.h>
+#include <players/AgentSeat.h>
 #include <players/EnemyDifficultyPolicy.h>
 #include <misc/format.h>
 #include <FileClasses/FileManager.h>
@@ -278,9 +279,8 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     // AI partner: AI over full width, then Difficulty and Role side by side.
     label("AI partner", 336, 294);
     partnerSelector.addSpecial(_("None"), 0);
-    partnerSelector.setFamilies({"QuantBot"});
     partnerSelector.setShowRole(true);
-    if(s_partnerClass.empty() || !partnerSelector.selectPlayerClass(s_partnerClass)) partnerSelector.selectSpecial(0);
+    populatePartners();
     partnerSelector.setOnChange(std::bind(&HouseChoiceMenu::onPartnerChanged, this, std::placeholders::_1));
     windowWidget.addWidget(&partnerSelector.aiBox, Point(336, 313), Point(256, 22));
     windowWidget.addWidget(&partnerSelector.difficultyBox, Point(336, 337), Point(124, 22));
@@ -530,7 +530,16 @@ void HouseChoiceMenu::populateConnections() {
     connectionDropDown.setSelectedItem(online ? (separate ? 2 : 1) : 0);
 }
 
+void HouseChoiceMenu::populatePartners() {
+    // Agent profiles play only in local games.
+    std::vector<std::string> partners{"QuantBot"};
+    if(!s_online) for(const auto& profile : AgentSeat::profiles()) partners.push_back(profile.label);
+    partnerSelector.setFamilies(partners);
+    if(s_partnerClass.empty() || !partnerSelector.selectPlayerClass(s_partnerClass)) partnerSelector.selectSpecial(0);
+}
+
 void HouseChoiceMenu::updateConnection() {
+    populatePartners();
     const bool lobby = showLobby || !OnlineModPolicy::approved();
     const bool separate = isSeparateFactionCoop();
     hostCoopButton.setText(separate ? _("Choose faction co-op")
