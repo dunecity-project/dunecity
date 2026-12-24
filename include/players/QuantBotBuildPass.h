@@ -411,6 +411,7 @@ struct QuantBot::BuildPass {
     int coverageTier{};
     int earlyRocketLimit{2};
     bool airEngaged{};
+    int antiAirReserve{};
     int uncoveredCoreAssets{};
     int coverageDemand{};
     Coord groundThreatAsset = Coord::Invalid();

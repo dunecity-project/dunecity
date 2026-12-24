@@ -5010,6 +5010,74 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
         pass.moderateCrimeProperties+=crime>=128;
         pass.dangerousCrimeProperties+=crime>=192;
     }
+
+    // When hostile ornithopters are active and the base still lacks basic anti-air
+    // coverage, reserve the price of the next Rocket Turret unlock step (yard upgrade,
+    // missing prerequisite such as Razor's High Tech Factory, or the turret itself) so
+    // unit production does not drain the till below it forever.
+    pass.antiAirReserve = 0;
+    bool enemyOrnithopters = false;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (QuantBotInternal::ornithopterItem(contact.item)
+                && QuantBotKnowledge::retained(contact, getGameCycleCount())
+                && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) {
+                enemyOrnithopters = true;
+                break;
+            }
+        }
+    } else if (currentGame) {
+        for (int i = 0; i < NUM_HOUSES; ++i) {
+            const House* other = currentGame->getHouse(i);
+            if (!other || other->getTeamID() == getHouse()->getTeamID()) continue;
+            int ornis = other->getNumItems(Unit_Ornithopter);
+            if (ModManager::instance().isTornieFamilyContentActive())
+                ornis += other->getNumItems(Unit_EliteOrnithopter);
+            if (ornis > 0) { enemyOrnithopters = true; break; }
+        }
+    }
+    if (enemyOrnithopters && !pass.citySimEnabled && pass.routineRocketsAllowed
+        && pass.itemCount[Structure_RocketTurret] < 2
+        && pass.itemCount[Structure_Refinery] >= 2
+        && (pass.itemCount[Structure_HeavyFactory] > 0 || pass.itemCount[Structure_LightFactory] > 0
+            || pass.itemCount[Structure_StarPort] > 0)
+        && data[Structure_RocketTurret][houseID].enabled
+        && data[Structure_RocketTurret][houseID].techLevel <= getHouse()->getTechLevel()) {
+        const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
+        for (const auto* structure : getStructureList()) {
+            if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
+                || structure->getItemID() != Structure_ConstructionYard) continue;
+            const auto* yard = static_cast<const BuilderBase*>(structure);
+            if (yard->getCurrentUpgradeLevel() < rocketUpgrade && yard->getMaxUpgradeLevel() >= rocketUpgrade) {
+                if (!yard->isUpgrading()) pass.antiAirReserve = std::max(pass.antiAirReserve, yard->getUpgradeCost());
+                break;
+            }
+            if (campaignAvailableToBuild(yard, Structure_RocketTurret)) {
+                if (findEffectiveTurretPlaceLocation(Structure_RocketTurret).isValid())
+                    pass.antiAirReserve = std::max(pass.antiAirReserve, buildingCapitalCost(pass, Structure_RocketTurret));
+                break;
+            }
+            Uint32 step = Structure_RocketTurret;
+            for (int depth = 0; depth < Structure_LastID && step != NONE_ID; ++depth) {
+                if (step != Structure_RocketTurret && pass.itemCount[step] > getHouse()->getNumItems(step)) {
+                    step = NONE_ID;
+                    break;
+                }
+                if (step != Structure_RocketTurret && campaignAvailableToBuild(yard, step)) {
+                    if (findPlaceLocation(step).isValid())
+                        pass.antiAirReserve = std::max(pass.antiAirReserve, buildingCapitalCost(pass, step));
+                    break;
+                }
+                Uint32 missing = NONE_ID;
+                for (Uint32 pre = Structure_FirstID; pre <= Structure_LastID; ++pre) {
+                    if (data[step][houseID].prerequisiteStructuresSet[pre]
+                        && getHouse()->getNumItems(pre) == 0) { missing = pre; break; }
+                }
+                step = missing;
+            }
+            break;
+        }
+    }
 }
 
 int QuantBot::coreCoverageShortfall(BuildPass& pass) {
@@ -5074,6 +5142,17 @@ Uint32 QuantBot::storageExpansionItem(BuildPass& pass, const BuilderBase* builde
     const int houseID = getHouse()->getHouseID();
     const auto& data = currentGame->objectData.data;
     const int capacity = getHouse()->getCapacity();
+    // On expensive-refinery mods (e.g. Razor: Refinery costs 1000 with 1000 capacity),
+    // saving for the second refinery crosses the storage threshold while the second refinery
+    // itself still fits in the current vault (doubling storage and adding a harvester).
+    // Do not divert credits into a premature Silo ahead of the second refinery.
+    if (!pass.citySimEnabled && pass.itemCount[Structure_Refinery] < 2 && lastCalculatedSpice > 0
+        && objectiveTarget(MissionObjectivePolicy::Credits) <= 0
+        && data[Structure_Refinery][houseID].capacity > 0
+        && campaignAvailableToBuild(builder, Structure_Refinery)
+        && findPlaceLocation(Structure_Refinery).isValid()
+        && buildingCapitalCost(pass, Structure_Refinery) <= capacity + getHouse()->getStartingCredits().lround())
+        return NONE_ID;
     if (storageOverflowRecovery) {
         if (builder->isUpgrading() || builder->getProductionQueueSize() != 0 || !getHouse()->hasPower()
             || rawPlannedItemCount(pass, Structure_Silo) > getHouse()->getNumItems(Structure_Silo))

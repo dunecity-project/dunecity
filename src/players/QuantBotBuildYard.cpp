@@ -931,11 +931,13 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
         && (!pass.vanillaBoomArmy || pass.airEngaged)
         && yardTurn.counterAirTurrets > 0
         && pass.routineRocketsAllowed
+        && data[Structure_RocketTurret][houseID].enabled
+        && data[Structure_RocketTurret][houseID].techLevel <= getHouse()->getTechLevel()
         && pass.itemCount[Structure_RocketTurret] < yardTurn.activeRocketTurretGoal) {
-        bool hasWindtrap = pass.itemCount[Structure_WindTrap] > 0;
-        bool hasRadar = pass.itemCount[Structure_Radar] > 0;
+        const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
 
-        if (turn.pBuilder->getCurrentUpgradeLevel() < 2) {
+        if (turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade
+            && turn.pBuilder->getMaxUpgradeLevel() >= rocketUpgrade) {
             if (!vanillaBoomUpgradeAdmitted(pass, turn.pBuilder)) return;
             if (turn.pBuilder->getHealth() < turn.pBuilder->getMaxHealth() && !turn.pBuilder->isRepairing()) {
                 doRepair(turn.pBuilder);
@@ -944,12 +946,40 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
                 upgradeWithLogging(pass, turn, __LINE__);
                 logDebug("COUNTER-ORNITHOPTER: Upgrading CY (level %d -> %d)", turn.pBuilder->getCurrentUpgradeLevel(), turn.pBuilder->getCurrentUpgradeLevel() + 1);
             }
-        } else if (!hasWindtrap && (!powerGenerationPending(pass) && campaignAvailableToBuild(turn.pBuilder,Structure_WindTrap))) {
-            yardTurn.itemID = Structure_WindTrap; yardTurn.structureRule = "power";
-            logDebug("COUNTER-ORNITHOPTER: Building windtrap prerequisite (enemy ornis: %d)", yardTurn.maxEnemyOrnithopters);
-        } else if (!hasRadar && campaignAvailableToBuild(turn.pBuilder,Structure_Radar) && getHouse()->hasPower()) {
-            yardTurn.itemID = Structure_Radar; yardTurn.structureRule = "radar_prerequisite";
-            logDebug("COUNTER-ORNITHOPTER: Building radar prerequisite (enemy ornis: %d)", yardTurn.maxEnemyOrnithopters);
+        } else if (!campaignAvailableToBuild(turn.pBuilder, Structure_RocketTurret)) {
+            Uint32 step = Structure_RocketTurret;
+            for (int depth = 0; depth < Structure_LastID && step != NONE_ID; ++depth) {
+                if (step != Structure_RocketTurret && pass.itemCount[step] > getHouse()->getNumItems(step)) {
+                    step = NONE_ID;
+                    break;
+                }
+                if (step != Structure_RocketTurret && campaignAvailableToBuild(turn.pBuilder, step)) break;
+                Uint32 missing = NONE_ID;
+                for (Uint32 pre = Structure_FirstID; pre <= Structure_LastID; ++pre) {
+                    if (data[step][houseID].prerequisiteStructuresSet[pre]
+                        && getHouse()->getNumItems(pre) == 0) { missing = pre; break; }
+                }
+                step = missing;
+            }
+            if (step == Structure_WindTrap) {
+                if (!powerGenerationPending(pass) && campaignAvailableToBuild(turn.pBuilder, Structure_WindTrap)) {
+                    yardTurn.itemID = Structure_WindTrap; yardTurn.structureRule = "power";
+                    logDebug("COUNTER-ORNITHOPTER: Building windtrap prerequisite (enemy ornis: %d)", yardTurn.maxEnemyOrnithopters);
+                }
+            } else if (step != NONE_ID && getHouse()->hasPower()
+                && campaignAvailableToBuild(turn.pBuilder, step)
+                && findPlaceLocation(step).isValid()) {
+                const int cost = buildingCapitalCost(pass, step);
+                if (pass.money >= cost) {
+                    yardTurn.itemID = step;
+                    yardTurn.structureRule = step == Structure_Radar ? "radar_prerequisite" : "anti_air_prerequisite";
+                    logDebug("COUNTER-ORNITHOPTER: Building prerequisite %s (enemy ornis: %d)", getItemNameByID(step).c_str(), yardTurn.maxEnemyOrnithopters);
+                } else if (pass.antiAirReserve > 0) {
+                    yardTurn.skipRemainingStructureLogic = true;
+                    yardTurn.serviceSavingHold = true;
+                    yardTurn.structureRule = "save_anti_air_prerequisite";
+                }
+            }
         } else if (!hasPowerBufferForTurret(pass)) {
             int powerExcess = getHouse()->getProducedPower() - getHouse()->getPowerRequirement();
             if ((!powerGenerationPending(pass) && campaignAvailableToBuild(turn.pBuilder,Structure_NuclearPlant))
@@ -964,8 +994,15 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
         } else if (campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
             && hasPowerBufferForTurret(pass)
             && findEffectiveTurretPlaceLocation(Structure_RocketTurret).isValid()) {
-            yardTurn.itemID = Structure_RocketTurret; yardTurn.structureRule = "rocket_defense";
-            logDebug("COUNTER-ORNITHOPTER: Building rocket turret (enemy ornis: %d, target turrets: %d)", yardTurn.maxEnemyOrnithopters, yardTurn.activeRocketTurretGoal);
+            const int cost = buildingCapitalCost(pass, Structure_RocketTurret);
+            if (pass.money >= cost) {
+                yardTurn.itemID = Structure_RocketTurret; yardTurn.structureRule = "rocket_defense";
+                logDebug("COUNTER-ORNITHOPTER: Building rocket turret (enemy ornis: %d, target turrets: %d)", yardTurn.maxEnemyOrnithopters, yardTurn.activeRocketTurretGoal);
+            } else if (pass.antiAirReserve > 0) {
+                yardTurn.skipRemainingStructureLogic = true;
+                yardTurn.serviceSavingHold = true;
+                yardTurn.structureRule = "save_rocket_defense";
+            }
         }
     }
 }
@@ -1048,16 +1085,18 @@ void QuantBot::planTurretClusters(BuildPass& pass) {
     const BuilderBase* upgradable = nullptr;
     const BuilderBase* gunYard = nullptr;
     if (!reason) {
+        const int rocketUpgrade = currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()].upgradeLevel;
         for (const auto* structure : getStructureList()) {
             if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
                 || structure->getItemID() != Structure_ConstructionYard) continue;
             const auto* yard = static_cast<const BuilderBase*>(structure);
-            if (yard->getCurrentUpgradeLevel() >= 2 && campaignAvailableToBuild(yard, Structure_RocketTurret)) {
+            if (yard->getCurrentUpgradeLevel() >= rocketUpgrade && campaignAvailableToBuild(yard, Structure_RocketTurret)) {
                 buildable = yard;
                 break;
             }
             // Only an upgrade the yard is actually allowed now (the tech level caps it).
-            if (!upgradable && yard->getCurrentUpgradeLevel() < 2 && yard->isAllowedToUpgrade() && !yard->isUpgrading())
+            if (!upgradable && yard->getCurrentUpgradeLevel() < rocketUpgrade
+                && yard->getMaxUpgradeLevel() >= rocketUpgrade && yard->isAllowedToUpgrade() && !yard->isUpgrading())
                 upgradable = yard;
             if (!gunYard && campaignAvailableToBuild(yard, Structure_GunTurret)) gunYard = yard;
         }
@@ -1112,11 +1151,12 @@ void QuantBot::planPalaceTurrets(BuildPass& pass) {
     const char* reason = unguarded == 0 ? "goal_met" : nullptr;
     Uint32 item = NONE_ID;
     if (!reason) {
+        const int rocketUpgrade = currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()].upgradeLevel;
         for (const auto* structure : getStructureList()) {
             if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
                 || structure->getItemID() != Structure_ConstructionYard) continue;
             const auto* yard = static_cast<const BuilderBase*>(structure);
-            if (yard->getCurrentUpgradeLevel() >= 2 && campaignAvailableToBuild(yard, Structure_RocketTurret)) {
+            if (yard->getCurrentUpgradeLevel() >= rocketUpgrade && campaignAvailableToBuild(yard, Structure_RocketTurret)) {
                 item = Structure_RocketTurret;
                 break;
             }
@@ -1440,11 +1480,12 @@ void QuantBot::chooseYardTurretCluster(BuildPass& pass, BuilderTurn& turn, YardT
     }
     const Uint32 item = pass.turretClusterItem;
     const bool rocket = item == Structure_RocketTurret;
-    if (pass.turretClusterSite.isInvalid() || item == NONE_ID || pass.orderedThisTick.count(item)
-        || (rocket && turn.pBuilder->getCurrentUpgradeLevel() < 2)
-        || !campaignAvailableToBuild(turn.pBuilder, item)) return;
     const auto& data = currentGame->objectData.data;
     const int houseID = getHouse()->getHouseID();
+    const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
+    if (pass.turretClusterSite.isInvalid() || item == NONE_ID || pass.orderedThisTick.count(item)
+        || (rocket && turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade)
+        || !campaignAvailableToBuild(turn.pBuilder, item)) return;
     if (rocket && !hasPowerBufferForTurret(pass)) {
         // A Palace guard never builds its own Wind Trap (NuclearConsolidation would retire it again).
         if (pass.turretClusterPalace) return;
@@ -2147,9 +2188,13 @@ void QuantBot::chooseYardCoreEconomy(BuildPass& pass, BuilderTurn& turn, YardTur
     // whole grant to it. Wait for the city's own tax base to fund
     // the port; the ladder then proceeds unchanged, prerequisites
     // included, so military imports stay reachable.
+    const bool expensiveStarportOpening = data[Structure_HeavyFactory][houseID].enabled
+        && data[Structure_HeavyFactory][houseID].techLevel <= getHouse()->getTechLevel()
+        && data[Structure_StarPort][houseID].price > data[Structure_HeavyFactory][houseID].price * 2;
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !cityBootstrapNeeded(pass)
         && pass.starportMarketAvailable && !pass.fundedFactoryOpening
+        && !expensiveStarportOpening && !factoryBeforeRefineries(pass)
         && data[Structure_StarPort][houseID].enabled
         && getHouse()->getTechLevel() >= data[Structure_StarPort][houseID].techLevel) {
         Uint32 step = NONE_ID;
@@ -2814,9 +2859,15 @@ void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, Yar
         yardTurn.itemID = Structure_HeavyFactory; yardTurn.structureRule = "heavy_unit_backlog";
     }
     // 5. Starport only if this map offers enabled imports (sold-out entries restock).
+    const bool luxuryStarport = data[Structure_HeavyFactory][houseID].enabled
+        && data[Structure_HeavyFactory][houseID].techLevel <= getHouse()->getTechLevel()
+        && data[Structure_StarPort][houseID].price > data[Structure_HeavyFactory][houseID].price * 2;
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && yardTurn.cityIncomeReady
         && !pass.vanillaFfaStarportDeferred
+        && !factoryBeforeRefineries(pass)
+        && (!luxuryStarport || (pass.itemCount[Structure_HeavyFactory] > 0
+            && pass.money >= data[Structure_StarPort][houseID].price))
         && pass.itemCount[Structure_StarPort] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_StarPort)
         && findPlaceLocation(Structure_StarPort).isValid()
@@ -2824,9 +2875,12 @@ void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, Yar
         && pass.starportMarketAvailable) {
         yardTurn.itemID = Structure_StarPort; yardTurn.structureRule = "starport_supply";
     }
-    // 6. Radar
+    // 6. Radar (when a house is building its first factory before extra refineries,
+    // let Light Factory come before Radar if Radar is not a prerequisite of Light Factory).
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && yardTurn.cityIncomeReady
+        && !(factoryBeforeRefineries(pass) && pass.itemCount[Structure_LightFactory] == 0
+            && campaignAvailableToBuild(turn.pBuilder, Structure_LightFactory))
         && pass.itemCount[Structure_Radar] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_Radar)
         && pass.money > 500) {
@@ -2837,7 +2891,7 @@ void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, Yar
         && yardTurn.cityIncomeReady
         && pass.itemCount[Structure_LightFactory] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_LightFactory)
-        && pass.money > 500) {
+        && pass.money >= std::min(501, data[Structure_LightFactory][houseID].price)) {
         yardTurn.itemID = Structure_LightFactory; yardTurn.structureRule = "light_production";
     }
 }
@@ -2885,11 +2939,13 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
         yardTurn.itemID = Structure_RepairYard; yardTurn.structureRule = "repair_capacity";
         logDebug("Build Repair Yard... money: %d", pass.money);
     }
-    // 8a. Upgrade CY to level 2 for rocket turrets
+    // 8a. Upgrade CY for rocket turrets (mod's own Rocket-Turret upgrade level)
     //     City sim: upgrade early (no repair yard needed) so turrets protect the colony
     //     Non-city: requires repair yard + starport/heavy factory
+    const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
-        && turn.pBuilder->getCurrentUpgradeLevel() < 2
+        && turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade
+        && turn.pBuilder->getMaxUpgradeLevel() >= rocketUpgrade
         && (!yardTurn.isCitySim || (!openingWorkersNeeded(pass)
             && pass.money >= turn.pBuilder->getUpgradeCost() + data[Structure_ZoneResidential][houseID].price))
         && !turn.pBuilder->isUpgrading()
@@ -2917,7 +2973,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
         && getGameInitSettings().getGameOptions().rocketTurretsNeedPower
         && pass.itemCount[Structure_RepairYard] > 0
         && (pass.itemCount[Structure_StarPort] > 0 || pass.itemCount[Structure_HeavyFactory] > 0)
-        && turn.pBuilder->getCurrentUpgradeLevel() >= 2
+        && turn.pBuilder->getCurrentUpgradeLevel() >= rocketUpgrade
         && campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
         && pass.money >= data[Structure_RocketTurret][houseID].price
         && !hasPowerBufferForTurret(pass)) {
@@ -2932,20 +2988,20 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
             logDebug("TURRET-POWER: Windtrap for turret buffer (excess: %d, need: %d)", powerExcess, pass.rocketPowerBuffer);
         }
     }
-    // 8b. Two baseline rocket turrets after repair yard (requires CY level 2)
+    // 8b. Two baseline rocket turrets after repair yard
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && pass.itemCount[Structure_RepairYard] > 0
         && pass.itemCount[Structure_RocketTurret] < style().rocketTurrets
         && (pass.itemCount[Structure_StarPort] > 0 || pass.itemCount[Structure_HeavyFactory] > 0)
         && hasPowerBufferForTurret(pass)
-        && turn.pBuilder->getCurrentUpgradeLevel() >= 2
+        && turn.pBuilder->getCurrentUpgradeLevel() >= rocketUpgrade
         && campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
         && pass.money >= data[Structure_RocketTurret][houseID].price
         && findEffectiveTurretPlaceLocation(Structure_RocketTurret).isValid()) {
         yardTurn.itemID = Structure_RocketTurret; yardTurn.structureRule = "rocket_defense";
         logDebug("INSURANCE: Building baseline rocket turret (%d/2) after repair yard", pass.itemCount[Structure_RocketTurret] + 1);
     }
-    // 8c. Counter enemy ornithopters (requires CY level 2).
+    // 8c. Counter enemy ornithopters.
     //     The enemy-facing battery is deliberately NOT here: this
     //     slot sits ahead of the refinery, factory, tech and city
     //     growth rules below, and a demand-scaled battery placed
@@ -2955,7 +3011,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
         && pass.itemCount[Structure_RepairYard] > 0
         && (pass.itemCount[Structure_StarPort] > 0 || pass.itemCount[Structure_HeavyFactory] > 0)
         && hasPowerBufferForTurret(pass)
-        && turn.pBuilder->getCurrentUpgradeLevel() >= 2
+        && turn.pBuilder->getCurrentUpgradeLevel() >= rocketUpgrade
         && campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
         && pass.money >= data[Structure_RocketTurret][houseID].price
         && yardTurn.counterAirTurrets > 0
@@ -2972,7 +3028,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     //     unit reserve; power first when turrets need it. Nothing once we are not outnumbered.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && forceVariant(kForceThreatTurrets)
-        && turn.pBuilder->getCurrentUpgradeLevel() >= 2
+        && turn.pBuilder->getCurrentUpgradeLevel() >= rocketUpgrade
         && campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
         && !pass.orderedThisTick.count(Structure_RocketTurret)
         && pass.money >= pass.economyReserve + data[Structure_RocketTurret][houseID].price
@@ -3004,7 +3060,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
         && !openingWorkersNeeded(pass)
         && pass.itemCount[Structure_HeavyFactory] > 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_HighTechFactory)
-        && pass.money > 1000) {
+        && pass.money >= std::max(1001, data[Structure_HighTechFactory][houseID].price)) {
         yardTurn.itemID = Structure_HighTechFactory; yardTurn.structureRule = "air_production";
         logDebug("Build first High Tech Factory... money: %d", pass.money);
     }
@@ -3283,7 +3339,7 @@ void QuantBot::chooseYardCivicAndDefence(BuildPass& pass, BuilderTurn& turn, Yar
             pass.orderedThisTick.count(Structure_RocketTurret) ? 1 : 0)
         && RocketTurretPolicy::proactiveCoverageTurn(pass.airEngaged, pass.uncoveredCoreAssets,
             nonServiceConstructionOrders)
-        && turn.pBuilder->getCurrentUpgradeLevel() >= 2
+        && turn.pBuilder->getCurrentUpgradeLevel() >= data[Structure_RocketTurret][houseID].upgradeLevel
         && hasPowerBufferForTurret(pass)
         && campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
         && pass.money >= pass.economyReserve + data[Structure_RocketTurret][houseID].price

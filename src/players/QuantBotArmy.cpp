@@ -1564,9 +1564,16 @@ bool QuantBot::exhaustedArmyEconomy() const {
     exhaustedEconomyResult = false;
 
     // No factory, yard or MCV: what is in the bank buys nothing any more, and nothing is left to guard.
-    const auto producer = [this](const ObjectBase* object, bool builds) { return builds && object->getOwner() == getHouse(); };
-    if (std::none_of(getStructureList().begin(), getStructureList().end(), [&](const StructureBase* s) { return producer(s, s->isABuilder()); })
-        && std::none_of(getUnitList().begin(), getUnitList().end(), [&](const UnitBase* u) { return producer(u, u->getItemID() == Unit_MCV); }))
+    bool hasProducer = false;
+    for (const StructureBase* s : getStructureList()) {
+        if (s->isABuilder() && s->getOwner() == getHouse()) { hasProducer = true; break; }
+    }
+    if (!hasProducer) {
+        for (const UnitBase* u : getUnitList()) {
+            if (u->getItemID() == Unit_MCV && u->getOwner() == getHouse()) { hasProducer = true; break; }
+        }
+    }
+    if (!hasProducer)
         return exhaustedEconomyResult = true;
 
     const int house = getHouse()->getHouseID();

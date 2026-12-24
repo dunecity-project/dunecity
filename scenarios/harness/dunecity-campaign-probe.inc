@@ -8,8 +8,10 @@
 #include <Menu/HouseChoiceMenu.h>
 #include <Menu/RandomSkirmishMenu.h>
 #include <Menu/SinglePlayerMenu.h>
+#include <MapEditor/SkirmishGenerator.h>
 #include <misc/draw_util.h>
 #include <structures/StructureBase.h>
+#include <units/MCV.h>
 #include <set>
 #include <misc/DuneCityCampaign.h>
 #include <misc/RazorMissionsCampaign.h>
@@ -473,6 +475,67 @@ int runDuneCityCampaignProbe() {
             const House* player = game->getHouse(HOUSE_HARKONNEN);
             require(player->getNumItems(Structure_ConstructionYard) >= 1 && player->getNumItems(Structure_Refinery) >= 2,
                     "Razor Harkonnen 4 helper stranded on the tiny islet instead of building two refineries");
+            finish(game);
+        }
+        // Guard rail: Razor custom skirmish Brutal builds Refinery #2 before Silo, builds factories
+        // and combat units instead of stalling for the 5,000-credit Starport, and counters enemy
+        // ornithopters by unlocking Hi-Tech Factory and placing Rocket Turrets without CY upgrades.
+        {
+            SkirmishGenerator::Params params;
+            params.multiplayer = true;
+            params.starts = 2;
+            params.mod = "Razor";
+            params.mode = RandomSkirmish::modeForMod(params.mod);
+            params.mapSize = 96;
+            params.startSide = SkirmishGenerator::Side{"", SkirmishGenerator::BaseSize::None, 0, 0};
+            params.seed = 7301;
+            params.techLevel = 9;
+            params.credits = 2000;
+            params.symmetric = true;
+            const auto gen = SkirmishGenerator::generate(params, RandomSkirmish::loadCatalogue(params.mode));
+            GameInitSettings init(gen.name, gen.ini, true, razorOptions);
+            init.randomSeed = 7301;
+            GameInitSettings::HouseInfo h1(HOUSE_ORDOS, 1);
+            h1.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+            h1.addPlayerInfo({"Ordos", "qBotBrutal"});
+            GameInitSettings::HouseInfo h2(HOUSE_SARDAUKAR, 2);
+            h2.addPlayerInfo({"Sardaukar", "qBotBrutal"});
+            init.addHouseInfo(h1);
+            init.addHouseInfo(h2);
+            auto game = std::make_unique<Game>();
+            currentGame = game.get();
+            game->bReplay = true;
+            game->initGame(init);
+            game->bReplay = false;
+            game->initializeGameLoop();
+            std::vector<MCV*> mcvs;
+            for(UnitBase* u : unitList)
+                if(u && u->getItemID() == Unit_MCV) mcvs.push_back(static_cast<MCV*>(u));
+            for(MCV* m : mcvs) m->doDeploy();
+            for(int step = 0; step < 65000 && !game->hasFinished(); ++step) {
+                game->updateGameState();
+                if((step + 1) % 250 == 0) {
+                    for(HOUSETYPE h : {HOUSE_ORDOS, HOUSE_SARDAUKAR}) {
+                        const House* house = game->getHouse(h);
+                        require(!(house->getNumItems(Structure_Silo) > 0 && house->getNumItems(Structure_Refinery) < 2),
+                                "Razor custom skirmish AI built a Spice Silo before Refinery #2");
+                    }
+                }
+            }
+            for(HOUSETYPE h : {HOUSE_ORDOS, HOUSE_SARDAUKAR}) {
+                const House* house = game->getHouse(h);
+                require(house->getNumItems(Structure_LightFactory) > 0 && house->getNumItems(Structure_HeavyFactory) > 0
+                        && house->getNumBuiltUnits() >= 3,
+                        "Razor custom skirmish Brutal AI stalled instead of building factories and units");
+            }
+            // Spawn an enemy ornithopter and fund Ordos to verify anti-air unlock + Rocket Turret.
+            House* ordos = game->getHouse(HOUSE_ORDOS);
+            House* sardaukar = game->getHouse(HOUSE_SARDAUKAR);
+            ordos->returnCredits(6000, 6000);
+            sardaukar->placeUnit(Unit_Ornithopter, 48, 48, true);
+            run(*game, 25000);
+            require(ordos->getNumItems(Structure_HighTechFactory) > 0 && ordos->getNumItems(Structure_RocketTurret) > 0,
+                    "Razor Brutal AI did not unlock Hi-Tech Factory and build Rocket Turrets against ornithopters");
             finish(game);
         }
     }
