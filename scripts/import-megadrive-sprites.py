@@ -65,22 +65,21 @@ def md_rgb(word: int) -> tuple[int, int, int]:
     )
 
 
-# Build a crisp house-marker beacon + high-contrast 2px perimeter livery trim
-# on completed buildings so house ownership reads immediately at a glance.
+# Build a crisp 9x9 glowing Mega Drive house-marker orb (using indices 64, 65, 66 + black border 12)
+# without recoloring or framing the neutral Mega Drive building art.
 def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
-    # 11x11 glowing Mega Drive house emblem with black rim
+    # 9x9 circular glowing beacon matching Mega Drive building markers
+    # 0=skip, 12=black rim, 66=dark house shadow, 65=mid house, 64=bright house highlight, 9=white specular
     badge = [
-        "   .....   ",
-        "  .ddddd.  ",
-        " .ddmmmdd. ",
-        ".ddmhhhmdd.",
-        ".dmwhhhmmd.",
-        ".dmwhhhmmd.",
-        ".dmmhhmmmd.",
-        ".ddmmmmmdd.",
-        " .ddddddd. ",
-        "  .ddddd.  ",
-        "   .....   ",
+        "  .....  ",
+        " .ddddd. ",
+        ".dmmhhmd.",
+        ".dmwhhmd.",
+        ".dmmhhmd.",
+        ".dmmmmmd.",
+        ".ddmmmdd.",
+        " .ddddd. ",
+        "  .....  ",
     ]
     cmap = {".": 12, "d": 66, "m": 65, "h": 64, "w": 9}
     for ry, row in enumerate(badge):
@@ -89,24 +88,6 @@ def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
                 px, py = bx + rx, by + ry
                 if 0 <= px < img.width and 0 <= py < img.height:
                     img.putpixel((px, py), cmap[ch])
-
-def stamp_building_house_trim(img: Image.Image, fx0: int, fw: int, fh: int) -> None:
-    # Crisp 2px beveled house-colored perimeter trim + corner brackets
-    for x in range(fx0, fx0 + fw):
-        img.putpixel((x, 0), 12)
-        img.putpixel((x, 1), 64)
-        img.putpixel((x, 2), 65)
-        img.putpixel((x, fh - 3), 65)
-        img.putpixel((x, fh - 2), 66)
-        img.putpixel((x, fh - 1), 12)
-    for y in range(0, fh):
-        img.putpixel((fx0, y), 12)
-        img.putpixel((fx0 + 1, y), 64)
-        img.putpixel((fx0 + 2, y), 65)
-        img.putpixel((fx0 + fw - 3, y), 65)
-        img.putpixel((fx0 + fw - 2, y), 66)
-        img.putpixel((fx0 + fw - 1, y), 12)
-    stamp_house_badge(img, fx0 + 3, 3)
 
 
 def detect_rom_layout(rom: bytes) -> dict:
@@ -417,7 +398,7 @@ def main() -> None:
                 cy = (idx_cell // tw) * 32
                 blit_metatile(sheet, mid, fx0 + cx, cy, transparent0=False)
             if f >= 2:
-                stamp_building_house_trim(sheet, fx0, tw * 32, th * 32)
+                stamp_house_badge(sheet, fx0 + 3, 3)
                 # Subtle radar dish pulse across Radar's 4 active frames (2..5)
                 if fname == "radar.png":
                     pulse_colors = [23, 25, 64, 24]
@@ -440,16 +421,7 @@ def main() -> None:
             md_idx = (2 - dc_ang) % 8
             fx0 = (2 + dc_ang) * 32
             blit_metatile(sheet, tids[2 + md_idx], fx0, 0, transparent0=False)
-            # Crisp 1px house-colored armor frame around the 32x32 turret base (dome is also house-tinted)
-            for k in range(32):
-                sheet.putpixel((fx0 + k, 0), 12)
-                sheet.putpixel((fx0 + k, 1), 64)
-                sheet.putpixel((fx0 + k, 30), 66)
-                sheet.putpixel((fx0 + k, 31), 12)
-                sheet.putpixel((fx0, k), 12)
-                sheet.putpixel((fx0 + 1, k), 64)
-                sheet.putpixel((fx0 + 30, k), 66)
-                sheet.putpixel((fx0 + 31, k), 12)
+            stamp_house_badge(sheet, fx0 + 2, 2)
         save_indexed(sheet, fname)
 
     # 5. Sprite piece renderer (357 sprites + 4x64 tank frames)

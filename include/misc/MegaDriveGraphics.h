@@ -44,25 +44,24 @@ inline const char* graphicsStyleName(int value) {
 
 namespace MegaDriveGraphics {
 
-// High-contrast 3-shade Sega Mega Drive house color ramps (highlight, mid, shadow)
-// for CRAM slots 13, 14, 15. Tuned so every house pops cleanly against desert sand,
-// olive-khaki rock, red spice, and every rival house.
+// Exact 3-shade Sega Mega Drive house color ramps (highlight, mid, shadow)
+// matching the 1993 ROM's battlefield CRAM slots 13, 14, 15.
 inline constexpr std::array<SDL_Color, 3> houseRamp(int house) {
     switch(house) {
         case HOUSE_HARKONNEN:
-            return {{{255,  96,  96, 255}, {232,  16,  16, 255}, {104,   0,   0, 255}}};
+            return {{{255, 182,   0, 255}, {182,   0,   0, 255}, { 36,   0,   0, 255}}};
         case HOUSE_ATREIDES:
-            return {{{ 80, 224, 255, 255}, { 16,  96, 255, 255}, {  0,  24, 112, 255}}};
+            return {{{  0, 255, 255, 255}, {  0,  72, 218, 255}, {  0,   0,  36, 255}}};
         case HOUSE_ORDOS:
-            return {{{144, 255,  96, 255}, {  0, 204,  32, 255}, {  0,  76,  12, 255}}};
+            return {{{218, 255,   0, 255}, {  0, 182,   0, 255}, {  0,  36,   0, 255}}};
         case HOUSE_FREMEN:
-            return {{{255, 208,  96, 255}, {255, 118,   0, 255}, {132,  44,   0, 255}}};
+            return {{{255, 218, 109, 255}, {218, 109,   0, 255}, { 72,  36,   0, 255}}};
         case HOUSE_SARDAUKAR:
-            return {{{248, 144, 255, 255}, {192,  40, 248, 255}, { 88,   0, 128, 255}}};
+            return {{{145,   0, 218, 255}, { 72,   0, 145, 255}, { 36,   0,  36, 255}}};
         case HOUSE_MERCENARY:
-            return {{{255, 255, 184, 255}, {255, 232,   0, 255}, {152, 120,   0, 255}}};
+            return {{{255, 255, 109, 255}, {218, 182,   0, 255}, {109,  72,   0, 255}}};
         default:
-            return {{{228, 228, 228, 255}, {156, 156, 156, 255}, { 44,  44,  44, 255}}};
+            return {{{218, 218, 218, 255}, {145, 145, 145, 255}, { 36,  36,  36, 255}}};
     }
 }
 
@@ -80,9 +79,9 @@ inline sdl2::surface_ptr createPreviewSwatchSurface(int width, int height, int g
             COLOR_RGB(218, 182, 109), // Real MD pale desert sand
             COLOR_RGB( 72,  72,  36), // Real MD olive-khaki crag rock
             COLOR_RGB(182,  36,   0), // Real MD crimson spice
-            COLOR_RGB( 16,  96, 255), // Real MD Atreides blue
-            COLOR_RGB(232,  16,  16), // Real MD Harkonnen red
-            COLOR_RGB(  0, 204,  32), // Real MD Ordos green
+            COLOR_RGB(  0,  72, 218), // Real MD Atreides blue
+            COLOR_RGB(182,   0,   0), // Real MD Harkonnen red
+            COLOR_RGB(  0, 182,   0), // Real MD Ordos green
         }}
         : (style == GRAPHICS_STYLE_DUNE2R)
         ? std::array<Uint32, 6>{{

@@ -459,7 +459,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
     worm = [222, 221, 218, 219, 220, 219, 218, 221, 222]
     sheet("sandworm", [[pixels(*load(sid), house=False)] for sid in worm], 48)
 
-    stamp_livery = megadrive_importer().stamp_building_house_trim
+    stamp_badge = megadrive_importer().stamp_house_badge
     for name, (wide, high, frames, idle) in BUILDINGS.items():
         img = Image.new("P", (frames * wide * 32, high * 32), 0)
         img.putpalette(palette)
@@ -475,7 +475,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
                             img.putpixel(((frame * wide + cell % wide) * 32 + k % 4 * 8 + x, (cell // wide) * 32 + k // 4 * 8 + y),
                                          (word >> 13 & 3) * 16 + value if value else 12)
             if frame >= 2:
-                stamp_livery(img, frame * wide * 32, wide * 32, high * 32)
+                stamp_badge(img, frame * wide * 32 + 3, 3)
         img.save(out / f"{name}.png", optimize=True)
 
     for name, sid in ICONS.items():

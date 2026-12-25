@@ -46,26 +46,36 @@ int runMenuSkinProbe() {
         throw std::runtime_error("Mega Drive terrain sprite sheet failed to load");
     if(!mdTank || mdTank->format->BytesPerPixel != 4)
         throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to survive invalidateAllSpriteTextures");
-    // Verify Atreides and Harkonnen Refineries remain visually distinct (blue vs red) after invalidation.
-    auto avgRB = [](SDL_Surface* s) -> std::pair<long long, long long> {
-        long long sumR = 0, sumB = 0;
-        for(int y = 0; y < s->h; ++y) {
-            const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(s->pixels) + y * s->pitch);
-            for(int x = s->w / 2; x < s->w; ++x) {
-                Uint8 r, g, b, a;
-                SDL_GetRGBA(row[x], s->format, &r, &g, &b, &a);
-                sumR += r; sumB += b;
-            }
-        }
-        return {sumR, sumB};
-    };
+    // Verify Atreides and Harkonnen Refineries keep authentic neutral Mega Drive bodies
+    // while preserving their per-house 9x9 badge color across invalidateAllSpriteTextures().
     SDL_Surface* refHark = mdGfx->megaDriveObjPic[ObjPic_Refinery][HOUSE_HARKONNEN][1].get();
     SDL_Surface* refAtr  = mdGfx->megaDriveObjPic[ObjPic_Refinery][HOUSE_ATREIDES][1].get();
     if(!refHark || !refAtr) throw std::runtime_error("Mega Drive per-house Refinery surface missing after invalidation");
-    const auto [hR, hB] = avgRB(refHark);
-    const auto [aR, aB] = avgRB(refAtr);
-    if(!(hR > hB && aB > aR))
-        throw std::runtime_error("Mega Drive Harkonnen/Atreides Refinery colors lost after invalidateAllSpriteTextures");
+    constexpr int kRefFrameW = 96; // 3x2 tiles at zoom 1 (32px per tile)
+    constexpr int kFrame2X = 2 * kRefFrameW;
+    long long hBadgeR = 0, hBadgeB = 0, aBadgeR = 0, aBadgeB = 0;
+    int bodySame = 0, bodyTotal = 0;
+    for(int y = 0; y < refHark->h; ++y) {
+        const Uint32* hRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(refHark->pixels) + y * refHark->pitch);
+        const Uint32* aRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(refAtr->pixels) + y * refAtr->pitch);
+        for(int lx = 0; lx < kRefFrameW; ++lx) {
+            const int x = kFrame2X + lx;
+            if(lx >= 3 && lx < 12 && y >= 3 && y < 12) {
+                Uint8 hr, hg, hb, ha, ar, ag, ab, aa;
+                SDL_GetRGBA(hRow[x], refHark->format, &hr, &hg, &hb, &ha);
+                SDL_GetRGBA(aRow[x], refAtr->format, &ar, &ag, &ab, &aa);
+                hBadgeR += hr; hBadgeB += hb;
+                aBadgeR += ar; aBadgeB += ab;
+            } else {
+                ++bodyTotal;
+                if(hRow[x] == aRow[x]) ++bodySame;
+            }
+        }
+    }
+    if(!(hBadgeR > hBadgeB && aBadgeB > aBadgeR))
+        throw std::runtime_error("Mega Drive Harkonnen/Atreides Refinery house badge colors lost after invalidateAllSpriteTextures");
+    if(bodySame != bodyTotal)
+        throw std::runtime_error("Mega Drive building body outside house badge was unexpectedly recolored");
     if(!mdGfx->getZoomedObjPic(ObjPic_Windtrap, HOUSE_ATREIDES, 1))
         throw std::runtime_error("Mega Drive Windtrap texture generation failed");
     SDL_Surface* mdRadar = mdGfx->megaDriveObjPic[ObjPic_Radar][HOUSE_ATREIDES][1].get();
