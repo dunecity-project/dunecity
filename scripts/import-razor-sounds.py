@@ -380,7 +380,7 @@ def main() -> None:
                "credits": [rom.u8(CD_CREDITS)]}
     for folder, name, author, table, file, once in (
             ("music", "Razor Missions", "Westwood Studios, Razor and Ti_", slots, "song_{:03d}.ogg", ""),
-            ("music_cd", "Razor Missions CD", "Chosen by Razor", tracks, "track_{:02d}.ogg", "mapchoice")):    # 0xFA14: not repeated
+            ("music_cd", "Razor Missions CD", "Razor", tracks, "track_{:02d}.ogg", "mapchoice")):    # 0xFA14: not repeated
         (DATA / folder).mkdir(parents=True, exist_ok=True)
         (DATA / folder / "manifest.ini").write_text(
             manifest(name, author, {slot: [file.format(n) for n in numbers] for slot, numbers in table.items()}, once))

@@ -159,7 +159,7 @@ void SFXManager::loadModSounds() {
         each(language, [&](const std::string& name, Mix_Chunk* chunk) {
             return into(modSounds.voices, idOf(voiceNames, name), chunk);
         });
-        for(int house = 0; house < NUM_HOUSES; ++house) {
+        for(int house = 0; house < NUM_LEGACY_HOUSES; ++house) {
             each(language + " " + getHouseNameByNumber(static_cast<HOUSETYPE>(house)), [&](const std::string& name, Mix_Chunk* chunk) {
                 const int id = idOf(voiceNames, name);
                 if(id >= 0) modSounds.houseVoices[{id, house}] = chunk;

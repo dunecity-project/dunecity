@@ -323,6 +323,8 @@ int runDuneCityCampaignProbe() {
         if(index == 0 && mission == 1) {
             // Guard rail: gas, flames and the Death Hand landed without a sound outside Razor.
             const Coord at(currentGameMap->getSizeX() / 2, currentGameMap->getSizeY() / 2);
+            const auto shooter = std::find_if(structureList.begin(), structureList.end(), [&](const StructureBase* structure) { return structure->getOwner() == atreides; });
+            require(shooter != structureList.end(), "Mission 1 gives the player no building");
             currentGameMap->getTile(at)->setExplored(HOUSE_ATREIDES, 0);
             static Uint8 quiet[64] = {};
             static Mix_Chunk nothingYet = {0, quiet, sizeof(quiet), 0};
@@ -334,7 +336,7 @@ int runDuneCityCampaignProbe() {
                 Mix_HaltChannel(-1);
                 Coord centre = at * TILESIZE + Coord(TILESIZE / 2, TILESIZE / 2);
                 Coord target = centre;
-                auto* bullet = new Bullet(NONE_ID, &centre, &target, projectile, 0, false, nullptr);
+                auto* bullet = new Bullet((*shooter)->getObjectID(), &centre, &target, projectile, 0, false, nullptr);
                 bulletList.push_back(bullet);
                 bullet->destroy();
                 bool heard = false;
