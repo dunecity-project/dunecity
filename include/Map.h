@@ -30,6 +30,8 @@
 #include <cstdio>
 #include <utility>
 
+class INIFile;
+
 class Map
 {
 public:
@@ -119,6 +121,11 @@ public:
 
     std::pair<int, int> chooseGeneratedSpiceTerrain(int thinSpiceTerrain = Terrain_Spice, int thickSpiceTerrain = Terrain_ThickSpice) const;
     void createSpiceField(Coord location, int radius, bool centerIsThickSpice = false, int thinSpiceTerrain = Terrain_Spice, int thickSpiceTerrain = Terrain_ThickSpice) const;
+
+    /// Reads [MEGADRIVE_TILES] of a Mega Drive map: after its terrain is laid out, and again after a save
+    /// is loaded. Each tile's authored terrain comes from [MAP], not from the tile, because a loaded game
+    /// has harvested spice and laid slabs since; those keep the normal bitmask rendering.
+    void loadMegaDriveMetatiles(const INIFile& inifile);
 
     /// Presentation-only raw Mega Drive ROM metatile ID (0..255) per tile for authored
     /// Mega Drive maps (e.g. Razor Missions [MEGADRIVE_TILES]). Derived; never serialized.

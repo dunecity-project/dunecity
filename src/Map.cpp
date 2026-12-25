@@ -21,6 +21,8 @@
 #include <GasDeviationPolicy.h>
 #include <OrdinaryDamagePolicy.h>
 #include <misc/RazorMissionRules.h>
+#include <misc/format.h>
+#include <FileClasses/INIFile.h>
 #include <InfantryBalance.h>
 #include <dunecity/CityConstants.h>
 #include <dunecity/RefineryPlacement.h>
@@ -296,6 +298,36 @@ void Map::createSandRegions() {
                 }
             }
             region++;
+        }
+    }
+}
+
+void Map::loadMegaDriveMetatiles(const INIFile& inifile) {
+    if(!inifile.hasSection("MEGADRIVE_TILES")) return;
+    const auto hexNibble = [](char ch) -> int {
+        if(ch >= '0' && ch <= '9') return ch - '0';
+        if(ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
+        if(ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
+        return -1;
+    };
+    for(int y = 0; y < sizeY; ++y) {
+        const std::string rowKey = fmt::sprintf("%.3d", y);
+        const std::string terrainRow = inifile.getStringValue("MAP", rowKey);
+        const std::string hexRow = inifile.getStringValue("MEGADRIVE_TILES", rowKey);
+        const int cols = std::min({sizeX, static_cast<int>(terrainRow.size()), static_cast<int>(hexRow.size() / 2)});
+        for(int x = 0; x < cols; ++x) {
+            const int hi = hexNibble(hexRow[static_cast<size_t>(x) * 2]);
+            const int lo = hexNibble(hexRow[static_cast<size_t>(x) * 2 + 1]);
+            if(hi < 0 || lo < 0) continue;
+            int terrain;
+            switch(terrainRow[static_cast<size_t>(x)]) {
+                case '-': terrain = Terrain_Sand; break;
+                case '^': terrain = Terrain_Dunes; break;
+                case '%': terrain = Terrain_Rock; break;
+                case '@': terrain = Terrain_Mountain; break;
+                default: continue;  // Spice and blooms change in play: always the normal rendering.
+            }
+            setMegaDriveMetatile(x, y, static_cast<Uint8>((hi << 4) | lo), terrain);
         }
     }
 }

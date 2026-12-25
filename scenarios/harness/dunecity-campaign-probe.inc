@@ -10,6 +10,7 @@
 #include <Menu/SinglePlayerMenu.h>
 #include <MapEditor/SkirmishGenerator.h>
 #include <misc/draw_util.h>
+#include <misc/MegaDriveGraphics.h>
 #include <structures/StructureBase.h>
 #include <units/MCV.h>
 #include <set>
@@ -461,6 +462,42 @@ int runDuneCityCampaignProbe() {
                             && currentGameMap->getMegaDriveMetatile(20, 21, Terrain_Rock) == 160
                             && currentGameMap->getMegaDriveMetatile(20, 21, Terrain_Slab) == -1,
                             "Razor Atreides 1 [MEGADRIVE_TILES] raw metatile layer missing or did not fall back on terrain change");
+                    // A loaded save keeps the hack's own terrain art, and spice harvested since stays plain sand.
+                    {
+                        const int style = settings.video.graphicsStyle;
+                        settings.video.graphicsStyle = GRAPHICS_STYLE_MEGADRIVE;
+                        const auto terrainArt = [&](const std::string& name) {
+                            game->drawScreen();
+                            auto image = renderReadSurface(renderer);
+                            require(image && SavePNG(image.get(), (out + "/" + name + ".png").c_str()) == 0, name + " capture failed");
+                            std::vector<int> ids;
+                            for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+                                for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+                                    ids.push_back(currentGameMap->getMegaDriveMetatile(x, y, currentGameMap->getTile(x, y)->getType()));
+                            return ids;
+                        };
+                        Tile* spice = nullptr;
+                        for(int y = 0; y < currentGameMap->getSizeY() && !spice; ++y)
+                            for(int x = 0; x < currentGameMap->getSizeX() && !spice; ++x)
+                                if(currentGameMap->getTile(x, y)->getType() == Terrain_Spice) spice = currentGameMap->getTile(x, y);
+                        require(spice, "Razor Atreides 1 has no spice");
+                        const Coord harvested = spice->getLocation();
+                        spice->setType(Terrain_Sand);
+                        const auto before = terrainArt("razor-terrain-new");
+                        OMemoryStream saved;
+                        game->saveGame(saved);
+                        finish(game);
+                        game = std::make_unique<Game>();
+                        currentGame = game.get();
+                        IMemoryStream input(saved.getData(), saved.getDataLength());
+                        game->loadSaveGame(input);
+                        game->initializeGameLoop();
+                        require(terrainArt("razor-terrain-loaded") == before
+                                && currentGameMap->getMegaDriveMetatile(21, 21, Terrain_Mountain) == 161
+                                && currentGameMap->getMegaDriveMetatile(harvested.x, harvested.y, Terrain_Sand) == -1,
+                                "A loaded Razor save lost the hack's terrain art");
+                        settings.video.graphicsStyle = style;
+                    }
                     require(game->canSkipMission(), "Razor mission 1 should allow skip");
                     // "Hold the region for 5 minutes": 63 of the hack's 5-second ticks win the mission.
                     game->gameCycleCount = game->getMissionObjectives().deadlineCycle - 32;

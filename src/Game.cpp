@@ -6107,6 +6107,19 @@ bool Game::loadSaveGame(InputStream& stream) {
 
     logLoadStage("map tiles");
     currentGameMap->load(stream);
+    // The raw Mega Drive terrain art is not in the save; the mission's map file has it. Presentation
+    // only: without the file the game draws the normal Mega Drive terrain.
+    if(ModManager::instance().isRazorContentActive()) {
+        try {
+            const std::string& mapData = gameInitSettings.getFiledata();
+            sdl2::RWops_ptr source;
+            if(!mapData.empty()) source.reset(SDL_RWFromConstMem(mapData.data(), static_cast<int>(mapData.size())));
+            else if(isScenarioGameType(gameType)) source = pFileManager->openCampaignFile(gameInitSettings.getFilename());
+            if(source) currentGameMap->loadMegaDriveMetatiles(INIFile(source.get()));
+        } catch(const std::exception& e) {
+            SDL_Log("Game::loadSaveGame(): no Mega Drive terrain art for this save (%s)", e.what());
+        }
+    }
 
     //load the structures and units
     logLoadStage("objects");
