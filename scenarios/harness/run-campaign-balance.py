@@ -53,8 +53,8 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--minutes', type=int, default=5)
     parser.add_argument('--partner-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='hard')
-    parser.add_argument('--enemy-difficulty', choices=('easiest', 'easy', 'medium', 'hard', 'brutal'), default='easy')
-    parser.add_argument('--enemy-ai', choices=('quantbot', 'ai-player', 'campaign'), default='quantbot')
+    parser.add_argument('--enemy-difficulty', choices=('easiest', 'easy', 'normal', 'medium', 'hard', 'brutal'), default='easy')
+    parser.add_argument('--enemy-ai', choices=('quantbot', 'ai-player', 'campaign', 'razor'), default='quantbot')
     parser.add_argument('--scenario', action='store_true')
     parser.add_argument('--custom-map', type=Path)
     parser.add_argument('--scenario-sides')
@@ -63,6 +63,8 @@ def main():
     parser.add_argument('--local-spectator', action='store_true')
     parser.add_argument('--dunecity-campaign', nargs='?', const='D', choices=('D', 'U', 'S'),
                         help='Play mission --level (1..9) as Atreides: D DuneCity (default), U Urban Terror, S City Sprawl')
+    parser.add_argument('--razor-campaign', action='store_true',
+                        help='Play Razor Missions campaign mission --level (1..9) as --house')
     parser.add_argument('--no-ai-telemetry', action='store_true')
     parser.add_argument('--path-workers', type=int, default=1)
     parser.add_argument('--wall-timeout', type=float, default=300)
@@ -103,7 +105,7 @@ def main():
         value = getattr(args, option)
         if value is not None:
             env['BALANCE_' + option.upper()] = str(value.resolve() if isinstance(value, Path) else value)
-    for option in ('scenario', 'local_spectator'):
+    for option in ('scenario', 'local_spectator', 'razor_campaign'):
         if getattr(args, option):
             env['BALANCE_' + option.upper()] = '1'
     for option in ('concrete_required', 'rocket_turrets_need_power'):

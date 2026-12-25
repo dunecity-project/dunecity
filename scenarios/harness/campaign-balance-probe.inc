@@ -41,8 +41,12 @@ int runCampaignBalanceProbe() {
     // The campaign menu's "scenario settings" enemy (HouseChoiceMenu kEnemyAIClasses).
     if(std::getenv("BALANCE_ENEMY_AI") && std::string(std::getenv("BALANCE_ENEMY_AI")) == "campaign")
         enemyClass = "CampaignAIPlayer";
+    if(std::getenv("BALANCE_ENEMY_AI") && std::string(std::getenv("BALANCE_ENEMY_AI")) == "razor")
+        enemyClass = enemy == "brutal" ? "razorBrutal" : enemy == "hard" ? "razorHard"
+            : (enemy == "normal" || enemy == "medium") ? "razorNormal" : "razorEasy";
     const int percent = std::atoi(std::getenv("BALANCE_ATTACK_PERCENT"));
     const auto* city = std::getenv("BALANCE_DUNECITY_CAMPAIGN");
+    const bool razorCampaign = std::getenv("BALANCE_RAZOR_CAMPAIGN") != nullptr;
     const auto humanHouse = city ? HOUSE_ATREIDES
         : static_cast<HOUSETYPE>(std::getenv("BALANCE_HOUSE") ? std::atoi(std::getenv("BALANCE_HOUSE")) : HOUSE_HARKONNEN);
     const std::string requestedMod=std::getenv("BALANCE_MOD") ? std::getenv("BALANCE_MOD") : "vanilla";
@@ -89,6 +93,8 @@ int runCampaignBalanceProbe() {
     if(city) for(const auto& campaign : DuneCityCampaign::campaigns) if(campaign.code == city[0]) cityCampaign = &campaign;
     GameInitSettings init = city
         ? GameInitSettings::duneCityCampaign(*cityCampaign, level, true, settings.gameOptions)
+        : razorCampaign
+        ? GameInitSettings::razorMissionsCampaign(humanHouse, level, true, settings.gameOptions)
         : GameInitSettings(humanHouse, settings.gameOptions, level);
     const char* customMap=std::getenv("BALANCE_CUSTOM_MAP");
     if(customMap) {

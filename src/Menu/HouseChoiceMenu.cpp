@@ -60,6 +60,7 @@ bool HouseChoiceMenu::s_publicGame = true;
 int HouseChoiceMenu::s_startLevel = 1;
 std::string HouseChoiceMenu::s_partnerClass;
 std::string HouseChoiceMenu::s_enemyClass = EnemyDifficultyPolicy::kDefaultEnemy;
+std::string HouseChoiceMenu::s_razorEnemyClass = "razorNormal";
 int HouseChoiceMenu::s_campaignSkin = 0;
 bool HouseChoiceMenu::s_reworkedMaps = false;
 HouseChoiceMenu::CampaignMode HouseChoiceMenu::s_campaignMode = HouseChoiceMenu::CampaignMode::Classic;
@@ -350,7 +351,7 @@ void HouseChoiceMenu::updateMissionDescription() {
             if(!brief.empty()) goals = brief;
         }
         // The enemy AI's difficulty sets the enemy strength, and with it the first attack.
-        const auto* enemy = PlayerFactory::getByPlayerClass(s_enemyClass);
+        const auto* enemy = PlayerFactory::getByPlayerClass(getEnemyClass());
         const std::string difficulty = enemy != nullptr ? enemy->getDifficulty() : std::string();
         for(const auto& line : MissionObjectivePolicy::briefingLines(MissionObjectivePolicy::briefingFromINI(ini, difficulty)))
             goals += (goals.empty() ? "" : "\n") + line;
@@ -435,7 +436,8 @@ void HouseChoiceMenu::onPartnerChanged(bool /*interactive*/) {
 }
 
 void HouseChoiceMenu::onEnemyChanged(bool /*interactive*/) {
-    s_enemyClass = enemySelector.getPlayerClass();
+    std::string& activeEnemy = razorOnly ? s_razorEnemyClass : s_enemyClass;
+    activeEnemy = enemySelector.getPlayerClass();
     const std::pair<const char*, const char*> descriptions[] = {
         {"qBotEasiest",      "Easy with smaller, later waves.\nEnemies only replace the army they start with."},
         {"qBotEasy",         "Small waves and a limited economy.\nEnemy houses can attack at the same time."},
@@ -451,7 +453,7 @@ void HouseChoiceMenu::onEnemyChanged(bool /*interactive*/) {
     };
     std::string description;
     for(const auto& [playerClass, text] : descriptions) {
-        if(s_enemyClass == playerClass) description = _(text);
+        if(activeEnemy == playerClass) description = _(text);
     }
     enemyDescription.setText(description);
     updateMissionDescription();
@@ -535,17 +537,18 @@ void HouseChoiceMenu::populateConnections() {
 
 void HouseChoiceMenu::populateEnemies() {
     const bool razor = razorOnly || ModManager::instance().isRazorContentActive();
+    std::string& activeEnemy = razorOnly ? s_razorEnemyClass : s_enemyClass;
     enemySelector.setFamilies(razor ? std::vector<std::string>{"QuantBot", "Razor AI"}
                                     : std::vector<std::string>{"QuantBot", "Campaign AI"});
-    if(!enemySelector.selectPlayerClass(s_enemyClass)) {
-        const std::string fallback = (razor && s_enemyClass == "CampaignAIPlayer")
+    if(!enemySelector.selectPlayerClass(activeEnemy)) {
+        const std::string fallback = razor
             ? std::string("razorNormal")
             : std::string(EnemyDifficultyPolicy::kDefaultEnemy);
         if(!enemySelector.selectPlayerClass(fallback)) {
             enemySelector.selectPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy);
         }
     }
-    s_enemyClass = enemySelector.getPlayerClass();
+    activeEnemy = enemySelector.getPlayerClass();
 }
 
 void HouseChoiceMenu::populatePartners() {

@@ -55,7 +55,9 @@ public:
     /// The AI partner's player class sharing the human's house; empty for no partner.
     static const std::string& getPartnerClass() { return s_partnerClass; }
     /// The player class of every enemy house.
-    static const std::string& getEnemyClass() { return s_enemyClass; }
+    static const std::string& getEnemyClass() {
+        return s_campaignMode == CampaignMode::RazorMissions ? s_razorEnemyClass : s_enemyClass;
+    }
     static int getCampaignSkin() { return s_campaignSkin; }
     /// Play the reworked RWRK_ maps (misc/ReworkedCampaign.h) instead of the original missions.
     static bool isReworkedMaps() { return s_reworkedMaps && s_campaignMode == CampaignMode::Classic; }
@@ -135,6 +137,7 @@ private:
     static int s_startLevel;
     static std::string s_partnerClass;
     static std::string s_enemyClass;
+    static std::string s_razorEnemyClass;
     static int s_campaignSkin;
     static bool s_reworkedMaps;
     static CampaignMode s_campaignMode;

@@ -637,8 +637,10 @@ int runDuneCityCampaignProbe() {
                 HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
                 require(razorMenu.enemySelector.aiBox.getNumEntries() == 2
                         && razorMenu.enemySelector.aiBox.getEntry(0) == "QuantBot"
-                        && razorMenu.enemySelector.aiBox.getEntry(1) == "Razor AI",
-                        "Razor campaign enemy AI box must offer only QuantBot and Razor AI");
+                        && razorMenu.enemySelector.aiBox.getEntry(1) == "Razor AI"
+                        && razorMenu.enemySelector.getPlayerClass() == "razorNormal"
+                        && HouseChoiceMenu::getEnemyClass() == "razorNormal",
+                        "Razor campaign enemy AI box must default to Razor AI Normal and offer only QuantBot and Razor AI");
                 require(razorMenu.partnerSelector.aiBox.getNumEntries() == 2
                         && razorMenu.partnerSelector.aiBox.getEntry(0) == "None"
                         && razorMenu.partnerSelector.aiBox.getEntry(1) == "QuantBot",
