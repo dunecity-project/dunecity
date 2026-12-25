@@ -65,23 +65,27 @@ def md_rgb(word: int) -> tuple[int, int, int]:
     )
 
 
-# Build a crisp 9x9 glowing Mega Drive house-marker orb (using indices 64, 65, 66 + black border 12)
-# without recoloring or framing the neutral Mega Drive building art.
+# Stamp the authentic 13x13 glossy 3D Mega Drive building house orb (extracted directly from
+# Genesis Plus GX hardware frames) into the bottom-left corner of completed buildings without
+# recoloring or framing the neutral Mega Drive building art.
 def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
-    # 9x9 circular glowing beacon matching Mega Drive building markers
-    # 0=skip, 12=black rim, 66=dark house shadow, 65=mid house, 64=bright house highlight, 9=white specular
+    # 13x13 glossy Mega Drive sphere: d=house shadow(66), m=house mid(65), h=highlight(64), w=white(9)
     badge = [
-        "  .....  ",
-        " .ddddd. ",
-        ".dmmhhmd.",
-        ".dmwhhmd.",
-        ".dmmhhmd.",
-        ".dmmmmmd.",
-        ".ddmmmdd.",
-        " .ddddd. ",
-        "  .....  ",
+        "   mmmmm     ",
+        " mdddmmhhm   ",
+        "dddddmmhwwm  ",
+        "dddmhwwhwwh  ",
+        "ddmmmmhwhhhm ",
+        "dmmmmmmhwmmm ",
+        "dmmmmmmmwmmm ",
+        "dmmmmmmmhddm ",
+        "dmmmmmmmmddm ",
+        "ddmmmmmmddd  ",
+        "dddmmmmdddm  ",
+        "dddddddddd   ",
+        " dddddddd    ",
     ]
-    cmap = {".": 12, "d": 66, "m": 65, "h": 64, "w": 9}
+    cmap = {"d": 66, "m": 65, "h": 64, "w": 9}
     for ry, row in enumerate(badge):
         for rx, ch in enumerate(row):
             if ch in cmap:
@@ -306,40 +310,40 @@ def main() -> None:
     # 4-way neighbor bitmask. Map all 16 dune and mountain bitmasks (U=1, R=2, D=4, L=8)
     # to real Mega Drive dune/mountain metatiles with zero blank holes and clean seams.
     dune_bitmask_map = [
-        (172, False),  # 0: Island (centered standalone Mega Drive dune)
-        (172, False),  # 1: U
-        (146, False),  # 2: R (sand left, dune wave right)
-        (155, False),  # 3: UR (SW-to-NE diagonal wave)
-        (172, False),  # 4: D
+        (102, False),  # 0: Island (standalone Mega Drive ripple)
+        ( 86, False),  # 1: U (north-connected ripple)
+        ( 97, False),  # 2: R (sand left, dune wave tips right)
+        ( 97, False),  # 3: UR (SW corner wave tips)
+        ( 98, False),  # 4: D (sand top, wave exiting bottom)
         (158, False),  # 5: UD (vertical ripples)
-        (146, False),  # 6: RD (sand top-left, wave right+down)
-        (146, False),  # 7: URD (west edge of dune mass)
-        (168, False),  # 8: L (dune tapering left)
-        (152, False),  # 9: UL (wave top-left, sand bottom-right)
+        ( 97, False),  # 6: RD (NW corner sand top-left, wave tips right+down)
+        ( 97, False),  # 7: URD (west edge of dune mass)
+        (151, False),  # 8: L (wave tips left, sand right)
+        (152, False),  # 9: UL (SE corner wave left/top, sand bottom-right)
         (158, False),  # 10: RL (horizontal ripples)
-        (155, False),  # 11: URL (south edge of dune mass)
-        (157, False),  # 12: DL (NE corner wave down+left)
-        (157, False),  # 13: UDL (east edge of dune mass)
-        (158, False),  # 14: RDL (north edge ripples)
+        ( 96, False),  # 11: URL (south edge tapering into sand)
+        (157, False),  # 12: DL (NE corner wave left+down, sand top-right)
+        (151, False),  # 13: UDL (east edge of dune mass)
+        ( 98, False),  # 14: RDL (north edge sand top, wave bottom)
         (159, False),  # 15: URDL (continuous double dune wave)
     ]
     mountain_bitmask_map = [
         (173, False),  # 0: Island (standalone Mega Drive peak)
         (173, False),  # 1: U (south peak cap)
-        (166, False),  # 2: R (west ridge)
-        (165, False),  # 3: UR (SW corner)
-        (161, False),  # 4: D (north rim)
-        (169, False),  # 5: UD (N-S ridge)
-        (162, False),  # 6: RD (NW corner)
-        (164, True),   # 7: URD (west cliff edge, mirrored from east cliff)
-        (174, False),  # 8: L (east end cliff)
-        (164, False),  # 9: UL (SE corner cliff)
-        (166, False),  # 10: RL (E-W cliff ridge)
-        (166, False),  # 11: URL (south cliff edge)
-        (162, True),   # 12: DL (NE corner, mirrored from NW corner)
-        (164, False),  # 13: UDL (east cliff edge)
-        (161, False),  # 14: RDL (north rim edge)
-        (160, False),  # 15: URDL (clean mountain plateau interior rock)
+        (162, False),  # 2: R (west mesa cap)
+        (171, False),  # 3: UR (SW pebbled mesa corner)
+        (161, False),  # 4: D (north rim cap)
+        ( 79, False),  # 5: UD (N-S solid ridge)
+        (161, False),  # 6: RD (NW rounded sunlit rim)
+        ( 78, False),  # 7: URD (west sunlit rim + pebbled plateau)
+        (164, False),  # 8: L (east curved dark cliff end)
+        (166, False),  # 9: UL (SE curved dark cliff)
+        (105, False),  # 10: RL (E-W pebbled plateau + south cliff)
+        (105, False),  # 11: URL (south edge pebbled plateau + cliff)
+        (161, True),   # 12: DL (NE rounded sunlit rim, mirrored from NW)
+        (164, False),  # 13: UDL (east dark cliff edge)
+        (104, False),  # 14: RDL (north sunlit rim)
+        (163, False),  # 15: URDL (interior pebbled mountain plateau)
     ]
     terrain = new_indexed(11 * 32, 8 * 32)
     for i, mid in enumerate(range(124, 210)):
@@ -420,7 +424,7 @@ def main() -> None:
                 cy = (idx_cell // tw) * 32
                 blit_metatile(sheet, mid, fx0 + cx, cy, transparent0=False)
             if f >= 2:
-                stamp_house_badge(sheet, fx0 + 3, 3)
+                stamp_house_badge(sheet, fx0 + 2, th * 32 - 15)
                 # Subtle radar dish pulse across Radar's 4 active frames (2..5)
                 if fname == "radar.png":
                     pulse_colors = [23, 25, 64, 24]
@@ -443,7 +447,6 @@ def main() -> None:
             md_idx = (2 - dc_ang) % 8
             fx0 = (2 + dc_ang) * 32
             blit_metatile(sheet, tids[2 + md_idx], fx0, 0, transparent0=False)
-            stamp_house_badge(sheet, fx0 + 2, 2)
         save_indexed(sheet, fname)
 
     # 5. Sprite piece renderer (357 sprites + 4x64 tank frames)

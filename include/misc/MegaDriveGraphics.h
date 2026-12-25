@@ -45,21 +45,21 @@ inline const char* graphicsStyleName(int value) {
 namespace MegaDriveGraphics {
 
 // Exact 3-shade Sega Mega Drive house color ramps (highlight, mid, shadow)
-// matching the 1993 ROM's battlefield CRAM slots 13, 14, 15.
+// read directly from the ROM's battlefield CRAM tables (0x25F42..0x26042, slots 13, 14, 15).
 inline constexpr std::array<SDL_Color, 3> houseRamp(int house) {
     switch(house) {
         case HOUSE_HARKONNEN:
-            return {{{255, 182,   0, 255}, {182,   0,   0, 255}, { 36,   0,   0, 255}}};
+            return {{{255,  72,   0, 255}, {182,   0,   0, 255}, { 36,   0,   0, 255}}}; // 0x004E, 0x000A, 0x0002
         case HOUSE_ATREIDES:
-            return {{{  0, 255, 255, 255}, {  0,  72, 218, 255}, {  0,   0,  36, 255}}};
+            return {{{  0, 145, 255, 255}, {  0,  72, 218, 255}, {  0,   0,  72, 255}}}; // 0x0E80, 0x0C40, 0x0400
         case HOUSE_ORDOS:
-            return {{{218, 255,   0, 255}, {  0, 182,   0, 255}, {  0,  36,   0, 255}}};
+            return {{{  0, 218,   0, 255}, {  0, 145,   0, 255}, {  0,  36,   0, 255}}}; // 0x00C0, 0x0080, 0x0020
         case HOUSE_FREMEN:
-            return {{{255, 218, 109, 255}, {218, 109,   0, 255}, { 72,  36,   0, 255}}};
+            return {{{255, 255,   0, 255}, {182, 182,   0, 255}, { 36,  36,   0, 255}}}; // 0x00EE, 0x00AA, 0x0022
         case HOUSE_SARDAUKAR:
-            return {{{145,   0, 218, 255}, { 72,   0, 145, 255}, { 36,   0,  36, 255}}};
+            return {{{182,  72, 255, 255}, {109,   0, 145, 255}, { 36,   0,  72, 255}}}; // 0x0E4A, 0x0806, 0x0402
         case HOUSE_MERCENARY:
-            return {{{255, 255, 109, 255}, {218, 182,   0, 255}, {109,  72,   0, 255}}};
+            return {{{255, 218, 109, 255}, {218, 145,   0, 255}, { 72,  36,   0, 255}}};
         default:
             return {{{218, 218, 218, 255}, {145, 145, 145, 255}, { 36,  36,  36, 255}}};
     }

@@ -74,17 +74,18 @@ SHARED_TILES = ((0x152B66, 0x39C, 605), (0x151F46, 0x6C0, 41), (0x152466, 0x7CC,
 ROM_VERSION = "R82 V23"
 
 # Razor V25 terrain bitmask mappings (U=1, R=2, D=4, L=8) for dunes (144..159) and mountains (160..175).
+# Verified side-by-side against Genesis Plus GX hardware frames of R82 V25.
 RAZOR_DUNE_BITMASK = [
-    (172, False), (172, False), (146, False), (155, False),
-    (172, False), (158, False), (146, False), (146, False),
-    (168, False), (152, False), (158, False), (155, False),
-    (157, False), (157, False), (158, False), (159, False),
+    (102, False), ( 86, False), ( 97, False), ( 97, False),
+    ( 98, False), (158, False), ( 97, False), ( 97, False),
+    (151, False), (152, False), (158, False), ( 96, False),
+    (157, False), (151, False), ( 98, False), (159, False),
 ]
 RAZOR_MOUNTAIN_BITMASK = [
-    (173, False), (173, False), ( 29, False), (241, False),
-    (161, False), ( 18, False), (162, False), ( 14, False),
-    ( 30, False), (242, False), ( 76, False), ( 76, False),
-    (231, False), ( 79, False), (104, False), ( 19, False),
+    (173, False), (173, False), (162, False), (171, False),
+    (161, False), ( 79, False), (161, False), ( 78, False),
+    (164, False), (166, False), (105, False), (105, False),
+    (161, True),  (164, False), (104, False), (163, False),
 ]
 
 # --- What each ROM item is in DuneCity --------------------------------------------------------
@@ -549,7 +550,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
                             img.putpixel(((frame * wide + cell % wide) * 32 + k % 4 * 8 + x, (cell // wide) * 32 + k // 4 * 8 + y),
                                          (word >> 13 & 3) * 16 + value if value else 12)
             if frame >= 2:
-                stamp_badge(img, frame * wide * 32 + 3, 3)
+                stamp_badge(img, frame * wide * 32 + 2, high * 32 - 15)
         img.save(out / f"{name}.png", optimize=True)
 
     # Export Razor terrain sheet (11x8 of 32x32 = tiles 124..209) with clean bitmask-mapped dunes & straight-cliff mountains.
