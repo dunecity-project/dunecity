@@ -202,10 +202,14 @@ void QuantBot::planCostlyOpening(BuildPass& pass) {
         if (pass.itemCount[step.item] >= step.count || !structureObtainable(step.item, tech)
             || !campaignPermitsStructure(step.item)
             || (step.item == Structure_Refinery && lastCalculatedSpice <= 0)) continue;
-        const bool offered = std::any_of(getStructureList().begin(), getStructureList().end(), [&](const StructureBase* s) {
-            return s->getOwner() == getHouse() && s->getItemID() == Structure_ConstructionYard
-                && campaignAvailableToBuild(static_cast<const BuilderBase*>(s), step.item);
-        });
+        bool offered = false;
+        for (const StructureBase* s : getStructureList()) {
+            if (s->getOwner() == getHouse() && s->getItemID() == Structure_ConstructionYard
+                && campaignAvailableToBuild(static_cast<const BuilderBase*>(s), step.item)) {
+                offered = true;
+                break;
+            }
+        }
         if (!offered || !findPlaceLocation(step.item).isValid()) continue;
         const bool workerFactory = getHouse()->getNumItems(Structure_LightFactory) > 0 && lastCalculatedSpice > 0;
         if (workerFactory && pass.militaryValue >= step.army / 2)

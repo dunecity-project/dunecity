@@ -18,6 +18,8 @@
 #ifndef ROBUSTLIST_H
 #define ROBUSTLIST_H
 
+#include <cstddef>
+#include <iterator>
 #include <stdlib.h>
 
 /// One list element
@@ -40,6 +42,11 @@ template<typename T> class RobustListConstIterator;
 template<typename T>
 class RobustListIterator {
 public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T*;
+    using reference = T&;
     /**
         Default constructor. Does not register at the list.
     */
@@ -241,6 +248,11 @@ private:
 template<typename T>
 class RobustListConstIterator {
 public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const T*;
+    using reference = const T&;
     /**
         Default constructor. Does not register at the list.
     */
