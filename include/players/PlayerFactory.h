@@ -152,18 +152,21 @@ public:
         return -1;
     }
 
-    /// The AI families in registration order. The human player is not one. Network lobbies
-    /// pass false: local-only entries (agent profiles) are not theirs to offer.
-    static std::vector<std::string> getAIFamilies(bool includeLocalOnly = true) {
-        std::vector<std::string> families;
-        for(const auto& data : getList()) {
-            if(!data.getFamily().empty() && (includeLocalOnly || !data.isLocalOnly())
-               && std::find(families.begin(), families.end(), data.getFamily()) == families.end()) {
-                families.push_back(data.getFamily());
-            }
-        }
-        return families;
-    }
+    /// True when \a modName selects the Razor mod (or a content base resolving to Razor).
+    static bool isRazorModName(const std::string& modName);
+
+    /// True when \a family is permitted for \a modName.
+    /// When Razor mod is active, ONLY "QuantBot" and "Razor AI" are allowed.
+    /// In every other mod, "Razor AI" is hidden and all other families remain available.
+    static bool isFamilyAllowedForMod(const std::string& family, const std::string& modName);
+
+    /// The AI families allowed for \a modName in registration order.
+    static std::vector<std::string> getAIFamiliesForMod(const std::string& modName, bool includeLocalOnly = true);
+
+    /// The AI families in registration order for the currently active mod.
+    /// The human player is not one. Network lobbies pass false: local-only entries
+    /// (agent profiles) are not theirs to offer.
+    static std::vector<std::string> getAIFamilies(bool includeLocalOnly = true);
 
     /// The difficulty labels of one family in registration order; a single "" if it has none.
     /// "Easiest" was registered last (its lobby index is appended) and is listed last, so the

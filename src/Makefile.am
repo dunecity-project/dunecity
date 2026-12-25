@@ -176,6 +176,7 @@ dunelegacy_SOURCES =	AStarSearch.cpp\
 						players/PlayerFactory.cpp\
 					players/AIPlayer.cpp\
 					players/CampaignAIPlayer.cpp\
+					players/RazorAIPlayer.cpp\
 					players/QuantBot.cpp\
 					players/QuantBotConfig.cpp\
 					players/SmartBot.cpp\

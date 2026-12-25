@@ -296,6 +296,7 @@ target_sources(dunecity
         players/PlayerFactory.cpp
         players/AIPlayer.cpp
         players/CampaignAIPlayer.cpp
+        players/RazorAIPlayer.cpp
         players/AIDecisionLog.cpp
         players/DeviationReward.cpp
         players/QuantBot.cpp

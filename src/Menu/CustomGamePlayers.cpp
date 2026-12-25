@@ -592,9 +592,14 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
         int arrow = 0, label = 68, box = 180, ai = 0, difficulty = 0, role = 0, gap = 8;
         bool oneLine = true;    ///< Difficulty and Role beside their seat box, not on a line below
     } seatCols;
+    const std::string matchMod = gameInitSettings.getModName().empty()
+        ? ModManager::instance().getActiveModName()
+        : gameInitSettings.getModName();
+    const std::vector<std::string> allowedAIFamilies = PlayerFactory::getAIFamiliesForMod(
+        matchMod, !isNetworkGameType(gameInitSettings.getGameType()));
     seatCols.arrow = getTextureSize(pGFXManager->getUIGraphic(UI_CustomGamePlayersArrowNeutral)).x;
     seatCols.ai = std::max(entryWidth(_("open")), entryWidth(_("closed")));
-    for(const std::string& family : PlayerFactory::getAIFamilies(!isNetworkGameType(gameInitSettings.getGameType()))) {
+    for(const std::string& family : allowedAIFamilies) {
         seatCols.ai = std::max(seatCols.ai, entryWidth(_(family)));
         for(const std::string& difficulty : PlayerFactory::getDifficulties(family)) {
             seatCols.difficulty = std::max(seatCols.difficulty,
@@ -810,8 +815,8 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
             } else {
                 seat.selector.addSpecial(_("open"), PLAYER_OPEN);
                 seat.selector.addSpecial(_("closed"), PLAYER_CLOSED);
-                // Agent profiles play only in local games.
-                seat.selector.setFamilies(PlayerFactory::getAIFamilies(!isNetworkGameType(gameInitSettings.getGameType())));
+                // Agent profiles play only in local non-Razor games; Razor mod restricts to QuantBot and Razor AI.
+                seat.selector.setFamilies(allowedAIFamilies);
             }
             seat.selector.setOnChange(std::bind(&CustomGamePlayers::onChangePlayerDropDownBoxes, this, std::placeholders::_1, slot));
             seat.selector.aiBox.setOnClick(std::bind(&CustomGamePlayers::onClickPlayerDropDownBox, this, slot));
@@ -1404,8 +1409,14 @@ void CustomGamePlayers::onReceiveChangeEventList(const std::string& senderName,
 
             case ChangeEventList::ChangeEvent::EventType::ChangePlayer: {
                 // The value is a factory index (or a seat state), however the sender's
-                // AI / Difficulty / Role boxes composed it.
-                selectSeatPlayer(static_cast<int>(changeEvent.slot), static_cast<int>(changeEvent.newValue));
+                // AI / Difficulty / Role boxes composed it. If a restored setup held an AI
+                // disallowed by the current mod (e.g. switching to Razor), fall back to the
+                // default allowed AI instead of dropping the seat.
+                const int slot = static_cast<int>(changeEvent.slot);
+                const int value = static_cast<int>(changeEvent.newValue);
+                if(!selectSeatPlayer(slot, value) && value >= 0) {
+                    selectSeatPlayer(slot, PlayerFactory::getIndexByPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy));
+                }
 
                 checkPlayerBoxes();
             } break;

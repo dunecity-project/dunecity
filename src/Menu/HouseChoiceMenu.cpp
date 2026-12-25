@@ -294,9 +294,8 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
 
     // Enemy AI: AI and Difficulty on one row; opponents always build and fight.
     label("Enemy AI", 336, 387);
-    enemySelector.setFamilies({"QuantBot", "Campaign AI"});
     enemySelector.setShowRole(false);
-    if(!enemySelector.selectPlayerClass(s_enemyClass)) enemySelector.selectPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy);
+    populateEnemies();
     enemySelector.setOnChange(std::bind(&HouseChoiceMenu::onEnemyChanged, this, std::placeholders::_1));
     windowWidget.addWidget(&enemySelector.aiBox, Point(336, 405), Point(124, 22));
     windowWidget.addWidget(&enemySelector.difficultyBox, Point(464, 405), Point(128, 22));
@@ -444,7 +443,11 @@ void HouseChoiceMenu::onEnemyChanged(bool /*interactive*/) {
         {"qBotHard",         "Stronger economy and capped waves.\nEnemy houses can attack at the same time."},
         {"qBotBrutal",       "Ground waves have no credit cap.\nEnemy houses can attack at the same time."},
         {"qBotDefend",       "Builds and defends without main assaults."},
-        {"CampaignAIPlayer", "Uses the original campaign AI behaviour."}
+        {"CampaignAIPlayer", "Uses the original campaign AI behaviour."},
+        {"razorEasy",        "Razor ROM AI on Easy (0.5x harvest, smaller waves)."},
+        {"razorNormal",      "Razor ROM AI on Normal (1x harvest, standard waves)."},
+        {"razorHard",        "Razor ROM AI on Hard (2x harvest, full waves)."},
+        {"razorBrutal",      "Razor ROM AI on Brutal (3x harvest, full waves)."}
     };
     std::string description;
     for(const auto& [playerClass, text] : descriptions) {
@@ -530,10 +533,26 @@ void HouseChoiceMenu::populateConnections() {
     connectionDropDown.setSelectedItem(online ? (separate ? 2 : 1) : 0);
 }
 
+void HouseChoiceMenu::populateEnemies() {
+    const bool razor = razorOnly || ModManager::instance().isRazorContentActive();
+    enemySelector.setFamilies(razor ? std::vector<std::string>{"QuantBot", "Razor AI"}
+                                    : std::vector<std::string>{"QuantBot", "Campaign AI"});
+    if(!enemySelector.selectPlayerClass(s_enemyClass)) {
+        const std::string fallback = (razor && s_enemyClass == "CampaignAIPlayer")
+            ? std::string("razorNormal")
+            : std::string(EnemyDifficultyPolicy::kDefaultEnemy);
+        if(!enemySelector.selectPlayerClass(fallback)) {
+            enemySelector.selectPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy);
+        }
+    }
+    s_enemyClass = enemySelector.getPlayerClass();
+}
+
 void HouseChoiceMenu::populatePartners() {
-    // Agent profiles play only in local games.
+    const bool razor = razorOnly || ModManager::instance().isRazorContentActive();
+    // Agent profiles play only in local non-Razor games; Razor offers only QuantBot and Razor AI.
     std::vector<std::string> partners{"QuantBot"};
-    if(!s_online) for(const auto& profile : AgentSeat::profiles()) partners.push_back(profile.label);
+    if(!s_online && !razor) for(const auto& profile : AgentSeat::profiles()) partners.push_back(profile.label);
     partnerSelector.setFamilies(partners);
     if(s_partnerClass.empty() || !partnerSelector.selectPlayerClass(s_partnerClass)) partnerSelector.selectSpecial(0);
 }
@@ -641,5 +660,7 @@ void HouseChoiceMenu::onModSelectionChanged(bool interactive) {
     updateModDescription();
     campaignSkinDropDown.setEnabled(manager.isCityModeActive());
     populateConnections();
+    populateEnemies();
+    onEnemyChanged(false);
     updateConnection();
 }

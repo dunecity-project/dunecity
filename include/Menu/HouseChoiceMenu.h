@@ -87,6 +87,7 @@ private:
     void onGameOptions();
     void onPartnerChanged(bool interactive);
     void onEnemyChanged(bool interactive);
+    void populateEnemies();
 
     StaticContainer windowWidget;
     VBox            optionsVBox;

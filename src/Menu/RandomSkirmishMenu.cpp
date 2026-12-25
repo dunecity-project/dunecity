@@ -468,6 +468,7 @@ void RandomSkirmishMenu::addRow(int column, int row, const std::string& caption,
 }
 
 void RandomSkirmishMenu::showParams(const Params& params) {
+    refreshAIFamilies();
     selectData(sizeBox, params.mapSize);
     terrainMixUpdating = true;
     selectData(sandBox, params.sandPercent);
@@ -614,8 +615,19 @@ bool RandomSkirmishMenu::offersResearch() const {
     return RandomSkirmish::modeForMod(selectedMod()) == Mode::DuneCity && techBox.getSelectedEntryIntData() < 9;
 }
 
+void RandomSkirmishMenu::refreshAIFamilies() {
+    if(multiplayer) return;
+    const auto families = PlayerFactory::getAIFamiliesForMod(selectedMod());
+    for(AIPlayerSelector* selector : {&allyAI, &enemyAI, &spectateAI}) {
+        const std::string previous = selector->getPlayerClass();
+        selector->setFamilies(families);
+        selectAI(*selector, previous);
+    }
+}
+
 void RandomSkirmishMenu::onModChanged() {
     refreshFamilyRoster();
+    refreshAIFamilies();
     // City size exists only for a mod that runs the city simulation; other mods hide the rows.
     const bool city = RandomSkirmish::modeForMod(selectedMod()) == Mode::DuneCity;
     researchLabBox.setVisible(offersResearch());

@@ -152,8 +152,9 @@ OptionsMenu::OptionsMenu() : MenuBase()
             continue;
         }
         // The campaign AI owns its house: Builders and Fighters only help another player. Agent
-        // profiles are chosen per game, never as every mission's opponent.
-        if(playerData->getRole() != AIRole::Both || playerData->isLocalOnly()) {
+        // profiles are chosen per game, never as every mission's opponent. Also respect mod AI filters.
+        if(playerData->getRole() != AIRole::Both || playerData->isLocalOnly()
+           || !PlayerFactory::isFamilyAllowedForMod(playerData->getFamily(), ModManager::instance().getActiveModName())) {
             continue;
         }
         const std::string& playerClass = playerData->getPlayerClass();

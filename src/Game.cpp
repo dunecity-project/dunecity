@@ -175,6 +175,7 @@ std::string analyticsArray(const std::vector<std::string>& rows) {
 
 std::string analyticsAIType(const std::string& playerClass) {
     if (playerClass.rfind("qBot", 0) == 0) return "qbot";
+    if (playerClass.rfind("razor", 0) == 0) return "razor";
     if (playerClass.rfind("AIPlayer", 0) == 0) return "classic";
     if (playerClass == "CampaignAIPlayer") return "campaign";
     if (playerClass == "SmartBot") return "smartbot";
@@ -182,9 +183,9 @@ std::string analyticsAIType(const std::string& playerClass) {
 }
 
 std::string analyticsAIDifficulty(const std::string& playerClass) {
-    static constexpr std::array<std::pair<const char*, const char*>, 6> suffixes = {{
-        {"Defend", "defend"}, {"Easiest", "easiest"}, {"Easy", "easy"}, {"Medium", "medium"},
-        {"Hard", "hard"}, {"Brutal", "brutal"},
+    static constexpr std::array<std::pair<const char*, const char*>, 7> suffixes = {{
+        {"Defend", "defend"}, {"Easiest", "easiest"}, {"Easy", "easy"}, {"Normal", "normal"},
+        {"Medium", "medium"}, {"Hard", "hard"}, {"Brutal", "brutal"},
     }};
     for (const auto& [suffix, name] : suffixes) {
         const size_t suffixLength = std::char_traits<char>::length(suffix);

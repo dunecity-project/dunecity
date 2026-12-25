@@ -20,8 +20,10 @@
 #include <players/HumanPlayer.h>
 #include <players/AIPlayer.h>
 #include <players/CampaignAIPlayer.h>
+#include <players/RazorAIPlayer.h>
 #include <players/SmartBot.h>
 #include <players/QuantBot.h>
+#include <mod/ModManager.h>
 
 #include <tuple>
 #include <utility>
@@ -130,6 +132,23 @@ void PlayerFactory::registerAllPlayers() {
         },
         "QuantBot", "Easiest", AIRole::Both);
 
+    // Razor AI (protocol 266): port of the Mega Drive "Dune: Razor Missions" R82 V25 ROM AI.
+    // Appended after qBotEasiest and before local-only agent profiles so every earlier lobby
+    // index is unchanged and network lobbies can select Razor AI in Razor mod games.
+    const std::pair<const char*, RazorAIPlayer::Difficulty> kRazorDifficulties[] = {
+        {"Easy",   RazorAIPlayer::Difficulty::Easy},
+        {"Normal", RazorAIPlayer::Difficulty::Normal},
+        {"Hard",   RazorAIPlayer::Difficulty::Hard},
+        {"Brutal", RazorAIPlayer::Difficulty::Brutal},
+    };
+    for(const auto& [label, diff] : kRazorDifficulties) {
+        const std::string difficulty = label;
+        playerDataList.emplace_back("razor" + difficulty, "Razor AI " + difficulty,
+            [diff](House* house, const std::string& playername) { return std::make_unique<RazorAIPlayer>(house, playername, diff); },
+            [](InputStream& inputStream, House* house) { return std::make_unique<RazorAIPlayer>(inputStream, house); },
+            "Razor AI", difficulty, AIRole::Both);
+    }
+
     // Agent profiles (players/AgentSeat.h): one entry per [Agent <id>] of Dune City Agents.ini,
     // named by its label: a QuantBot Hard whose building a model plays while the game runs.
     // Appended after every lobby index and local-only, so network lobbies never send one and
@@ -140,4 +159,40 @@ void PlayerFactory::registerAllPlayers() {
             [](InputStream& inputStream, House* house) { return std::make_unique<QuantBot>(inputStream, house); },
             profile.label, "", AIRole::Both, true);
     }
+}
+
+bool PlayerFactory::isRazorModName(const std::string& modName) {
+    if(modName == "Razor") return true;
+    auto& mods = ModManager::instance();
+    if(mods.isInitialized()) {
+        if(modName.empty()) return mods.isRazorContentActive();
+        return mods.getContentBase(modName) == "Razor";
+    }
+    return false;
+}
+
+bool PlayerFactory::isFamilyAllowedForMod(const std::string& family, const std::string& modName) {
+    if(family.empty()) return false;
+    if(isRazorModName(modName)) {
+        return family == "QuantBot" || family == "Razor AI";
+    }
+    return family != "Razor AI";
+}
+
+std::vector<std::string> PlayerFactory::getAIFamiliesForMod(const std::string& modName, bool includeLocalOnly) {
+    std::vector<std::string> families;
+    for(const auto& data : getList()) {
+        if(!data.getFamily().empty() && (includeLocalOnly || !data.isLocalOnly())
+           && isFamilyAllowedForMod(data.getFamily(), modName)
+           && std::find(families.begin(), families.end(), data.getFamily()) == families.end()) {
+            families.push_back(data.getFamily());
+        }
+    }
+    return families;
+}
+
+std::vector<std::string> PlayerFactory::getAIFamilies(bool includeLocalOnly) {
+    auto& mods = ModManager::instance();
+    const std::string activeMod = mods.isInitialized() ? mods.getActiveModName() : std::string();
+    return getAIFamiliesForMod(activeMod, includeLocalOnly);
 }

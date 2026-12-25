@@ -104,6 +104,7 @@ private:
     void onModChanged();
     bool offersResearch() const;    ///< the Research Lab is a Dune City rule, below tech level 9
     void refreshFamilyRoster();
+    void refreshAIFamilies();
     /// Spectate toggled: the AI that plays the watched house is chosen only while watching.
     void onSpectateChanged();
     /// The mod selected in the Mod box, or "" when none is listed.

@@ -20,6 +20,10 @@
 #include <FileClasses/INIFile.h>
 #include <mod/ModManager.h>
 #include <players/HumanPlayer.h>
+#include <players/PlayerFactory.h>
+#include <players/RazorAIPlayer.h>
+#include <misc/IMemoryStream.h>
+#include <misc/OMemoryStream.h>
 #include <sand.h>
 
 #include <algorithm>
@@ -606,6 +610,182 @@ int runDuneCityCampaignProbe() {
             for(const UnitBase* unit : unitList)
                 require(unit->getAttackMode() != RETREAT, "A QuantBot Builder sent the player's tanks into retreat");
             finish(game);
+        }
+        // Guard rail: Razor mod exposes ONLY QuantBot and Razor AI (no other AIs), while other mods
+        // hide Razor AI and keep their existing AIs intact.
+        {
+            const auto razorFamilies = PlayerFactory::getAIFamiliesForMod("Razor", true);
+            const auto razorNetFamilies = PlayerFactory::getAIFamiliesForMod("Razor", false);
+            require(razorFamilies == std::vector<std::string>{"QuantBot", "Razor AI"}
+                    && razorNetFamilies == std::vector<std::string>{"QuantBot", "Razor AI"},
+                    "Razor mod AI families must be strictly QuantBot and Razor AI");
+
+            const auto vanillaFamilies = PlayerFactory::getAIFamiliesForMod("vanilla", true);
+            require(std::find(vanillaFamilies.begin(), vanillaFamilies.end(), "Razor AI") == vanillaFamilies.end()
+                    && std::find(vanillaFamilies.begin(), vanillaFamilies.end(), "QuantBot") != vanillaFamilies.end()
+                    && std::find(vanillaFamilies.begin(), vanillaFamilies.end(), "SmartBot") != vanillaFamilies.end()
+                    && std::find(vanillaFamilies.begin(), vanillaFamilies.end(), "AI Player") != vanillaFamilies.end()
+                    && std::find(vanillaFamilies.begin(), vanillaFamilies.end(), "Campaign AI") != vanillaFamilies.end(),
+                    "Non-Razor mod AI families must exclude Razor AI and retain existing AIs");
+
+            const auto razorDiffs = PlayerFactory::getDifficulties("Razor AI");
+            require(razorDiffs == std::vector<std::string>{"Easy", "Normal", "Hard", "Brutal"},
+                    "Razor AI difficulties must match the ROM (Easy, Normal, Hard, Brutal)");
+
+            require(ModManager::instance().setActiveMod("Razor"), "Could not activate Razor mod for menu check");
+            {
+                HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
+                require(razorMenu.enemySelector.aiBox.getNumEntries() == 2
+                        && razorMenu.enemySelector.aiBox.getEntry(0) == "QuantBot"
+                        && razorMenu.enemySelector.aiBox.getEntry(1) == "Razor AI",
+                        "Razor campaign enemy AI box must offer only QuantBot and Razor AI");
+                require(razorMenu.partnerSelector.aiBox.getNumEntries() == 2
+                        && razorMenu.partnerSelector.aiBox.getEntry(0) == "None"
+                        && razorMenu.partnerSelector.aiBox.getEntry(1) == "QuantBot",
+                        "Razor campaign partner AI box must offer only None and QuantBot");
+            }
+            {
+                RandomSkirmishMenu skirmishMenu;
+                int razorIdx = -1, vanillaIdx = -1;
+                for(size_t i = 0; i < skirmishMenu.availableMods.size(); ++i) {
+                    if(skirmishMenu.availableMods[i].name == "Razor") razorIdx = static_cast<int>(i);
+                    if(skirmishMenu.availableMods[i].name == "vanilla") vanillaIdx = static_cast<int>(i);
+                }
+                require(razorIdx >= 0 && vanillaIdx >= 0, "RandomSkirmishMenu missing Razor or vanilla mod");
+                skirmishMenu.modBox.setSelectedItem(razorIdx);
+                skirmishMenu.onModChanged();
+                require(skirmishMenu.enemyAI.aiBox.getNumEntries() == 2
+                        && skirmishMenu.enemyAI.aiBox.getEntry(0) == "QuantBot"
+                        && skirmishMenu.enemyAI.aiBox.getEntry(1) == "Razor AI"
+                        && skirmishMenu.allyAI.aiBox.getNumEntries() == 2
+                        && skirmishMenu.spectateAI.aiBox.getNumEntries() == 2,
+                        "RandomSkirmishMenu must offer only QuantBot and Razor AI when Razor mod is selected");
+                skirmishMenu.modBox.setSelectedItem(vanillaIdx);
+                skirmishMenu.onModChanged();
+                bool hasRazorInVanilla = false;
+                for(int i = 0; i < skirmishMenu.enemyAI.aiBox.getNumEntries(); ++i) {
+                    if(skirmishMenu.enemyAI.aiBox.getEntry(i) == "Razor AI") hasRazorInVanilla = true;
+                }
+                require(!hasRazorInVanilla && skirmishMenu.enemyAI.aiBox.getNumEntries() >= 4,
+                        "RandomSkirmishMenu must hide Razor AI and keep other AIs when vanilla is selected");
+            }
+            require(ModManager::instance().setActiveMod("Razor"), "Could not re-activate Razor mod");
+        }
+        // Guard rail: Razor AI difficulty ladder (Brutal > Easy on identical mirrored Razor map).
+        {
+            SkirmishGenerator::Params params;
+            params.multiplayer = true;
+            params.starts = 2;
+            params.mod = "Razor";
+            params.mode = RandomSkirmish::modeForMod(params.mod);
+            params.mapSize = 64;
+            params.startSide = SkirmishGenerator::Side{"", SkirmishGenerator::BaseSize::None, 0, 0};
+            params.seed = 7302;
+            params.techLevel = 9;
+            params.credits = 2000;
+            params.symmetric = true;
+            const auto gen = SkirmishGenerator::generate(params, RandomSkirmish::loadCatalogue(params.mode));
+            GameInitSettings init(gen.name, gen.ini, true, razorOptions);
+            init.randomSeed = 7302;
+            GameInitSettings::HouseInfo hBrutal(HOUSE_HARKONNEN, 1);
+            hBrutal.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+            hBrutal.addPlayerInfo({"Razor Brutal", "razorBrutal"});
+            init.addHouseInfo(hBrutal);
+            GameInitSettings::HouseInfo hEasy(HOUSE_ATREIDES, 2);
+            hEasy.addPlayerInfo({"Razor Easy", "razorEasy"});
+            init.addHouseInfo(hEasy);
+            auto game = std::make_unique<Game>();
+            currentGame = game.get();
+            game->bReplay = true;
+            game->initGame(init);
+            game->bReplay = false;
+            game->initializeGameLoop();
+            run(*game, 35000);
+            const House* brutal = game->getHouse(HOUSE_HARKONNEN);
+            const House* easy = game->getHouse(HOUSE_ATREIDES);
+            require(brutal->getHarvestedSpice() > easy->getHarvestedSpice()
+                    && brutal->getNumBuiltUnits() > easy->getNumBuiltUnits(),
+                    "Razor AI Brutal did not out-produce Razor AI Easy on a mirrored map (Brutal spice="
+                    + std::to_string(brutal->getHarvestedSpice().floor()) + " units=" + std::to_string(brutal->getNumBuiltUnits())
+                    + ", Easy spice=" + std::to_string(easy->getHarvestedSpice().floor()) + " units=" + std::to_string(easy->getNumBuiltUnits()) + ")");
+            finish(game);
+        }
+        // Guard rail: four Razor AI Brutal houses with 2,000 credits on a 128x128 Razor skirmish
+        // each deploy their MCV, build a Heavy Factory economy (never Silo before Refinery #2),
+        // grow a base and army, and survive a save/load roundtrip cleanly.
+        {
+            SkirmishGenerator::Params params;
+            params.multiplayer = true;
+            params.starts = 4;
+            params.mod = "Razor";
+            params.mode = RandomSkirmish::modeForMod(params.mod);
+            params.mapSize = 128;
+            params.startSide = SkirmishGenerator::Side{"", SkirmishGenerator::BaseSize::None, 0, 0};
+            params.seed = 7301;
+            params.techLevel = 9;
+            params.credits = 2000;
+            params.symmetric = true;
+            const auto gen = SkirmishGenerator::generate(params, RandomSkirmish::loadCatalogue(params.mode));
+            GameInitSettings init(gen.name, gen.ini, true, razorOptions);
+            init.randomSeed = 7301;
+            const std::vector<HOUSETYPE> houses{HOUSE_ORDOS, HOUSE_SARDAUKAR, HOUSE_HARKONNEN, HOUSE_ATREIDES};
+            for(size_t i = 0; i < houses.size(); ++i) {
+                GameInitSettings::HouseInfo info(houses[i], int(i) + 1);
+                if(i == 0) info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+                info.addPlayerInfo({"Razor Brutal " + std::to_string(i + 1), "razorBrutal"});
+                init.addHouseInfo(info);
+            }
+            auto game = std::make_unique<Game>();
+            currentGame = game.get();
+            game->bReplay = true;
+            game->initGame(init);
+            game->bReplay = false;
+            game->initializeGameLoop();
+            for(int step = 0; step < 50000 && !game->hasFinished(); ++step) {
+                game->updateGameState();
+                if((step + 1) % 250 == 0) {
+                    for(HOUSETYPE h : houses) {
+                        const House* house = game->getHouse(h);
+                        require(!(house->getNumItems(Structure_Silo) > 0 && house->getNumItems(Structure_Refinery) < 2),
+                                "Razor AI built a Spice Silo before Refinery #2");
+                        if(step + 1 == 40000) {
+                            const std::string counts = " (house " + std::to_string(h)
+                                + ": CY=" + std::to_string(house->getNumItems(Structure_ConstructionYard))
+                                + " LF=" + std::to_string(house->getNumItems(Structure_LightFactory))
+                                + " HF=" + std::to_string(house->getNumItems(Structure_HeavyFactory))
+                                + " Ref=" + std::to_string(house->getNumItems(Structure_Refinery))
+                                + " Harv=" + std::to_string(house->getNumItems(Unit_Harvester))
+                                + " Structs=" + std::to_string(house->getNumStructures())
+                                + " BuiltUnits=" + std::to_string(house->getNumBuiltUnits()) + ")";
+                            require(house->getNumItems(Structure_ConstructionYard) > 0
+                                    && house->getNumItems(Structure_LightFactory) > 0
+                                    && house->getNumItems(Structure_HeavyFactory) > 0
+                                    && house->getNumItems(Structure_Refinery) >= 2
+                                    && house->getNumBuiltUnits() >= 6,
+                                    "Razor AI Brutal house stalled instead of building a Heavy Factory economy" + counts);
+                        }
+                    }
+                }
+            }
+            // Verify RazorAIPlayer save/load roundtrip preserves class, difficulty and state.
+            OMemoryStream saved;
+            game->saveGame(saved);
+            finish(game);
+
+            auto reloaded = std::make_unique<Game>();
+            currentGame = reloaded.get();
+            IMemoryStream input(saved.getData(), saved.getDataLength());
+            reloaded->loadSaveGame(input);
+            reloaded->initializeGameLoop();
+            run(*reloaded, 1000);
+            bool foundRazorAI = false;
+            for(const auto& p : reloaded->getHouse(HOUSE_SARDAUKAR)->getPlayerList()) {
+                if(const auto* r = dynamic_cast<const RazorAIPlayer*>(p.get())) {
+                    foundRazorAI = (r->getDifficulty() == RazorAIPlayer::Difficulty::Brutal);
+                }
+            }
+            require(foundRazorAI, "RazorAIPlayer did not survive save/load roundtrip with Brutal difficulty");
+            finish(reloaded);
         }
     }
 

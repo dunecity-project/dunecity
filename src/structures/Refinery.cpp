@@ -16,6 +16,8 @@
  */
 
 #include <structures/Refinery.h>
+#include <players/RazorAIPlayer.h>
+#include <players/RazorAIRomData.h>
 
 #include <globals.h>
 
@@ -332,6 +334,19 @@ void Refinery::updateStructureSpecificStuff() {
             // exactly the delivered cargo times the factor.
             FixPoint delivered = harvesterExtractSpice(pHarvester, extractionSpeed);
             delivered *= static_cast<int>(owner->getSpiceIncomeMultiplier());
+            // Razor ROM 0x25368: apply the ROM's difficulty harvest scaling exclusively to
+            // RazorAIPlayer houses in the Razor mod. Leaves QuantBot and all other mods untouched.
+            if(ModManager::instance().isRazorContentActive()) {
+                for(const auto& player : owner->getPlayerList()) {
+                    if(const auto* razorAI = dynamic_cast<const RazorAIPlayer*>(player.get())) {
+                        const int tenths = razorAI->getHarvestRateTenths();
+                        if(tenths != RazorAIRomData::kPlayerHarvestRate) {
+                            delivered = (delivered * tenths) / static_cast<int>(RazorAIRomData::kPlayerHarvestRate);
+                        }
+                        break;
+                    }
+                }
+            }
             owner->addCredits(delivered, true);
         } else {
             GroundUnit* pGroundHarvester = static_cast<GroundUnit*>(pHarvester);
