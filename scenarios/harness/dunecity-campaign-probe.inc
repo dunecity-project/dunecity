@@ -572,6 +572,41 @@ int runDuneCityCampaignProbe() {
                     "Razor Brutal AI did not unlock Hi-Tech Factory and build Rocket Turrets against ornithopters");
             finish(game);
         }
+        // Guard rail: a QuantBot that only builds keeps its hands off the player's army. With no free spot around the
+        // base it had no rally point, and when it got one again it sent everybody into retreat.
+        {
+            std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTechLevel=8\n[MAP]\nSizeX=64\nSizeY=64\n";
+            for(int y = 0; y < 64; ++y) { char row[16]; std::snprintf(row, sizeof(row), "%03d=", y); map += row + std::string(64, '%') + "\n"; }
+            map += "[Atreides]\nCredits=0\n[Harkonnen]\nCredits=0\n[STRUCTURES]\n";
+            map += "ID000=Atreides,Const Yard,256,1300\nID001=Harkonnen,Windtrap,256,3900\n";  // (20, 20) and (60, 60)
+            GameInitSettings init("builder-partner.ini", map, true, razorOptions);
+            init.randomSeed = 42;
+            GameInitSettings::HouseInfo own(HOUSE_ATREIDES, 1);
+            own.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+            own.addPlayerInfo({"Builder", "qBotSupportHard"});
+            init.addHouseInfo(own);
+            GameInitSettings::HouseInfo rival(HOUSE_HARKONNEN, 2);
+            rival.addPlayerInfo({"Rival", "qBotSupportEasy"});
+            init.addHouseInfo(rival);
+            auto game = std::make_unique<Game>();
+            currentGame = game.get();
+            game->bReplay = true;
+            game->initGame(init);
+            game->bReplay = false;
+            House* player = game->getHouse(HOUSE_ATREIDES);
+            for(int x = 34; x < 38; ++x) player->placeUnit(Unit_Tank, x, 34, true);
+            std::vector<StructureBase*> walls;
+            for(int y = 8; y < 34; ++y) for(int x = 8; x < 34; ++x)
+                if(!currentGameMap->getTile(x, y)->hasAStructure())
+                    if(auto* wall = player->placeStructure(NONE_ID, Structure_Wall, x, y, true, true)) walls.push_back(wall);
+            game->initializeGameLoop();
+            run(*game, MILLI2CYCLES(35000));
+            for(StructureBase* wall : walls) wall->destroy();
+            run(*game, MILLI2CYCLES(65000));
+            for(const UnitBase* unit : unitList)
+                require(unit->getAttackMode() != RETREAT, "A QuantBot Builder sent the player's tanks into retreat");
+            finish(game);
+        }
     }
 
     SDL_Log("SCENARIO_PASS: dunecity_campaign");

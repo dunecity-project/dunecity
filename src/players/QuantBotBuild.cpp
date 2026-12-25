@@ -1341,7 +1341,8 @@ void QuantBot::planBuildInventory(BuildPass& pass) {
     if (squadRallyLocation.isInvalid()) {
         squadRallyLocation = findSquadRallyLocation();
         squadRetreatLocation = findSquadRetreatLocation();
-        if (gameMode != GameMode::Campaign) {
+        // This also happens in the middle of a game. If it only builds, the army isn't its to move.
+        if (gameMode != GameMode::Campaign && !builderOnly()) {
             retreatAllUnits();
         }
     }
