@@ -131,24 +131,35 @@ int runHostedAgentProbe() {
     require(AgentSeat::ownsBuild(seat), "The seat shut down when the AI role was set to None");
 
     // As Fighter it wants the enemy's only building with every reply. Three tanks have to stay home as long as eight
-    // are standing there, with 24 more it has to win.
+    // are standing there. With 24 more and eight Quads it has to win, and the Quads have to wait for the tanks.
     House* rival = game->getHouse(HOUSE_HARKONNEN);
     rival->placeStructure(NONE_ID, Structure_WindTrap, 26, 26, true, true);
-    const auto tanks = [](House* house, int count, int x, int y) {
-        for(int i = 0; i < count; ++i) house->placeUnit(Unit_Tank, x + i % 6, y + i / 6, true);
+    const auto place = [](House* house, int item, int count, int x, int y) {
+        for(int i = 0; i < count; ++i) house->placeUnit(item, x + i % 6, y + i / 6, true);
     };
-    tanks(rival, 8, 21, 23);
-    tanks(agent, 3, 10, 4);
+    place(rival, Unit_Tank, 8, 21, 23);
+    place(agent, Unit_Tank, 3, 10, 4);
     bot->setRole(AIRole::Fighter);
     for(const Uint32 until = cycles + MILLI2CYCLES(40000); cycles < until;) {
         frame();
         for(const auto* unit : unitList)
             require(unit->getOwner() != agent || unit->getX() + unit->getY() < 28, "Three tanks went off to attack eight");
     }
-    tanks(agent, 24, 10, 6);
+    place(agent, Unit_Tank, 24, 2, 14);
+    place(agent, Unit_Quad, 8, 16, 10);
+    bool close = false;
     for(const Uint32 until = cycles + MILLI2CYCLES(400000); rival->getNumItems(Structure_WindTrap) > 0;) {
-        require(cycles < until, "27 tanks didn't get the Windtrap from eight in six game minutes");
+        require(cycles < until, "27 tanks and eight Quads didn't get the Windtrap from eight tanks in six game minutes");
         frame();
+        const UnitBase* first = nullptr; int all = 0, near = 0;
+        for(const auto* unit : unitList)
+            if(unit->getOwner() == agent && blockDistance(unit->getLocation(), Coord(26, 26)) <= 13) first = unit;
+        if(close || !first) continue;
+        close = true;
+        for(const auto* unit : unitList) if(unit->getOwner() == agent) {
+            ++all; near += blockDistance(unit->getLocation(), first->getLocation()) <= 12;
+        }
+        require(near * 2 >= all, "The Quads attacked without waiting for the tanks");
     }
 
     game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.

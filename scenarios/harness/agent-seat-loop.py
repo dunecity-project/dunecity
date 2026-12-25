@@ -563,14 +563,15 @@ harvesters, defends the base, sends damaged units to repair and gathers the idle
 Win as match.objective says. The game never waits for you: your order lands seconds after the state you read, at high
 game speed about a game minute later.
 
-Your only order is {"op":"attack_move","at":[x,y]}. All free units go there and fight what they meet on the way.
+Your only order is {"op":"attack_move","at":[x,y]}. All free units meet up on the way there and attack together.
 free_army.strength is what they are worth, price at current health. defenders in a row of enemy_buildings is the same
 for the enemy units that would join the fight there and for the turrets beside it, which count double.
 - An attack needs twice the defenders. A weaker one is refused.
 - As soon as you have that for a building, attack the one with the fewest defenders. The enemy grows as well.
 - "orders":[] is right while you are too weak. Units on an attack are not free until they are done: do not repeat an
   order for them, but send the next free units when they are strong enough on their own.
-- When the last enemy building has fallen, QuantBot hunts down the rest.
+- Once your army is clearly stronger than everything the enemy has left, all units hunt on their own and none is free.
+  Then nothing is left for you to order.
 
 Reply ONLY a JSON object, no markdown or prose:
 {"game_id":"COPY_EXACTLY","turn_id":COPY_EXACTLY,"orders":[],"notes":"short next-step plan"}

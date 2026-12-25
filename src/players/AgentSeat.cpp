@@ -852,31 +852,83 @@ class Access::Session : private SeatAudit {
         return int(CombatPowerPolicy::unitValue(price,object->getHealth().lround(),object->getMaxHealth()))*(object->isAStructure() ? 2 : 1);
     }
     // The enemy's turrets at a place and all of his units that are close enough to join in.
-    int defenders(Coord at) const {
+    int defenders(Coord at, int unitReach=22, int turretReach=10) const {
         int sum=0;
         const auto add=[&](const ObjectBase* foe, int reach) {
             if(foe->getOwner() && foe->getOwner()->getTeamID()!=house.getTeamID() && !foe->getOwner()->isNatives() && foe->isActive()
                && foe->canAttack() && visible(foe) && blockDistance(foe->getLocation(),at)<=reach) sum+=strength(foe);
         };
-        for(const auto* unit:unitList) if(militaryItem(unit->getItemID())) add(unit,22);
-        for(const auto* turret:structureList) if(turret->getItemID()!=Structure_Palace) add(turret,10);
+        for(const auto* unit:unitList) if(militaryItem(unit->getItemID())) add(unit,unitReach);
+        for(const auto* turret:structureList) if(turret->getItemID()!=Structure_Palace) add(turret,turretReach);
         return sum;
     }
     // Everybody who isn't following the player's own order, on the way to repair or busy with an attack. An attack is
-    // over for a unit that stands still and has nothing to shoot at.
+    // over for a unit that stands still and has nothing to shoot at. It may take a few seconds to get going though.
     std::map<Uint32,Uint32> sent;  // the units on an attack, and since which cycle
+    bool onAttack(const UnitBase* unit) const {
+        const auto attack=sent.find(unit->getObjectID());
+        const auto order=partner->manualUnitOrders.find(unit->getObjectID());
+        return attack!=sent.end() && order!=partner->manualUnitOrders.end() && attack->second==order->second;
+    }
     std::vector<const UnitBase*> freeArmy() const {
         std::vector<const UnitBase*> units;
         for(const auto* unit:unitList) {
             if(unit->getOwner()!=&house || !unit->isActive() || !unit->isRespondable() || !militaryItem(unit->getItemID()) || !unit->canAttack()
                || unit->getItemID()==Unit_Saboteur || partner->unitRole(unit,{QuantBot::UnitRole::Repair})!=QuantBot::UnitRole::Free) continue;
-            const auto attack=sent.find(unit->getObjectID());
-            const auto order=partner->manualUnitOrders.find(unit->getObjectID());
-            const bool done=attack!=sent.end() && order!=partner->manualUnitOrders.end() && attack->second==order->second
+            const bool waits=std::any_of(gatherings.begin(),gatherings.end(),[&](const Gathering& g) { return g.units.count(unit->getObjectID()); });
+            const bool done=onAttack(unit) && !waits && game.getGameCycleCount()-sent.at(unit->getObjectID())>=MILLI2CYCLES(10000)
                 && !unit->isMoving() && !(unit->getTarget() && unit->isInWeaponRange(unit->getTarget()));
             if(done || !partner->humanControls(unit)) units.push_back(unit);
         }
         return units;
+    }
+    void send(const std::vector<const UnitBase*>& units, Coord at) {
+        for(const auto* unit:units) {
+            Command(issuerID(),CMD_UNIT_ATTACKMOVE,unit->getObjectID(),Uint32(at.x),Uint32(at.y),0u).executeCommand();
+            partner->onHumanUnitOrder(unit->getObjectID());
+            sent[unit->getObjectID()]=game.getGameCycleCount();
+        }
+    }
+    // The units of an attack meet up first. Quads are twice as fast as tanks, they'd arrive alone and die alone.
+    struct Gathering { Coord target, at; std::set<Uint32> units; Uint32 until; };
+    std::vector<Gathering> gatherings;
+    // The closest spot to the target on the way there that's out of the enemy's reach. That may be where they are now.
+    Coord meetingPoint(const std::vector<const UnitBase*>& units, Coord target) const {
+        Coord from(0,0); for(const auto* unit:units) from+=unit->getLocation();
+        from=Coord(from.x/int(units.size()),from.y/int(units.size()));
+        const int steps=blockDistance(from,target).lround();
+        for(int i=8;i<=steps;++i) {
+            const Coord at=target+Coord((from.x-target.x)*i/steps,(from.y-target.y)*i/steps);
+            if(currentGameMap->tileExists(at) && !currentGameMap->getTile(at)->isMountain() && !currentGameMap->getTile(at)->hasAStructure()
+               && defenders(at,13,13)==0) return at;
+        }
+        return Coord::Invalid();
+    }
+    // The attack starts when nearly all of them are there, or a game minute after a third has arrived.
+    void manageAttacks() {
+        const Uint32 now=game.getGameCycleCount();
+        if(!fighter) gatherings.clear();
+        if(!fighter || now%25!=0) return;
+        for(auto g=gatherings.begin();g!=gatherings.end();) {
+            std::vector<const UnitBase*> group; int here=0;
+            for(const auto* unit:unitList) if(g->units.count(unit->getObjectID()) && unit->isActive() && onAttack(unit)) {
+                group.push_back(unit);
+                if(blockDistance(unit->getLocation(),g->at)<=7) here+=strength(unit);
+            }
+            const int all=strength(group);
+            if(here*3>=all) g->until=std::min(g->until,now+Uint32(MILLI2CYCLES(60000)));
+            if(here*10>=all*9 || now>=g->until) { send(group,g->target); g=gatherings.erase(g); continue; }
+            for(const auto* unit:group) { partner->onHumanUnitOrder(unit->getObjectID()); sent[unit->getObjectID()]=now; }
+            ++g;
+        }
+        // Once the army is clearly stronger than everything the enemy has left, nobody waits for orders anymore.
+        std::vector<const UnitBase*> army;
+        for(const auto* unit:unitList) if(unit->getOwner()==&house && unit->isActive() && militaryItem(unit->getItemID())) army.push_back(unit);
+        if(sent.empty() || strength(army)*2<defenders(Coord(0,0),1000,1000)*3) return;
+        for(const auto* unit:freeArmy()) {
+            Command(issuerID(),CMD_UNIT_SETMODE,unit->getObjectID(),Uint32(HUNT)).executeCommand();
+            partner->onHumanUnitOrder(unit->getObjectID()); sent[unit->getObjectID()]=now;
+        }
     }
     int strength(const std::vector<const UnitBase*>& units) const {
         int sum=0; for(const auto* unit:units) sum+=strength(unit);
@@ -1341,6 +1393,7 @@ class Access::Session : private SeatAudit {
     }
     void observe(bool initial=false) {
         syncRole();
+        if(!initial) manageAttacks();
         DuneCityAudit::observeFleet(game);
         ownedBuilding=ownedBuilding || ownBuildings()>0;
         std::set<std::pair<Uint32,Uint32>> blockedPlans;
@@ -2090,10 +2143,11 @@ class Access::Session : private SeatAudit {
         if(units.empty()) throw std::runtime_error("no unit is free right now");
         if(ours<2*theirs) throw std::runtime_error("too weak: "+std::to_string(ours)+" against "+std::to_string(theirs)
             +", that attack needs "+std::to_string(2*theirs));
-        for(const auto* unit:units) {
-            Command(issuerID(),CMD_UNIT_ATTACKMOVE,unit->getObjectID(),Uint32(at.x),Uint32(at.y),0u).executeCommand();
-            partner->onHumanUnitOrder(unit->getObjectID());
-            sent[unit->getObjectID()]=game.getGameCycleCount();
+        const Coord meeting=units.size()<4 ? Coord::Invalid() : meetingPoint(units,at);
+        send(units,meeting.isValid() ? meeting : at);
+        if(meeting.isValid()) {
+            gatherings.push_back({at,meeting,{},game.getGameCycleCount()+Uint32(MILLI2CYCLES(180000))});
+            for(const auto* unit:units) gatherings.back().units.insert(unit->getObjectID());
         }
         Json r=Json::object(); r["ok"]=true; r["units"]=int(units.size());
         return r;
