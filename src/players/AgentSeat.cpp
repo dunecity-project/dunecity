@@ -704,6 +704,15 @@ class Access::Session : private SeatAudit {
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
     std::map<std::pair<unsigned,unsigned>,std::pair<std::string,Json>> followups;
+    // Only recent receipts are kept: each full state Json is large and the whole
+    // per-turn history grew without bound on long games.
+    unsigned submissions=0;
+    void trimReceipts() {
+        const unsigned keep=4;
+        while(!submitted.empty() && submitted.begin()->first+keep<turn) submitted.erase(submitted.begin());
+        while(!advanced.empty() && advanced.begin()->first+keep<turn) advanced.erase(advanced.begin());
+        while(!followups.empty() && followups.begin()->first.first+keep<turn) followups.erase(followups.begin());
+    }
     std::map<unsigned,Uint32> snapshotCycles;  // real time: snapshot turn -> its cycle
     std::map<Uint32,size_t> attackedRows;      // real time: building -> its merged base_attacked alert
     struct Seen { int item; Uint32 cycle; };
@@ -2533,7 +2542,7 @@ public:
             if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
             Json response=Json::object(); response["game_id"]=gameID; response["turn_id"]=turn; response["batch"]=batch;
             response["results"]=applyOrders(orders);
-            followups[key]={fingerprint,response}; flushPendingTrace(); record("orders",request); record("results",response); return response;
+            followups[key]={fingerprint,response}; flushPendingTrace(); record("orders",request); record("results",response); trimReceipts(); return response;
         }
         if(method=="send_orders" && submitted.count(unsigned(requested))) {
             const auto& receipt=submitted.at(unsigned(requested));
@@ -2636,7 +2645,7 @@ public:
                 std::array<Json,2> results{Json::array(),Json::array()};
                 Json applicationOrder=Json::array(), receipts=Json::array();
                 for(unsigned n=0;n<2;++n) {
-                    const unsigned index=(submitted.size()+n)%2;
+                    const unsigned index=(submissions+n)%2;
                     applicationOrder.push(int(sessions[index]->house.getHouseID()));
                     results[index]=sessions[index]->applyOrders(*batches[index]);
                 }
@@ -2645,13 +2654,13 @@ public:
                     receipt["results"]=std::move(results[n]); receipts.push(std::move(receipt));
                 }
                 response["application_order"]=std::move(applicationOrder); response["seats"]=std::move(receipts);
-                response["application_round"]=unsigned(submitted.size());
+                response["application_round"]=submissions;
             } else {
                 const auto& orders=request.at("orders").items();
                 if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
                 beginMetrics(); response["results"]=applyOrders(orders);
             }
-            submitted[turn]={fingerprint,response}; flushPendingTrace(); record("orders",request); record("results",response); return response;
+            submitted[turn]={fingerprint,response}; ++submissions; flushPendingTrace(); record("orders",request); record("results",response); trimReceipts(); return response;
         }
         if(method=="advance") {
             if(hasEnded()) throw std::runtime_error("game has ended");
@@ -2674,7 +2683,7 @@ public:
                 if(!alerts.items().empty() || (opponent && !opponent->alerts.items().empty())) break;
             }
             ++turn; if(opponent) opponent->turn=turn;
-            Json response=state(); advanced[unsigned(requested)]={fingerprint,response};
+            Json response=state(); advanced[unsigned(requested)]={fingerprint,response}; trimReceipts();
             const Uint32 nowCycle=game.getGameCycleCount();
             if(!hasLoggedState || turn==0 || hasEnded() || realtime>0
                || nowCycle-lastLoggedStateCycle>=kTraceStateIntervalCycles) {
