@@ -857,8 +857,10 @@ def validate_windows_reuse(args):
     source = build_for(sha)
     metadata = json.loads((args.directory / 'build-inputs-windows-x64.json').read_text())
     configuration = metadata.get('configuration', {})
+    # A Mac-only retry raises the run's attempt but keeps the first attempt's Windows package.
+    attempts = [str(attempt) for attempt in range(1, source['run_attempt'] + 1)]
     if (source['id'] != args.run_id or metadata.get('sourceRunId') != str(args.run_id)
-            or metadata.get('sourceRunAttempt') != str(source['run_attempt'])
+            or metadata.get('sourceRunAttempt') not in attempts
             or metadata.get('sourceCommit') != sha or metadata.get('platform') != 'windows-x64'
             or metadata.get('releaseBuild') != 'OFF'
             or any(configuration.get(key) != value for key, value in {
