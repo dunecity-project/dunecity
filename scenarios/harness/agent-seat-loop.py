@@ -659,6 +659,13 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             if (not isinstance(response.get('orders'), list) or len(response['orders']) > 64 or
                     any(not isinstance(order, dict) for order in response['orders'])):
                 raise DecisionFormatError('orders must be an array of at most 64 order objects', usage, actual_model)
+            for order in response['orders']:
+                # These end up as dict keys later on, so a missing op or a list would crash there.
+                # The game still rejects bad values and says why.
+                order['op'] = str(order.get('op', ''))
+                for key in ('builder', 'unit', 'item'):
+                    if key in order and not (isinstance(order[key], (int, float)) and abs(order[key]) < 2**31):
+                        order[key] = str(order[key])
             try:
                 request_bytes(dict(schema=1, method='send_orders', game_id=state['game_id'],
                                    turn_id=turn, orders=response['orders']))
