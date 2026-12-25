@@ -23,6 +23,8 @@
 
 #include <SDL_mixer.h>
 
+#include <string>
+
 //! \enum MUSICTYPE
 /*! Types of music available in the game*/
 typedef enum {  MUSIC_ATTACK = 0,   /*!< Played when at least one of player's units was hit. */
@@ -45,6 +47,12 @@ typedef enum {  MUSIC_ATTACK = 0,   /*!< Played when at least one of player's un
                 MUSIC_FINALE_A,     /*!< Atreides finale cutscene background music. */
                 MUSIC_FINALE_O,     /*!< Ordos finale cutscene background music. */
                 MUSIC_CREDITS,      /*!< About screen background music (menu music by default). */
+                MUSIC_BRIEFING_F,   /*!< Fremen briefing; only a mod has these six (see hasMusic). */
+                MUSIC_BRIEFING_S,   /*!< Sardaukar briefing background music. */
+                MUSIC_WIN_F,        /*!< Fremen victory screen background music. */
+                MUSIC_WIN_S,        /*!< Sardaukar victory screen background music. */
+                MUSIC_LOSE_F,       /*!< Fremen failure screen background music. */
+                MUSIC_LOSE_S,       /*!< Sardaukar failure screen background music. */
                 MUSIC_NUM_MUSIC_TYPES,
 
                 MUSIC_RANDOM = 0xFF /*!< Random music (attack music or peace music) */
@@ -64,6 +72,14 @@ public:
         @param musicType type of music to be played
     */
     virtual void changeMusic(MUSICTYPE musicType) = 0;
+
+    /// Whether there is music made for exactly this occasion.
+    virtual bool hasMusic(MUSICTYPE musicType) const { return musicType >= 0 && musicType < MUSIC_CREDITS; }
+
+    /// Folder of the active mod's soundtrack that is being used, empty for the player's own choice.
+    virtual std::string getModSoundtrack() const { return ""; }
+
+    MUSICTYPE getCurrentMusicType() const { return currentMusicType; }
 
     /*!
         sets current music to MUSIC_PEACE if there's no

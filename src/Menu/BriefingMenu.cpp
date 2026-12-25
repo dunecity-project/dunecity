@@ -125,72 +125,39 @@ void BriefingMenu::onMentatTextFinished() {
 
 int BriefingMenu::showMenu()
 {
-    switch(type) {
-        case DEBRIEFING_WIN:
-        {
-            switch(getHouseFallbackHouse(static_cast<HOUSETYPE>(house))) {
-                case HOUSE_HARKONNEN:
-                case HOUSE_SARDAUKAR:
-                case HOUSE_NEUTRAL: {
-                    musicPlayer->changeMusic(MUSIC_WIN_H);
-                } break;
+    // One column for each house that has music of its own: Harkonnen, Atreides, Ordos, Fremen, Sardaukar.
+    static constexpr MUSICTYPE briefing[] = { MUSIC_BRIEFING_H, MUSIC_BRIEFING_A, MUSIC_BRIEFING_O, MUSIC_BRIEFING_F, MUSIC_BRIEFING_S };
+    static constexpr MUSICTYPE win[] = { MUSIC_WIN_H, MUSIC_WIN_A, MUSIC_WIN_O, MUSIC_WIN_F, MUSIC_WIN_S };
+    static constexpr MUSICTYPE lose[] = { MUSIC_LOSE_H, MUSIC_LOSE_A, MUSIC_LOSE_O, MUSIC_LOSE_F, MUSIC_LOSE_S };
+    const MUSICTYPE* songs = type == DEBRIEFING_WIN ? win : type == DEBRIEFING_LOST ? lose : briefing;
 
-                case HOUSE_ATREIDES:
-                case HOUSE_FREMEN:
-                case HOUSE_REBELS: {
-                    musicPlayer->changeMusic(MUSIC_WIN_A);
-                } break;
+    const auto contentHouse = getHouseFallbackHouse(static_cast<HOUSETYPE>(house));
+    if(contentHouse == HOUSE_FREMEN && musicPlayer->hasMusic(songs[3])) {
+        musicPlayer->changeMusic(songs[3]);
+    } else if(contentHouse == HOUSE_SARDAUKAR && musicPlayer->hasMusic(songs[4])) {
+        musicPlayer->changeMusic(songs[4]);
+    } else {
+        switch(contentHouse) {
+            case HOUSE_HARKONNEN:
+            case HOUSE_SARDAUKAR:
+            case HOUSE_NEUTRAL: {
+                musicPlayer->changeMusic(songs[0]);
+            } break;
 
-                case HOUSE_ORDOS:
-                case HOUSE_MERCENARY: {
-                    musicPlayer->changeMusic(MUSIC_WIN_O);
-                } break;
-            }
-        } break;
+            case HOUSE_ATREIDES:
+            case HOUSE_FREMEN:
+            case HOUSE_REBELS: {
+                musicPlayer->changeMusic(songs[1]);
+            } break;
 
-        case DEBRIEFING_LOST:
-        {
-            switch(getHouseFallbackHouse(static_cast<HOUSETYPE>(house))) {
-                case HOUSE_HARKONNEN:
-                case HOUSE_SARDAUKAR:
-                case HOUSE_NEUTRAL: {
-                    musicPlayer->changeMusic(MUSIC_LOSE_H);
-                } break;
+            case HOUSE_ORDOS:
+            case HOUSE_MERCENARY: {
+                musicPlayer->changeMusic(songs[2]);
+            } break;
 
-                case HOUSE_ATREIDES:
-                case HOUSE_FREMEN:
-                case HOUSE_REBELS: {
-                    musicPlayer->changeMusic(MUSIC_LOSE_A);
-                } break;
-
-                case HOUSE_ORDOS:
-                case HOUSE_MERCENARY: {
-                    musicPlayer->changeMusic(MUSIC_LOSE_O);
-                } break;
-            }
-        } break;
-
-        case BRIEFING:
-        {
-            switch(getHouseFallbackHouse(static_cast<HOUSETYPE>(house))) {
-                case HOUSE_HARKONNEN:
-                case HOUSE_SARDAUKAR:
-                case HOUSE_NEUTRAL: {
-                    musicPlayer->changeMusic(MUSIC_BRIEFING_H);
-                } break;
-
-                case HOUSE_ATREIDES:
-                case HOUSE_FREMEN:
-                case HOUSE_REBELS: {
-                    musicPlayer->changeMusic(MUSIC_BRIEFING_A);
-                } break;
-
-                case HOUSE_ORDOS:
-                case HOUSE_MERCENARY: {
-                    musicPlayer->changeMusic(MUSIC_BRIEFING_O);
-                } break;
-            }
-        } break;
+            default: {
+            } break;
+        }
     }
 
     return MentatMenu::showMenu();

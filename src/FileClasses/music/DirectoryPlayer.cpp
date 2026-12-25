@@ -48,7 +48,13 @@ DirectoryPlayer::DirectoryPlayer() : MusicPlayer(settings.audio.playMusic, setti
                                                                         "/music/finaleH/",
                                                                         "/music/finaleA/",
                                                                         "/music/finaleO/",
-                                                                        "/music/credits/"
+                                                                        "/music/credits/",
+                                                                        "/music/briefingF/",
+                                                                        "/music/briefingS/",
+                                                                        "/music/winF/",
+                                                                        "/music/winS/",
+                                                                        "/music/loseF/",
+                                                                        "/music/loseS/"
                                                                     };
 
     for(int i=0;i<MUSIC_NUM_MUSIC_TYPES;i++) {

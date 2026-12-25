@@ -1065,7 +1065,7 @@ void House::update() {
 
     if (oldCredits != getCredits()) {
         if((this == pLocalHouse) && (getCredits() > 0) && settings.audio.playCreditsSFX) {
-            soundPlayer->playSound(Sound_CreditsTick);
+            soundPlayer->playSound(getCredits() < oldCredits ? Sound_CreditsDown : Sound_CreditsTick);
         }
         oldCredits = getCredits();
     }

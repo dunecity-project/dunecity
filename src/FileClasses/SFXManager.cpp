@@ -21,9 +21,11 @@
 
 #include <globals.h>
 #include <House.h>
+#include <sand.h>
 
 #include <FileClasses/FileManager.h>
 #include <FileClasses/HeadlessAssets.h>
+#include <FileClasses/INIFile.h>
 #include <FileClasses/Vocfile.h>
 
 #include <FileClasses/adl/sound_adlib.h>
@@ -37,6 +39,51 @@
 // - EXCANNON.VOC (same as EXSMALL.VOC)
 // - DROPEQ2P.VOC
 // - POPPA.VOC
+
+namespace {
+struct SoundName { const char* name; int id; };
+
+// The names mods use in the [Sounds] and [Voices] sections of data/SOUNDS.INI.
+constexpr SoundName soundNames[] = {
+    {"PlaceStructure", Sound_PlaceStructure}, {"ButtonClick", Sound_ButtonClick},
+    {"InvalidAction", Sound_InvalidAction}, {"CreditsTick", Sound_CreditsTick}, {"CreditsDown", Sound_CreditsDown},
+    {"Tick", Sound_Tick}, {"RadarNoise", Sound_RadarNoise}, {"ExplosionGas", Sound_ExplosionGas},
+    {"ExplosionTiny", Sound_ExplosionTiny}, {"ExplosionSmall", Sound_ExplosionSmall},
+    {"ExplosionMedium", Sound_ExplosionMedium}, {"ExplosionLarge", Sound_ExplosionLarge},
+    {"ExplosionStructure", Sound_ExplosionStructure}, {"WormAttack", Sound_WormAttack}, {"Gun", Sound_Gun},
+    {"Rocket", Sound_Rocket}, {"Bloom", Sound_Bloom}, {"Scream1", Sound_Scream1}, {"Scream2", Sound_Scream2},
+    {"Scream3", Sound_Scream3}, {"Scream4", Sound_Scream4}, {"Scream5", Sound_Scream5}, {"Trumpet", Sound_Trumpet},
+    {"Drop", Sound_Drop}, {"Squashed", Sound_Squashed}, {"MachineGun", Sound_MachineGun}, {"Sonic", Sound_Sonic},
+    {"RocketSmall", Sound_RocketSmall}
+};
+constexpr SoundName voiceNames[] = {
+    {"HarvesterDeployed", HarvesterDeployed}, {"UnitDeployed", UnitDeployed}, {"UnitLaunched", UnitLaunched},
+    {"ConstructionComplete", ConstructionComplete}, {"VehicleRepaired", VehicleRepaired},
+    {"FrigateHasArrived", FrigateHasArrived}, {"YourMissionIsComplete", YourMissionIsComplete},
+    {"YouHaveFailedYourMission", YouHaveFailedYourMission}, {"RadarActivated", RadarActivated},
+    {"RadarDeactivated", RadarDeactivated}, {"BloomLocated", BloomLocated}, {"WarningWormSign", WarningWormSign},
+    {"BaseIsUnderAttack", BaseIsUnderAttack}, {"SaboteurApproaching", SaboteurApproaching},
+    {"MissileApproaching", MissileApproaching}, {"YesSir", YesSir}, {"Reporting", Reporting},
+    {"Acknowledged", Acknowledged}, {"Affirmative", Affirmative}, {"MovingOut", MovingOut},
+    {"InfantryOut", InfantryOut}, {"SomethingUnderTheSand", SomethingUnderTheSand},
+    {"HouseHarkonnen", HouseHarkonnen}, {"HouseAtreides", HouseAtreides}, {"HouseOrdos", HouseOrdos},
+    {"EnemyUnitsDetected", EnemyUnitsDetected}, {"ReinforcementsArrived", ReinforcementsArrived},
+    {"HarvesterLost", HarvesterLost}, {"HarvesterUnderAttack", HarvesterUnderAttack}
+};
+constexpr SoundName bulletNames[] = {
+    {"DRocket", Bullet_DRocket}, {"LargeRocket", Bullet_LargeRocket}, {"Rocket", Bullet_Rocket},
+    {"TurretRocket", Bullet_TurretRocket}, {"SmallRocket", Bullet_SmallRocket}, {"ShellSmall", Bullet_ShellSmall},
+    {"ShellMedium", Bullet_ShellMedium}, {"ShellLarge", Bullet_ShellLarge}, {"ShellTurret", Bullet_ShellTurret},
+    {"Flame", Bullet_Flame}
+};
+
+template<typename Table>
+int idOf(const Table& table, const std::string& name) {
+    const auto found = std::find_if(std::begin(table), std::end(table),
+                                    [&](const SoundName& entry) { return name == entry.name; });
+    return found == std::end(table) ? -1 : found->id;
+}
+}
 
 SFXManager::SFXManager() {
     const HeadlessAssets::StartupTimer startupTimer("sounds");
@@ -58,6 +105,7 @@ void SFXManager::reloadVoices() {
     const HeadlessAssets::StartupTimer startupTimer("voices");
     if(HeadlessAssets::enabled()) return;
     kleshmershNameVoice.reset();
+    loadModSounds();
     // Reload language-specific voices after an active-mod switch so optional
     // mod assets cannot leak into another mod.
     if(settings.general.language == "de") {
@@ -69,7 +117,89 @@ void SFXManager::reloadVoices() {
     }
 }
 
+void SFXManager::loadModSounds() {
+    modSounds = ModSounds();
+    if(!ModManager::instance().isInitialized() || !pFileManager->exists("SOUNDS.INI")) return;
+
+    INIFile ini(pFileManager->openFile("SOUNDS.INI").get());
+    // A sound that cannot be loaded is left to the engine's own; "-" is a deliberate silence.
+    auto each = [&](const char* section, auto&& use) {
+        if(!ini.hasSection(section)) return;
+        for(const auto& key : ini.getSection(section)) {
+            const std::string file = key.getStringValue();
+            Mix_Chunk* chunk = nullptr;
+            if(file != "-") {
+                try {
+                    auto& loaded = modSounds.files[file];
+                    if(loaded == nullptr) loaded = getAudioChunkFromFile(file);
+                    chunk = loaded.get();
+                } catch(const std::exception& e) {
+                    SDL_Log("SFXManager: no '%s' for %s: %s", file.c_str(), key.getKeyName().c_str(), e.what());
+                    continue;
+                }
+            }
+            if(!use(key.getKeyName(), chunk))
+                SDL_Log("SFXManager: unknown name '%s' in [%s] of SOUNDS.INI", key.getKeyName().c_str(), section);
+        }
+    };
+    auto into = [](auto& target, int id, Mix_Chunk* chunk) {
+        if(id >= 0) target[id] = chunk;
+        return id >= 0;
+    };
+    each("Sounds", [&](const std::string& name, Mix_Chunk* chunk) {
+        return chunk != nullptr && into(modSounds.sounds, idOf(soundNames, name), chunk);
+    });
+    each("Voices", [&](const std::string& name, Mix_Chunk* chunk) {
+        return into(modSounds.voices, idOf(voiceNames, name), chunk);
+    });
+    each("Impact", [&](const std::string& name, Mix_Chunk* chunk) {
+        const Uint32 shooterItemID = getItemIDByName(name);
+        if(shooterItemID != ItemID_Invalid) modSounds.impactByShooter[shooterItemID] = chunk;
+        return shooterItemID != ItemID_Invalid || into(modSounds.impact, idOf(bulletNames, name), chunk);
+    });
+    each("Attack", [&](const std::string& name, Mix_Chunk* chunk) {
+        if(name == "Trooper Close") {
+            modSounds.trooperClose = chunk;
+            return true;
+        }
+        const Uint32 itemID = getItemIDByName(name);
+        if(itemID != ItemID_Invalid) modSounds.attack[itemID] = chunk;
+        return itemID != ItemID_Invalid;
+    });
+    if(ini.hasSection("Repeat")) {
+        for(const auto& key : ini.getSection("Repeat")) {
+            const int id = idOf(voiceNames, key.getKeyName());
+            if(id >= 0) modSounds.repeat[id] = 1000 * std::max(0, key.getIntValue());
+        }
+    }
+    SDL_Log("SFXManager: %d sound files of mod '%s'", static_cast<int>(modSounds.files.size()),
+            ModManager::instance().getActiveModName().c_str());
+}
+
+bool SFXManager::isVoiceSilent(Voice_enum id) const {
+    const auto found = modSounds.voices.find(id);
+    return found != modSounds.voices.end() ? found->second == nullptr : id >= NUM_VOICE;
+}
+
+Uint32 SFXManager::getVoiceRepeatTime(Voice_enum id) const {
+    const auto found = modSounds.repeat.find(id);
+    return found != modSounds.repeat.end() ? found->second : 0;
+}
+
+Mix_Chunk* SFXManager::getAttackSound(Uint32 itemID, bool closeRange) const {
+    if(closeRange && itemID == Unit_Trooper && modSounds.trooperClose != nullptr) return modSounds.trooperClose;
+    const auto found = modSounds.attack.find(itemID);
+    return found != modSounds.attack.end() ? found->second : nullptr;
+}
+
+Mix_Chunk* SFXManager::getImpactSound(Uint32 bulletID, Uint32 shooterItemID) const {
+    if(const auto found = modSounds.impactByShooter.find(shooterItemID); found != modSounds.impactByShooter.end()) return found->second;
+    const auto found = modSounds.impact.find(bulletID);
+    return found != modSounds.impact.end() ? found->second : nullptr;
+}
+
 Mix_Chunk* SFXManager::getVoice(Voice_enum id, int house) {
+    if(const auto found = modSounds.voices.find(id); found != modSounds.voices.end()) return found->second;
     if(ModManager::instance().isTornieFamilyContentActive())
         house = House::factionForRuntimeHouse(house);
     if(settings.general.language == "de" || settings.general.language == "fr") {
@@ -83,6 +213,7 @@ Mix_Chunk* SFXManager::getSound(Sound_enum id) {
     if(id >= soundChunk.size())
         return nullptr;
 
+    if(const auto found = modSounds.sounds.find(id); found != modSounds.sounds.end()) return found->second;
     return soundChunk[id].get();
 }
 
@@ -493,6 +624,7 @@ void SFXManager::loadSoundEffects() {
     soundChunk[Sound_ButtonClick] = getChunkFromFile("BUTTON.VOC");
     soundChunk[Sound_InvalidAction] = loadMixFromADL("DUNE1.ADL", 47);
     soundChunk[Sound_CreditsTick] = loadMixFromADL("DUNE1.ADL", 52, 4*MIX_MAX_VOLUME);
+    soundChunk[Sound_CreditsDown] = loadMixFromADL("DUNE1.ADL", 52, 4*MIX_MAX_VOLUME);
     soundChunk[Sound_Tick] = loadMixFromADL("DUNE1.ADL", 38);
     soundChunk[Sound_RadarNoise] = getChunkFromFile("STATICP.VOC");
     soundChunk[Sound_ExplosionGas] = getChunkFromFile("EXGAS.VOC");

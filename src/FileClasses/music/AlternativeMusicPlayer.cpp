@@ -1,4 +1,5 @@
 #include <FileClasses/music/AlternativeMusicPlayer.h>
+#include <FileClasses/FileManager.h>
 #include <FileClasses/HeadlessAssets.h>
 
 #include <FileClasses/music/ADLPlayer.h>
@@ -10,9 +11,11 @@
 #include <stdexcept>
 #include <utility>
 
-AlternativeMusicPlayer::AlternativeMusicPlayer(std::unique_ptr<MusicPlayer> player, SoundtrackPack soundtrack)
+AlternativeMusicPlayer::AlternativeMusicPlayer(std::unique_ptr<MusicPlayer> player, SoundtrackPack soundtrack,
+                                               std::string modFolder)
     : MusicPlayer(player->isMusicOn(), player->getMusicVolume()),
-      currentPlayer(std::move(player)), pack(std::move(soundtrack)) {
+      currentPlayer(std::move(player)), pack(std::move(soundtrack)),
+      modSoundtrack(std::move(modFolder)) {
     currentPlayer->setMusic(false);
     Mix_Init(MIX_INIT_OGG | MIX_INIT_MP3 | MIX_INIT_FLAC);
 }
@@ -35,6 +38,11 @@ void AlternativeMusicPlayer::stop() {
 }
 
 void AlternativeMusicPlayer::changeMusic(MUSICTYPE musicType) {
+    if(!modSoundtrack.empty() && !hasMusic(musicType)
+       && (musicType == MUSIC_ATTACK || musicType == MUSIC_GAMESTAT || musicType == MUSIC_MEANWHILE)) {
+        if(isMusicPlaying()) return;
+        musicType = MUSIC_PEACE;
+    }
     if(!musicOn || (currentMusicType == musicType && isMusicPlaying())) return;
     stop();
     currentMusicType = musicType;
@@ -43,8 +51,10 @@ void AlternativeMusicPlayer::changeMusic(MUSICTYPE musicType) {
     const auto* filename = count == 0 ? nullptr
         : pack.trackFor(musicType, static_cast<std::size_t>(getRandomInt(0, static_cast<int>(count) - 1)));
     if(filename != nullptr) {
+        const bool inGame = musicType == MUSIC_PEACE || musicType == MUSIC_ATTACK || musicType == MUSIC_RANDOM;
+        const int loops = !modSoundtrack.empty() && !inGame ? -1 : 0;
         music = Mix_LoadMUS(filename->c_str());
-        if(music != nullptr && Mix_PlayMusic(music, 0) == 0) {
+        if(music != nullptr && Mix_PlayMusic(music, loops) == 0) {
             Mix_VolumeMusic(musicVolume);
             SDL_Log("Alternative soundtrack: slot=%s file=%s", SoundtrackPack::slotName(musicType), filename->c_str());
             return;
@@ -90,6 +100,13 @@ std::unique_ptr<MusicPlayer> createMusicPlayer() {
     else throw std::runtime_error("Invalid music type: " + settings.audio.musicType);
     SDL_Log("Starting %s music player...", settings.audio.musicType.c_str());
 
+    if(const std::string folder = FileManager::getActiveModDataDirectory("music"); !folder.empty()) {
+        if(auto pack = SoundtrackPack::load(std::filesystem::u8path(folder))) {
+            SDL_Log("Using the active mod's soundtrack: %s", pack->name.c_str());
+            return std::make_unique<AlternativeMusicPlayer>(std::move(player), std::move(*pack), folder);
+        }
+    }
+
     if(settings.audio.alternativeSoundtrack) {
         if(auto pack = SoundtrackPack::loadInstalled()) {
             SDL_Log("Using alternative soundtrack: %s by %s", pack->name.c_str(), pack->author.c_str());
@@ -98,4 +115,14 @@ std::unique_ptr<MusicPlayer> createMusicPlayer() {
         SDL_Log("Alternative soundtrack is not installed; using current soundtrack");
     }
     return player;
+}
+
+void updateMusicPlayerForActiveMod() {
+    if(musicPlayer == nullptr || HeadlessAssets::enabled()
+       || musicPlayer->getModSoundtrack() == FileManager::getActiveModDataDirectory("music")) return;
+
+    const MUSICTYPE occasion = musicPlayer->getCurrentMusicType();
+    musicPlayer.reset();
+    musicPlayer = createMusicPlayer();
+    musicPlayer->changeMusic(occasion);
 }

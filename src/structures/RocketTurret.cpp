@@ -194,7 +194,9 @@ void RocketTurret::attack() {
                                                        pObject ) );
 
                 currentGameMap->viewMap(pObject->getOwner()->getHouseID(), location, 2);
-                soundPlayer->playSoundAt(Sound_ExplosionSmall, location);
+                if(!soundPlayer->playModAttackSoundAt(Structure_GunTurret, location)) {
+                    soundPlayer->playSoundAt(Sound_ExplosionSmall, location);
+                }
                 weaponTimer = closeCannonReloadTime();
             }
         } else {
@@ -210,7 +212,7 @@ void RocketTurret::attack() {
                                                    pObject ) );
 
             currentGameMap->viewMap(pObject->getOwner()->getHouseID(), location, 2);
-            soundPlayer->playSoundAt(attackSound, location);
+            if(!soundPlayer->playModAttackSoundAt(itemID, location)) soundPlayer->playSoundAt(attackSound, location);
             weaponTimer = getWeaponReloadTime();
         }
     } else if((weaponTimer != 0) && (target.getObjPointer() != nullptr)) {

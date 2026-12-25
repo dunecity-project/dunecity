@@ -343,6 +343,7 @@ Game::Game() {
 
     powerIndicatorPos.h = spiceIndicatorPos.h = settings.video.height - 146 - 2;
 
+    soundPlayer->onNewGame();
     musicPlayer->changeMusic(MUSIC_PEACE);
     //////////////////////////////////////////////////////////////////////////
     SDL_Rect gameBoardRect = { 0, topBarPos.h, sideBarPos.x, getRendererHeight() - topBarPos.h };

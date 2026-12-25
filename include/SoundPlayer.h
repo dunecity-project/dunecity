@@ -22,6 +22,8 @@
 
 #include <SDL_mixer.h>
 
+#include <array>
+
 // forward declaration
 class Coord;
 
@@ -45,6 +47,22 @@ public:
         @param location coordinates where the sound is to be played
     */
     void playSoundAt(Sound_enum soundID, const Coord& location);
+
+    /**
+        Plays the active mod's own sound for a unit or building that fires.
+        \param  closeRange  a Trooper that uses its gun instead of its rocket
+        \return false if the mod has none: then the usual sound is to be played
+    */
+    bool playModAttackSoundAt(Uint32 itemID, const Coord& location, bool closeRange = false);
+
+    /**
+        Plays the active mod's own sound for a projectile that lands. The other mods only have the sound of
+        what explodes.
+    */
+    void playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, const Coord& location);
+
+    /// A new game has started: every warning may be given again.
+    void onNewGame() { lastSpoken.fill(0); }
 
     /*!
         Toggle the sound on and off
@@ -100,11 +118,19 @@ private:
     */
     void playSound(Sound_enum soundID, int volume);
 
+    void playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume);
+
+    /// How loud something at this tile is, or -1 if the player cannot hear it.
+    int volumeAt(const Coord& location) const;
+
     //! whether sound should be played
     bool    soundOn;
 
     //! volume of sound effects
     int sfxVolume;
+
+    //! game time after which a voice was last heard, for the warnings a mod does not repeat at once
+    std::array<Uint32, NUM_VOICE_WITH_MODS> lastSpoken{};
 
 };
 

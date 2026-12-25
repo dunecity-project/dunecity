@@ -26,6 +26,7 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/HeadlessAssets.h>
 #include <FileClasses/SFXManager.h>
+#include <FileClasses/music/AlternativeMusicPlayer.h>
 #include <FileClasses/TextManager.h>
 #include <misc/fnkdat.h>
 #include <misc/FileSystem.h>
@@ -898,6 +899,7 @@ bool ModManager::setActiveMod(const std::string& name) {
         if(pSFXManager != nullptr) {
             pSFXManager->reloadVoices();
         }
+        updateMusicPlayerForActiveMod();
         saveActiveMod();
     } catch(const std::exception& e) {
         SDL_Log("ModManager: Activation of '%s' failed, restoring '%s': %s",
@@ -930,6 +932,7 @@ bool ModManager::setActiveMod(const std::string& name) {
             if(pSFXManager != nullptr) {
                 pSFXManager->reloadVoices();
             }
+            updateMusicPlayerForActiveMod();
         } catch(const std::exception& restoreError) {
             SDL_Log("ModManager: Warning - restoring '%s' also failed: %s",
                     previousMod.c_str(), restoreError.what());

@@ -22,7 +22,10 @@
 #include <DataTypes.h>
 #include <misc/sound_util.h>
 
+#include <array>
+#include <map>
 #include <string>
+#include <vector>
 
 #define NUM_MAPCHOICEPIECES 28
 #define NUM_MAPCHOICEARROWS 9
@@ -54,7 +57,14 @@ typedef enum {
     HouseHarkonnen,
     HouseAtreides,
     HouseOrdos,
-    NUM_VOICE
+    NUM_VOICE,
+
+    // Only spoken when the active mod brings them (its data/SOUNDS.INI)
+    EnemyUnitsDetected = NUM_VOICE,
+    ReinforcementsArrived,
+    HarvesterLost,
+    HarvesterUnderAttack,
+    NUM_VOICE_WITH_MODS
 } Voice_enum;
 
 // Sound
@@ -93,6 +103,7 @@ typedef enum {
     Sound_CityPowerShortage,
     Sound_CityDisasterWarning,
     Sound_CityMilestone,
+    Sound_CreditsDown,
     NUM_SOUNDCHUNK
 } Sound_enum;
 
@@ -106,7 +117,32 @@ public:
     Mix_Chunk*      getSound(Sound_enum id);
     void            reloadVoices();
 
+    /// Whether the active mod keeps quiet at this event, or nothing at all is spoken for it.
+    bool            isVoiceSilent(Voice_enum id) const;
+    /// How long the active mod waits before it gives this warning again, in milliseconds.
+    Uint32          getVoiceRepeatTime(Voice_enum id) const;
+
+    /// The active mod's own sounds of a weapon; the engine's usual ones apply where nothing is found.
+    /// \param closeRange  a Trooper that uses its gun instead of its rocket
+    /// \return nullptr if the active mod has no sound for this unit or building
+    Mix_Chunk*      getAttackSound(Uint32 itemID, bool closeRange) const;
+    /// \param shooterItemID  what fired: a mod can give its projectiles another sound than others of their kind
+    /// \return nullptr if the impact is silent or the active mod says nothing about it
+    Mix_Chunk*      getImpactSound(Uint32 bulletID, Uint32 shooterItemID) const;
+
 private:
+    /// What data/SOUNDS.INI of the active mod replaces. A nullptr is a sound the mod keeps silent.
+    struct ModSounds {
+        std::map<std::string, sdl2::mix_chunk_ptr> files;
+        std::map<int, Mix_Chunk*> sounds;
+        std::map<int, Mix_Chunk*> voices;
+        std::map<Uint32, Mix_Chunk*> attack;
+        std::map<Uint32, Mix_Chunk*> impact;
+        std::map<Uint32, Mix_Chunk*> impactByShooter;
+        std::map<int, Uint32> repeat;
+        Mix_Chunk* trooperClose = nullptr;
+    };
+    void            loadModSounds();
     sdl2::mix_chunk_ptr loadMixFromADL(const std::string& adlFile, int index, int volume = MIX_MAX_VOLUME/2) const;
 
     void            loadSoundEffects();
@@ -119,6 +155,7 @@ private:
     std::vector<sdl2::mix_chunk_ptr> lngVoice;
     std::array<sdl2::mix_chunk_ptr, NUM_SOUNDCHUNK> soundChunk;
     sdl2::mix_chunk_ptr kleshmershNameVoice;
+    ModSounds modSounds;
 };
 
 #endif // SFXMANAGER_H

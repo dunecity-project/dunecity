@@ -19,6 +19,7 @@
 
 #include <globals.h>
 #include <Game.h>
+#include <SoundPlayer.h>
 #include <Map.h>
 #include <House.h>
 #include <players/QuantBot.h>
@@ -64,6 +65,8 @@ void ReinforcementTrigger::trigger()
     if(dropHouse == nullptr) {
         return;
     }
+
+    if(dropHouse == pLocalHouse) soundPlayer->playVoice(ReinforcementsArrived, dropHouse->getHouseID());
 
     auto registerAssault = [&](const UnitBase* unit) {
         if (dropLocation == Drop_Homebase) return;

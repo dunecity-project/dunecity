@@ -59,39 +59,70 @@ SoundPlayer::~SoundPlayer() = default;
 
 void SoundPlayer::playVoice(Voice_enum id, int houseID) {
     if(soundOn) {
+        if(pSFXManager->isVoiceSilent(id)) return;
+
+        if(const Uint32 repeatTime = pSFXManager->getVoiceRepeatTime(id); repeatTime > 0 && currentGame != nullptr) {
+            const Uint32 now = currentGame->getGameTime() + 1;
+            if(lastSpoken[id] != 0 && now - lastSpoken[id] < repeatTime) return;
+            lastSpoken[id] = now;
+        }
+
         Mix_Chunk* tmp;
 
         if((tmp = pSFXManager->getVoice(id,houseID)) == nullptr) {
             THROW(std::invalid_argument, "There is no voice with ID %d!",id);
         }
 
-        int channel = Mix_PlayChannel(Mix_GroupAvailable(static_cast<int>(ChannelGroup::Voice)), tmp, 0);
-        if(channel != -1) {
-            Mix_Volume(channel, sfxVolume);
-        }
+        playChunk(tmp, ChannelGroup::Voice, sfxVolume);
+    }
+}
+
+int SoundPlayer::volumeAt(const Coord& location) const {
+    if( !currentGameMap->tileExists(location)
+        || (!currentGame->isObserving() && (!pLocalHouse
+            || !currentGameMap->getTile(location)->isExploredByTeam(pLocalHouse->getTeamID()))) ) {
+        return -1;
+    }
+
+    const Coord realCoord = location * TILESIZE + Coord(TILESIZE/2, TILESIZE/2);
+
+    if(screenborder->isInsideScreen(realCoord, Coord(TILESIZE, TILESIZE)) ) {
+        return sfxVolume;
+    } else if(screenborder->isInsideScreen(realCoord, Coord(TILESIZE*16, TILESIZE*16)) ) {
+        return (sfxVolume*3)/4;
+    } else if(screenborder->isInsideScreen(realCoord, Coord(TILESIZE*24, TILESIZE*24)) ) {
+        return sfxVolume/2;
+    } else {
+        return sfxVolume/4;
     }
 }
 
 void SoundPlayer::playSoundAt(Sound_enum soundID, const Coord& location)
 {
     if(soundOn) {
-        if( !currentGameMap->tileExists(location)
-            || (!currentGame->isObserving() && (!pLocalHouse
-                || !currentGameMap->getTile(location)->isExploredByTeam(pLocalHouse->getTeamID()))) ) {
-            return;
-        }
+        if(const int volume = volumeAt(location); volume >= 0) playSound(soundID, volume);
+    }
+}
 
-        Coord realCoord = location * TILESIZE + Coord(TILESIZE/2, TILESIZE/2);
+bool SoundPlayer::playModAttackSoundAt(Uint32 itemID, const Coord& location, bool closeRange) {
+    if(!soundOn) return false;
+    Mix_Chunk* chunk = pSFXManager->getAttackSound(itemID, closeRange);
+    if(chunk == nullptr) return false;
+    if(const int volume = volumeAt(location); volume >= 0) playChunk(chunk, ChannelGroup::Gun, volume);
+    return true;
+}
 
-        if(screenborder->isInsideScreen(realCoord, Coord(TILESIZE, TILESIZE)) ) {
-            playSound(soundID, sfxVolume);
-        } else if(screenborder->isInsideScreen(realCoord, Coord(TILESIZE*16, TILESIZE*16)) ) {
-            playSound(soundID, (sfxVolume*3)/4);
-        } else if(screenborder->isInsideScreen(realCoord, Coord(TILESIZE*24, TILESIZE*24)) ) {
-            playSound(soundID, sfxVolume/2);
-        } else {
-            playSound(soundID, sfxVolume/4);
-        }
+void SoundPlayer::playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, const Coord& location) {
+    if(!soundOn) return;
+    Mix_Chunk* chunk = pSFXManager->getImpactSound(bulletID, shooterItemID);
+    if(chunk == nullptr) return;
+    if(const int volume = volumeAt(location); volume >= 0) playChunk(chunk, ChannelGroup::Explosion, volume);
+}
+
+void SoundPlayer::playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume) {
+    const int channel = Mix_PlayChannel(Mix_GroupAvailable(static_cast<int>(group)), chunk, 0);
+    if(channel != -1) {
+        Mix_Volume(channel, volume);
     }
 }
 
@@ -144,6 +175,7 @@ void SoundPlayer::playSound(Sound_enum soundID, int volume)
         ChannelGroup::UI,                   // Sound_CityPowerShortage
         ChannelGroup::Other,                // Sound_CityDisasterWarning
         ChannelGroup::Credits,              // Sound_CityMilestone
+        ChannelGroup::Credits,              // Sound_CreditsDown
     };
 
     if(soundOn) {
@@ -153,10 +185,6 @@ void SoundPlayer::playSound(Sound_enum soundID, int volume)
             THROW(std::invalid_argument, "There is no sound with ID %d!", soundID);
         }
 
-        int channel = Mix_GroupAvailable(static_cast<int>(soundID2ChannelGroup[soundID]));
-        channel = Mix_PlayChannel(channel, sound, 0);
-        if(channel != -1) {
-            Mix_Volume(channel, volume);
-        }
+        playChunk(sound, soundID2ChannelGroup[soundID], volume);
     }
 }

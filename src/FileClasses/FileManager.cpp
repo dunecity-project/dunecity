@@ -34,6 +34,7 @@
 #include <mod/ModManager.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <sstream>
 #include <iomanip>
 #include <memory>
@@ -293,6 +294,14 @@ std::vector<std::string> FileManager::getNeededFiles() {
     std::sort(fileList.begin(), fileList.end());
 
     return fileList;
+}
+
+std::string FileManager::getActiveModDataDirectory(const std::string& name) {
+    std::error_code error;
+    for(const std::string& path : getActiveModDataPaths()) {
+        if(std::filesystem::is_directory(std::filesystem::u8path(path + "/" + name), error)) return path + "/" + name;
+    }
+    return "";
 }
 
 std::vector<std::string> FileManager::getMissingFiles() {

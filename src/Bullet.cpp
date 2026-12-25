@@ -817,6 +817,8 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
 
     int houseID = owner->getHouseID();
 
+    soundPlayer->playModImpactSoundAt(bulletID, provenance.sourceItemID, position/TILESIZE);
+
     switch(bulletID) {
         case Bullet_Slow: {
             if(ModManager::instance().isTornieFamilyContentActive()) {

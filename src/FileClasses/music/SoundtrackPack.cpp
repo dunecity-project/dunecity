@@ -12,7 +12,8 @@ namespace {
 constexpr std::array<const char*, MUSIC_NUM_MUSIC_TYPES> slotNames{
     "attack", "peace", "intro", "menu", "briefingH", "briefingA", "briefingO",
     "winH", "winA", "winO", "loseH", "loseA", "loseO", "gamestats", "mapchoice",
-    "meanwhile", "finaleH", "finaleA", "finaleO", "credits"
+    "meanwhile", "finaleH", "finaleA", "finaleO", "credits",
+    "briefingF", "briefingS", "winF", "winS", "loseF", "loseS"
 };
 
 bool supportedFile(const std::filesystem::path& file) {

@@ -86,12 +86,12 @@ AboutMenu::AboutMenu() : MenuBase()
     windowWidget.addWidget(&backButton, Point(panelX + (panelWidth - 180) / 2, panelY + panelHeight - 40),
                            Point(180, 32));
 
-    if(soundtrack && settings.audio.alternativeSoundtrack && musicPlayer) musicPlayer->changeMusic(MUSIC_CREDITS);
+    if(musicPlayer && musicPlayer->hasMusic(MUSIC_CREDITS)) musicPlayer->changeMusic(MUSIC_CREDITS);
 }
 
 AboutMenu::~AboutMenu()
 {
-    if(settings.audio.alternativeSoundtrack && musicPlayer) musicPlayer->changeMusic(MUSIC_MENU);
+    if(musicPlayer && musicPlayer->hasMusic(MUSIC_CREDITS)) musicPlayer->changeMusic(MUSIC_MENU);
 }
 
 void AboutMenu::onBack()

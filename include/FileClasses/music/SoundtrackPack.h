@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-// Local-only music: never part of a mod/workshop payload or multiplayer content identity.
+// Music from files: either the player's own (music/dune2-remake) or the active mod's (its data/music).
 class SoundtrackPack {
 public:
     static std::optional<SoundtrackPack> load(const std::filesystem::path& directory);

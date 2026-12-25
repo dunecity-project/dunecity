@@ -74,6 +74,10 @@ void HumanPlayer::update() {
 }
 
 void HumanPlayer::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {
+    if(getHouse() == pLocalHouse && pObject->getOwner() == getHouse() && pObject->getItemID() == Unit_Harvester) {
+        soundPlayer->playVoice(HarvesterUnderAttack, getHouse()->getHouseID());
+    }
+
     if((lastAttackNotificationCycle != INVALID_GAMECYCLE)
         && (getGameCycleCount() - lastAttackNotificationCycle < ATTACKNOTIFICATIONTIME)) {
         return;

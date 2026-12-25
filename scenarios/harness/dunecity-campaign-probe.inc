@@ -26,6 +26,9 @@
 #include <misc/IMemoryStream.h>
 #include <misc/OMemoryStream.h>
 #include <sand.h>
+#include <SoundPlayer.h>
+#include <FileClasses/SFXManager.h>
+#include <FileClasses/music/AlternativeMusicPlayer.h>
 
 #include <algorithm>
 #include <array>
@@ -333,7 +336,54 @@ int runDuneCityCampaignProbe() {
 
     // Razor Missions: the 153 missions of the hacks' 17 campaigns, on the Razor mod.
     {
+        const auto usualSounds = [] {
+            return pSFXManager->modSounds.files.empty() && pSFXManager->getAttackSound(Unit_Tank, false) == nullptr
+                && pSFXManager->isVoiceSilent(EnemyUnitsDetected) && !pSFXManager->isVoiceSilent(UnitDeployed)
+                && musicPlayer->getModSoundtrack().empty();
+        };
+        require(usualSounds(), "Another mod than Razor has the hack's sounds or music");
         require(RandomSkirmish::activateMod(RazorMissionsCampaign::kMod), "Could not activate the Razor mod");
+        {
+            // Every sound, voice and song that the importer took from the ROM is found, loads and is used.
+            const auto& sounds = pSFXManager->modSounds;
+            const INIFile list(pFileManager->openFile("SOUNDS.INI").get());
+            const auto listed = [&](const char* section) {
+                size_t names = 0;
+                for([[maybe_unused]] const auto& key : list.getSection(section)) ++names;
+                return names;
+            };
+            require(sounds.files.size() == 45 && sounds.sounds.size() == listed("Sounds") && sounds.voices.size() == listed("Voices")
+                    && sounds.impact.size() + sounds.impactByShooter.size() == listed("Impact") && sounds.attack.size() + 1 == listed("Attack")
+                    && sounds.repeat.size() == listed("Repeat") && sounds.trooperClose != nullptr,
+                    "Some of the hack's sounds did not load");
+            const auto heard = [&](Mix_Chunk* chunk, const char* file) { return chunk != nullptr && chunk == sounds.files.at(file).get(); };
+            require(heard(pSFXManager->getAttackSound(Unit_Tank, false), "sfx_051.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_SiegeTank, false), "sfx_031.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_Trooper, false), "sfx_074.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_Trooper, true), "sfx_050.ogg")
+                    && heard(pSFXManager->getSound(Sound_ExplosionStructure), "sfx_056.ogg")
+                    && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "sfx_065.ogg")
+                    && pSFXManager->isVoiceSilent(UnitDeployed) && !pSFXManager->isVoiceSilent(HouseOrdos)
+                    && pSFXManager->getVoiceRepeatTime(EnemyUnitsDetected) == 600000,
+                    "The hack's sounds are on the wrong units or events");
+
+            auto* music = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+            require(music != nullptr && !music->getModSoundtrack().empty() && music->pack.trackCount(MUSIC_PEACE) == 10,
+                    "Razor does not play the hack's ten songs");
+            const bool wasOn = music->isMusicOn();
+            music->setMusic(true, MUSIC_MENU);
+            for(const MUSICTYPE occasion : {MUSIC_MENU, MUSIC_BRIEFING_H, MUSIC_BRIEFING_A, MUSIC_BRIEFING_O, MUSIC_BRIEFING_F, MUSIC_BRIEFING_S,
+                    MUSIC_WIN_H, MUSIC_WIN_A, MUSIC_WIN_O, MUSIC_WIN_F, MUSIC_WIN_S, MUSIC_LOSE_H, MUSIC_LOSE_A, MUSIC_LOSE_O, MUSIC_LOSE_F,
+                    MUSIC_LOSE_S, MUSIC_MAPCHOICE, MUSIC_FINALE_H, MUSIC_CREDITS, MUSIC_PEACE}) {
+                music->changeMusic(occasion);
+                require(music->music != nullptr && !music->usingCurrentPlayer && music->isMusicPlaying(),
+                        std::string("No song of the hack for ") + SoundtrackPack::slotName(occasion));
+            }
+            const auto* playing = music->music;
+            music->changeMusic(MUSIC_ATTACK);
+            require(music->music == playing, "An attack must not change the song in Razor: the hack has no battle music");
+            music->setMusic(wasOn, MUSIC_MENU);
+        }
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
         require(razorMenu.campaignMapsDropDown.getNumEntries() == 5, "Razor Missions menu did not offer the five hacks");
         int campaigns = 0;
@@ -783,7 +833,40 @@ int runDuneCityCampaignProbe() {
             game->initGame(init);
             game->bReplay = false;
             game->initializeGameLoop();
+            // The player sees and hears the whole battle, which must sound like the hack throughout.
+            for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+                for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+                    currentGameMap->getTile(x, y)->setExplored(HOUSE_HARKONNEN, 0);
+            // A channel keeps pointing at the last sound it played, even one since freed: start them all on this.
+            static Uint8 quiet[64] = {};
+            static Mix_Chunk nothingYet = {0, quiet, sizeof(quiet), 0};
+            const int channels = Mix_AllocateChannels(-1);
+            for(int channel = 0; channel < channels; ++channel) Mix_PlayChannel(channel, &nothingYet, 0);
+            Mix_HaltChannel(-1);
+            const bool soundWasOn = soundPlayer->soundOn;
+            soundPlayer->setSound(true);
             run(*game, 35000);
+            soundPlayer->setSound(soundWasOn);
+            // What each channel played last: explosions, and the shots of guns and rockets.
+            const auto checkChannels = [](int first, int last, const char* kind) {
+                int heard = 0;
+                for(int channel = first; channel <= last; ++channel) {
+                    const Mix_Chunk* chunk = Mix_GetChunk(channel);
+                    if(chunk == nullptr || chunk == &nothingYet) continue;
+                    const auto& files = pSFXManager->modSounds.files;
+                    std::string name = "a voice";
+                    for(size_t id = 0; id < pSFXManager->soundChunk.size(); ++id)
+                        if(pSFXManager->soundChunk[id].get() == chunk) name = "sound " + std::to_string(id);
+                    require(std::any_of(files.begin(), files.end(), [&](const auto& file) { return file.second.get() == chunk; }),
+                            "A Razor battle had " + std::string(kind) + " that is not the hack's: " + name
+                            + " on channel " + std::to_string(channel));
+                    ++heard;
+                }
+                require(heard > 0, "A Razor battle was without " + std::string(kind));
+            };
+            checkChannels(0, 1, "speech");
+            checkChannels(6, 10, "an explosion");
+            checkChannels(11, 16, "a shot");
             const House* brutal = game->getHouse(HOUSE_HARKONNEN);
             const House* easy = game->getHouse(HOUSE_ATREIDES);
             require(brutal->getHarvestedSpice() > easy->getHarvestedSpice()
@@ -870,6 +953,8 @@ int runDuneCityCampaignProbe() {
             require(foundRazorAI, "RazorAIPlayer did not survive save/load roundtrip with Brutal difficulty");
             finish(reloaded);
         }
+        require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod) && usualSounds(),
+                "The hack's sounds or music stayed after leaving the Razor mod");
     }
 
     SDL_Log("SCENARIO_PASS: dunecity_campaign");

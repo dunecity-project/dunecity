@@ -433,6 +433,7 @@ void Harvester::destroy()
         if(isVisible(getOwner()->getTeamID())) {
             screenborder->shakeScreen(18);
             soundPlayer->playSoundAt(Sound_ExplosionLarge,location);
+            if(getOwner() == pLocalHouse) soundPlayer->playVoice(HarvesterLost, pLocalHouse->getHouseID());
         }
     }
 

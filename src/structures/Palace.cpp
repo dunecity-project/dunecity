@@ -416,7 +416,7 @@ void Palace::doLaunchDeathhand(int x, int y) {
     if(ModManager::instance().isTornieFamilyContentActive()) damage = owner->radarAttackDamage(Structure_Palace, damage);
     bulletList.push_back(new Bullet(objectID, &centerPoint, &dest, napalm ? Bullet_Napalm : Bullet_LargeRocket, damage, false, nullptr));
     AchievementEvents::missile(getOwner());
-    soundPlayer->playSoundAt(Sound_Rocket, getLocation());
+    if(!soundPlayer->playModAttackSoundAt(itemID, getLocation())) soundPlayer->playSoundAt(Sound_Rocket, getLocation());
 
     if(getOwner() != pLocalHouse) {
         currentGame->addToNewsTicker(_("@DUNE.ENG|81#Missile is approaching"));

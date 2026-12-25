@@ -460,7 +460,7 @@ bool UnitBase::attack() {
                 lastFiredBulletType = currentBulletType;
                 enhancedCombatAnimationStartMs = currentGame->getGameTime();
                 enhancedRenderInteractionKey = -1;
-                playAttackSound();
+                if(!soundPlayer->playModAttackSoundAt(itemID, location, currentBulletType == Bullet_ShellSmall)) playAttackSound();
                 // A launcher restarts this timer on its second rocket; arming it here
                 // too means an interrupted pair still reloads instead of stalling.
                 primaryWeaponTimer = getWeaponReloadTime();
@@ -495,7 +495,7 @@ bool UnitBase::attack() {
                 lastFiredBulletType = currentBulletType;
                 enhancedCombatAnimationStartMs = currentGame->getGameTime();
                 enhancedRenderInteractionKey = -1;
-                playAttackSound();
+                if(!soundPlayer->playModAttackSoundAt(itemID, location, currentBulletType == Bullet_ShellSmall)) playAttackSound();
                 secondaryWeaponTimer = INVALID;
 
                 if(usesLauncherRocketPair()) {
@@ -2514,8 +2514,10 @@ bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, 
     lastFiredBulletType = currentBulletType;
     if(currentGameMap->tileExists(fromTile)) {
         // playAttackSound() plays at the unit's own (hidden) location.
-        soundPlayer->playSoundAt(lastFiredBulletType == Bullet_ShellSmall || getItemID() == Unit_Soldier
-                                     ? Sound_Gun : Sound_RocketSmall, fromTile);
+        if(!soundPlayer->playModAttackSoundAt(itemID, fromTile, currentBulletType == Bullet_ShellSmall)) {
+            soundPlayer->playSoundAt(lastFiredBulletType == Bullet_ShellSmall || getItemID() == Unit_Soldier
+                                         ? Sound_Gun : Sound_RocketSmall, fromTile);
+        }
     }
     primaryWeaponTimer = getWeaponReloadTime();
     return true;
@@ -3660,6 +3662,9 @@ void UnitBase::updateVisibleUnits() {
                 pHouse->informVisibleFriendlyUnit();
             } else {
                 pHouse->informVisibleEnemyUnit();
+                if(pHouse == pLocalHouse && !isSandwormUnit(itemID)) {
+                    soundPlayer->playVoice(EnemyUnitsDetected, pHouse->getHouseID());
+                }
                 pHouse->informContactWithEnemy();
                 getOwner()->informContactWithEnemy();
             }

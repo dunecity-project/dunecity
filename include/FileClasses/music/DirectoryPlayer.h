@@ -47,6 +47,10 @@ public:
     */
     bool isMusicPlaying() override;
 
+    bool hasMusic(MUSICTYPE musicType) const override {
+        return musicType >= 0 && musicType < MUSIC_NUM_MUSIC_TYPES && !musicFileList[musicType].empty();
+    }
+
     /*!
         turns music playing on or off
         @param value when true the function turns music on

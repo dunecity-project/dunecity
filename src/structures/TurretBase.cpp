@@ -265,7 +265,7 @@ void TurretBase::attack() {
                                                pObject) );
 
         currentGameMap->viewMap(pObject->getOwner()->getHouseID(), location, 2);
-        soundPlayer->playSoundAt(attackSound, location);
+        if(!soundPlayer->playModAttackSoundAt(itemID, location)) soundPlayer->playSoundAt(attackSound, location);
         weaponTimer = getWeaponReloadTime();
     }
 }
