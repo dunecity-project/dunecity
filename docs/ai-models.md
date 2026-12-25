@@ -121,6 +121,7 @@ The quickest way: on the **CONNECT YOUR AI** screen, select the model under **Yo
 
 Or pick the model by its name wherever the game lets you choose an AI:
 
+- **Campaigns** (offline only): under **AI partner**. The model builds in your own house. To stop it from building, set the **AI** button in the sidebar to **AI: None** or **AI: Fight**; **AI: Build** or **AI: Both** lets it carry on.
 - **Custom Game**: in a house's player list.
 - **Random Skirmish**: in **AI** under **Allies start with** or **Enemies start with**. With **Spectate** ticked, the list beside it sets the AI of the house you watch.
 - **Civilization Wars**: in **Allies** or **Enemies**, or in **Watched AI** with **Spectate** ticked.
@@ -303,7 +304,7 @@ An optional `[General]` section takes two settings:
 | A model under **Your models** shows **(problem: no ... API key saved)** | Choose its provider, paste the key and add the model again. |
 | **NAME did not answer:** and a reason | The reason says what went wrong: a wrong key, no credit on the account, a model name the provider does not know or a server that is not running, such as **nothing answers at http://localhost:11434/v1 ... is Ollama running?** Fix it and click **Test**. |
 | **No models listed: type the model's name.** | Type the model's name exactly as the provider writes it. |
-| The model is missing from a game's AI list | Models are offered in Custom Game, Random Skirmish and Civilization Wars only. After a change made with `dunecity-agent`, restart Dune City. |
+| The model is missing from a game's AI list | Models are offered in offline campaigns, Custom Game, Random Skirmish and Civilization Wars only. After a change made with `dunecity-agent`, restart Dune City. |
 | The model plays slowly or badly | Try a faster model, or a stronger one. QuantBot keeps the army fighting either way. |
 
 ## Instructions for AI assistants

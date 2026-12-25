@@ -1,7 +1,8 @@
 // A configured agent profile plays inside the game: the AI player lists offer it in local games
 // only, starting the game starts its bridge (dunecity-agent.py play) and turns on Plan Building
-// Sites, the bridge's orders place a real building while the game runs at its own pace, and the
-// bridge reports the game once it ends. scenario.py writes the profile, a scripted decision command.
+// Sites, the bridge's orders place a real building while the game runs at its own pace, setting the
+// AI role to None stops it from building, and the bridge reports the game once it ends. scenario.py
+// writes the profile, a scripted decision command.
 #include <Game.h>
 #include <GameInitSettings.h>
 #include <House.h>
@@ -9,6 +10,8 @@
 #include <mod/ModManager.h>
 #include <players/AgentSeat.h>
 #include <players/PlayerFactory.h>
+#include <players/QuantBot.h>
+#include <structures/BuilderBase.h>
 
 #include <algorithm>
 #include <chrono>
@@ -96,18 +99,35 @@ int runHostedAgentProbe() {
     // the game never waits for the bridge. The scripted agent's first choice is a Windtrap.
     const auto started = std::chrono::steady_clock::now();
     Uint32 cycles = 0;
-    while(agent->getNumItems(Structure_WindTrap) == 0) {
-        require(millisecondsSince(started) < 90000, "The agent placed no Windtrap in 90 seconds (12 game minutes)");
+    const auto frame = [&] {
         for(const auto due = Uint32(millisecondsSince(started) / game->getGameSpeed()); cycles < due; ++cycles) {
             game->updateGameState();
             AgentSeat::afterCycle(*game);
         }
         AgentSeat::serviceFrame(*game);
         SDL_Delay(1);
+    };
+    while(agent->getNumItems(Structure_WindTrap) == 0) {
+        require(millisecondsSince(started) < 90000, "The agent placed no Windtrap in 90 seconds (12 game minutes)");
+        frame();
     }
     // While the seat plays, QuantBot's own build orders are blocked: the Windtrap is the agent's.
     require(AgentSeat::ownsBuild(seat), "The seat stopped before its Windtrap appeared; QuantBot built it");
     SDL_Log("HOSTED_AGENT_BUILDING: cycle=%u wall_ms=%.0f", game->getGameCycleCount(), millisecondsSince(started));
+
+    // With the role on None it can finish what it started, but nothing new for a game minute.
+    const auto begun = [&] {
+        size_t count = agent->getNumStructures();
+        for(const auto* structure : structureList)
+            if(const auto* builder = dynamic_cast<const BuilderBase*>(structure); builder && builder->getOwner() == agent)
+                count += builder->getProductionQueue().size();
+        return count;
+    };
+    dynamic_cast<QuantBot*>(agent->getPlayerList().front().get())->setRole(AIRole::Off);
+    const size_t before = begun();
+    for(const Uint32 until = cycles + MILLI2CYCLES(60000); cycles < until;) frame();
+    require(begun() == before, "The agent kept building with the AI role on None");
+    require(AgentSeat::ownsBuild(seat), "The seat shut down when the AI role was set to None");
 
     game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.
     const auto ended = std::chrono::steady_clock::now();

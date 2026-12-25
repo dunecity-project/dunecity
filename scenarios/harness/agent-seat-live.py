@@ -231,6 +231,11 @@ def picture(orders, results):
                  if result['ok'] and type(order.get('item')) is int), None)
 
 
+def builds(state):
+    """False while the AI button is on None or Fight."""
+    return state['partner'].get('role') not in ('Off', 'Fighter')
+
+
 class Seat:
     """One real-time game. Planners think on snapshots in worker threads; only this thread talks to the game."""
     def __init__(self, args, game, feed, pool, log, think):
@@ -297,7 +302,7 @@ class Seat:
 
     def start(self):
         snapshot = self.game.get_state()
-        if snapshot['done']:
+        if snapshot['done'] or not builds(snapshot):
             return
         self.started += 1
         call = argparse.Namespace(**vars(self.args))
@@ -384,7 +389,7 @@ class Seat:
     def poll(self):
         """The current game: start idle producers' standing plans and refresh the spectator status."""
         state = self.game.peek()
-        if self.standing is not None and not state['done']:
+        if self.standing is not None and not state['done'] and builds(state):
             orders = self.standing.ready(state)
             if orders:
                 try:

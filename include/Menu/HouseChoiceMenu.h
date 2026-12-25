@@ -67,6 +67,7 @@ public:
 private:
     void updateConnection();
     void populateConnections();
+    void populatePartners();
     void populateLevels();
     void onHouseButton(int button);
     void onModSelectionChanged(bool interactive);
