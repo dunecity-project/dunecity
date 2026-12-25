@@ -116,15 +116,7 @@ bool Carryall::update() {
             
             // CRITICAL: Clear any bookings BEFORE leaving map
             // Harvesters may have booked this delivery carryall while it was flying away
-            if(StructureBase* dropoff = getHarvesterDropoff(target.getObjPointer())) {
-                dropoff->unbookHarvesterDropoff();
-            }
-            if(targetFriendly && target.getObjPointer() && target.getObjPointer()->isAGroundUnit()) {
-                GroundUnit* ground = static_cast<GroundUnit*>(target.getObjPointer());
-                if(ground->getCarrier() == this) {
-                    ground->bookCarrier(nullptr);
-                }
-            }
+            setTarget(nullptr);
             // Also scan for any unit that may have booked us
             for(UnitBase* pUnit : unitList) {
                 if(pUnit->isAGroundUnit()) {
@@ -346,15 +338,7 @@ bool Carryall::releaseExtraCargoId(Uint32 unitID)
 void Carryall::destroy()
 {
     // Clean up bookings to prevent stranded units/refineries
-    if(StructureBase* dropoff = getHarvesterDropoff(target.getObjPointer())) {
-        dropoff->unbookHarvesterDropoff();
-    }
-    if(targetFriendly && target.getObjPointer() && target.getObjPointer()->isAGroundUnit()) {
-        GroundUnit* ground = static_cast<GroundUnit*>(target.getObjPointer());
-        if(ground->getCarrier() == this) {
-            ground->bookCarrier(nullptr);
-        }
-    }
+    setTarget(nullptr);
 
     // destroy cargo (unless immortal)
     GameType gameType = currentGame->getGameInitSettings().getGameType();

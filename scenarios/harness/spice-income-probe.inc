@@ -9,6 +9,7 @@
 #include <structures/StructureBase.h>
 #include <structures/Refinery.h>
 #include <structures/Worfinery.h>
+#include <units/Carryall.h>
 #include <units/Harvester.h>
 #include <units/HarvesterHelpers.h>
 #include <Network/GameInitSettingsPolicy.h>
@@ -155,6 +156,18 @@ int runSpiceIncomeProbe() {
     }
     require(result.cargoDelivered==cargo && result.ticks>0,"Refinery did not unload the real Harvester");
     require(result.creditsGained==cargo*2 && result.grossGained==cargo*2,"Delivery did not pay the house's configured spice rate");
+    // A refinery can book a delivery carryall that is already on its way off the map. That booking must only be
+    // released once.
+    auto* carryall=dynamic_cast<Carryall*>(own->createUnit(Unit_Carryall,true));
+    require(carryall,"Could not create a Carryall");
+    carryall->deploy(Coord(1,10));
+    carryall->aDropOfferer=carryall->droppedOffCargo=true;
+    const int booked=refinery->getHarvesterDropoffBookings();
+    carryall->setTarget(refinery);
+    require(refinery->getHarvesterDropoffBookings()==booked+1,"The Carryall did not book the Refinery");
+    carryall->realX=-2*TILESIZE;
+    require(!carryall->update(),"The Carryall did not leave the map");
+    require(refinery->getHarvesterDropoffBookings()==booked,"The Carryall released its booking more than once");
     game.reset();currentGame=nullptr;pLocalHouse=nullptr;pLocalPlayer=nullptr;
     SDL_Log("SCENARIO_PASS: spice_income");return MENU_QUIT_DEFAULT;
 }
