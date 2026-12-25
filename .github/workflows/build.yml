@@ -7,7 +7,7 @@ on:
     branches: [ main, release-*, integrate/feature-batch ]
     tags: [ 'v*', '!v*-mac' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, integrate/feature-batch ]
   schedule:
     - cron: '17 */2 * * *'
     # Weekly internal iOS is a separate hosted request, never a desktop dependency.

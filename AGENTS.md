@@ -8,9 +8,14 @@ One page. If a rule is not here or in a code comment, it does not exist.
    branched from `integrate/feature-batch`. No build tree of your own. No coordinator, no relay agents.
 2. Commit. From staging (`~/Documents/projects/dunecity-feature-batch`) run `python3 scripts/land.py SHA`.
    It merges, builds `build-int`, runs the scenarios and undoes the landing if anything fails.
+   A landing that passes is pushed to `main` and `integrate/feature-batch` together: they always
+   name the same commit. Delete the task's branch and worktree afterwards.
 3. The Air auto-install service picks up every landed commit and installs it on Stefan's Air. It never
    stops a running game. Tell Stefan what to try.
-4. A release is `python3 scripts/ship-release.py --version X.Y.Z` (see `docs/release-operations.md`).
+4. Pull requests target `main`. Read the diff, then land it: fetch `pull/N/head`, merge it into your task
+   branch with a merge commit (GitHub then marks it merged) and land that. If one was merged on GitHub
+   instead, run `python3 scripts/land.py origin/main`.
+5. A release is `python3 scripts/ship-release.py --version X.Y.Z` (see `docs/release-operations.md`).
    Only when Stefan asks.
 
 ## Tests: scenarios only
@@ -47,7 +52,7 @@ incremental build; stale objects once shipped a crash (1.0.588). Other platforms
 - New features ship switched on in the game's own rules, never as a separate mod. Experimental AI
   behaviour sits behind an on/off switch.
 - Version numbers change only through `scripts/bump-version.sh`; tags are `vX.Y.Z` and must match it.
-- Do not push, tag or publish unless Stefan asked. Never commit saves, logs or analysis notes.
+- `land.py` pushes `main`; do not push it any other way. Do not tag or publish unless Stefan asked. Never commit saves, logs or analysis notes.
 
 ## Where things are
 

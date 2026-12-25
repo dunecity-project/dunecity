@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Land a revision, build it and run the complete game scenario suite."""
+"""Land a revision, build it, run the complete game scenario suite and push the result to main."""
 import argparse
 import json
 import os
@@ -14,6 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 STATE = Path.home() / '.local/state/dunecity-pipeline/last-good.json'
 BRANCH = 'integrate/feature-batch'
+PUSH = ['git', 'push', '--atomic', 'origin']
 BINARY = ROOT / 'build-int/bin/dunecity.app/Contents/MacOS/dunecity'
 CACHE_TTL_BUDGET_S = 240.0
 
@@ -34,6 +35,19 @@ def fmt_delta(cur, prev, unit='s', scale=1.0):
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
 
+def is_ancestor(old, new):
+    return subprocess.run(['git', 'merge-base', '--is-ancestor', old, new], cwd=ROOT).returncode == 0
+
+def push(sha):
+    """main and staging always name the same landed commit, so main never falls behind."""
+    command = [*PUSH, f'{sha}:refs/heads/main', f'{sha}:refs/heads/{BRANCH}']
+    if subprocess.run(command, cwd=ROOT).returncode:
+        print('Landed on staging but NOT pushed to main. If main moved, run: '
+              'python3 scripts/land.py origin/main', file=sys.stderr)
+        return 1
+    print(f'Pushed {sha} to main and {BRANCH}')
+    return 0
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rev')
@@ -44,25 +58,39 @@ def main():
         parser.error(f'Run from staging on {BRANCH}: {ROOT}')
     if git('status', '--porcelain'):
         parser.error('Staging must be clean')
+    subprocess.run(['git', 'fetch', '--quiet', 'origin', 'main'], cwd=ROOT, check=True)
     before = git('rev-parse', 'HEAD')
+    main_head = git('rev-parse', 'origin/main')
     target = git('rev-parse', '--verify', '--end-of-options', args.rev + '^{commit}')
-    if subprocess.run(['git', 'merge-base', '--is-ancestor', target, before], cwd=ROOT).returncode == 0:
+    if is_ancestor(target, before):
         print(f'Already landed: {target}')
-        return 0
-    ff = subprocess.run(['git', 'merge-base', '--is-ancestor', before, target], cwd=ROOT).returncode == 0
+        try:
+            good = json.loads(STATE.read_text())['sha']
+        except (OSError, ValueError, KeyError, TypeError):
+            good = None
+        if args.dry_run or before == main_head or before != good:
+            return 0
+        return push(before)  # A push that failed after an earlier landing.
+    if not is_ancestor(main_head, before) and not is_ancestor(main_head, target):
+        parser.error('main has commits staging lacks (a pull request merged on GitHub). '
+                     'Land them first: python3 scripts/land.py origin/main')
+    ff = is_ancestor(before, target)
+    # origin/main may end in a pull request's merge commit, which cherry-pick refuses.
+    whole = ff or target == main_head
     wrapper = ['agent-workspace', 'run', '--project', 'dunecity', '--owner', args.owner, '--git', '--wait', '--', 'git']
     guard = ('!f() { expected=$1; shift; test "$(git rev-parse HEAD)" = "$expected" && '
              'test "$(git branch --show-current)" = integrate/feature-batch && '
              'test -z "$(git status --porcelain)" && { echo landing-started; '
              'git "$@" && echo "landed:$(git rev-parse HEAD)"; }; }; f')
     landing = [*wrapper, '-c', 'alias.land=' + guard, 'land', before,
-               *(['merge', '--ff-only', target] if ff else ['cherry-pick', target])]
+               *(['merge', '--ff-only', target] if ff else ['merge', '--no-edit', target] if whole else ['cherry-pick', target])]
     build = ['agent-workspace', 'stage', '--project', 'dunecity', '--owner', args.owner, '--wait', 'build']
     scenarios = ['agent-workspace', 'run', '--project', 'dunecity', '--owner', args.owner, '--tests', '--wait', '--',
                  'ctest', '--test-dir', str(ROOT / 'build-int'), '-L', 'scenario', '-j4', '--output-on-failure', '--no-tests=error']
     if args.dry_run:
         for command in (landing, build, scenarios):
             print(shlex.join(command))
+        print(shlex.join([*PUSH, 'LANDED:refs/heads/main', f'LANDED:refs/heads/{BRANCH}']))
         print(f'On success, atomically write {STATE}; on failure, restore {before} only while HEAD is ours.')
         return 0
     produced = failed = None
@@ -109,7 +137,7 @@ def main():
             print(f'WARNING: scenarios regressed {prev_scen:.1f}s -> {timings["scenarios_s"]:.1f}s',
                   file=sys.stderr)
         print(f'Last good: {produced}')
-        return 0
+        landed = produced
     except (OSError, ValueError, KeyboardInterrupt, subprocess.CalledProcessError) as error:
         print(f'Landing failed: {error}', file=sys.stderr)
         names = ROOT / 'build-int/Testing/Temporary/LastTestsFailed.log'
@@ -121,6 +149,7 @@ def main():
             if subprocess.run([*wrapper, '-c', 'alias.land-undo=' + undo, 'land-undo', produced, before], cwd=ROOT).returncode:
                 print('Rollback refused or failed; HEAD is no longer owned by this landing.', file=sys.stderr)
         return 1
+    return push(landed)  # Outside the try: a failed push never undoes a landing that passed.
 
 
 if __name__ == '__main__':

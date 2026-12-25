@@ -57,6 +57,8 @@ test "$(git rev-parse HEAD)" = "$1"
 test "$(git branch --show-current)" = integrate/feature-batch
 test -z "$(git status --porcelain)"
 test -s "releases/desktop/$2.md"
+git fetch --quiet origin main
+git merge-base --is-ancestor origin/main HEAD || { echo 'main has commits staging lacks: run python3 scripts/land.py origin/main' >&2; return 1; }
 if git show-ref --verify --quiet "refs/tags/v$2"; then echo 'Release tag already exists' >&2; return 1; fi
 remote=$(git ls-remote --tags origin "refs/tags/v$2")
 test -z "$remote" || { echo 'Remote release tag already exists' >&2; return 1; }
@@ -64,12 +66,21 @@ bash scripts/bump-version.sh "$2"
 git add -- CMakeLists.txt include/config.h vcpkg.json
 git diff --cached --quiet || git commit -m "Release $2"
 git tag "v$2"
-git push --atomic origin HEAD:refs/heads/integrate/feature-batch "refs/tags/v$2"
+git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/integrate/feature-batch "refs/tags/v$2"
 }; f'''
 
 
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+
+
+def failed_builds(sha):
+    """Platform builds GitHub already failed for the landed commit. A tag of it would fail the same way."""
+    checks = json.loads(subprocess.check_output(
+        ['gh', 'api', f'repos/dunecity-project/dunecity/commits/{sha}/check-runs?per_page=100&filter=latest'], text=True))
+    # The hosted Mac queue drops jobs it cannot serve, which says nothing about the code; the Mini built it already.
+    return sorted({run['name'] for run in checks['check_runs']
+                   if run['name'] in ('build-linux', 'build-windows', 'build-emscripten') and run['conclusion'] == 'failure'})
 
 
 def main():
@@ -94,6 +105,9 @@ def main():
         parser.error(f'Staging HEAD {sha} is not the last good SHA {good}')
     if not (ROOT / 'releases/desktop' / (args.version + '.md')).is_file():
         parser.error('Write and land the desktop release notes before shipping')
+    broken = failed_builds(sha)
+    if broken:
+        parser.error(f'GitHub failed to build {sha}: {", ".join(broken)}. Land a fix first')
     commands = [
         ['git', '-c', 'alias.release=' + RELEASE, 'release', sha, args.version],
         ['bash', '-euc', MONITOR, 'dunecity-release', 'v' + args.version],

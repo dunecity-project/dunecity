@@ -472,6 +472,10 @@ def plan(args):
             built = None  # Unavailable/ambiguous evidence means run CI.
         if built:
             values.update(run=False, reason='exact source already passed integration CI: ' + str(built['id']))
+        elif api(f'repos/{repository()}/git/ref/heads/{STAGING}')['object']['sha'] == sha:
+            # A landing pushes one commit to main and staging together; the staging run builds it, and its
+            # results show on the commit on main as well.
+            values.update(run=False, reason='the integration push of this same commit builds it')
         else:
             before = event.get('before', '')
             if SHA.fullmatch(before) and before != '0' * 40:

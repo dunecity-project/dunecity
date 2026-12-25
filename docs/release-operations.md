@@ -10,13 +10,16 @@ python3 scripts/ship-release.py --version X.Y.Z --execute
 `land.py` merges or cherry-picks through `agent-workspace`, builds `build-int`,
 and runs every CTest check labelled `scenario`. Failure restores the starting
 commit only while HEAD still belongs to that landing. Success atomically records
-its SHA in `~/.local/state/dunecity-pipeline/last-good.json`.
+its SHA in `~/.local/state/dunecity-pipeline/last-good.json`, then pushes that commit
+to `main` and `integrate/feature-batch` together, so GitHub builds every platform
+before a release is tagged. When main moved on GitHub, `land.py origin/main` takes it in.
 Use `--owner OWNER` to identify the landing and `--dry-run` to print its plan.
 
 `ship-release.py` defaults to a dry run. It refuses dirty staging or a HEAD that
 is not the last good SHA. First write and land `releases/desktop/X.Y.Z.md`.
 Shipping bumps the three version files if needed, commits them, creates `vX.Y.Z`,
-and pushes staging and the tag together. It observes CI and both distribution
+and pushes main, staging and the tag together. It refuses a commit whose Linux,
+Windows or browser build already failed on GitHub. It observes CI and both distribution
 workflows, then checks the published downloads and live website.
 
 ## What CI publishes
@@ -35,6 +38,9 @@ workflows, then checks the published downloads and live website.
   it is back.
 - Android candidates and internal-only iOS exports remain separate builds.
   iOS exports never upload to TestFlight. CI has no game test jobs.
+
+Hosted Mac builds of staging sometimes get no runner within GitHub's 15 minutes and are
+dropped. `retry-mac.yml` reruns those, up to four attempts; a real build failure is never rerun.
 
 ## Credentials and machines
 

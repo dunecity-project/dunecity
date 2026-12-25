@@ -183,7 +183,7 @@ def main():
                 run(['git', 'commit', '-m', f'Release {args.version} (macOS fast-path)'], ROOT, True)
             sha = git(ROOT, 'rev-parse', 'HEAD')
         run(['git', 'tag', tag], ROOT, args.execute)
-        run(['git', 'push', '--atomic', 'origin', f'HEAD:refs/heads/{BRANCH}', f'refs/tags/{tag}'], ROOT, args.execute)
+        run(['git', 'push', '--atomic', 'origin', 'HEAD:refs/heads/main', f'HEAD:refs/heads/{BRANCH}', f'refs/tags/{tag}'], ROOT, args.execute)
 
         dmg_path, zip_path = build_and_sign_mac(args.version, owner, args.execute)
         notes = f'Fast-path macOS build from `{sha}`.\n\nWindows, Linux, and Browser remain on the previous full release.'
@@ -200,7 +200,7 @@ def main():
             args.execute,
         )
     else:
-        run(['git', 'push', 'origin', f'HEAD:refs/heads/{BRANCH}'], ROOT, args.execute)
+        run(['git', 'push', '--atomic', 'origin', 'HEAD:refs/heads/main', f'HEAD:refs/heads/{BRANCH}'], ROOT, args.execute)
 
     # Update dunelegacy.com (bench pin and/or Mac download link only).
     run(['git', 'pull', '--ff-only', 'origin', 'main'], args.website, args.execute)
