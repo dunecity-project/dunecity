@@ -477,6 +477,8 @@ void InfantryBase::checkPos() {
                     }
 
                     AchievementEvents::captured(getOwner(), pOwner);
+                    if(getOwner() == pLocalHouse) soundPlayer->playVoice(StructureCaptured, pLocalHouse->getHouseID());
+                    else if(pOwner == pLocalHouse) soundPlayer->playVoice(OwnStructureCaptured, pLocalHouse->getHouseID());
                     if(!immortalityEnabled || getOwner() != pLocalHouse) AchievementEvents::lost(this);
                     const auto* oldWindtrap = dynamic_cast<const WindTrap*>(pCapturedStructure);
                     const bool upgradedWindtrap = ModManager::instance().isTornieFamilyContentActive()

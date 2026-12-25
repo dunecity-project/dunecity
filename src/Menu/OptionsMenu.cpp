@@ -31,7 +31,9 @@
 
 #include <main.h>
 
+#include <FileClasses/FileManager.h>
 #include <FileClasses/GFXManager.h>
+#include <FileClasses/SFXManager.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/INIFile.h>
 #include <mod/ModManager.h>
@@ -54,6 +56,10 @@
 #include <algorithm>
 
 int OptionsMenu::lastPage = 1;
+
+namespace {
+constexpr const char* kRussianVoices = "Russian"; // [Voices Russian] in Razor's SOUNDS.INI
+}
 
 OptionsMenu::OptionsMenu() : MenuBase()
 {
@@ -516,6 +522,31 @@ OptionsMenu::OptionsMenu() : MenuBase()
         soundtrackHBox.addWidget(Spacer::create(), 0.5);
         pages[2].addWidget(&soundtrackHBox, 32);
     }
+    // Razor brings its hack's English and Russian voices, and its Mega Drive and CD soundtracks. The
+    // browser version leaves the CD out, so there is nothing to choose.
+    razorVoicesHBox.addWidget(Spacer::create(), 0.5);
+    razorVoicesHBox.addWidget(optionLabel(_("Razor voices")), 190);
+    razorVoicesDropDownBox.addEntry(_("English"), 0);
+    razorVoicesDropDownBox.addEntry(_("Russian"), 1);
+    razorVoicesDropDownBox.setSelectedItem(settings.audio.modVoices == kRussianVoices ? 1 : 0);
+    razorVoicesDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
+    razorVoicesHBox.addWidget(&razorVoicesDropDownBox, 290);
+    razorVoicesHBox.addWidget(Spacer::create(), 0.5);
+    pages[2].addWidget(VSpacer::create(6));
+    pages[2].addWidget(&razorVoicesHBox, 32);
+
+    razorMusicHBox.addWidget(Spacer::create(), 0.5);
+    razorMusicHBox.addWidget(optionLabel(_("Razor music")), 190);
+    razorMusicDropDownBox.addEntry(_("Mega Drive"), 0);
+    razorMusicDropDownBox.addEntry(_("CD soundtrack"), 1);
+    razorMusicDropDownBox.setSelectedItem(settings.audio.cdSoundtrack ? 1 : 0);
+    razorMusicDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
+    razorMusicHBox.addWidget(&razorMusicDropDownBox, 290);
+    razorMusicHBox.addWidget(Spacer::create(), 0.5);
+    if(!FileManager::getModDataDirectory("Razor", "music_cd").empty()) {
+        pages[2].addWidget(VSpacer::create(6));
+        pages[2].addWidget(&razorMusicHBox, 32);
+    }
     const char* audioDriver = SDL_GetCurrentAudioDriver();
     if(audioDriver && std::string(audioDriver) == "dummy") {
         pages[2].addWidget(Label::create(_("Audio unavailable. Restart the game to retry.")), 32);
@@ -680,6 +711,8 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= (settings.audio.playMusic != playMusicCheckbox.isChecked());
     bChanged |= (settings.audio.playCreditsSFX != playCreditsSFXCheckbox.isChecked());
     bChanged |= (settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked());
+    bChanged |= ((settings.audio.modVoices == kRussianVoices) != (razorVoicesDropDownBox.getSelectedEntryIntData() == 1));
+    bChanged |= (settings.audio.cdSoundtrack != (razorMusicDropDownBox.getSelectedEntryIntData() == 1));
 
     bChanged |= (settings.gameOptions != currentGameOptions);
 
@@ -797,7 +830,13 @@ void OptionsMenu::onOptionsOK() {
     settings.video.graphicsStyle = validatedGraphicsStyle(graphicsStyleDropDownBox.getSelectedEntryIntData());
     settings.video.startMenuMode = validatedStartMenuMode(startMenuModeDropDownBox.getSelectedEntryIntData());
 
-    const bool soundtrackChanged = settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked();
+    const std::string modVoices = razorVoicesDropDownBox.getSelectedEntryIntData() == 1 ? kRussianVoices : "";
+    const bool voicesChanged = settings.audio.modVoices != modVoices;
+    settings.audio.modVoices = modVoices;
+    const bool cdSoundtrack = razorMusicDropDownBox.getSelectedEntryIntData() == 1;
+    const bool soundtrackChanged = settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked()
+        || settings.audio.cdSoundtrack != cdSoundtrack;
+    settings.audio.cdSoundtrack = cdSoundtrack;
     settings.audio.alternativeSoundtrack = alternativeSoundtrackCheckbox.isChecked();
     settings.audio.playSFX = playSFXCheckbox.isChecked();
     settings.audio.playMusic = playMusicCheckbox.isChecked();
@@ -814,6 +853,7 @@ void OptionsMenu::onOptionsOK() {
     // sound is not reinitialized when restarting
     // => music and sound player do not reload settings
     soundPlayer->setSound(settings.audio.playSFX);
+    if(voicesChanged && pSFXManager != nullptr) pSFXManager->reloadVoices();
     if(soundtrackChanged) {
         musicPlayer.reset();
         musicPlayer = createMusicPlayer();
@@ -932,6 +972,8 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setBoolValue("Audio","Play SFX",settings.audio.playSFX);
     myINIFile.setBoolValue("Audio","Play Music",settings.audio.playMusic);
     myINIFile.setBoolValue("Audio", "Alternative Soundtrack", settings.audio.alternativeSoundtrack);
+    myINIFile.setBoolValue("Audio", "CD Soundtrack", settings.audio.cdSoundtrack);
+    myINIFile.setStringValue("Audio", "Mod Voices", settings.audio.modVoices);
     myINIFile.setBoolValue("Audio","Play Credits SFX",settings.audio.playCreditsSFX);
 
     myINIFile.setIntValue("Game Options","Game Speed",settings.gameOptions.gameSpeed);

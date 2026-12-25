@@ -124,6 +124,12 @@ bool isSameDirectoryTree(const std::filesystem::path& left, const std::filesyste
     return !error && equivalent;
 }
 
+// Razor's CD soundtrack (67 MB) is played from where the game is installed. It is not copied into the
+// player's own folder, the browser version leaves it out, and it does not count as the mod's content.
+bool isInstallOnlyPath(const std::string& modName, const std::string& relative) {
+    return modName == RAZOR_MOD_NAME && relative.rfind("data/music_cd", 0) == 0;
+}
+
 void appendFingerprintBytes(uint64_t& hash, const std::string& value) {
     constexpr uint64_t prime = 1099511628211ULL;
     for(const unsigned char c : value) {
@@ -230,7 +236,9 @@ bool refreshManagedMod(const std::string& modName,
         // explicit tree walk as the portable authored-mod copy path.
         std::filesystem::create_directories(staged);
         for(const auto& entry : std::filesystem::recursive_directory_iterator(source)) {
-            const auto target = staged / std::filesystem::relative(entry.path(), source);
+            const auto relative = std::filesystem::relative(entry.path(), source);
+            if(isInstallOnlyPath(modName, relative.generic_string())) continue;
+            const auto target = staged / relative;
             if(entry.is_directory()) std::filesystem::create_directories(target);
             else if(entry.is_regular_file())
                 std::filesystem::copy_file(entry.path(), target,
@@ -503,6 +511,7 @@ std::string ModManager::installerContentHash(const std::string& name) const {
                 // is the same whether the bundled payload is a shipped package (which
                 // has no optional media) or a source checkout (which does).
                 if(name == DUNE2R_MOD_NAME && isDune2RDownloadManagedPath(relative)) continue;
+                if(isInstallOnlyPath(name, relative)) continue;
                 files[relative] = digest(entry.path());
             }
             return files;

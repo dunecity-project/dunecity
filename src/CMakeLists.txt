@@ -772,6 +772,8 @@ if(EMSCRIPTEN)
         # separately, just as in the native packages.
         "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/mods/Dune2R/graphics_hd/units"
         "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/mods/Dune2R/graphics_compact/objpics"
+        # 67 MB that every visitor would have to load first; Razor plays its Mega Drive songs.
+        "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/mods/Razor/data/music_cd"
         # WebRTC multiplayer bridge (browser only), reached from C++ through
         # include/Network/WebRtcTransport.h. The generic transport glue is the
         # p2pkit SDK's own --js-library (installed dependency, not a copy);
@@ -781,7 +783,7 @@ if(EMSCRIPTEN)
         "SHELL:--js-library ${CMAKE_SOURCE_DIR}/platform/web/dunecity_webrtc_config.js"
     )
     file(GLOB_RECURSE WEB_MOD_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/mods/*")
-    list(FILTER WEB_MOD_FILES EXCLUDE REGEX "/graphics_hd/units/|/graphics_compact/objpics/")
+    list(FILTER WEB_MOD_FILES EXCLUDE REGEX "/graphics_hd/units/|/graphics_compact/objpics/|/Razor/data/music_cd/")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"
         "${CMAKE_SOURCE_DIR}/config/ObjectData.dunecity.default"
@@ -851,7 +853,8 @@ if(NOT EMSCRIPTEN)
     file(GLOB_RECURSE BUNDLED_TERRAIN CONFIGURE_DEPENDS "${MODS_DIR}/Dune2R/graphics_hd/terrain/*")
     file(GLOB_RECURSE COMMUNITY_MOD_FILES CONFIGURE_DEPENDS
         "${MODS_DIR}/community-*/*" "${MODS_DIR}/new/*")
-    file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*" "${MODS_DIR}/Razor/*" "${MODS_DIR}/Razor/data/*")
+    file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*" "${MODS_DIR}/Razor/*" "${MODS_DIR}/Razor/data/*"
+        "${MODS_DIR}/Razor/data/music/*" "${MODS_DIR}/Razor/data/music_cd/*")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
         "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"

@@ -25,6 +25,7 @@
 #include <array>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define NUM_MAPCHOICEPIECES 28
@@ -64,6 +65,10 @@ typedef enum {
     ReinforcementsArrived,
     HarvesterLost,
     HarvesterUnderAttack,
+    StructureLost,
+    StructureSold,
+    StructureCaptured,
+    OwnStructureCaptured,
     NUM_VOICE_WITH_MODS
 } Voice_enum;
 
@@ -119,6 +124,8 @@ public:
 
     /// Whether the active mod keeps quiet at this event, or nothing at all is spoken for it.
     bool            isVoiceSilent(Voice_enum id) const;
+    /// Whether this is an announcement of the active mod, of which only the latest is heard.
+    bool            isModAnnouncement(Voice_enum id) const;
     /// How long the active mod waits before it gives this warning again, in milliseconds.
     Uint32          getVoiceRepeatTime(Voice_enum id) const;
 
@@ -127,8 +134,9 @@ public:
     /// \return nullptr if the active mod has no sound for this unit or building
     Mix_Chunk*      getAttackSound(Uint32 itemID, bool closeRange) const;
     /// \param shooterItemID  what fired: a mod can give its projectiles another sound than others of their kind
-    /// \return nullptr if the impact is silent or the active mod says nothing about it
-    Mix_Chunk*      getImpactSound(Uint32 bulletID, Uint32 shooterItemID) const;
+    /// \param chunk  receives the sound, nullptr if this impact is silent
+    /// \return false if the active mod says nothing about it
+    bool            getImpactSound(Uint32 bulletID, Uint32 shooterItemID, Mix_Chunk*& chunk) const;
 
 private:
     /// What data/SOUNDS.INI of the active mod replaces. A nullptr is a sound the mod keeps silent.
@@ -136,6 +144,7 @@ private:
         std::map<std::string, sdl2::mix_chunk_ptr> files;
         std::map<int, Mix_Chunk*> sounds;
         std::map<int, Mix_Chunk*> voices;
+        std::map<std::pair<int, int>, Mix_Chunk*> houseVoices; ///< by voice and house, where that one speaks differently
         std::map<Uint32, Mix_Chunk*> attack;
         std::map<Uint32, Mix_Chunk*> impact;
         std::map<Uint32, Mix_Chunk*> impactByShooter;

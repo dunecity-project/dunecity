@@ -52,7 +52,7 @@ void AlternativeMusicPlayer::changeMusic(MUSICTYPE musicType) {
         : pack.trackFor(musicType, static_cast<std::size_t>(getRandomInt(0, static_cast<int>(count) - 1)));
     if(filename != nullptr) {
         const bool inGame = musicType == MUSIC_PEACE || musicType == MUSIC_ATTACK || musicType == MUSIC_RANDOM;
-        const int loops = !modSoundtrack.empty() && !inGame ? -1 : 0;
+        const int loops = !modSoundtrack.empty() && !inGame && pack.playOnce != SoundtrackPack::slotName(musicType) ? -1 : 0;
         music = Mix_LoadMUS(filename->c_str());
         if(music != nullptr && Mix_PlayMusic(music, loops) == 0) {
             Mix_VolumeMusic(musicVolume);
@@ -91,6 +91,14 @@ void AlternativeMusicPlayer::setMusicVolume(int newVolume) {
     Mix_VolumeMusic(musicVolume);
 }
 
+namespace {
+// Folder with the active mod's soundtrack: of two, the one the player chose.
+std::string modSoundtrackFolder() {
+    const std::string cd = settings.audio.cdSoundtrack ? FileManager::getActiveModDataDirectory("music_cd") : "";
+    return !cd.empty() ? cd : FileManager::getActiveModDataDirectory("music");
+}
+}
+
 std::unique_ptr<MusicPlayer> createMusicPlayer() {
     if(HeadlessAssets::enabled()) return std::make_unique<ADLPlayer>();
     std::unique_ptr<MusicPlayer> player;
@@ -100,7 +108,7 @@ std::unique_ptr<MusicPlayer> createMusicPlayer() {
     else throw std::runtime_error("Invalid music type: " + settings.audio.musicType);
     SDL_Log("Starting %s music player...", settings.audio.musicType.c_str());
 
-    if(const std::string folder = FileManager::getActiveModDataDirectory("music"); !folder.empty()) {
+    if(const std::string folder = modSoundtrackFolder(); !folder.empty()) {
         if(auto pack = SoundtrackPack::load(std::filesystem::u8path(folder))) {
             SDL_Log("Using the active mod's soundtrack: %s", pack->name.c_str());
             return std::make_unique<AlternativeMusicPlayer>(std::move(player), std::move(*pack), folder);
@@ -119,7 +127,7 @@ std::unique_ptr<MusicPlayer> createMusicPlayer() {
 
 void updateMusicPlayerForActiveMod() {
     if(musicPlayer == nullptr || HeadlessAssets::enabled()
-       || musicPlayer->getModSoundtrack() == FileManager::getActiveModDataDirectory("music")) return;
+       || musicPlayer->getModSoundtrack() == modSoundtrackFolder()) return;
 
     const MUSICTYPE occasion = musicPlayer->getCurrentMusicType();
     musicPlayer.reset();

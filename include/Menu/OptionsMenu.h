@@ -154,6 +154,10 @@ private:
     HBox        audioHBox2;
     Checkbox    playCreditsSFXCheckbox;
     HBox        soundtrackHBox;
+    HBox        razorVoicesHBox;
+    HBox        razorMusicHBox;
+    DropDownBox razorVoicesDropDownBox;
+    DropDownBox razorMusicDropDownBox;
     Checkbox    alternativeSoundtrackCheckbox;
 
     HBox        networkPortHBox;

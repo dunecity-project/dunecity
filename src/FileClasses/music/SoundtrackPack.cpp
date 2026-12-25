@@ -38,6 +38,7 @@ std::optional<SoundtrackPack> SoundtrackPack::load(const std::filesystem::path& 
         pack.name = manifest.getStringValue("Soundtrack", "Name");
         pack.author = manifest.getStringValue("Soundtrack", "Author");
         pack.youtube = manifest.getStringValue("Soundtrack", "YouTube");
+        pack.playOnce = manifest.getStringValue("Soundtrack", "PlayOnce");
         if(pack.name.empty()) return std::nullopt;
 
         bool hasTracks = false;

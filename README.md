@@ -9,7 +9,7 @@ Game data is bundled. You don't need to download Dune II separately.
 ## Start a game
 
 - **Classic Campaign** opens with the Vanilla mod selected. Choose a house or switch mods to try a different campaign.
-- **Dune City Campaign** combines city building with combat. **Razor Missions Campaign** brings the maps, terrain graphics and enemy AI from the Mega Drive mod to DuneCity.
+- **Dune City Campaign** combines city building with combat. **Razor Missions Campaign** brings all 17 campaigns of the Mega Drive mod to DuneCity, with their maps, terrain graphics, enemy AI, sounds and music.
 - **Random Skirmish** generates a map. **Custom Game** lets you pick one, set up teams and choose who controls each house. You can also spectate a match between [computer players](AI_BOTS_GUIDE.md).
 - **Play Online** lets you host or join a game. In **Classic Campaign**, choose **Online co-op** to share a house. Tornie, Jericho and ArcaKev also offer **Online faction co-op**, where allies command separate bases.
 - Open **Editors** to make maps and edit game assets, including [Dune2R artwork](docs/dune2r-local-art.md).

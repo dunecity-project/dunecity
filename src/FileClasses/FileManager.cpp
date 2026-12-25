@@ -55,28 +55,38 @@ bool isTornieModActive() {
     return ModManager::instance().isInitialized() && ModManager::instance().isTornieContentActive();
 }
 
-std::vector<std::string> getActiveModDataPaths() {
-    if(!ModManager::instance().isInitialized()) {
-        return {};
-    }
-
-    const auto& modManager = ModManager::instance();
-    const std::string activeMod = modManager.getActiveModName();
-    if(activeMod.empty() || strToUpper(activeMod) == "VANILLA") {
-        return {};
-    }
-
+std::vector<std::string> getModDataPaths(const std::string& mod) {
     std::vector<std::string> paths{
-        modManager.getModPath(activeMod) + "/data"
+        ModManager::instance().getModPath(mod) + "/data"
     };
     const std::string installRoot = getDuneLegacyDataDir();
     for(const std::string& relativePrefix : {"", "/..", "/../..", "/../../.."}) {
-        const std::string candidate = installRoot + relativePrefix + "/mods/" + activeMod + "/data";
+        const std::string candidate = installRoot + relativePrefix + "/mods/" + mod + "/data";
         if(std::find(paths.begin(), paths.end(), candidate) == paths.end()) {
             paths.push_back(candidate);
         }
     }
     return paths;
+}
+
+std::string findDirectory(const std::vector<std::string>& paths, const std::string& name) {
+    std::error_code error;
+    for(const std::string& path : paths) {
+        if(std::filesystem::is_directory(std::filesystem::u8path(path + "/" + name), error)) return path + "/" + name;
+    }
+    return "";
+}
+
+std::vector<std::string> getActiveModDataPaths() {
+    if(!ModManager::instance().isInitialized()) {
+        return {};
+    }
+
+    const std::string activeMod = ModManager::instance().getActiveModName();
+    if(activeMod.empty() || strToUpper(activeMod) == "VANILLA") {
+        return {};
+    }
+    return getModDataPaths(activeMod);
 }
 
 bool isPakEnabledForFallbackLookup(const Pakfile& pakFile) {
@@ -297,11 +307,11 @@ std::vector<std::string> FileManager::getNeededFiles() {
 }
 
 std::string FileManager::getActiveModDataDirectory(const std::string& name) {
-    std::error_code error;
-    for(const std::string& path : getActiveModDataPaths()) {
-        if(std::filesystem::is_directory(std::filesystem::u8path(path + "/" + name), error)) return path + "/" + name;
-    }
-    return "";
+    return findDirectory(getActiveModDataPaths(), name);
+}
+
+std::string FileManager::getModDataDirectory(const std::string& mod, const std::string& name) {
+    return ModManager::instance().isInitialized() ? findDirectory(getModDataPaths(mod), name) : "";
 }
 
 std::vector<std::string> FileManager::getMissingFiles() {

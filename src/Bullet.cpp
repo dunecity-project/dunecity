@@ -817,7 +817,11 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
 
     int houseID = owner->getHouseID();
 
-    soundPlayer->playModImpactSoundAt(bulletID, provenance.sourceItemID, position/TILESIZE);
+    // Sounds are placed by tile. A mod that has its own sound for this projectile replaces the usual one.
+    const bool modImpact = soundPlayer->playModImpactSoundAt(bulletID, provenance.sourceItemID, position/TILESIZE);
+    const auto impactSound = [&](Sound_enum sound) {
+        if(!modImpact) soundPlayer->playSoundAt(sound, position/TILESIZE);
+    };
 
     switch(bulletID) {
         case Bullet_Slow: {
@@ -827,12 +831,12 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
                     if(unit->getHealth() > 0 && distanceFrom(unit->getCenterPoint(), position) <= TILESIZE/2) unit->applySlow();
                 }
             }
-            soundPlayer->playSoundAt(Sound_ExplosionGas, position);
+            impactSound(Sound_ExplosionGas);
             currentGame->getExplosionList().push_back(new Explosion(Explosion_Gas, position, houseID));
         } break;
         case Bullet_DRocket: {
             currentGameMap->damage(shooterID, owner, position, bulletID, damage, damageRadius, airAttack, true, interceptedAirUnit, provenance, captureOrigin);
-            soundPlayer->playSoundAt(Sound_ExplosionGas, position);
+            impactSound(Sound_ExplosionGas);
             currentGame->getExplosionList().push_back(new Explosion(Explosion_Gas,position,houseID));
         } break;
 
@@ -843,12 +847,12 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
                     && pTarget->getOwner()->getTeamID() == owner->getTeamID()) {
                 pTarget->setHealth(std::min(FixPoint(pTarget->getMaxHealth()), pTarget->getHealth() + FixPoint(damage)));
             }
-            soundPlayer->playSoundAt(Sound_ExplosionGas, position);
+            impactSound(Sound_ExplosionGas);
             currentGame->getExplosionList().push_back(new Explosion(Explosion_Gas, position, houseID));
         } break;
         case Bullet_Napalm: {
             if(ModManager::instance().isTornieFamilyContentActive()) {
-                soundPlayer->playSoundAt(Sound_ExplosionLarge, position);
+                impactSound(Sound_ExplosionLarge);
                 for(int y = -1; y <= 1; ++y) {
                     for(int x = -1; x <= 1; ++x) {
                         const Coord fire(position.x + x*TILESIZE, position.y + y*TILESIZE);
@@ -861,6 +865,7 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
         } break;
 case Bullet_LargeRocket: {
             AchievementEvents::beginMissileImpact(owner, shooterID);
+            impactSound(Sound_ExplosionLarge);
             detonateDeathHand(shooterID, owner, position, damage, airAttack, provenance);
             AchievementEvents::endMissileImpact();
         } break;
@@ -874,7 +879,7 @@ case Bullet_LargeRocket: {
 
         case Bullet_Flame: {
             currentGameMap->damage(shooterID, owner, position, bulletID, damage, damageRadius, false, true, NONE_ID, provenance);
-            soundPlayer->playSoundAt(Sound_ExplosionSmall, position);
+            impactSound(Sound_ExplosionSmall);
             const int persistentDamage = std::max(1, damage / 10);
             currentGame->getExplosionList().push_back(
                 new Explosion(Explosion_FlameImpact, position, houseID, shooterID, persistentDamage, damageRadius, provenance));
@@ -1008,8 +1013,6 @@ void Bullet::logCityPlaneUnitKills(const std::vector<WatchedUnit>& watched, Uint
 void Bullet::detonateDeathHand(Uint32 shooterID, House* owner, const Coord& impact, int damage, bool air,
                                const DeviationReward::Provenance& provenance, bool shake)
 {
-    soundPlayer->playSoundAt(Sound_ExplosionLarge, impact);
-
     const int houseID = owner->getHouseID();
     for(int i = 0; i < DynastyProjectile::deathHandBlastCentres; ++i) {
         const Coord position(impact.x + DynastyProjectile::deathHandBlastX[i],

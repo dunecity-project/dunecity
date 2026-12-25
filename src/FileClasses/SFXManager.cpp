@@ -68,7 +68,8 @@ constexpr SoundName voiceNames[] = {
     {"InfantryOut", InfantryOut}, {"SomethingUnderTheSand", SomethingUnderTheSand},
     {"HouseHarkonnen", HouseHarkonnen}, {"HouseAtreides", HouseAtreides}, {"HouseOrdos", HouseOrdos},
     {"EnemyUnitsDetected", EnemyUnitsDetected}, {"ReinforcementsArrived", ReinforcementsArrived},
-    {"HarvesterLost", HarvesterLost}, {"HarvesterUnderAttack", HarvesterUnderAttack}
+    {"HarvesterLost", HarvesterLost}, {"HarvesterUnderAttack", HarvesterUnderAttack}, {"StructureLost", StructureLost},
+    {"StructureSold", StructureSold}, {"StructureCaptured", StructureCaptured}, {"OwnStructureCaptured", OwnStructureCaptured}
 };
 constexpr SoundName bulletNames[] = {
     {"DRocket", Bullet_DRocket}, {"LargeRocket", Bullet_LargeRocket}, {"Rocket", Bullet_Rocket},
@@ -123,7 +124,7 @@ void SFXManager::loadModSounds() {
 
     INIFile ini(pFileManager->openFile("SOUNDS.INI").get());
     // A sound that cannot be loaded is left to the engine's own; "-" is a deliberate silence.
-    auto each = [&](const char* section, auto&& use) {
+    auto each = [&](const std::string& section, auto&& use) {
         if(!ini.hasSection(section)) return;
         for(const auto& key : ini.getSection(section)) {
             const std::string file = key.getStringValue();
@@ -139,7 +140,7 @@ void SFXManager::loadModSounds() {
                 }
             }
             if(!use(key.getKeyName(), chunk))
-                SDL_Log("SFXManager: unknown name '%s' in [%s] of SOUNDS.INI", key.getKeyName().c_str(), section);
+                SDL_Log("SFXManager: unknown name '%s' in [%s] of SOUNDS.INI", key.getKeyName().c_str(), section.c_str());
         }
     };
     auto into = [](auto& target, int id, Mix_Chunk* chunk) {
@@ -152,6 +153,20 @@ void SFXManager::loadModSounds() {
     each("Voices", [&](const std::string& name, Mix_Chunk* chunk) {
         return into(modSounds.voices, idOf(voiceNames, name), chunk);
     });
+    // Another language names only what differs from [Voices], and then what differs for one house.
+    if(!settings.audio.modVoices.empty()) {
+        const std::string language = "Voices " + settings.audio.modVoices;
+        each(language, [&](const std::string& name, Mix_Chunk* chunk) {
+            return into(modSounds.voices, idOf(voiceNames, name), chunk);
+        });
+        for(int house = 0; house < NUM_HOUSES; ++house) {
+            each(language + " " + getHouseNameByNumber(static_cast<HOUSETYPE>(house)), [&](const std::string& name, Mix_Chunk* chunk) {
+                const int id = idOf(voiceNames, name);
+                if(id >= 0) modSounds.houseVoices[{id, house}] = chunk;
+                return id >= 0;
+            });
+        }
+    }
     each("Impact", [&](const std::string& name, Mix_Chunk* chunk) {
         const Uint32 shooterItemID = getItemIDByName(name);
         if(shooterItemID != ItemID_Invalid) modSounds.impactByShooter[shooterItemID] = chunk;
@@ -181,6 +196,10 @@ bool SFXManager::isVoiceSilent(Voice_enum id) const {
     return found != modSounds.voices.end() ? found->second == nullptr : id >= NUM_VOICE;
 }
 
+bool SFXManager::isModAnnouncement(Voice_enum id) const {
+    return modSounds.voices.count(id) > 0 && (id < YesSir || id > InfantryOut);
+}
+
 Uint32 SFXManager::getVoiceRepeatTime(Voice_enum id) const {
     const auto found = modSounds.repeat.find(id);
     return found != modSounds.repeat.end() ? found->second : 0;
@@ -192,13 +211,18 @@ Mix_Chunk* SFXManager::getAttackSound(Uint32 itemID, bool closeRange) const {
     return found != modSounds.attack.end() ? found->second : nullptr;
 }
 
-Mix_Chunk* SFXManager::getImpactSound(Uint32 bulletID, Uint32 shooterItemID) const {
-    if(const auto found = modSounds.impactByShooter.find(shooterItemID); found != modSounds.impactByShooter.end()) return found->second;
-    const auto found = modSounds.impact.find(bulletID);
-    return found != modSounds.impact.end() ? found->second : nullptr;
+bool SFXManager::getImpactSound(Uint32 bulletID, Uint32 shooterItemID, Mix_Chunk*& chunk) const {
+    auto found = modSounds.impactByShooter.find(shooterItemID);
+    if(found == modSounds.impactByShooter.end()) {
+        found = modSounds.impact.find(bulletID);
+        if(found == modSounds.impact.end()) return false;
+    }
+    chunk = found->second;
+    return true;
 }
 
 Mix_Chunk* SFXManager::getVoice(Voice_enum id, int house) {
+    if(const auto found = modSounds.houseVoices.find({id, house}); found != modSounds.houseVoices.end()) return found->second;
     if(const auto found = modSounds.voices.find(id); found != modSounds.voices.end()) return found->second;
     if(ModManager::instance().isTornieFamilyContentActive())
         house = House::factionForRuntimeHouse(house);

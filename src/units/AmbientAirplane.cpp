@@ -490,7 +490,7 @@ void AmbientAirplane::crash(Uint32 shooterID, House* shooterOwner, const Deviati
         // Three of the plane's bombs at once, each as Bullet::destroy bursts a Bullet_Bomb (without
         // House::noteBombHit: a crash is not a raid the defender answers). Same damager, credit and
         // measurement as below.
-        soundPlayer->playSoundAt(Sound_ExplosionLarge, at);
+        soundPlayer->playSoundAt(Sound_ExplosionLarge, at/TILESIZE);
         // A bomb never hits an aircraft (Map::damage), but the crash spares nobody, as the one-bomb
         // crash did: an aircraft within half a tile of a burst takes the bomb's damage, halved for
         // every quarter tile off it (the Dynasty air rule the one-bomb crash's Bullet_LargeRocket
@@ -522,12 +522,13 @@ void AmbientAirplane::crash(Uint32 shooterID, House* shooterOwner, const Deviati
     } else if(small) {
         // One stick bomb's damage within half a tile: the building or units on the tile it falls
         // on, nothing around it. Same damager, credit and measurement as the Death Hand impact.
-        soundPlayer->playSoundAt(Sound_ExplosionLarge, at);
+        soundPlayer->playSoundAt(Sound_ExplosionLarge, at/TILESIZE);
         currentGameMap->damage(objectID, getOwner(), at, Bullet_LargeRocket, stickDamage(), TILESIZE / 2, false,
                                true, NONE_ID, DeviationReward::liveProvenance(this, getOwner()));
         currentGame->getExplosionList().push_back(new Explosion(Explosion_Large1, at, getOwner()->getHouseID()));
         if(shake) screenborder->shakeScreen(22);
     } else {
+        soundPlayer->playSoundAt(Sound_ExplosionLarge, at/TILESIZE);
         Bullet::detonateDeathHand(objectID, getOwner(), at, DynastyProjectile::deathHandDamage, false,
                                   DeviationReward::liveProvenance(this, getOwner()), shake);
     }

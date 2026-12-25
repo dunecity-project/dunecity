@@ -61,7 +61,7 @@ public:
         The Death Hand impact at `impact` (world coordinates): Dynasty's seventeen
         blast centres (DynastyProjectile::deathHandBlast*), each damaging
         deathHandBlastRadius around it on behalf of `shooterID`/`owner`, with the large
-        explosions, sound and screen shake. The Palace's missile lands through here
+        explosions and screen shake; its sound is the caller's. The Palace's missile lands through here
         (Bullet_LargeRocket), and so does a city airplane that is shot down
         (AmbientAirplane::crash), so the two cannot drift apart. `shake` is presentation
         only: the Palace missile shakes every screen, a crashed airplane only one that shows it.

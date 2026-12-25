@@ -690,6 +690,7 @@ void StructureBase::doSell() {
     }
     owner->recordBuildingSale(refund);
     AchievementEvents::sold(owner, refund);
+    if(owner == pLocalHouse) soundPlayer->playVoice(StructureSold, owner->getHouseID());
     selling_ = true;
     demolishedByOwner_ = true;
     setHealth(0); // Remove health-scaled output before the virtual destructor.
@@ -862,6 +863,9 @@ void StructureBase::destroy() {
     if (currentGame && owner) AITelemetry::log().write(currentGame->getGameCycleCount(), owner->getHouseID(), -1,
         "object_destroyed", AITelemetry::Record().set("object", objectID).set("item", itemID)
             .set("x", location.x).set("y", location.y).set("health", getHealth().lround()));
+    if(owner == pLocalHouse && !demolishedByOwner_ && itemID != Structure_Wall) {
+        soundPlayer->playVoice(StructureLost, owner->getHouseID());
+    }
     int*    pDestroyedStructureTiles = nullptr;
     int     DestroyedStructureTilesSizeY = 0;
     static int DestroyedStructureTilesWall[] = { DestroyedStructure_Wall };

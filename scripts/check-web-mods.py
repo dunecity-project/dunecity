@@ -59,6 +59,8 @@ def check_payload(javascript, data, skin_payload=None, frame_payload=None):
         if name.startswith(('/mods/Dune2R/graphics_hd/units/',
                             '/mods/Dune2R/graphics_compact/objpics/')):
             raise ValueError('Optional Dune2R art must download separately: ' + name)
+        if name.startswith('/mods/Razor/data/music_cd/'):
+            raise ValueError('Razor\'s CD soundtrack is too large for the browser: ' + name)
 
     verified_family_files = {}
     for mod in FAMILY_MODS:

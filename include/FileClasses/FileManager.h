@@ -51,6 +51,9 @@ public:
     /// The active mod's own data folder of this name on disk, or "" if it has none.
     static std::string getActiveModDataDirectory(const std::string& name);
 
+    /// The same for any mod that came with the game, active or not.
+    static std::string getModDataDirectory(const std::string& mod, const std::string& name);
+
     /**
         Opens the file specified via filename. This method first tries to open the file in one of the
         search paths (see getSearchPath()). If no file exists with the given name the content of all

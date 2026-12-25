@@ -1,4 +1,5 @@
 #include <Game.h>
+#include <Bullet.h>
 #include <GameInitSettings.h>
 #include <House.h>
 #include <Map.h>
@@ -6,6 +7,7 @@
 #include <FileClasses/LoadSavePNG.h>
 #include <Menu/CivWarsMenu.h>
 #include <Menu/HouseChoiceMenu.h>
+#include <Menu/OptionsMenu.h>
 #include <Menu/RandomSkirmishMenu.h>
 #include <Menu/SinglePlayerMenu.h>
 #include <MapEditor/SkirmishGenerator.h>
@@ -318,6 +320,31 @@ int runDuneCityCampaignProbe() {
             }
         }
 
+        if(index == 0 && mission == 1) {
+            // Guard rail: gas, flames and the Death Hand landed without a sound outside Razor.
+            const Coord at(currentGameMap->getSizeX() / 2, currentGameMap->getSizeY() / 2);
+            currentGameMap->getTile(at)->setExplored(HOUSE_ATREIDES, 0);
+            static Uint8 quiet[64] = {};
+            static Mix_Chunk nothingYet = {0, quiet, sizeof(quiet), 0};
+            const bool soundWasOn = soundPlayer->soundOn;
+            soundPlayer->setSound(true);
+            for(const auto& [projectile, sound] : {std::pair{Bullet_DRocket, Sound_ExplosionGas},
+                    std::pair{Bullet_Flame, Sound_ExplosionSmall}, std::pair{Bullet_LargeRocket, Sound_ExplosionLarge}}) {
+                for(int channel = 0; channel < Mix_AllocateChannels(-1); ++channel) Mix_PlayChannel(channel, &nothingYet, 0);
+                Mix_HaltChannel(-1);
+                Coord centre = at * TILESIZE + Coord(TILESIZE / 2, TILESIZE / 2);
+                Coord target = centre;
+                auto* bullet = new Bullet(NONE_ID, &centre, &target, projectile, 0, false, nullptr);
+                bulletList.push_back(bullet);
+                bullet->destroy();
+                bool heard = false;
+                for(int channel = 6; channel <= 8; ++channel) heard |= Mix_GetChunk(channel) == pSFXManager->getSound(sound);
+                require(heard, "Projectile " + std::to_string(projectile) + " landed without its sound");
+            }
+            Mix_HaltChannel(-1);
+            soundPlayer->setSound(soundWasOn);
+        }
+
         game.reset();
         currentGame = nullptr;
         pLocalHouse = nullptr;
@@ -383,6 +410,49 @@ int runDuneCityCampaignProbe() {
             music->changeMusic(MUSIC_ATTACK);
             require(music->music == playing, "An attack must not change the song in Razor: the hack has no battle music");
             music->setMusic(wasOn, MUSIC_MENU);
+
+            // The player's other choices: the hack's Russian voices, one set for each house, and its CD soundtrack.
+            const std::string content = ModManager::instance().installerContentHash("Razor");
+            require(!content.empty() && !std::filesystem::exists(ModManager::instance().getModPath("Razor") + "/data/music_cd"),
+                    "The CD soundtrack was copied to the player's folder or changed what counts as the Razor mod");
+            require(pSFXManager->isVoiceSilent(StructureLost), "The hack's English voice does not report a lost building");
+            settings.audio.modVoices = "Russian";
+            settings.audio.cdSoundtrack = true;
+            pSFXManager->reloadVoices();
+            size_t houseVoices = 0;
+            for(const char* house : {"Harkonnen", "Ordos", "Sardaukar"}) houseVoices += listed((std::string("Voices Russian ") + house).c_str());
+            require(sounds.houseVoices.size() == houseVoices && houseVoices > 0
+                    && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_HARKONNEN), "ru_106.ogg")
+                    && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "ru_116.ogg")
+                    && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_FREMEN), "ru_065.ogg")
+                    && heard(pSFXManager->getVoice(YesSir, HOUSE_ORDOS), "ru_067.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_Tank, false), "sfx_051.ogg")
+                    && !pSFXManager->isVoiceSilent(StructureLost) && pSFXManager->isVoiceSilent(UnitDeployed),
+                    "The hack's Russian voices are missing or on the wrong house");
+            updateMusicPlayerForActiveMod();
+            music = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+            require(music != nullptr && music->pack.name == "Razor Missions CD" && music->pack.trackCount(MUSIC_PEACE) == 10
+                    && music->pack.trackCount(MUSIC_ATTACK) == 10, "Razor does not play the CD soundtrack");
+            music->setMusic(true, MUSIC_MENU);
+            for(int occasion = 0; occasion < MUSIC_NUM_MUSIC_TYPES; ++occasion) {
+                if(occasion == MUSIC_GAMESTAT || occasion == MUSIC_MEANWHILE) continue;
+                music->changeMusic(static_cast<MUSICTYPE>(occasion));
+                require(music->music != nullptr && !music->usingCurrentPlayer && music->isMusicPlaying(),
+                        std::string("No CD track for ") + SoundtrackPack::slotName(static_cast<MUSICTYPE>(occasion)));
+            }
+            music->changeMusic(MUSIC_PEACE);
+            music->changeMusic(MUSIC_ATTACK);
+            require(music->getCurrentMusicType() == MUSIC_ATTACK, "An attack must start the CD's battle music");
+            {
+                OptionsMenu optionsMenu;
+                optionsMenu.showPage(2);
+                capture(optionsMenu, "options-audio");
+            }
+            settings.audio.modVoices.clear();
+            settings.audio.cdSoundtrack = false;
+            pSFXManager->reloadVoices();
+            updateMusicPlayerForActiveMod();
+            musicPlayer->setMusic(wasOn, MUSIC_MENU);
         }
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
         require(razorMenu.campaignMapsDropDown.getNumEntries() == 5, "Razor Missions menu did not offer the five hacks");

@@ -759,7 +759,10 @@
 // 266: Razor AI (player classes razorEasy, razorNormal, razorHard, razorBrutal, appended to the
 //      lobby's class list after qBotEasiest): port of the Mega Drive Razor Missions R82 V25 ROM
 //      AI, offered alongside QuantBot exclusively when the Razor mod is selected. Save format unchanged.
-#define NETWORK_PROTOCOL_VERSION            266
+// 267: DuneCity 1.0.899. QuantBot in the Razor campaign missions: World Trooper Facility before the
+//      Heavy Factory, no Barracks, and no wave before it has an army of its own. The 153 missions of
+//      R82 V25 and its object data replace the 45 of 266. No save change.
+#define NETWORK_PROTOCOL_VERSION            267
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

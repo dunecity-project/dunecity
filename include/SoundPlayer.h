@@ -56,10 +56,10 @@ public:
     bool playModAttackSoundAt(Uint32 itemID, const Coord& location, bool closeRange = false);
 
     /**
-        Plays the active mod's own sound for a projectile that lands. The other mods only have the sound of
-        what explodes.
+        Plays the active mod's own sound for a projectile that lands.
+        \return false if the mod says nothing about it: then the usual sound, if any, is to be played
     */
-    void playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, const Coord& location);
+    bool playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, const Coord& location);
 
     /// A new game has started: every warning may be given again.
     void onNewGame() { lastSpoken.fill(0); }
@@ -118,7 +118,8 @@ private:
     */
     void playSound(Sound_enum soundID, int volume);
 
-    void playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume);
+    /// \return the channel it plays on, or -1
+    int playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume);
 
     /// How loud something at this tile is, or -1 if the player cannot hear it.
     int volumeAt(const Coord& location) const;
@@ -131,6 +132,10 @@ private:
 
     //! game time after which a voice was last heard, for the warnings a mod does not repeat at once
     std::array<Uint32, NUM_VOICE_WITH_MODS> lastSpoken{};
+
+    //! the last announcement of a mod, and the channel it was given
+    Mix_Chunk* announcement = nullptr;
+    int announcementChannel = -1;
 
 };
 

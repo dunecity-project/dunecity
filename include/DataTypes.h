@@ -242,6 +242,8 @@ public:
         bool        playMusic;
         int         musicVolume;
         std::string musicType;
+        bool        cdSoundtrack = false;  ///< A mod with two soundtracks (Razor) plays its CD one.
+        std::string modVoices;             ///< Language of a mod's own voices where it has several; empty is English.
         bool        alternativeSoundtrack = false; ///< Local optional pack; current soundtrack remains the default.
         bool        adlHarmonicStereo;
         bool        playCreditsSFX;

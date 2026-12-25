@@ -1389,6 +1389,8 @@ int main(int argc, char *argv[]) {
             settings.video.cursorScale = myINIFile.getIntValue("Video","Cursor Scale",0);
             settings.audio.musicType = myINIFile.getStringValue("Audio","Music Type","adl");
             settings.audio.alternativeSoundtrack = myINIFile.getBoolValue("Audio", "Alternative Soundtrack", false);
+            settings.audio.cdSoundtrack = myINIFile.getBoolValue("Audio", "CD Soundtrack", false);
+            settings.audio.modVoices = myINIFile.getStringValue("Audio", "Mod Voices", "");
             settings.audio.adlHarmonicStereo = myINIFile.getBoolValue("Audio","ADL Harmonic Stereo", false);
             settings.audio.playMusic = myINIFile.getBoolValue("Audio","Play Music", true);
             settings.audio.musicVolume = myINIFile.getIntValue("Audio","Music Volume", 64);

@@ -73,7 +73,14 @@ void SoundPlayer::playVoice(Voice_enum id, int houseID) {
             THROW(std::invalid_argument, "There is no voice with ID %d!",id);
         }
 
-        playChunk(tmp, ChannelGroup::Voice, sfxVolume);
+        if(!pSFXManager->isModAnnouncement(id)) {
+            playChunk(tmp, ChannelGroup::Voice, sfxVolume);
+            return;
+        }
+        // The hack breaks off an announcement when the next one comes.
+        if(announcementChannel != -1 && Mix_GetChunk(announcementChannel) == announcement) Mix_HaltChannel(announcementChannel);
+        announcement = tmp;
+        announcementChannel = playChunk(tmp, ChannelGroup::Voice, sfxVolume);
     }
 }
 
@@ -112,18 +119,21 @@ bool SoundPlayer::playModAttackSoundAt(Uint32 itemID, const Coord& location, boo
     return true;
 }
 
-void SoundPlayer::playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, const Coord& location) {
-    if(!soundOn) return;
-    Mix_Chunk* chunk = pSFXManager->getImpactSound(bulletID, shooterItemID);
-    if(chunk == nullptr) return;
+bool SoundPlayer::playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, const Coord& location) {
+    if(!soundOn) return false;
+    Mix_Chunk* chunk = nullptr;
+    if(!pSFXManager->getImpactSound(bulletID, shooterItemID, chunk)) return false;
+    if(chunk == nullptr) return true;
     if(const int volume = volumeAt(location); volume >= 0) playChunk(chunk, ChannelGroup::Explosion, volume);
+    return true;
 }
 
-void SoundPlayer::playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume) {
+int SoundPlayer::playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume) {
     const int channel = Mix_PlayChannel(Mix_GroupAvailable(static_cast<int>(group)), chunk, 0);
     if(channel != -1) {
         Mix_Volume(channel, volume);
     }
+    return channel;
 }
 
 void SoundPlayer::playSound(Mix_Chunk* sound) {

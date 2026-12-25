@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Generate the Razor mod's sounds, voices and music from the original ROM hack.
 
-Input is the folder with the ROMs that scripts/import-razor-missions.py reads, and the Genesis Plus GX
-libretro core. The Mega Drive makes every sound on its own chips, so there are no sound files in the ROM to
+Input is the folder with the ROMs that scripts/import-razor-missions.py reads, with Soundtrack.bin and
+dune_razor_missions_rus.cue of the same pack beside them, and the Genesis Plus GX libretro core. The Mega Drive makes every sound on its own chips, so there are no sound files in the ROM to
 copy: this starts the hack's own sound driver in the emulator, asks it for one sound at a time and records
 what comes out. The five ROMs of 19.03.2026 have the same sounds, byte for byte. Their speech is
-Russian; the English speech is the hack's own too, from its English build of 10.01.2026.
+Russian, with a set for each house; the English speech is the hack's own too, from its English build of
+10.01.2026, and is the same for every house. The player chooses between them, and between the Mega Drive's
+songs and the CD's.
 
 Which unit makes which sound is read from the ROM's tables. By hand is only what each ROM sound is called
 in DuneCity (the tables below). Every file gets the same gain, so the hack's own balance stays.
 
-Writes mods/Razor/data/SOUNDS.INI, mods/Razor/data/sfx_*.ogg and mods/Razor/data/music/.
+Writes mods/Razor/data/SOUNDS.INI, sfx_*.ogg (sounds and English speech), ru_*.ogg (Russian speech), music/ and
+music_cd/. Recordings that are already there are kept: delete the ones that are to be made again.
 
     uv run --no-project --with numpy --with soundfile \\
         python3 scripts/import-razor-sounds.py FOLDER genesis_plus_gx_libretro.dylib
@@ -21,6 +24,7 @@ from __future__ import annotations
 import argparse
 import ctypes as C
 import os
+import re
 import struct
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
@@ -45,6 +49,10 @@ TROOPER_ROCKET = 0x25DDC          # the sound a trooper makes beyond two tiles
 MUSIC_SEQUENCES = 0x25432         # song -> sequence
 WARNING_PAUSE = 0x25910           # house ticks of 15 s between two warnings of one kind
 MENTAT_SONGS = 0x252AE            # briefing, win, lose: songs of Harkonnen, Atreides, Ordos, Fremen, Sardaukar
+FEEDBACK = 0x6208                 # the announcements of Harkonnen, Atreides, Ordos, Fremen, Sardaukar -> sequence
+CD_MENU, CD_MAP_CHOICE, CD_CREDITS, CD_FINALE = 0x258B8, 0x258B9, 0x258BA, 0x258BB
+CD_INTRO, CD_MENTAT = 0x258B7, 0x258BC      # mentat: briefing, win, lose of the five houses
+CD_PEACE, CD_ATTACK = 0x258CB, 0x258EB      # lists that end with 0; the second from the first alarm of a battle on
 DRIVER_START, DRIVER_PLAY, GAME_BANK = 0x24020, 0x24024, 0x2407C
 
 # --- What the ROM's sounds are in DuneCity ------------------------------------------------------
@@ -77,6 +85,15 @@ VOICES = {
     "SomethingUnderTheSand": None,
     "BloomLocated": None,         # the bang itself, which "Bloom" already plays
 }
+# The announcements that differ from house to house, by their number in the ROM's tables.
+ANNOUNCEMENTS = {
+    "ConstructionComplete": 0, "EnemyUnitsDetected": 1, "SaboteurApproaching": 2, "HarvesterLost": 20, "StructureLost": 22,
+    "ReinforcementsArrived": 35, "WarningWormSign": 38, "MissileApproaching": 39, "OwnStructureCaptured": 40,
+    "YouHaveFailedYourMission": 41, "StructureCaptured": 42, "StructureSold": 47, "BaseIsUnderAttack": 48,
+    "HarvesterUnderAttack": 49,
+}
+HOUSES = ("Harkonnen", "Atreides", "Ordos", "Fremen", "Sardaukar")
+EFFECTS = {84}                    # an announcement that is no speech: the roar of a worm
 SPEECH = {57, 58, 61, 62, 64, 65, 66, 67, 68, 79, 80, 83}
 GAME_SONGS = range(8, 18)         # the ten songs of the option "all"; the hack plays them in random order
 MENU, MAP_CHOICE, FINALE, CREDITS = 92, 7, 17, 18
@@ -104,6 +121,9 @@ class Rom:
     def explosion(self, number: int) -> int | None:
         sound = self.s8(EXPLOSION_SOUNDS + number)
         return self.sequence(sound) if sound >= 0 else None
+
+    def announcement(self, house: int, number: int) -> int:
+        return self.u8(self.u32(FEEDBACK + 4 * house) + number)
 
     def song(self, number: int) -> int:
         return self.s16(MUSIC_SEQUENCES + 4 * number)
@@ -253,11 +273,11 @@ def write(path: Path, samples: np.ndarray, rate: float, quality: float) -> None:
             file.write(samples[at:at + 65536])
 
 
-def sound(job: tuple[str, str, int]) -> str:
-    core, rom_file, sequence = job
+def sound(job: tuple[str, str, int, str]) -> str:
+    core, rom_file, sequence, name = job
     samples, rate, _ = record(core, rom_file, sequence, 10)
-    write(DATA / f"sfx_{sequence:03d}.ogg", samples.mean(1), rate, 0.4)
-    return f"sound {sequence}: {len(samples) / rate:.2f} s, peak {np.abs(samples).max() * GAIN:.2f}"
+    write(DATA / name, samples.mean(1), rate, 0.4)
+    return f"sound {name}: {len(samples) / rate:.2f} s, peak {np.abs(samples).max() * GAIN:.2f}"
 
 
 def song(job: tuple[str, str, int]) -> str:
@@ -271,6 +291,31 @@ def song(job: tuple[str, str, int]) -> str:
     write(path, samples, rate, 0.1)
     return f"song {sequence}: {len(samples) / rate:.2f} s, {how}, peak {np.abs(samples).max() * GAIN:.2f}, " \
            f"{path.stat().st_size // 1024} KiB"
+
+
+def cd_track(job: tuple[str, int, int, int]) -> str:
+    image, number, start, end = job
+    with open(image, "rb") as file:
+        file.seek(start)
+        samples = np.frombuffer(file.read(end - start), "<i2").reshape(-1, 2) / 32768
+    path = DATA / "music_cd" / f"track_{number:02d}.ogg"
+    write(path, samples, RATE, 0.2)
+    return f"CD track {number}: {len(samples) / RATE:.2f} s, peak {np.abs(samples).max() * GAIN:.2f}, {path.stat().st_size // 1024} KiB"
+
+
+def cd_tracks(cue: Path, image: Path) -> dict[int, tuple[int, int]]:
+    """Where each track lies in the image, in bytes: a CD has 75 sectors of 2352 bytes a second."""
+    found = re.findall(r"TRACK (\d+) AUDIO\s+INDEX 01 (\d+):(\d+):(\d+)", cue.read_text())
+    starts = [((int(m) * 60 + int(s)) * 75 + int(f)) * 2352 for _, m, s, f in found] + [image.stat().st_size]
+    return {int(track[0]): (starts[i], starts[i + 1]) for i, track in enumerate(found)}
+
+
+def manifest(name: str, author: str, slots: dict[str, list[str]], once: str) -> str:
+    text = ("; Generated by scripts/import-razor-sounds.py from the Razor Missions ROMs. Do not edit.\n"
+            f"[Soundtrack]\nFormat = 1\nName = {name}\nAuthor = {author}\n" + (f"PlayOnce = {once}\n" if once else ""))
+    for slot, files in slots.items():
+        text += f"\n[{slot}]\n" + "".join(f"Track{i} = {file}\n" for i, file in enumerate(files, 1))
+    return text
 
 
 def main() -> None:
@@ -298,32 +343,61 @@ def main() -> None:
     repeat = {"BaseIsUnderAttack": pause, "EnemyUnitsDetected": pause, "WarningWormSign": pause,
               "HarvesterUnderAttack": rom.s16(0x64E8) // 60}
 
-    def section(title: str, entries: dict[str, int | None]) -> str:
-        return f"[{title}]\n" + "".join(f"{k} = {'-' if v is None else f'sfx_{v:03d}.ogg'}\n" for k, v in entries.items())
+    # Russian: what units answer is the same for every house, the announcements are not.
+    answers = {name: f"ru_{VOICES[name]:03d}.ogg" for name in
+               ("YesSir", "Reporting", "Acknowledged", "Affirmative", "MovingOut", "InfantryOut")}
+    houses = [{name: f"ru_{sequence:03d}.ogg" for name, number in ANNOUNCEMENTS.items()
+               if (sequence := rom.announcement(house, number)) not in EFFECTS} for house in range(len(HOUSES))]
+    common = houses[1]                                    # Atreides, whose voice Fremen has too
 
-    (DATA / "music").mkdir(parents=True, exist_ok=True)
-    for old in (*DATA.glob("sfx_*.ogg"), *(DATA / "music").glob("song_*.ogg")):
-        old.unlink()
+    def section(title: str, entries: dict[str, int | str | None]) -> str:
+        return f"[{title}]\n" + "".join(
+            f"{k} = {'-' if v is None else v if isinstance(v, str) else f'sfx_{v:03d}.ogg'}\n" for k, v in entries.items())
+
     header = ("; Generated by scripts/import-razor-sounds.py from the Razor Missions ROMs. Do not edit.\n"
               "; Attack: by the unit that fires. Impact: by its projectile, or the unit that fired it. '-' is silent, as in the hack.\n")
+    speech = [section("Voices", VOICES),
+              "; Another language: what differs from [Voices], and then what differs for one house.\n"
+              + section("Voices Russian", answers | common)]
+    speech += [section(f"Voices Russian {name}", other) for name, own in zip(HOUSES, houses)
+               if (other := {k: v for k, v in own.items() if common[k] != v})]
     (DATA / "SOUNDS.INI").write_text(header + "\n".join((
-        section("Sounds", SOUNDS), section("Attack", attack), section("Impact", impact), section("Voices", VOICES),
+        section("Sounds", SOUNDS), section("Attack", attack), section("Impact", impact), *speech,
         "; Seconds before the same warning is given again.\n[Repeat]\n" + "".join(
             f"{name} = {seconds}\n" for name, seconds in repeat.items()))))
 
     slots: dict[str, list[int]] = {"peace": [rom.song(number) for number in GAME_SONGS], "menu": [MENU]}
+    tracks = {"intro": [rom.u8(CD_INTRO)], "menu": [rom.u8(CD_MENU)]}
+    for slot, at in (("peace", CD_PEACE), ("attack", CD_ATTACK)):
+        tracks[slot] = list(rom.data[at:rom.data.index(0, at)])
     for kind, row in (("briefing", 0), ("win", 1), ("lose", 2)):
         for column, house in enumerate("HAOFS"):
             slots[f"{kind}{house}"] = [rom.song(rom.s16(MENTAT_SONGS + 10 * row + 2 * column))]
+            tracks[f"{kind}{house}"] = [rom.u8(CD_MENTAT + 5 * row + column)]
     slots |= {"mapchoice": [MAP_CHOICE], "finaleH": [FINALE], "finaleA": [FINALE], "finaleO": [FINALE],
               "credits": [CREDITS]}
-    manifest = ("; Generated by scripts/import-razor-sounds.py from the Razor Missions ROMs. Do not edit.\n"
-                "[Soundtrack]\nFormat = 1\nName = Razor Missions\nAuthor = Westwood Studios, Razor and Ti_\n")
-    for slot, songs in slots.items():
-        manifest += f"\n[{slot}]\n" + "".join(f"Track{i} = song_{q:03d}.ogg\n" for i, q in enumerate(songs, 1))
-    (DATA / "music/manifest.ini").write_text(manifest)
+    tracks |= {"mapchoice": [rom.u8(CD_MAP_CHOICE)], **{f"finale{house}": [rom.u8(CD_FINALE)] for house in "HAO"},
+               "credits": [rom.u8(CD_CREDITS)]}
+    for folder, name, author, table, file, once in (
+            ("music", "Razor Missions", "Westwood Studios, Razor and Ti_", slots, "song_{:03d}.ogg", ""),
+            ("music_cd", "Razor Missions CD", "Chosen by Razor", tracks, "track_{:02d}.ogg", "mapchoice")):    # 0xFA14: not repeated
+        (DATA / folder).mkdir(parents=True, exist_ok=True)
+        (DATA / folder / "manifest.ini").write_text(
+            manifest(name, author, {slot: [file.format(n) for n in numbers] for slot, numbers in table.items()}, once))
 
     used = {v for table in (SOUNDS, attack, impact, VOICES) for v in table.values() if v is not None}
+    sounds = {f"sfx_{q:03d}.ogg": ("english" if q in SPEECH else "march", q) for q in used}
+    sounds |= {name: ("march", int(name[3:6])) for table in (answers, *houses) for name in table.values()}
+    songs = {q for numbers in slots.values() for q in numbers}
+    chosen = {n for numbers in tracks.values() for n in numbers}
+    wanted = {DATA / name for name in sounds} | {DATA / "music" / f"song_{q:03d}.ogg" for q in songs} \
+        | {DATA / "music_cd" / f"track_{n:02d}.ogg" for n in chosen}
+    for old in DATA.rglob("*.ogg"):
+        if old not in wanted:
+            old.unlink()
+    image = options.folder / "Soundtrack.bin"
+    places = cd_tracks(options.folder / "dune_razor_missions_rus.cue", image)
+
     with tempfile.TemporaryDirectory() as scratch:
         files = {}
         for name, source in (("march", rom), ("english", english)):
@@ -332,8 +406,12 @@ def main() -> None:
         core = str(options.core.resolve())
         # The emulator holds one machine per process, and a second sound in the same one could hear the first.
         with ProcessPoolExecutor(options.jobs, mp_context=get_context("spawn"), max_tasks_per_child=1) as pool:
-            work = [pool.submit(song, (core, files["march"], q)) for q in sorted({q for s in slots.values() for q in s})]
-            work += [pool.submit(sound, (core, files["english" if q in SPEECH else "march"], q)) for q in sorted(used)]
+            work = [pool.submit(song, (core, files["march"], q)) for q in sorted(songs)
+                    if not (DATA / "music" / f"song_{q:03d}.ogg").exists()]
+            work += [pool.submit(sound, (core, files[source], q, name)) for name, (source, q) in sorted(sounds.items())
+                     if not (DATA / name).exists()]
+            work += [pool.submit(cd_track, (str(image), n, *places[n])) for n in sorted(chosen)
+                     if not (DATA / "music_cd" / f"track_{n:02d}.ogg").exists()]
             for job in work:
                 print(job.result(), flush=True)
 

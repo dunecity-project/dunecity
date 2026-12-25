@@ -25,6 +25,7 @@ public:
     std::string name;
     std::string author;
     std::string youtube;
+    std::string playOnce; ///< The one slot outside the game whose music is not repeated.
 
 private:
     std::array<std::vector<std::string>, MUSIC_NUM_MUSIC_TYPES> tracks;
