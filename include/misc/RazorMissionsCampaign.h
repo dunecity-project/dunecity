@@ -6,26 +6,49 @@
 #include <array>
 #include <string>
 
-/// The Mega Drive hack "Razor Missions" (Razor, Ti_, Zenon): nine missions for each of five
-/// houses, converted from the hack by scripts/import-razor-missions.py and played with the
-/// Razor mod's units.
+/// The Mega Drive hacks of the "Dune Razor Missions" series (Razor, Ti_, Zenon): five sets with 17
+/// campaigns of nine missions, converted from the hacks by scripts/import-razor-missions.py and played
+/// with the Razor mod's units.
 namespace RazorMissionsCampaign {
 
 inline constexpr const char* kMod = "Razor";
 inline constexpr const char* kMapDirectory = "maps/singleplayer";
-inline constexpr const char* kName = "Razor Missions";
 inline constexpr int kMissionCount = 9;     ///< per house
 
-/// The five houses, each with its own campaign.
-inline constexpr std::array<HOUSETYPE, 5> kPlayableHouses = {
-    HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR
+/// One hack of the series: a set of campaigns, one per house.
+struct Set {
+    const char* prefix;                 ///< of its mission files
+    const char* name;
+    const char* menuName;
+    const char* description;
+    std::array<HOUSETYPE, 5> houses;    ///< HOUSE_INVALID fills the unused places
 };
 
-/// Stable scenario filename key: "RAZOR_H01.INI" .. "RAZOR_S09.INI".
-std::string filename(HOUSETYPE house, int mission);
+/// The order is that of the tables in RazorAIRomData.h and of SETS in scripts/import-razor-missions.py.
+inline constexpr std::array<Set, 5> kSets = {{
+    {"RAZOR", "Razor Missions", "Razor Missions", "Five new campaigns, in the style of\nCommand & Conquer.",
+        {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR}},
+    {"RAZOR2", "Razor Missions 2", "Missions 2", "The sequel: hunt the Sardaukar conspiracy\nacross long and very large maps.",
+        {HOUSE_ATREIDES, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID, HOUSE_INVALID}},
+    {"RAZORO", "Razor Missions Origins", "Origins", "The campaigns of the original game,\nagainst much stronger enemy bases.",
+        {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
+    {"RAZORD", "Razor Missions Dynasty", "Dynasty", "Maps from Dune II on DOS, with little\nrock to build on.",
+        {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
+    {"RAZORR", "Razor Missions Remix", "Remix", "Four more campaigns, against bases that\nare large from the first mission.",
+        {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_INVALID}},
+}};
 
-/// True for the 45 mission files (case-insensitive).
+/// Whether a set has a campaign for this house.
+bool hasHouse(int set, HOUSETYPE house);
+
+/// Stable scenario filename key: "RAZOR_H01.INI" .. "RAZOR_S09.INI", "RAZOR2_A01.INI" and so on.
+std::string filename(HOUSETYPE house, int mission, int set = 0);
+
+/// True for the 153 mission files (case-insensitive).
 bool isCampaignFilename(const std::string& filename);
+
+/// The place in kSets of a mission file; 0 for any other name.
+int setOf(const std::string& filename);
 
 /// "RAZOR_M01.INI" .. "RAZOR_M10.INI", the maps DuneCity 1.0.893 and earlier called Razor
 /// Missions. They are gone; saved games on them still load and end in the menu.
@@ -34,10 +57,11 @@ bool isLegacyFilename(const std::string& filename);
 /// Returns 1..kMissionCount for a campaign filename, or 0 otherwise.
 int missionNumber(const std::string& filename);
 
-/// True when all 45 mission maps are present on disk.
-bool available();
+/// True when all mission maps of a set are present on disk.
+bool available(int set = 0);
 
-/// "House Fremen, mission 2" for a campaign filename, or nothing. The hack's missions have no titles.
+/// "House Fremen, mission 2", or "Origins: House Ordos, mission 2" outside the first set, for a campaign
+/// filename, or nothing. The hack's missions have no titles.
 std::string missionName(const std::string& filename);
 
 } // namespace RazorMissionsCampaign

@@ -4958,7 +4958,7 @@ void GFXManager::invalidateAllSpriteTextures() {
     }
 
     for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
-        megaDriveMetatilesTex[z].reset();
+        for(auto& sheet : megaDriveMetatilesTex) sheet[z].reset();
     }
     for(auto& hd : hdObjPicOverrides) {
         hd = HDObjPicOverride{};
@@ -7716,19 +7716,18 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         }
     }
 
-    for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-        megaDriveMetatiles[z].reset();
-        megaDriveMetatilesTex[z].reset();
-    }
-    if(megaDriveRazorSheets && std::filesystem::is_regular_file(mdDir + "razor/metatiles.png")) {
-        const std::string metaPath = mdDir + "razor/metatiles.png";
+    constexpr std::array<const char*, 2> metatileSheets = {"razor/metatiles.png", "razor/metatiles_dynasty.png"};
+    for(size_t sheet = 0; sheet < metatileSheets.size(); ++sheet) {
+        for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+            megaDriveMetatiles[sheet][z].reset();
+            megaDriveMetatilesTex[sheet][z].reset();
+        }
+        const std::string metaPath = mdDir + metatileSheets[sheet];
+        if(!megaDriveRazorSheets || !std::filesystem::is_regular_file(metaPath)) continue;
         if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(metaPath.c_str(), "rb") }) {
             if(auto indexed = LoadPNG_RW(rw.get())) {
                 auto zooms = buildZooms(indexedToRGBA(indexed.get(), false, nullptr));
-                for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-                    megaDriveMetatiles[z] = std::move(zooms[z]);
-                    megaDriveMetatilesTex[z].reset();
-                }
+                for(int z = 0; z < NUM_ZOOMLEVEL; ++z) megaDriveMetatiles[sheet][z] = std::move(zooms[z]);
             }
         }
     }
@@ -7736,21 +7735,23 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
     SDL_Log("GFXManager: Loaded %d Sega Mega Drive sprite sheets from %s", loadedCount, mdDir.c_str());
 }
 
-SDL_Texture* GFXManager::getMegaDriveMetatilesTex(unsigned int zoomlevel) {
+SDL_Texture* GFXManager::getMegaDriveMetatilesTex(unsigned int zoomlevel, int sheet) {
     if(activeGraphicsStyle() != GRAPHICS_STYLE_MEGADRIVE || zoomlevel >= NUM_ZOOMLEVEL) {
         return nullptr;
     }
     ensureMegaDriveSpritesLoaded();
-    if(!megaDriveMetatiles[zoomlevel]) {
+    auto& surface = megaDriveMetatiles.at(sheet)[zoomlevel];
+    auto& texture = megaDriveMetatilesTex.at(sheet)[zoomlevel];
+    if(!surface) {
         return nullptr;
     }
-    if(!megaDriveMetatilesTex[zoomlevel]) {
-        megaDriveMetatilesTex[zoomlevel] = convertSurfaceToTexture(megaDriveMetatiles[zoomlevel].get());
-        if(megaDriveMetatilesTex[zoomlevel]) {
-            SDL_SetTextureBlendMode(megaDriveMetatilesTex[zoomlevel].get(), SDL_BLENDMODE_NONE);
+    if(!texture) {
+        texture = convertSurfaceToTexture(surface.get());
+        if(texture) {
+            SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_NONE);
         }
     }
-    return megaDriveMetatilesTex[zoomlevel].get();
+    return texture.get();
 }
 
 void GFXManager::loadDuneCitySkinOverrides() {

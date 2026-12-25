@@ -63,6 +63,8 @@ public:
     static bool isReworkedMaps() { return s_reworkedMaps && s_campaignMode == CampaignMode::Classic; }
     static const DuneCityCampaign::Campaign& cityCampaign() { return DuneCityCampaign::campaigns[s_cityIndex]; }
     static bool isDuneCityCampaign() { return s_campaignMode == CampaignMode::DuneCity; }
+    /// The place in RazorMissionsCampaign::kSets of the chosen Razor Missions campaigns.
+    static int getRazorSet() { return s_razorSet; }
     static bool isRazorMissionsCampaign() { return s_campaignMode == CampaignMode::RazorMissions; }
     static const SettingsClass::GameOptionsClass& getGameOptions() { return s_currentGameOptions; }
 
@@ -142,6 +144,7 @@ private:
     static bool s_reworkedMaps;
     static CampaignMode s_campaignMode;
     static int s_cityIndex;
+    static int s_razorSet;
     static SettingsClass::GameOptionsClass s_currentGameOptions;
 };
 

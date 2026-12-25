@@ -16,35 +16,49 @@ namespace RazorMissionsCampaign {
 
 namespace {
 
-/// The house of "RAZOR_<letter>0<1-9>.INI", or HOUSE_INVALID.
-HOUSETYPE houseOf(const std::string& name) {
-    if(name.size() != 13) return HOUSE_INVALID;
-    for(const HOUSETYPE house : kPlayableHouses) {
-        const std::string pattern = filename(house, 1);
-        bool same = name[8] >= '1' && name[8] <= '9';
-        for(size_t i = 0; same && i < name.size(); ++i)
-            same = i == 8 || std::toupper(static_cast<unsigned char>(name[i])) == pattern[i];
-        if(same) return house;
+struct Key {
+    int set = 0;
+    HOUSETYPE house = HOUSE_INVALID;
+    int mission = 0;
+};
+
+/// The parts of "<prefix>_<letter>0<1-9>.INI"; no house for any other name.
+Key parse(const std::string& name) {
+    std::string upper = name;
+    std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return std::toupper(c); });
+    for(size_t set = 0; set < kSets.size(); ++set) {
+        const size_t digit = std::string(kSets[set].prefix).size() + 3;
+        if(upper.size() != digit + 5 || upper[digit] < '1' || upper[digit] > '9') continue;
+        const int mission = upper[digit] - '0';
+        for(const HOUSETYPE house : kSets[set].houses) {
+            if(house != HOUSE_INVALID && upper == filename(house, mission, static_cast<int>(set)))
+                return {static_cast<int>(set), house, mission};
+        }
     }
-    return HOUSE_INVALID;
+    return {};
 }
 
 } // namespace
 
-std::string filename(HOUSETYPE house, int mission) {
-    if(mission < 1 || mission > kMissionCount
-       || std::find(kPlayableHouses.begin(), kPlayableHouses.end(), house) == kPlayableHouses.end()) {
+bool hasHouse(int set, HOUSETYPE house) {
+    const auto& houses = kSets.at(set).houses;
+    return house != HOUSE_INVALID && std::find(houses.begin(), houses.end(), house) != houses.end();
+}
+
+std::string filename(HOUSETYPE house, int mission, int set) {
+    if(mission < 1 || mission > kMissionCount || !hasHouse(set, house))
         throw std::invalid_argument("Invalid Razor Missions campaign mission");
-    }
-    std::string key = "RAZOR_x00.INI";
-    key[6] = house == HOUSE_HARKONNEN ? 'H' : house == HOUSE_ATREIDES ? 'A' : house == HOUSE_ORDOS ? 'O'
+    const char letter = house == HOUSE_HARKONNEN ? 'H' : house == HOUSE_ATREIDES ? 'A' : house == HOUSE_ORDOS ? 'O'
         : house == HOUSE_FREMEN ? 'F' : 'S';
-    key[8] = static_cast<char>('0' + mission);
-    return key;
+    return std::string(kSets[set].prefix) + '_' + letter + '0' + std::to_string(mission) + ".INI";
 }
 
 bool isCampaignFilename(const std::string& name) {
-    return houseOf(name) != HOUSE_INVALID;
+    return parse(name).house != HOUSE_INVALID;
+}
+
+int setOf(const std::string& name) {
+    return parse(name).set;
 }
 
 bool isLegacyFilename(const std::string& name) {
@@ -54,14 +68,15 @@ bool isLegacyFilename(const std::string& name) {
 }
 
 int missionNumber(const std::string& name) {
-    return isCampaignFilename(name) ? name[8] - '0' : 0;
+    return parse(name).mission;
 }
 
-bool available() {
+bool available(int set) {
     const auto paths = FileManager::getSearchPath();
-    for(const HOUSETYPE house : kPlayableHouses) {
+    for(const HOUSETYPE house : kSets.at(set).houses) {
+        if(house == HOUSE_INVALID) continue;
         for(int mission = 1; mission <= kMissionCount; ++mission) {
-            const std::string file = filename(house, mission);
+            const std::string file = filename(house, mission, set);
             if(std::none_of(paths.begin(), paths.end(), [&](const std::string& searchPath) {
                 std::string path = searchPath + "/" + kMapDirectory + "/" + file;
                 return getCaseInsensitiveFilename(path);
@@ -72,9 +87,10 @@ bool available() {
 }
 
 std::string missionName(const std::string& name) {
-    const HOUSETYPE house = houseOf(name);
-    return house == HOUSE_INVALID ? std::string()
-        : fmt::sprintf(_("House %s, mission %d"), getHouseNameByNumber(house), missionNumber(name));
+    const Key key = parse(name);
+    if(key.house == HOUSE_INVALID) return {};
+    const std::string mission = fmt::sprintf(_("House %s, mission %d"), getHouseNameByNumber(key.house), key.mission);
+    return key.set == 0 ? mission : std::string(kSets[key.set].menuName) + ": " + mission;
 }
 
 } // namespace RazorMissionsCampaign

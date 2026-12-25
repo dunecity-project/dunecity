@@ -983,6 +983,9 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
             randomGen.setSeed(gameInitSettings.getRandomSeed());
 
             objectData.loadFromINIFile(ModManager::instance().getActiveObjectDataPath(), false);
+            // The hacks after Razor Missions unlock a few buildings earlier. The save keeps the result.
+            if(gameInitSettings.isRazorMissionsCampaign())
+                objectData.applyMissionChanges(INIFile(pFileManager->openCampaignFile(gameInitSettings.getFilename()).get()));
             if(citySimEnabled_ && gameInitSettings.getGameOptions().allUnitsForAllHouses)
                 objectData.applyAllUnitsForAllHouses();
             AmbientAirplane::applyBalance(objectData);   // the city airplane's hit points (and test overrides)
@@ -1399,7 +1402,7 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                     << ",\"mode\":" << AITelemetry::Record::quote(mode)
                     << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(gameInitSettings.getFilename()));
         } else if (razor) {
-            payload << ",\"name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::kName)
+            payload << ",\"name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::kSets[RazorMissionsCampaign::setOf(gameInitSettings.getFilename())].name)
                     << ",\"mission_name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::missionName(gameInitSettings.getFilename()));
         }
         payload << '}';

@@ -75,6 +75,9 @@ public:
     */
     void loadFromINIFile(const std::string& filename, bool preferUserConfig = true, bool applyContentPolicy = true);
 
+    /// Applies the [OBJECT CHANGES] of a mission file ("Light Factory.TechLevel=1") to every house.
+    void applyMissionChanges(const INIFile& mission);
+
     /// New city matches only: unlock ordinary production for every house without
     /// changing prices, combat data, technology, upgrades or prerequisites.
     /// The resulting table is saved normally; legacy saves are not rewritten.

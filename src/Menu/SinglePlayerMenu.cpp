@@ -168,7 +168,7 @@ void SinglePlayerMenu::runCampaign(bool showLobby, HouseChoiceMenu::CampaignMode
                                              HouseChoiceMenu::isSingleMission(), gameOptions)
         : HouseChoiceMenu::isRazorMissionsCampaign()
         ? GameInitSettings::razorMissionsCampaign((HOUSETYPE) player, HouseChoiceMenu::getStartLevel(),
-                                                  HouseChoiceMenu::isSingleMission(), gameOptions)
+                                                  HouseChoiceMenu::isSingleMission(), gameOptions, HouseChoiceMenu::getRazorSet())
         : HouseChoiceMenu::isSingleMission()
         ? GameInitSettings((HOUSETYPE) player, HouseChoiceMenu::getStartLevel(), gameOptions)
         : GameInitSettings((HOUSETYPE) player, gameOptions, HouseChoiceMenu::getStartLevel());

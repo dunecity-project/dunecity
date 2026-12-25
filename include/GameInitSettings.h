@@ -255,8 +255,9 @@ public:
     bool isRazorMissionsCampaign() const;
     /// A saved game on one of the "Razor Missions" maps of DuneCity 1.0.893 and earlier.
     bool isLegacyRazorCampaign() const;
-    static GameInitSettings razorMissionsCampaign(HOUSETYPE house, int mission,
-                                                  bool singleMission, const SettingsClass::GameOptionsClass& gameOptions);
+    /// `set` is the place in RazorMissionsCampaign::kSets.
+    static GameInitSettings razorMissionsCampaign(HOUSETYPE house, int mission, bool singleMission,
+                                                  const SettingsClass::GameOptionsClass& gameOptions, int set = 0);
     inline const std::string& getFiledata() const { return filedata; };
     inline const std::string& getServername() const { return servername; };
     GameInitSettings networkSnapshot(const std::string& data) const {

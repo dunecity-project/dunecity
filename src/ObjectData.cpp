@@ -376,6 +376,23 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
     SDL_Log("ObjectData loaded from: %s", loadedPath.c_str());
 }
 
+void ObjectData::applyMissionChanges(const INIFile& mission) {
+    if(!mission.hasSection("OBJECT CHANGES")) return;
+    for(const auto& change : mission.getSection("OBJECT CHANGES")) {
+        const std::string name = change.getKeyName();
+        const auto dot = name.rfind('.');
+        const Uint32 item = dot == std::string::npos ? ItemID_Invalid : getItemIDByName(name.substr(0, dot));
+        const std::string key = dot == std::string::npos ? "" : name.substr(dot + 1);
+        const int value = change.getIntValue(-1);
+        if(item == ItemID_Invalid || value < 0 || (key != "TechLevel" && key != "WeaponReloadTime"))
+            throw std::runtime_error("Unknown [OBJECT CHANGES] entry '" + name + "'");
+        for(auto& object : data[item]) {
+            if(key == "TechLevel") object.techLevel = value;
+            else object.weaponreloadtime = value;
+        }
+    }
+}
+
 void ObjectData::applyAllUnitsForAllHouses() {
     for(const int unit : DuneCity::AllUnitsRules::kUnits) {
         const int producer = DuneCity::AllUnitsRules::builderFor(unit);

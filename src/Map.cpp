@@ -304,6 +304,7 @@ void Map::createSandRegions() {
 
 void Map::loadMegaDriveMetatiles(const INIFile& inifile) {
     if(!inifile.hasSection("MEGADRIVE_TILES")) return;
+    megaDriveMetatileSheet = inifile.getStringValue("MEGADRIVE_TILES", "Sheet", "") == "dynasty" ? 1 : 0;
     const auto hexNibble = [](char ch) -> int {
         if(ch >= '0' && ch <= '9') return ch - '0';
         if(ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');

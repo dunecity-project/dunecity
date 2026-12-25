@@ -538,7 +538,7 @@ void Tile::blitGround(int xPos, int yPos) {
         if(terrainObjPic == ObjPic_Terrain && currentGameMap) {
             const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
             if(rawMeta >= 0) {
-                if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel)) {
+                if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel, currentGameMap->getMegaDriveMetatileSheet())) {
                     SDL_Rect mdSrc = { (rawMeta % 16) * zoomed_tilesize, (rawMeta / 16) * zoomed_tilesize,
                                        zoomed_tilesize, zoomed_tilesize };
                     SDL_RenderCopy(renderer, mdMetaTex, &mdSrc, &drawLocation);
@@ -717,7 +717,7 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
         if(currentGameMap) {
             const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
             if(rawMeta >= 0) {
-                if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel)) {
+                if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel, currentGameMap->getMegaDriveMetatileSheet())) {
                     SDL_Rect mdSrc = {
                         (rawMeta % 16) * zoomedTileSize,
                         (rawMeta / 16) * zoomedTileSize,

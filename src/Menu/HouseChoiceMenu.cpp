@@ -65,6 +65,7 @@ int HouseChoiceMenu::s_campaignSkin = 0;
 bool HouseChoiceMenu::s_reworkedMaps = false;
 HouseChoiceMenu::CampaignMode HouseChoiceMenu::s_campaignMode = HouseChoiceMenu::CampaignMode::Classic;
 int HouseChoiceMenu::s_cityIndex = 0;
+int HouseChoiceMenu::s_razorSet = 0;
 SettingsClass::GameOptionsClass HouseChoiceMenu::s_currentGameOptions;
 
 HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, CampaignMode mode)
@@ -158,7 +159,21 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
             updateHouseChoice();
         });
         windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
-    } else if(!razorOnly) {
+    } else if(razorOnly) {
+        for(size_t set = 0; set < RazorMissionsCampaign::kSets.size(); ++set)
+            campaignMapsDropDown.addEntry(RazorMissionsCampaign::kSets[set].menuName, static_cast<int>(set));
+        campaignMapsDropDown.setSelectedItem(s_razorSet);
+        campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
+            if(!interactive) return;
+            s_razorSet = campaignMapsDropDown.getSelectedEntryIntData();
+            s_startLevel = 1;
+            currentHouseChoiceScrollPos = 0;
+            refreshHouseChoices();      // each set has its own houses
+            populateLevels();
+            updateConnection();
+        });
+        windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
+    } else {
         windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
     }
     journeyDropDown.addEntry(_("Full campaign"), 0);
@@ -338,7 +353,7 @@ void HouseChoiceMenu::updateMissionDescription() {
     std::string name;
     std::string goals;
     try {
-        const std::string fileKey = duneCityOnly ? cityCampaign().filename(mission) : RazorMissionsCampaign::filename(static_cast<HOUSETYPE>(s_house), mission);
+        const std::string fileKey = duneCityOnly ? cityCampaign().filename(mission) : RazorMissionsCampaign::filename(static_cast<HOUSETYPE>(s_house), mission, s_razorSet);
         auto file = pFileManager->openCampaignFile(fileKey);
         INIFile ini(file.get());
         if(duneCityOnly) {
@@ -367,7 +382,7 @@ bool HouseChoiceMenu::duneCityCampaignAllowed() const {
 }
 
 bool HouseChoiceMenu::razorMissionsCampaignAllowed() const {
-    return ModManager::instance().getActiveModName() == RazorMissionsCampaign::kMod && RazorMissionsCampaign::available();
+    return ModManager::instance().getActiveModName() == RazorMissionsCampaign::kMod && RazorMissionsCampaign::available(s_razorSet);
 }
 
 bool HouseChoiceMenu::reworkedMapsAllowed() const {
@@ -386,10 +401,10 @@ void HouseChoiceMenu::refreshHouseChoices() {
             if(houseChoices[i] == DuneCityCampaign::kHouse) atreides.houses[atreides.count++] = houseChoices[i];
         houseChoices = atreides;
     } else if(razorOnly) {
-        // Razor Missions lets the player lead any of its five classic houses.
+        // Each set of Razor Missions has campaigns for some of the five classic houses.
         CustomGamePlayerPolicy::HouseRoster razor;
-        for(HOUSETYPE h : RazorMissionsCampaign::kPlayableHouses) {
-            if(houseChoices.contains(h)) razor.houses[razor.count++] = h;
+        for(HOUSETYPE h : RazorMissionsCampaign::kSets[s_razorSet].houses) {
+            if(h != HOUSE_INVALID && houseChoices.contains(h)) razor.houses[razor.count++] = h;
         }
         houseChoices = razor;
     } else if(s_reworkedMaps) {
@@ -572,7 +587,7 @@ void HouseChoiceMenu::updateConnection() {
             : _("Missing mod or maps"));
     else if(razorOnly)
         onlineDescription.setText(razorMissionsCampaignAllowed()
-            ? fmt::sprintf(_("%d missions for each house, with the\nRazor mod's units. Choose your house."), RazorMissionsCampaign::kMissionCount)
+            ? std::string(_(RazorMissionsCampaign::kSets[s_razorSet].description))
             : _("Missing Razor Missions maps"));
     else if(separate)
         onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));

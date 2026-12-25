@@ -771,7 +771,7 @@ public:
     void             setDune2RVisualsEnabled(bool enabled, bool immediate = false);
     void             toggleDune2RVisuals();
     void             ensureMegaDriveSpritesLoaded();
-    SDL_Texture*     getMegaDriveMetatilesTex(unsigned int zoomlevel);
+    SDL_Texture*     getMegaDriveMetatilesTex(unsigned int zoomlevel, int sheet);
     static int       activeGraphicsStyle();
     /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
     static bool      usesRazorSheets();
@@ -1034,8 +1034,8 @@ private:
     // Classic, Mega Drive, and Dune 2R is instant and never frees live classic textures.
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> megaDriveObjPic;
     std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> megaDriveObjPicTex;
-    std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL> megaDriveMetatiles;
-    std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL> megaDriveMetatilesTex;
+    std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, 2> megaDriveMetatiles;   // by Map::getMegaDriveMetatileSheet()
+    std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, 2> megaDriveMetatilesTex;
     bool megaDriveLoaded = false;
     bool megaDriveRazorSheets = false;      ///< the loaded sheets include the Razor mod's own
     std::map<unsigned int, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id

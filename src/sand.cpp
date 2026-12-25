@@ -512,7 +512,7 @@ static const char* razorItemName(int itemID) {
     switch(itemID) {
         case Structure_LightFactory:    return "Moto-Factory";
         case Structure_HeavyFactory:    return "War Factory";
-        case Structure_IX:              return "Tech Center";
+        case Structure_HighTechFactory: return "Tech Center";
         case Unit_Infantry:             return "Raider Squad";
         case Unit_Soldier:              return "Raider";
         case Unit_Troopers:             return "Rocket Squad";
@@ -1016,7 +1016,8 @@ void startSinglePlayerGame(const GameInitSettings& init)
                             won.missionCount = RazorMissionsCampaign::kMissionCount;
                             won.missionName = RazorMissionsCampaign::missionName(currentGameInitInfo.getFilename());
                             if(mission < RazorMissionsCampaign::kMissionCount)
-                                won.nextName = RazorMissionsCampaign::missionName(RazorMissionsCampaign::filename(currentGameInitInfo.getHouseID(), mission + 1));
+                                won.nextName = RazorMissionsCampaign::missionName(RazorMissionsCampaign::filename(currentGameInitInfo.getHouseID(), mission + 1,
+                                    RazorMissionsCampaign::setOf(currentGameInitInfo.getFilename())));
                             MapChoice(houseID, won).showMenu();
                         }
 

@@ -8,6 +8,7 @@
 #include <Map.h>
 #include <Tile.h>
 #include <misc/Random.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <mod/ModManager.h>
 #include <sand.h>
 #include <structures/BuilderBase.h>
@@ -209,10 +210,14 @@ int RazorAIPlayer::effectiveMissionIndex() const {
     return std::clamp(getTechLevel() - 1, 0, RazorAIRomData::kNumMissions - 1);
 }
 
+int RazorAIPlayer::campaignSet() const {
+    return RazorMissionsCampaign::setOf(getGameInitSettings().getFilename());
+}
+
 int RazorAIPlayer::getHarvestRateTenths() const {
     const int m = effectiveMissionIndex();
     const int d = std::clamp(static_cast<int>(difficulty), 0, RazorAIRomData::kNumDifficulties - 1);
-    return RazorAIRomData::kAiHarvestRate[m][d];
+    return RazorAIRomData::kAiHarvestRate[campaignSet()][m][d];
 }
 
 int RazorAIPlayer::waveThreshold() const {
@@ -220,7 +225,7 @@ int RazorAIPlayer::waveThreshold() const {
     const int pHouse = romHouseIndex(getGameInitSettings().getHouseID());
     const int aiHouse = romHouseIndex(static_cast<HOUSETYPE>(getHouse()->getHouseID()));
     const int m = effectiveMissionIndex();
-    const int threshold = RazorAIRomData::kAttackWaveThreshold[d][pHouse][aiHouse][m];
+    const int threshold = RazorAIRomData::kAttackWaveThreshold[campaignSet()][d][pHouse][aiHouse][m];
     return std::max(1, threshold);
 }
 
@@ -232,7 +237,7 @@ int RazorAIPlayer::harvesterTarget() const {
     const int m = effectiveMissionIndex();
     int bonus = 0;
     if(getGameInitSettings().isRazorMissionsCampaign()) {
-        bonus = RazorAIRomData::kHarvesterBonus[pHouse][aiHouse][m];
+        bonus = RazorAIRomData::kHarvesterBonus[campaignSet()][pHouse][aiHouse][m];
     }
     return std::max(1, 2 * refineries + bonus);
 }

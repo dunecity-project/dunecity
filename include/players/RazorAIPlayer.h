@@ -70,6 +70,7 @@ private:
         void save(OutputStream& stream) const;
     };
 
+    int campaignSet() const;            ///< whose ROM's tables apply (RazorMissionsCampaign::kSets)
     int effectiveMissionIndex() const;
     int waveThreshold() const;
     int harvesterTarget() const;

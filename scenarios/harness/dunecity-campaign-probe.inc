@@ -331,14 +331,22 @@ int runDuneCityCampaignProbe() {
     require(generator.prepareStart(generated) && generated.isCivilizationWars()
             && generated.getGameOptions().researchLab, "Civilization Wars did not generate a research match");
 
-    // Razor Missions: the 45 missions converted from the hack, on the Razor mod.
+    // Razor Missions: the 153 missions of the hacks' 17 campaigns, on the Razor mod.
     {
         require(RandomSkirmish::activateMod(RazorMissionsCampaign::kMod), "Could not activate the Razor mod");
-        require(RazorMissionsCampaign::available(), "Missing Razor Missions campaign maps");
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
-        require(razorMenu.startLevelDropDown.getNumEntries() == 9 && razorMenu.houseChoices.count == 5,
-                "Razor Missions menu did not offer 5 houses with 9 missions each");
-        capture(razorMenu, "razor-missions");
+        require(razorMenu.campaignMapsDropDown.getNumEntries() == 5, "Razor Missions menu did not offer the five hacks");
+        int campaigns = 0;
+        for(int set = static_cast<int>(RazorMissionsCampaign::kSets.size()) - 1; set >= 0; --set) {
+            require(RazorMissionsCampaign::available(set), std::string("Missing maps of ") + RazorMissionsCampaign::kSets[set].name);
+            razorMenu.campaignMapsDropDown.setSelectedItem(set);
+            razorMenu.campaignMapsDropDown.pOnSelectionChange(true);
+            require(razorMenu.startLevelDropDown.getNumEntries() == 9 && razorMenu.hostCoopButton.isEnabled(),
+                    "Razor Missions menu did not offer nine missions");
+            campaigns += razorMenu.houseChoices.count;
+            capture(razorMenu, "razor-missions" + std::string(set ? "-" + std::to_string(set) : ""));
+        }
+        require(campaigns == 17, "Razor Missions menu did not offer the hacks' 17 campaigns");
 
         // Numbers of the hack's own R82 V25 unit table: the hull points, price and damage of five units.
         struct Stats { int item; const char* name; int hitPoints, price, damage; };
@@ -354,8 +362,8 @@ int runDuneCityCampaignProbe() {
         researching.researchLab = true;
         require(!ModManager::instance().loadEffectiveGameOptions(researching).researchLab,
                 "The Research Lab must stay a Dune City rule");
-        const auto start = [&](HOUSETYPE chosen, int mission, bool helper = false) {
-            GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions);
+        const auto start = [&](HOUSETYPE chosen, int mission, bool helper = false, int set = 0) {
+            GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions, set);
             init.randomSeed = 100 + mission;
             for(int h = 0; h < NUM_HOUSES; ++h) {
                 if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
@@ -387,22 +395,30 @@ int runDuneCityCampaignProbe() {
             for(int step = 0; step < cycles && !game.hasFinished(); ++step) game.updateGameState();
         };
 
-        for(const HOUSETYPE chosen : RazorMissionsCampaign::kPlayableHouses) {
+        for(int set = 0; set < static_cast<int>(RazorMissionsCampaign::kSets.size()); ++set)
+        for(const HOUSETYPE chosen : RazorMissionsCampaign::kSets[set].houses) {
+            if(chosen == HOUSE_INVALID) continue;
             for(int mission = 1; mission <= RazorMissionsCampaign::kMissionCount; ++mission) {
-                const std::string name = RazorMissionsCampaign::filename(chosen, mission);
+                const std::string name = RazorMissionsCampaign::filename(chosen, mission, set);
                 const INIFile map(pFileManager->openCampaignFile(name).get());
-                auto game = start(chosen, mission);
+                auto game = start(chosen, mission, false, set);
                 const House* player = game->getHouse(chosen);
                 require(player && player->getTeamID() == 1 && pLocalHouse == player && game->techLevel == mission,
                         name + " has no player house or the wrong tech level");
                 require(currentGameMap->getSizeX() == map.getIntValue("MAP", "SizeX", 0)
+                        && currentGameMap->getSizeY() == map.getIntValue("MAP", "SizeY", 0)
                         && RazorMissionRules::active(*game) && !RazorMissionRules::describe(*game).empty(),
                         name + " lost its map size or its win rules");
                 for(int h = 0; h < NUM_HOUSES; ++h) {
                     const House* house = game->getHouse(h);
                     if(!house || house->isNatives()) continue;
                     const auto section = getHouseNameByNumber(static_cast<HOUSETYPE>(h));
-                    require(map.hasSection(section), name + " started a house the hack does not have: " + section);
+                    bool known = map.hasSection(section);
+                    // Some houses only send reinforcements and have no entry of their own.
+                    if(!known && map.hasSection("REINFORCEMENTS"))
+                        for(const auto& wave : map.getSection("REINFORCEMENTS"))
+                            known = known || strToLower(wave.getStringValue()).rfind(strToLower(section) + ",", 0) == 0;
+                    require(known, name + " started a house the hack does not have: " + section);
                     require(house->getTeamID() == (map.getStringValue(section, "Brain", "") == "Team1" ? 1 : 2),
                             name + " has the wrong alliance for " + section);
                 }
@@ -422,7 +438,30 @@ int runDuneCityCampaignProbe() {
                 require(structures == expectedStructures && units >= expectedUnits - expectedUnits / 20,
                         name + " did not place the hack's units and buildings");
 
-                if(chosen == HOUSE_ATREIDES && mission == 1) {
+                // The War Factory comes with mission 3 in Razor Missions and with mission 1 in Missions 2.
+                require(game->objectData.data[Structure_HeavyFactory][chosen].techLevel == (set == 1 ? 1 : 3)
+                        && game->objectData.data[Structure_LightFactory][chosen].techLevel == (set == 0 ? 2 : 1)
+                        && game->objectData.data[Unit_RocketTrike][chosen].weaponreloadtime == (set == 1 ? 150 : 120),
+                        name + " does not have its hack's own unlock levels");
+                if(set == 1 && chosen == HOUSE_ATREIDES && mission == 9) {
+                    // The next mission stays in the same hack, and the biggest maps survive a save.
+                    OMemoryStream saved;
+                    game->saveGame(saved);
+                    finish(game);
+                    game = std::make_unique<Game>();
+                    currentGame = game.get();
+                    IMemoryStream input(saved.getData(), saved.getDataLength());
+                    game->loadSaveGame(input);
+                    game->initializeGameLoop();
+                    require(currentGameMap->getSizeX() == 125
+                            && game->objectData.data[Structure_HeavyFactory][chosen].techLevel == 1
+                            && GameInitSettings(game->getGameInitSettings(), 2, 0, 0).getFilename() == "RAZOR2_A02.INI",
+                            "A loaded Missions 2 game lost its map, its unlock levels or its campaign");
+                }
+                if(set == 3 && mission == 9)
+                    require(currentGameMap->getMegaDriveMetatileSheet() == 1, name + " does not use the Dynasty tileset");
+
+                if(set == 0 && chosen == HOUSE_ATREIDES && mission == 1) {
                     for(const Stats& unit : stats) {
                         const auto& data = game->objectData.data[unit.item][HOUSE_ATREIDES];
                         require(resolveItemName(unit.item) == unit.name && data.hitpoints == unit.hitPoints
@@ -434,6 +473,7 @@ int runDuneCityCampaignProbe() {
                             && game->objectData.razorDamageMultipliers[0][1] == 64
                             && game->objectData.razorDamageMultipliers[1][1] == 512
                             && game->objectData.razorDamageMultipliers[1][4] == 1280
+                            && game->objectData.razorDamageMultipliers[2][0] == 128     // 19.03.2026: heavy rockets do 50%
                             && game->objectData.razorDamageMultipliers[3][0] == 96
                             && game->objectData.razorDamageMultipliers[3][3] == 384
                             && game->objectData.razorDamageMultipliers[5][1] == 144,
@@ -508,14 +548,14 @@ int runDuneCityCampaignProbe() {
                             && game->getNextGameInitSettings().getFilename() == "RAZOR_A02.INI",
                             "Razor Atreides 1 did not lead to RAZOR_A02.INI");
                 }
-                if(chosen == HOUSE_FREMEN && mission == 1) {
+                if(set == 0 && chosen == HOUSE_FREMEN && mission == 1) {
                     run(*game, 32);
                     require(!game->hasFinished(), "Fremen 1 ended without its 800 credits");
                     game->getHouse(chosen)->returnCredits(800, 800);     // no storage yet for earned credits
                     run(*game, 32);
                     require(game->won, "The hack's 800 credit quota did not win Fremen 1");
                 }
-                if(chosen == HOUSE_FREMEN && mission == 3) {
+                if(set == 0 && chosen == HOUSE_FREMEN && mission == 3) {
                     // The Atreides ally starts with an MCV and no buildings, and builds its own base.
                     run(*game, 4500);
                     require(game->getHouse(HOUSE_ATREIDES)->getNumStructures() >= 3, "The Atreides ally built no base");

@@ -127,6 +127,9 @@ public:
     /// has harvested spice and laid slabs since; those keep the normal bitmask rendering.
     void loadMegaDriveMetatiles(const INIFile& inifile);
 
+    /// Which sheet the metatile IDs index: 0 is razor/metatiles.png, 1 the Dynasty hack's own tileset.
+    int getMegaDriveMetatileSheet() const noexcept { return megaDriveMetatileSheet; }
+
     /// Presentation-only raw Mega Drive ROM metatile ID (0..255) per tile for authored
     /// Mega Drive maps (e.g. Razor Missions [MEGADRIVE_TILES]). Derived; never serialized.
     void setMegaDriveMetatile(int xPos, int yPos, Uint8 metatileId, int initialTerrain) {
@@ -287,6 +290,7 @@ private:
     std::vector<Uint64> spiceTiles;                 // Bit per tile index; see noteSpiceChanged(). Derived; never serialized.
     Uint64 spiceTilesUntrackedMark = 0;             // untracked spice changes counted when spiceTiles was last complete
     std::vector<Sint16> megaDriveMetatiles;         // Optional raw Mega Drive ROM metatile (0..255) per tile. Presentation-only.
+    int megaDriveMetatileSheet = 0;                 // Presentation-only.
     std::vector<Uint8> megaDriveInitialTerrain;     // Initial terrain type for megaDriveMetatiles validity. Presentation-only.
     void rebuildSpiceTiles();
     size_t tileIndexOf(const Tile& tile) const noexcept;
