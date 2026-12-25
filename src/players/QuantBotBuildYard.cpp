@@ -2912,6 +2912,9 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && !yardTurn.isCitySim
         && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare || costlyEconomy())
         && pass.itemCount[Structure_Barracks] == 0
+        // At Razor's prices the WOR's rocket infantry costs the same as the Barracks' and does far more.
+        && !(costlyEconomy() && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+            && structureObtainable(Structure_WOR, getHouse()->getTechLevel()))
         && campaignAvailableToBuild(turn.pBuilder,Structure_Barracks)
         && pass.money > 400) {
         yardTurn.itemID = Structure_Barracks; yardTurn.structureRule = "infantry_production";

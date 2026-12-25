@@ -2008,9 +2008,14 @@ int QuantBot::houseAttackThreshold() const {
     const int required = reachableAttackThreshold(vanillaCustom
         ? DuneCity::vanillaAttackThreshold((militaryValueLimit * threshold).lround(), static_cast<int>(difficulty))
         : (militaryValueLimit * threshold).lround());
+    // A Razor mission hands the player a few units worth most of a wave at the mod's prices. They are no
+    // reason to march on a finished base: the wave waits for an army of the house's own.
+    const int own = costlyEconomy() && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+        ? SimpleArmyPolicy::reachableReadiness(required + std::clamp(initialMilitaryValue, 0, required),
+            militaryUnitValue(), getHouse()->getCredits(), lastCalculatedSpice) : required;
     const auto boom = cityBoomSpiceKind();
     const int waiting = lastCalculatedSpice > 0 && customWave.launched == 0 && boom != CityBoomKind::Native && boom != CityBoomKind::ShortTax
-        ? std::max(12000, required) : required;
+        ? std::max(12000, required) : own;
     // QuantBot Easiest: its lower army ceiling must still be able to launch a wave.
     return rushFirstWaveReadiness(easiestCustom() ? EasiestPolicy::readiness(waiting, easiestArmyCeiling()) : waiting);
 }

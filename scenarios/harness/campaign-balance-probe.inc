@@ -46,7 +46,7 @@ int runCampaignBalanceProbe() {
             : (enemy == "normal" || enemy == "medium") ? "razorNormal" : "razorEasy";
     const int percent = std::atoi(std::getenv("BALANCE_ATTACK_PERCENT"));
     const auto* city = std::getenv("BALANCE_DUNECITY_CAMPAIGN");
-    const bool razorCampaign = std::getenv("BALANCE_RAZOR_CAMPAIGN") != nullptr;
+    const char* razorCampaign = std::getenv("BALANCE_RAZOR_CAMPAIGN");   // which of the five hacks
     const auto humanHouse = city ? HOUSE_ATREIDES
         : static_cast<HOUSETYPE>(std::getenv("BALANCE_HOUSE") ? std::atoi(std::getenv("BALANCE_HOUSE")) : HOUSE_HARKONNEN);
     const std::string requestedMod=std::getenv("BALANCE_MOD") ? std::getenv("BALANCE_MOD") : "vanilla";
@@ -94,7 +94,7 @@ int runCampaignBalanceProbe() {
     GameInitSettings init = city
         ? GameInitSettings::duneCityCampaign(*cityCampaign, level, true, settings.gameOptions)
         : razorCampaign
-        ? GameInitSettings::razorMissionsCampaign(humanHouse, level, true, settings.gameOptions)
+        ? GameInitSettings::razorMissionsCampaign(humanHouse, level, true, settings.gameOptions, std::atoi(razorCampaign))
         : GameInitSettings(humanHouse, settings.gameOptions, level);
     const char* customMap=std::getenv("BALANCE_CUSTOM_MAP");
     if(customMap) {

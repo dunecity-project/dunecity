@@ -192,7 +192,9 @@ void QuantBot::planCostlyOpening(BuildPass& pass) {
     struct Step { Uint32 item; int count, workers, army; };
     const Step steps[] = {
         {Structure_Refinery, 1, 0, 0}, {Structure_Refinery, 2, 0, 0}, {Structure_WindTrap, 1, 0, 0},
-        {Structure_LightFactory, 1, 0, 0}, {Structure_HeavyFactory, 1, 4, 0},
+        // Rocket infantry does more damage for its price than any vehicle of the mod. A mission's treasury
+        // pays for its cheap WOR at once; the 2,000 credits of a skirmish go to the vehicle factories.
+        {Structure_LightFactory, 1, 0, 0}, {Structure_WOR, mission ? 1 : 0, 0, 0}, {Structure_HeavyFactory, 1, 4, 0},
         {Structure_Refinery, 3, 6, brutal ? 0 : 1500}, {Structure_Radar, 1, 7, brutal ? 500 : 2500},
         {Structure_Refinery, 4, 8, brutal ? 1000 : 3500}, {Structure_RepairYard, 1, 10, brutal ? 2000 : 4500},
         {Structure_HighTechFactory, 1, 10, brutal ? 2500 : 6000}};

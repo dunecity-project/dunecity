@@ -63,8 +63,9 @@ def main():
     parser.add_argument('--local-spectator', action='store_true')
     parser.add_argument('--dunecity-campaign', nargs='?', const='D', choices=('D', 'U', 'S'),
                         help='Play mission --level (1..9) as Atreides: D DuneCity (default), U Urban Terror, S City Sprawl')
-    parser.add_argument('--razor-campaign', action='store_true',
-                        help='Play Razor Missions campaign mission --level (1..9) as --house')
+    parser.add_argument('--razor-campaign', nargs='?', const='0', choices=tuple('01234'),
+                        help='Play mission --level (1..9) as --house: 0 Razor Missions (default), 1 Missions 2, 2 Origins, '
+                             '3 Dynasty, 4 Remix')
     parser.add_argument('--no-ai-telemetry', action='store_true')
     parser.add_argument('--path-workers', type=int, default=1)
     parser.add_argument('--wall-timeout', type=float, default=300)
@@ -101,11 +102,11 @@ def main():
         sides = [side.split(':', 1) for side in args.scenario_sides.split(',')]
         args.scenario_sides = ','.join(f'{HOUSES.index(house) if house in HOUSES else house}:{rest}'
                                        for house, rest in sides)
-    for option in ('custom_map', 'scenario_sides', 'roster', 'skirmish', 'game_options', 'dunecity_campaign'):
+    for option in ('custom_map', 'scenario_sides', 'roster', 'skirmish', 'game_options', 'dunecity_campaign', 'razor_campaign'):
         value = getattr(args, option)
         if value is not None:
             env['BALANCE_' + option.upper()] = str(value.resolve() if isinstance(value, Path) else value)
-    for option in ('scenario', 'local_spectator', 'razor_campaign'):
+    for option in ('scenario', 'local_spectator'):
         if getattr(args, option):
             env['BALANCE_' + option.upper()] = '1'
     for option in ('concrete_required', 'rocket_turrets_need_power'):
