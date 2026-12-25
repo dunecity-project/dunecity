@@ -159,6 +159,22 @@ public:
     int unitLimitHugeMap;            ///< Max units per house for huge maps (128x128 or larger)
     int garrisonCollapseDamagePercent = 50; ///< Maximum HP lost on collapse after ejection; Map Settings/GarrisonCollapseDamagePercent.
 
+    // Razor Missions V25 projectile-type vs movement-class damage multipliers (8.8 fixed point, 256 = 100%).
+    // Weapon classes: 0=SmallArms, 1=LightRocket, 2=HeavyRocket, 3=CannonShell, 4=StingrayOrka, 5=SonicWave.
+    // Target classes: 0=Foot, 1=Tracked, 2=Harvester, 3=Wheeled, 4=Air, 5=Sandworm.
+    // Loaded from optional [RazorDamageMultipliers] in ObjectData.ini; never serialized in saves.
+    static constexpr int kRazorWeaponClasses = 6;
+    static constexpr int kRazorTargetClasses = 6;
+    bool hasRazorDamageMultipliers = false;
+    std::array<std::array<int, kRazorTargetClasses>, kRazorWeaponClasses> razorDamageMultipliers{{
+        {{256, 256, 256, 256, 256, 256}},
+        {{256, 256, 256, 256, 256, 256}},
+        {{256, 256, 256, 256, 256, 256}},
+        {{256, 256, 256, 256, 256, 256}},
+        {{256, 256, 256, 256, 256, 256}},
+        {{256, 256, 256, 256, 256, 256}},
+    }};
+
 private:
     int loadedItemCount = Num_ItemID; ///< runtime only, never saved
     std::array<Uint8, NUM_HOUSES> infantryBalanceVariants{};

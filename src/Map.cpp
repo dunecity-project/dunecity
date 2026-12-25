@@ -20,6 +20,7 @@
 #include <DynastyProjectile.h>
 #include <GasDeviationPolicy.h>
 #include <OrdinaryDamagePolicy.h>
+#include <misc/RazorMissionRules.h>
 #include <InfantryBalance.h>
 #include <dunecity/CityConstants.h>
 #include <dunecity/RefineryPlacement.h>
@@ -316,13 +317,13 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
     // snapshot records the natural source type at firing time, so it survives the shooter's
     // death, its reversion and its recapture. Shots without a snapshot - a save written before
     // provenance existed, or a direct engine call - fall back to the live damager.
-    const Uint32 ordinarySourceItemID = [&]() -> Uint32 {
-        if(!ordinaryGroundBlast) return NONE_ID;
+    const Uint32 damageSourceItemID = [&]() -> Uint32 {
         if(provenance.sourceItemID != NONE_ID) return provenance.sourceItemID;
         if(damagerID == NONE_ID) return NONE_ID;
         const auto* pDamager = currentGame->getObjectManager().getObject(damagerID);
         return pDamager ? static_cast<Uint32>(pDamager->getItemID()) : NONE_ID;
     }();
+    const Uint32 ordinarySourceItemID = ordinaryGroundBlast ? damageSourceItemID : NONE_ID;
     // Match-wide, from the settings the game was started with: every peer holds the same value
     // and the save carries it, so a shot already in the air lands under the rules it was fired
     // under. Only ordinary ground damage reads it.
@@ -398,7 +399,8 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                             }
                         }
                     } else {
-                        const int scaledDamage = lround(damage) >> (distance/(TILESIZE/4));
+                        const int baseScaled = lround(damage) >> (distance/(TILESIZE/4));
+                        const int scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pAirUnit);
                         const auto healthBefore = pAirUnit->getHealth();
                         pAirUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         
@@ -480,16 +482,19 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                                 }
                             }
                         } else if(bulletID == Bullet_Sonic || bulletID == Bullet_SonicTrike) {
-                            pUnit->handleDamage(lround(damage), damagerID, damagerOwner, provenance);
+                            const int scaledDamage = RazorMissionRules::scaleUnitDamage(lround(damage), bulletID, damageSourceItemID, *pUnit);
+                            pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         } else if(bulletID == Bullet_Flame) {
                             auto scaledDamage = lround(damage) >> (distance/16 + 1);
                             if(pUnit->isInfantry()) {
                                 scaledDamage = std::max<int>(lround(damage), scaledDamage * 2);
                             }
+                            scaledDamage = RazorMissionRules::scaleUnitDamage(scaledDamage, bulletID, damageSourceItemID, *pUnit);
                             pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         } else if(ordinaryGroundBlast) {
-                            const auto scaledDamage = OrdinaryDamagePolicy::damageAt(
+                            const auto baseScaled = OrdinaryDamagePolicy::damageAt(
                                 ordinaryDamageMode, bulletID, ordinarySourceItemID, lround(damage), distance);
+                            const auto scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pUnit);
                             pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         } else if(bulletID == Bullet_Bomb && damageRadius > TILESIZE/2) {
                             // The city airplane's heavy bomb: full damage within half a tile, halved
@@ -497,7 +502,8 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                             pUnit->handleDamage(DuneCity::CityAircraft::stickUnitDamage(lround(damage), distance, TILESIZE),
                                                 damagerID, damagerOwner, provenance);
                         } else {
-                            const auto scaledDamage = lround(damage) >> (distance/(TILESIZE/4) + (dynastyBlast ? 0 : 1));
+                            const auto baseScaled = lround(damage) >> (distance/(TILESIZE/4) + (dynastyBlast ? 0 : 1));
+                            const auto scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pUnit);
                             pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         }
                         if(InfantryBalance::deathObserver && healthBefore > 0 && pUnit->getHealth() <= 0)

@@ -9,6 +9,7 @@
 
 class Game;
 class INIFile;
+class UnitBase;
 
 /// How a Razor mission is won and lost. The hack has its own condition bits, more than Dune II's
 /// (its code at 0x1203E tests the win bits and at 0x120C2 the lose bits). Any one win condition
@@ -48,6 +49,10 @@ std::vector<std::pair<std::string, bool>> describe(const Game& game);
 
 /// The goals as the Mentat tells them, from the mission file. Empty for any other map.
 std::vector<std::string> briefing(const INIFile& inifile);
+
+/// Razor Missions R82 V25 weapon-vs-unit-class damage multiplier (ROM table 0x25C3A,
+/// 8.8 fixed point, 256 = 100%). Strict no-op outside the Razor mod.
+int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target);
 
 } // namespace RazorMissionRules
 

@@ -345,6 +345,31 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
                 "InfantryBalanceVariant", getHouseScenarioLetter(static_cast<HOUSETYPE>(house))));
     }
     
+    // Optional Razor Missions V25 damage multipliers (weapon class x target movement class, 256 = 100%).
+    hasRazorDamageMultipliers = false;
+    for(auto& row : razorDamageMultipliers) row.fill(256);
+    if(objectDataFile->hasSection("RazorDamageMultipliers")) {
+        static constexpr const char* kWeaponKeys[kRazorWeaponClasses] = {
+            "SmallArms", "LightRocket", "HeavyRocket", "CannonShell", "StingrayOrka", "SonicWave"
+        };
+        bool anyLoaded = false;
+        for(int w = 0; w < kRazorWeaponClasses; ++w) {
+            const std::string raw = objectDataFile->getStringValue("RazorDamageMultipliers", kWeaponKeys[w], "");
+            if(raw.empty()) continue;
+            const auto parts = splitStringToStringVector(raw);
+            if(parts.size() == kRazorTargetClasses) {
+                for(int t = 0; t < kRazorTargetClasses; ++t) {
+                    int val = 256;
+                    if(parseString(trim(parts[t]), val) && val >= 0) {
+                        razorDamageMultipliers[w][t] = val;
+                    }
+                }
+                anyLoaded = true;
+            }
+        }
+        hasRazorDamageMultipliers = anyLoaded;
+    }
+
     // Clean up
     delete objectDataFile;
     
@@ -659,6 +684,13 @@ std::string ObjectData::getEffectiveHash() const {
         if(infantryBalanceVariants[house] != 0)
             dataStr += ":InfantryBalance(" + std::to_string(house) + ")="
                 + std::to_string(infantryBalanceVariants[house]);
+
+    if(hasRazorDamageMultipliers) {
+        dataStr += ":RazorDamageMultipliers=";
+        for(int w = 0; w < kRazorWeaponClasses; ++w)
+            for(int t = 0; t < kRazorTargetClasses; ++t)
+                dataStr += std::to_string(razorDamageMultipliers[w][t]) + ",";
+    }
     
     // FNV-1a hash (consistent across platforms)
     uint64_t hash = 14695981039346656037ULL;

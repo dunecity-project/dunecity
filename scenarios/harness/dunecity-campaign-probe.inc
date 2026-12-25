@@ -335,11 +335,11 @@ int runDuneCityCampaignProbe() {
                 "Razor Missions menu did not offer 5 houses with 9 missions each");
         capture(razorMenu, "razor-missions");
 
-        // Numbers of the hack's own unit table: the hull points, price and damage of five units.
+        // Numbers of the hack's own R82 V25 unit table: the hull points, price and damage of five units.
         struct Stats { int item; const char* name; int hitPoints, price, damage; };
         constexpr Stats stats[] = {
             {Unit_FlameTank, "Rhino", 1000, 600, 90}, {Unit_ChemicalSiegeTank, "Eradicator", 2000, 6000, 1000},
-            {Unit_RocketTrike, "Pitbull", 500, 500, 45}, {Unit_SonicTrike, "Stingray", 400, 1500, 150},
+            {Unit_RocketTrike, "Pitbull", 600, 300, 45}, {Unit_SonicTrike, "Stingray", 400, 2500, 150},
             {Unit_SiegeTank, "Mammoth", 1000, 1200, 90}
         };
 
@@ -423,6 +423,35 @@ int runDuneCityCampaignProbe() {
                         require(resolveItemName(unit.item) == unit.name && data.hitpoints == unit.hitPoints
                                 && data.price == unit.price && data.weapondamage == unit.damage,
                                 std::string("Razor unit differs from the hack: ") + unit.name);
+                    }
+                    require(game->objectData.hasRazorDamageMultipliers
+                            && game->objectData.razorDamageMultipliers[0][0] == 1536
+                            && game->objectData.razorDamageMultipliers[0][1] == 64
+                            && game->objectData.razorDamageMultipliers[1][1] == 512
+                            && game->objectData.razorDamageMultipliers[1][4] == 1280
+                            && game->objectData.razorDamageMultipliers[3][0] == 96
+                            && game->objectData.razorDamageMultipliers[3][3] == 384
+                            && game->objectData.razorDamageMultipliers[5][1] == 144,
+                            "Razor R82 V25 damage multiplier table missing or mismatched");
+                    // Verify runtime scaling against real live units in Razor Atreides 1.
+                    for(const UnitBase* u : unitList) {
+                        if(!u) continue;
+                        if(u->isInfantry()) {
+                            require(RazorMissionRules::scaleUnitDamage(20, Bullet_ShellSmall, Unit_Soldier, *u) == 120
+                                    && RazorMissionRules::scaleUnitDamage(100, Bullet_ShellMedium, Unit_Tank, *u) == 37,
+                                    "Razor V25 damage multiplier failed against infantry");
+                            break;
+                        }
+                    }
+                    for(const UnitBase* u : unitList) {
+                        if(!u) continue;
+                        if(u->getItemID() == Unit_Tank || u->getItemID() == Unit_SiegeTank) {
+                            require(RazorMissionRules::scaleUnitDamage(20, Bullet_ShellSmall, Unit_Soldier, *u) == 5
+                                    && RazorMissionRules::scaleUnitDamage(45, Bullet_SmallRocket, Unit_Trooper, *u) == 90
+                                    && RazorMissionRules::scaleUnitDamage(100, Bullet_Sonic, Unit_SonicTank, *u) == 56,
+                                    "Razor V25 damage multiplier failed against tracked armor");
+                            break;
+                        }
                     }
                     require(game->canSkipMission(), "Razor mission 1 should allow skip");
                     // "Hold the region for 5 minutes": 63 of the hack's 5-second ticks win the mission.

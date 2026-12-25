@@ -300,14 +300,33 @@ def main() -> None:
                     img.putpixel((dx + lx, dy + ty + y), out_ci)
 
     # 1. Terrain (11x8 of 32x32 = tiles 124..209)
-    # In the Mega Drive ROM, mountain slots 160..175 store sculpted mesa pieces
-    # (with unused slots 168 & 172 holding sand-dune tiles!) rather than DOS's
-    # 4-way neighbor bitmask. Map all 16 bitmasks (U=1, R=2, D=4, L=8) to real
-    # Mega Drive mountain rock/mesa metatiles so mountain ranges tile cleanly.
+    # In the Mega Drive ROM, dune slots 144..159 store sculpted multi-tile wave pieces
+    # (with 148, 149 and 153 holding blank sand!) and mountain slots 160..175 store
+    # sculpted mesa pieces (with 168 & 172 holding sand dunes) rather than DOS's
+    # 4-way neighbor bitmask. Map all 16 dune and mountain bitmasks (U=1, R=2, D=4, L=8)
+    # to real Mega Drive dune/mountain metatiles with zero blank holes and clean seams.
+    dune_bitmask_map = [
+        (172, False),  # 0: Island (centered standalone Mega Drive dune)
+        (172, False),  # 1: U
+        (146, False),  # 2: R (sand left, dune wave right)
+        (155, False),  # 3: UR (SW-to-NE diagonal wave)
+        (172, False),  # 4: D
+        (158, False),  # 5: UD (vertical ripples)
+        (146, False),  # 6: RD (sand top-left, wave right+down)
+        (146, False),  # 7: URD (west edge of dune mass)
+        (168, False),  # 8: L (dune tapering left)
+        (152, False),  # 9: UL (wave top-left, sand bottom-right)
+        (158, False),  # 10: RL (horizontal ripples)
+        (155, False),  # 11: URL (south edge of dune mass)
+        (157, False),  # 12: DL (NE corner wave down+left)
+        (157, False),  # 13: UDL (east edge of dune mass)
+        (158, False),  # 14: RDL (north edge ripples)
+        (159, False),  # 15: URDL (continuous double dune wave)
+    ]
     mountain_bitmask_map = [
         (173, False),  # 0: Island (standalone Mega Drive peak)
-        (166, False),  # 1: U (south end dark cliff)
-        (170, False),  # 2: R (west ridge)
+        (173, False),  # 1: U (south peak cap)
+        (166, False),  # 2: R (west ridge)
         (165, False),  # 3: UR (SW corner)
         (161, False),  # 4: D (north rim)
         (169, False),  # 5: UD (N-S ridge)
@@ -320,11 +339,14 @@ def main() -> None:
         (162, True),   # 12: DL (NE corner, mirrored from NW corner)
         (164, False),  # 13: UDL (east cliff edge)
         (161, False),  # 14: RDL (north rim edge)
-        (163, False),  # 15: URDL (iconic Mega Drive volcanic plateau interior)
+        (160, False),  # 15: URDL (clean mountain plateau interior rock)
     ]
     terrain = new_indexed(11 * 32, 8 * 32)
     for i, mid in enumerate(range(124, 210)):
-        if 160 <= mid <= 175:
+        if 144 <= mid <= 159:
+            src_mid, flip_x = dune_bitmask_map[mid - 144]
+            blit_metatile(terrain, src_mid, (i % 11) * 32, (i // 11) * 32, transparent0=False, flip_x=flip_x)
+        elif 160 <= mid <= 175:
             src_mid, flip_x = mountain_bitmask_map[mid - 160]
             blit_metatile(terrain, src_mid, (i % 11) * 32, (i // 11) * 32, transparent0=False, flip_x=flip_x)
         else:

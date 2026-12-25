@@ -6,8 +6,12 @@
 #include <Game.h>
 #include <House.h>
 #include <MissionObjectives.h>
+#include <ObjectData.h>
+#include <globals.h>
 #include <misc/format.h>
+#include <mod/ModManager.h>
 #include <sand.h>
+#include <units/UnitBase.h>
 
 #include <algorithm>
 #include <cctype>
@@ -167,6 +171,75 @@ std::vector<std::string> briefing(const INIFile& inifile) {
     if(lose & PlayerBase) lines.push_back(_("You must keep a building."));
     if(lose & TimeUp) lines.push_back(fmt::sprintf(_("Time limit: %s."), minutes));
     return lines;
+}
+
+int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target) {
+    if(damage <= 0 || !ModManager::instance().isRazorContentActive()) return damage;
+
+    // Map projectile + shooter to the exact Razor Missions R82 V25 damage table row (ROM 0x25C3A):
+    // 0=SmallArms (row 0), 1=LightRocket (row 2), 2=HeavyRocket (row 3),
+    // 3=CannonShell (row 16), 4=StingrayOrka (row 17), 5=SonicWave (row 20).
+    int weaponClass = -1;
+    if(sourceItemID == Unit_SonicTrike || sourceItemID == Unit_EliteOrnithopter) {
+        weaponClass = 4;
+    } else {
+        switch(bulletID) {
+            case Bullet_ShellSmall:
+                weaponClass = 0;
+                break;
+            case Bullet_SmallRocket:
+            case Bullet_TurretRocket:
+                weaponClass = 1;
+                break;
+            case Bullet_Rocket:
+                weaponClass = 2;
+                break;
+            case Bullet_ShellMedium:
+            case Bullet_ShellLarge:
+            case Bullet_ShellTurret:
+                weaponClass = 3;
+                break;
+            case Bullet_Sonic:
+            case Bullet_SonicTrike:
+                weaponClass = 5;
+                break;
+            default:
+                return damage;
+        }
+    }
+
+    // Map target unit to the exact 6 Mega Drive movement classes (UNIT_INFO + 0x3E):
+    // 0=Foot, 1=Tracked, 2=Harvester, 3=Wheeled, 4=Air, 5=Sandworm.
+    int targetClass = 1;
+    const Uint32 itemID = target.getItemID();
+    if(target.isAFlyingUnit()) {
+        targetClass = 4;
+    } else if(target.isInfantry()) {
+        targetClass = 0;
+    } else if(itemID == Unit_Harvester) {
+        targetClass = 2;
+    } else if(itemID == Unit_Sandworm || itemID == Unit_TameSandworm) {
+        targetClass = 5;
+    } else if(itemID == Unit_Trike || itemID == Unit_RaiderTrike || itemID == Unit_Quad
+              || itemID == Unit_MCV || itemID == Unit_RocketTrike) {
+        targetClass = 3;
+    }
+
+    // Default V25 ROM 0x25C3A multipliers (used if an older Razor save was loaded without INI).
+    static constexpr int kDefaultV25[ObjectData::kRazorWeaponClasses][ObjectData::kRazorTargetClasses] = {
+        { 1536,  64, 256, 256,   16, 256 }, // SmallArms    (row  0)
+        {   64, 512, 256, 256, 1280, 256 }, // LightRocket  (row  2)
+        {  192, 192, 256, 192,   16, 256 }, // HeavyRocket  (row  3)
+        {   96, 256, 256, 384,   16, 256 }, // CannonShell  (row 16)
+        {  256, 256, 256, 256,  128, 256 }, // StingrayOrka (row 17)
+        {   64, 144, 144, 101,  144, 256 }, // SonicWave    (row 20)
+    };
+    int mult = kDefaultV25[weaponClass][targetClass];
+    if(currentGame && currentGame->objectData.hasRazorDamageMultipliers) {
+        mult = currentGame->objectData.razorDamageMultipliers[weaponClass][targetClass];
+    }
+    if(mult == 256) return damage;
+    return static_cast<int>((static_cast<long long>(damage) * mult) >> 8);
 }
 
 } // namespace RazorMissionRules

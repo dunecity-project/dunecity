@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Generate the Razor mod and its 45 campaign missions from the original ROM hack patch.
+"""Generate the Razor mod and its 45 campaign missions from the original ROM hack.
 
-Input is the IPS patch of "Dune - The Battle for Arrakis: Razor Missions" (R82 V23,
-https://www.romhacking.net/hacks/1863/). The commercial base ROM is not needed: every
-table, map, text and tile read here lies inside the patch, and a read outside it stops
-the import. Nothing in the output is written by hand except the engine mapping below.
+Input is either the 2 MiB ROM of "Dune - The Battle for Arrakis: Razor Missions"
+(R82 V25, from Razor's official archive) or the R82 V23 IPS patch
+(https://www.romhacking.net/hacks/1863/). Every table, map, text, damage multiplier
+and tile read here comes straight from the ROM/patch. Nothing in the output is written
+by hand except the engine mapping below.
 
 Writes data/maps/singleplayer/RAZOR_<H|A|O|F|S>0<1-9>.INI, mods/Razor/ObjectData.ini
 and imported_sprites/megadrive/razor/*.png.
 
-    uv run --no-project --with pillow python3 scripts/import-razor-missions.py PATCH.ips
+    uv run --no-project --with pillow python3 scripts/import-razor-missions.py dune_razor_missions.bin
 """
 
 from __future__ import annotations
@@ -24,14 +25,52 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# --- ROM addresses (the hack relocates most of the original game) ---------------------------
+# --- ROM addresses (R82 V23 default; auto-switched to R82 V25 when detected) ----------------
+LAYOUTS_BY_VERSION = {
+    "R82 V23": dict(
+        MAPS=0x838D8, MISSIONS=0x8398C, TEXTS=0x83A40,
+        TERRAIN_TYPES=0x268,
+        UNIT_INFO=0x821C2, STRUCTURE_INFO=0x82EE2, FACTORY_LISTS=0x25BBE,
+        TURRET_WEAPONS=0x25B8E, TURRET_RANGES=0x25B9A,
+        DAMAGE_MULTIPLIERS=None,
+        SPRITES=0x8424A, PALETTE=0x25C70,
+        METATILES=0x59FBE, TERRAIN_TILES=(0x14A656, 0, 924),
+        SHARED_TILES=((0x152B66, 0x39C, 605), (0x151F46, 0x6C0, 41), (0x152466, 0x7CC, 36)),
+    ),
+    "R82 V25": dict(
+        MAPS=0x83C04, MISSIONS=0x83CB8, TEXTS=0x83D6C,
+        TERRAIN_TYPES=0x268,
+        UNIT_INFO=0x82494, STRUCTURE_INFO=0x831B4, FACTORY_LISTS=0x25E90,
+        TURRET_WEAPONS=0x25E60, TURRET_RANGES=0x25E6C,
+        DAMAGE_MULTIPLIERS=0x25C3A,
+        SPRITES=0x84582, PALETTE=0x25F42,
+        METATILES=0x5A290, TERRAIN_TILES=(0x14DB9E, 0, 924),
+        SHARED_TILES=((0x157BA2, 0x39C, 605), (0x156F82, 0x6C0, 41), (0x1574A2, 0x7CC, 36)),
+    ),
+}
 MAPS, MISSIONS, TEXTS = 0x838D8, 0x8398C, 0x83A40
 TERRAIN_TYPES = 0x268
 UNIT_INFO, STRUCTURE_INFO, FACTORY_LISTS = 0x821C2, 0x82EE2, 0x25BBE
 TURRET_WEAPONS, TURRET_RANGES = 0x25B8E, 0x25B9A
+DAMAGE_MULTIPLIERS: int | None = None
 SPRITES, PALETTE = 0x8424A, 0x25C70
 METATILES, TERRAIN_TILES = 0x59FBE, (0x14A656, 0, 924)
-SHARED_TILES = ((0x152B66, 0x39C, 605), (0x151F46, 0x6C0, 41), (0x152466, 0x7CC, 36))  # source, first tile, count
+SHARED_TILES = ((0x152B66, 0x39C, 605), (0x151F46, 0x6C0, 41), (0x152466, 0x7CC, 36))
+ROM_VERSION = "R82 V23"
+
+# Razor V25 terrain bitmask mappings (U=1, R=2, D=4, L=8) for dunes (144..159) and mountains (160..175).
+RAZOR_DUNE_BITMASK = [
+    (172, False), (172, False), (146, False), (155, False),
+    (172, False), (158, False), (146, False), (146, False),
+    (168, False), (152, False), (158, False), (155, False),
+    (157, False), (157, False), (158, False), (159, False),
+]
+RAZOR_MOUNTAIN_BITMASK = [
+    (173, False), (173, False), ( 29, False), (241, False),
+    (161, False), ( 18, False), (162, False), ( 14, False),
+    ( 30, False), (242, False), ( 76, False), ( 76, False),
+    (231, False), ( 79, False), (104, False), ( 19, False),
+]
 
 # --- What each ROM item is in DuneCity --------------------------------------------------------
 HOUSES = ("Harkonnen", "Atreides", "Ordos", "Fremen", "Sardaukar")
@@ -63,24 +102,31 @@ TERRAIN = {0: "-", 1: "%", 2: "^", 3: "^", 4: "%", 5: "%", 6: "@", 7: "%", 8: "~
 
 
 class Rom:
-    """The part of the hacked ROM the patch contains."""
+    """Either a full 2 MiB Razor Missions ROM (.bin/.md) or an IPS patch (.ips)."""
 
-    def __init__(self, patch: bytes):
-        if patch[:5] != b"PATCH":
-            raise SystemExit("not an IPS patch")
-        self.data, self.known = bytearray(0x200000), bytearray(0x200000)
-        p = 5
-        while patch[p:p + 3] != b"EOF":
-            at, size = int.from_bytes(patch[p:p + 3], "big"), int.from_bytes(patch[p + 3:p + 5], "big")
-            p += 5
-            if size:
-                chunk = patch[p:p + size]
-                p += size
-            else:
-                chunk = patch[p + 2:p + 3] * int.from_bytes(patch[p:p + 2], "big")
-                p += 3
-            self.data[at:at + len(chunk)] = chunk
-            self.known[at:at + len(chunk)] = b"\1" * len(chunk)
+    def __init__(self, raw: bytes):
+        if raw[:5] == b"PATCH":
+            self.data, self.known = bytearray(0x200000), bytearray(0x200000)
+            p = 5
+            while raw[p:p + 3] != b"EOF":
+                at, size = int.from_bytes(raw[p:p + 3], "big"), int.from_bytes(raw[p + 3:p + 5], "big")
+                p += 5
+                if size:
+                    chunk = raw[p:p + size]
+                    p += size
+                else:
+                    chunk = raw[p + 2:p + 3] * int.from_bytes(raw[p:p + 2], "big")
+                    p += 3
+                self.data[at:at + len(chunk)] = chunk
+                self.known[at:at + len(chunk)] = b"\1" * len(chunk)
+        elif len(raw) >= 0x200000 and b"DUNE" in raw[0x100:0x200]:
+            self.data = bytearray(raw[:0x200000])
+            self.known = bytearray(b"\1" * 0x200000)
+        else:
+            raise SystemExit("input must be an IPS patch or a 2 MiB Razor Missions ROM (.bin)")
+
+        version = "R82 V25" if b"R82 V25" in self.data else "R82 V23"
+        globals().update(LAYOUTS_BY_VERSION[version], ROM_VERSION=version)
 
     def bytes(self, at: int, size: int) -> bytes:
         if not all(self.known[at:at + size]):
@@ -209,7 +255,7 @@ def mission_ini(rom: Rom, house: int, number: int) -> str:
             raise SystemExit(f"{HOUSES[house]} {number}: unexpected human house {h}")
         out += ["", f"[{HOUSES[h]}]", f"Credits={info['C']}", f"Quota={info['Q']}", f"MaxUnit={info['M']}",
                 f"Brain=Team{1 if h in side else 2}"]
-    out += ["", "[CHOAM]", *(f"{UNITS[unit]}={count}" for unit, count in sorted(d["choam"].items()))]
+    out += ["", "[CHOAM]", *(f"{UNITS[unit]}={count}" for unit, count in sorted(d["choam"].items()) if unit in UNITS)]
     out += ["", "[TEAMS]", *(f"{i}={HOUSES[h]},{TEAM_MODES[ai]},{TEAM_TYPES[kind]},{low},{high}"
                              for i, (h, ai, kind, low, high) in enumerate(d["teams"], 1))]
     def start(unit: str, pos: int) -> int:
@@ -266,7 +312,7 @@ def object_data(rom: Rom) -> str:
     factory[2] = "Barracks"
 
     out = [
-        "# Razor mod: units and structures of the Mega Drive hack \"Razor Missions\" (R82 V23).",
+        f"# Razor mod: units and structures of the Mega Drive hack \"Razor Missions\" ({ROM_VERSION}).",
         "# Generated by scripts/import-razor-missions.py from the hack's own tables. Do not edit by hand.",
         "", "[Map Settings]", "UnitLimitSmallMap = 50", "UnitLimitMediumMap = 50", "UnitLimitLargeMap = 100",
         "UnitLimitHugeMap = 200", "",
@@ -339,6 +385,19 @@ def object_data(rom: Rom) -> str:
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
     out += ["[Sandworm]", "Enabled = true", "HitPoints = 3000", "ViewRange = 2", "WeaponDamage = 5000",
             "WeaponReloadTime = 60", "MaxSpeed = 3.84", "TurnSpeed = 0.09", ""]
+    if DAMAGE_MULTIPLIERS is not None:
+        out += [
+            "# V25 projectile-type vs movement-class damage multipliers (ROM 0x25C3A, 256 = 100%).",
+            "# Columns: Foot, Tracked, Harvester, Wheeled, Air, Sandworm.",
+            "[RazorDamageMultipliers]",
+        ]
+        for key, row in (
+            ("SmallArms", 0), ("LightRocket", 2), ("HeavyRocket", 3),
+            ("CannonShell", 16), ("StingrayOrka", 17), ("SonicWave", 20),
+        ):
+            vals = [rom.u16(DAMAGE_MULTIPLIERS + row * 12 + 2 * col) for col in range(6)]
+            out.append(f"{key} = {', '.join(str(v) for v in vals)}")
+        out.append("")
     return "\n".join(out)
 
 
@@ -477,6 +536,29 @@ def export_sprites(rom: Rom, out: Path) -> None:
             if frame >= 2:
                 stamp_badge(img, frame * wide * 32 + 3, 3)
         img.save(out / f"{name}.png", optimize=True)
+
+    # Export Razor terrain sheet (11x8 of 32x32 = tiles 124..209) with clean bitmask-mapped dunes & straight-cliff mountains.
+    terrain = Image.new("P", (11 * 32, 8 * 32), 0)
+    terrain.putpalette(palette)
+    for idx, mid in enumerate(range(124, 210)):
+        if 144 <= mid <= 159:
+            src_mid, flip_x = RAZOR_DUNE_BITMASK[mid - 144]
+        elif 160 <= mid <= 175:
+            src_mid, flip_x = RAZOR_MOUNTAIN_BITMASK[mid - 160]
+        else:
+            src_mid, flip_x = mid, False
+        bx, by = (idx % 11) * 32, (idx // 11) * 32
+        for k in range(16):
+            word = rom.u16(METATILES + src_mid * 32 + 2 * k)
+            raw = tiles[word & 0x7FF]
+            tx, ty = (k % 4) * 8, (k // 4) * 8
+            for y in range(8):
+                for x in range(8):
+                    sx, sy = 7 - x if word & 0x800 else x, 7 - y if word & 0x1000 else y
+                    value = raw[sy * 4 + (sx >> 1)] >> (0 if sx & 1 else 4) & 15
+                    ox = 31 - (tx + x) if flip_x else (tx + x)
+                    terrain.putpixel((bx + ox, by + ty + y), (word >> 13 & 3) * 16 + value if value else 12)
+    terrain.save(out / "terrain.png", optimize=True)
 
     for name, sid in ICONS.items():
         shape = pixels(*load(sid), house=False)

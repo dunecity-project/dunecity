@@ -44,6 +44,25 @@ int runMenuSkinProbe() {
     SDL_Surface* mdTank = mdGfx->megaDriveObjPic[ObjPic_Tank_Base][HOUSE_ATREIDES][1].get();
     if(!mdTerrain || mdTerrain->format->BytesPerPixel != 4 || mdTerrain->w != 352 || mdTerrain->h != 256)
         throw std::runtime_error("Mega Drive terrain sprite sheet failed to load");
+    // Verify none of the 16 Mega Drive dune bitmask tiles (indices 20..35) are blank flat sand (index 3).
+    {
+        auto tileDiffsFromSand = [](SDL_Surface* s, int idx) {
+            const int sx0 = 3 * 32, sy0 = 0;
+            const int tx0 = (idx % 11) * 32, ty0 = (idx / 11) * 32;
+            int diffs = 0;
+            for(int y = 0; y < 32; ++y) {
+                const Uint32* sRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(s->pixels) + (sy0 + y) * s->pitch);
+                const Uint32* tRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(s->pixels) + (ty0 + y) * s->pitch);
+                for(int x = 0; x < 32; ++x)
+                    if(tRow[tx0 + x] != sRow[sx0 + x]) ++diffs;
+            }
+            return diffs;
+        };
+        for(int idx = 20; idx < 36; ++idx) {
+            if(tileDiffsFromSand(mdTerrain, idx) < 20)
+                throw std::runtime_error("Mega Drive dune bitmask tile " + std::to_string(idx) + " is unexpectedly blank sand");
+        }
+    }
     if(!mdTank || mdTank->format->BytesPerPixel != 4)
         throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to survive invalidateAllSpriteTextures");
     // Verify Atreides and Harkonnen Refineries keep authentic neutral Mega Drive bodies
