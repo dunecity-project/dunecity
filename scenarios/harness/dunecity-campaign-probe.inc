@@ -457,6 +457,10 @@ int runDuneCityCampaignProbe() {
                             break;
                         }
                     }
+                    require(currentGameMap->getMegaDriveMetatile(21, 21, Terrain_Mountain) == 161
+                            && currentGameMap->getMegaDriveMetatile(20, 21, Terrain_Rock) == 160
+                            && currentGameMap->getMegaDriveMetatile(20, 21, Terrain_Slab) == -1,
+                            "Razor Atreides 1 [MEGADRIVE_TILES] raw metatile layer missing or did not fall back on terrain change");
                     require(game->canSkipMission(), "Razor mission 1 should allow skip");
                     // "Hold the region for 5 minutes": 63 of the hack's 5-second ticks win the mission.
                     game->gameCycleCount = game->getMissionObjectives().deadlineCycle - 32;

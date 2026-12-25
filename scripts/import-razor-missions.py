@@ -229,7 +229,8 @@ def mission_ini(rom: Rom, house: int, number: int) -> str:
     size, first, stride = (32, 0, 32) if small else (62, 1, 64)      # the large maps have a one-cell frame
     at = rom.u32(MAPS + 4 * (d["seed"] - 1))
     types = rom.bytes(TERRAIN_TYPES, 256)
-    rows = [[TERRAIN[types[rom.u8(at + (y + first) * stride + x + first)]] for x in range(size)] for y in range(size)]
+    raw_rows = [[rom.u8(at + (y + first) * stride + x + first) for x in range(size)] for y in range(size)]
+    rows = [[TERRAIN[types[mid]] for mid in raw_row] for raw_row in raw_rows]
 
     def cell(pos: int) -> int | None:
         x, y = (pos & 63) - first, (pos >> 6) - first
@@ -261,6 +262,7 @@ def mission_ini(rom: Rom, house: int, number: int) -> str:
         *(f"{key}={basic[key]}" for key in ("LosePicture", "WinPicture", "BriefPicture")),
         f"Name=House {HOUSES[house]}, mission {number}", "Mod=Razor",
         "", "[MAP]", f"SizeX={size}", f"SizeY={size}", *(f"{y:03}={''.join(row)}" for y, row in enumerate(rows)),
+        "", "[MEGADRIVE_TILES]", *(f"{y:03}={''.join(f'{mid:02X}' for mid in raw_row)}" for y, raw_row in enumerate(raw_rows)),
     ]
 
     side = {house} | ({1, 3} if house in (1, 3) else set())      # the hack allies Atreides and Fremen with each other
@@ -575,6 +577,25 @@ def export_sprites(rom: Rom, out: Path) -> None:
                     ox = 31 - (tx + x) if flip_x else (tx + x)
                     terrain.putpixel((bx + ox, by + ty + y), (word >> 13 & 3) * 16 + value if value else 12)
     terrain.save(out / "terrain.png", optimize=True)
+
+    # Export all 256 raw Razor V25 metatiles (16x16 of 32x32) for presentation-only pixel-exact
+    # Mega Drive terrain rendering when a map supplies [MEGADRIVE_TILES].
+    metatiles_img = Image.new("P", (16 * 32, 16 * 32), 0)
+    metatiles_img.putpalette(palette)
+    for mid in range(256):
+        bx, by = (mid % 16) * 32, (mid // 16) * 32
+        for k in range(16):
+            word = rom.u16(METATILES + mid * 32 + 2 * k)
+            raw = tiles.get(word & 0x7FF)
+            if raw is None:
+                continue
+            tx, ty = (k % 4) * 8, (k // 4) * 8
+            for y in range(8):
+                for x in range(8):
+                    sx, sy = 7 - x if word & 0x800 else x, 7 - y if word & 0x1000 else y
+                    value = raw[sy * 4 + (sx >> 1)] >> (0 if sx & 1 else 4) & 15
+                    metatiles_img.putpixel((bx + tx + x, by + ty + y), (word >> 13 & 3) * 16 + value if value else 12)
+    metatiles_img.save(out / "metatiles.png", optimize=True)
 
     for name, sid in ICONS.items():
         shape = pixels(*load(sid), house=False)

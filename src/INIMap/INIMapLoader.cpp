@@ -520,6 +520,32 @@ void INIMapLoader::loadMap() {
         }
 
         currentGameMap->createSandRegions();
+
+        if(inifile->hasSection("MEGADRIVE_TILES")) {
+            auto hexNibble = [](char ch) -> int {
+                if(ch >= '0' && ch <= '9') return ch - '0';
+                if(ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
+                if(ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
+                return -1;
+            };
+            for(int y = 0; y < sizeY; ++y) {
+                const std::string rowKey = fmt::sprintf("%.3d", y);
+                if(!inifile->hasKey("MEGADRIVE_TILES", rowKey)) continue;
+                const std::string hexRow = inifile->getStringValue("MEGADRIVE_TILES", rowKey);
+                const int cols = std::min(sizeX, static_cast<int>(hexRow.size() / 2));
+                for(int x = 0; x < cols; ++x) {
+                    const int hi = hexNibble(hexRow[static_cast<size_t>(x) * 2]);
+                    const int lo = hexNibble(hexRow[static_cast<size_t>(x) * 2 + 1]);
+                    if(hi < 0 || lo < 0) continue;
+                    const int t = currentGameMap->getTile(x, y)->getType();
+                    // Keep dynamic terrain (spice, blooms, slabs) on normal bitmask rendering so
+                    // harvesting and concrete placement update neighboring edges cleanly.
+                    if(t == Terrain_Sand || t == Terrain_Rock || t == Terrain_Dunes || t == Terrain_Mountain) {
+                        currentGameMap->setMegaDriveMetatile(x, y, static_cast<Uint8>((hi << 4) | lo), t);
+                    }
+                }
+            }
+        }
     }
 
     const int variantPercent = inifile->getIntValue("MAP", "SpiceVariantPercent", 0);

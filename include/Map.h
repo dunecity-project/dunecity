@@ -120,6 +120,28 @@ public:
     std::pair<int, int> chooseGeneratedSpiceTerrain(int thinSpiceTerrain = Terrain_Spice, int thickSpiceTerrain = Terrain_ThickSpice) const;
     void createSpiceField(Coord location, int radius, bool centerIsThickSpice = false, int thinSpiceTerrain = Terrain_Spice, int thickSpiceTerrain = Terrain_ThickSpice) const;
 
+    /// Presentation-only raw Mega Drive ROM metatile ID (0..255) per tile for authored
+    /// Mega Drive maps (e.g. Razor Missions [MEGADRIVE_TILES]). Derived; never serialized.
+    void setMegaDriveMetatile(int xPos, int yPos, Uint8 metatileId, int initialTerrain) {
+        if (!tileExists(xPos, yPos)) return;
+        const size_t total = static_cast<size_t>(sizeX) * static_cast<size_t>(sizeY);
+        if (megaDriveMetatiles.size() != total) {
+            megaDriveMetatiles.assign(total, -1);
+            megaDriveInitialTerrain.assign(total, 0xFF);
+        }
+        const size_t idx = tileIndex(xPos, yPos);
+        megaDriveMetatiles[idx] = static_cast<Sint16>(metatileId);
+        megaDriveInitialTerrain[idx] = static_cast<Uint8>(initialTerrain);
+    }
+
+    int getMegaDriveMetatile(int xPos, int yPos, int currentTerrain) const noexcept {
+        if (megaDriveMetatiles.empty() || !tileExists(xPos, yPos)) return -1;
+        const size_t idx = tileIndex(xPos, yPos);
+        const Sint16 id = megaDriveMetatiles[idx];
+        if (id < 0 || megaDriveInitialTerrain[idx] != static_cast<Uint8>(currentTerrain)) return -1;
+        return static_cast<int>(id);
+    }
+
     Uint32 getPathingRevision() const noexcept {
         return pathingRevision;
     }
@@ -257,6 +279,8 @@ private:
     Uint64 objectTilesUntrackedMark = 0;            // untracked assignments counted when objectTiles was last complete
     std::vector<Uint64> spiceTiles;                 // Bit per tile index; see noteSpiceChanged(). Derived; never serialized.
     Uint64 spiceTilesUntrackedMark = 0;             // untracked spice changes counted when spiceTiles was last complete
+    std::vector<Sint16> megaDriveMetatiles;         // Optional raw Mega Drive ROM metatile (0..255) per tile. Presentation-only.
+    std::vector<Uint8> megaDriveInitialTerrain;     // Initial terrain type for megaDriveMetatiles validity. Presentation-only.
     void rebuildSpiceTiles();
     size_t tileIndexOf(const Tile& tile) const noexcept;
     void ensureTerrainConnectivity() const;

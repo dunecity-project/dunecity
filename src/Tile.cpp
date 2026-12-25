@@ -534,7 +534,21 @@ void Tile::blitGround(int xPos, int yPos) {
         if(terrainObjPic != ObjPic_Terrain) {
             terrainSprite = pGFXManager->getZoomedObjPic(terrainObjPic, currentZoomlevel);
         }
-        SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
+        bool drewRawMegaDrive = false;
+        if(terrainObjPic == ObjPic_Terrain && currentGameMap) {
+            const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
+            if(rawMeta >= 0) {
+                if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel)) {
+                    SDL_Rect mdSrc = { (rawMeta % 16) * zoomed_tilesize, (rawMeta / 16) * zoomed_tilesize,
+                                       zoomed_tilesize, zoomed_tilesize };
+                    SDL_RenderCopy(renderer, mdMetaTex, &mdSrc, &drawLocation);
+                    drewRawMegaDrive = true;
+                }
+            }
+        }
+        if(!drewRawMegaDrive) {
+            SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
+        }
 
         if(pGFXManager->isDune2RGraphicsActive() && pGFXManager->getDune2RVisualBlend() > 0) {
             drawEnhancedGround(terrainTile, currentGame->isObserving(),
@@ -698,13 +712,30 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
     const int tileIndex = getTerrainTile();
     const unsigned int terrainObjPic = getTerrainObjPic(type);
     if(terrainObjPic == ObjPic_Terrain) {
-        SDL_Rect source = {
-            (tileIndex % NUM_TERRAIN_TILES_X) * zoomedTileSize,
-            (tileIndex / NUM_TERRAIN_TILES_X) * zoomedTileSize,
-            zoomedTileSize, zoomedTileSize
-        };
         SDL_Rect drawLocation = { xPos, yPos, drawnTileSize, drawnTileSize };
-        SDL_RenderCopy(renderer, sprite[currentZoomlevel], &source, &drawLocation);
+        bool drewRawMegaDrive = false;
+        if(currentGameMap) {
+            const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
+            if(rawMeta >= 0) {
+                if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel)) {
+                    SDL_Rect mdSrc = {
+                        (rawMeta % 16) * zoomedTileSize,
+                        (rawMeta / 16) * zoomedTileSize,
+                        zoomedTileSize, zoomedTileSize
+                    };
+                    SDL_RenderCopy(renderer, mdMetaTex, &mdSrc, &drawLocation);
+                    drewRawMegaDrive = true;
+                }
+            }
+        }
+        if(!drewRawMegaDrive) {
+            SDL_Rect source = {
+                (tileIndex % NUM_TERRAIN_TILES_X) * zoomedTileSize,
+                (tileIndex / NUM_TERRAIN_TILES_X) * zoomedTileSize,
+                zoomedTileSize, zoomedTileSize
+            };
+            SDL_RenderCopy(renderer, sprite[currentZoomlevel], &source, &drawLocation);
+        }
     } else {
         lists.specialTerrain.push_back({this, xPos, yPos, tileIndex});
     }
