@@ -347,8 +347,7 @@ if(UNIX AND NOT APPLE)
     )
 endif()
 
-# Install the file itself: README is a source-tree symlink to README.md.
-# Copying that link alone leaves Windows/Linux packages with a missing target.
+# Keep the installed filename consistent across desktop packages.
 if(NOT APPLE)
     install(FILES README.md DESTINATION ${DUNECITY_DOC_DIR} RENAME README)
 endif()
@@ -441,7 +440,7 @@ elseif(APPLE)
         COMMAND ${CMAKE_COMMAND} -E echo "Staging files for DMG..."
         COMMAND ${CMAKE_COMMAND} -E make_directory /tmp/dunecity_dmg_staging
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/bin/dunecity.app /tmp/dunecity_dmg_staging/dunecity.app
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/README /tmp/dunecity_dmg_staging/README
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/README.md /tmp/dunecity_dmg_staging/README
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/release_notes/RELEASE_NOTES.md /tmp/dunecity_dmg_staging/Release\\ Notes.md
         COMMAND ${CMAKE_COMMAND} -E echo "Creating Applications symlink for drag-and-drop install..."
         COMMAND ln -sf /Applications /tmp/dunecity_dmg_staging/Applications

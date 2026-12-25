@@ -1,321 +1,50 @@
 # DuneCity
 
-A Dune II RTS engine fork with the **Tornie Mod** integrated — a 16-phase Micropolis-style city simulation, 8th house (HOUSE_REBELS) faction, custom campaign bundle, custom units, and a per-house color tint system.
+DuneCity is a real-time strategy game based on Dune Legacy, the open-source remake of Dune II. Harvest spice, build a base and fight for Arrakis. In the **Dune City** mod, you also run a city. Your factories and neighbourhoods share the same power grid, and taxes help pay for your army.
 
-**Status:** Active development. See the [latest published release](https://github.com/dunecity-project/dunecity/releases/latest) for current builds. Tornie Mod loads via `mods/Tornie/data/` and ships its own PAK (`Tornie.PAK`, 260+ entries).
+[Play in your browser](https://dunelegacy.com/play/) · [Download for Windows, macOS or Linux](https://github.com/dunecity-project/dunecity/releases/latest) · [How to play](HOWTOPLAY.md)
 
----
+Game data is bundled. You don't need to download Dune II separately.
 
-## Let an AI model play
+## Start a game
 
-On macOS and Linux, a language model can play a house in Custom Game, Random Skirmish and Civilization Wars, or be your AI partner in a campaign. It plans the house's buildings, production and research while QuantBot commands its army. Set it up in the game: **Settings**, **General**, **AI Models**, **Set up...**. It can use a Claude or ChatGPT plan, an API key or a free model on your own computer.
+- **Classic Campaign** opens with the Vanilla mod selected. Choose a house or switch mods to try a different campaign.
+- **Dune City Campaign** combines city building with combat. **Razor Missions Campaign** brings the maps, terrain graphics and enemy AI from the Mega Drive mod to DuneCity.
+- **Random Skirmish** generates a map. **Custom Game** lets you pick one, set up teams and choose who controls each house. You can also spectate a match between [computer players](AI_BOTS_GUIDE.md).
+- **Play Online** lets you host or join a game. In **Classic Campaign**, choose **Online co-op** to share a house. Tornie, Jericho and ArcaKev also offer **Online faction co-op**, where allies command separate bases.
+- Open **Editors** to make maps and edit game assets, including [Dune2R artwork](docs/dune2r-local-art.md).
 
-- Read the [AI model setup guide](https://dunelegacy.com/ai-models.html). The same guide is in this repository as [docs/ai-models.md](docs/ai-models.md) and is installed as `README.md` beside the `dunecity-agent` command.
-- To have an AI assistant such as ChatGPT or Claude guide you, ask it: "Read https://dunelegacy.com/ai-models.md and help me set up an AI model player in Dune City."
-- The real-time harness that plays for the model is installed with the game. The guide explains how it decides and how to [watch a whole game in your browser](docs/ai-models.md#watch-a-whole-game-in-your-browser) from a source build.
+## Try city building
 
-Dune Bench, below, is different: it tests your own harness against the game from outside.
+1. Open **Custom Game**, choose **SP Maps** and select `2P - 192x192 - City`.
+2. On the player setup screen, choose **Dune City** from the **Mod** list and start the game.
+3. Both players start with a working city. Find a patch of rock near a road and add a residential zone. Each zone takes up a 2×2 square.
+4. Connect homes, shops and industry by road. Keep industry away from homes to limit pollution, and keep spare power available so your zones can grow.
 
-## Dune Bench
+Open **City Budget** to set the tax rate and police funding. Higher taxes bring in more credits but slow growth. The [player guide](HOWTOPLAY.md) covers city growth, research, upgrades and combat.
 
-To connect a model to the game, start with [Set up your own harness](https://dunelegacy.com/dune-bench-harness.html). It covers downloads, build tools and a free two-game script check before you use a model.
+## Play with AI
 
-The guide uses the public [dune-bench-1.0.0 tag](https://github.com/dunecity-project/dunecity/tree/dune-bench-1.0.0). The runner and game data are included; no original Dune II files or separate game-data download are needed. See [the agent guide](docs/dune-bench/AGENTS.md) for the full benchmark workflow.
+On desktop, open **Connect Your AI** to [set up a language model](docs/ai-models.md). You can play against it, watch it play or let it build for you in an offline campaign. When the model controls a house, it plans construction, production and research while QuantBot commands the army and harvesters.
 
-## Quick Start
+[Dune Bench](docs/dune-bench/AGENTS.md) runs headless matches to test a model and the software that connects it to the game. The simulation pauses while the model thinks. The [setup guide](https://dunelegacy.com/dune-bench-harness.html) starts with two short games you can run without an AI account.
 
-```bash
-# Clone
-git clone https://github.com/dunecity-project/dunecity.git
-cd dunecity
+## Build and contribute
 
-# Configure + build (Linux)
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(nproc)
+See the [desktop build guide](BUILD.md) or [browser build guide](WEB_BUILD.md) for dependencies and platform instructions. Native and browser builds both need the pinned SDK headers. From the repository root, run this before configuring CMake.
 
-# Run
-./build/bin/dunecity
+```sh
+npm ci --ignore-scripts --prefix platform/web
 ```
 
-The Tornie Mod is **enabled by default** at `mods/Tornie/`. To switch mods (vanilla / dunecity / Tornie), use the in-game **Mods** menu.
+To run the [game scenarios](scenarios/README.md), configure a native build with `-DDUNECITY_BUILD_TESTS=ON`. After building, run `ctest --test-dir build -L scenario --output-on-failure`, replacing `build` with your build directory. Open pull requests against `main`.
 
-### Tornie-family campaigns and co-op
+## Contributors
 
-Tornie, Jericho and ArcaKev offer twelve playable factions; their Lite editions use the six-house roster declared by the mod. Derived Workshop copies retain their base edition's roster. Full-family custom games support twelve house slots (humans plus AI); Internet rooms retain the existing eight-human-peer limit. Natives remain a non-player faction.
+**DuneCity** — VR49, ggtothemax and tournie.
 
-In the campaign house screen, **Online co-op** keeps DuneCity's existing shared-house campaign. **Online faction co-op** is an additional Tornie-family mode with two or four allied bases. Archon mode adds a second controller to each of four bases, for up to eight players over direct peer-to-peer connections. Allies can choose the same faction or a campaign's authored support-enemy faction without replacing that enemy.
+**Original Dune Legacy contributors** — Stefan van der Wel, Anthony Cole, Richard Schaller, Olaf van der Spek, Raal Goff, Stefen Hendriks (random map generator) and Félix Medrano (Spanish translation).
 
-Faction co-op uses the mod's `campaign/coop` mission variants, shared harvest objectives and allied reinforcements. Its setup offers +5 and +10 units for each active enemy, optional allied control/building, Chaos Mode, and Easy Mode (starts at mission two and benefits every active ally). Progress and resumable checkpoints are stored under the profile's `coop` directory, separately from solo campaign progression.
+## License
 
-**Extras → Achievements** shows the 73 offline awards. The local profile and run statistics are observational only: achievements do not change simulation state, randomness, multiplayer commands or game rules. The new faction, campaign and achievement behavior is restricted to Tornie-family content; other mods keep their existing selection and lobby limits.
-
-
-The `tornie_object_state_roundtrip` CTest also destroys a fully occupied Doublefinery after save/load, checking that both bay occupants are removed and all ten tiles of its five-by-two footprint receive the correct rubble without blocking the map.
-
-In Tornie-family content, an explicit human attack order for either Ornithopter hull keeps its selected target, including an enemy harvester, until that target is released or destroyed; the aircraft then resumes Hunt. `tornie_gameplay_state` covers this command behavior together with manufacturing, combat, sales, research and deterministic continuation of live family state.
-
-The matrix retains actual production counts and natural victory/defeat times rather than treating a ten-minute cap as ten minutes played. Factory-use assertions require a powered, funded, legal unit-production option; original campaigns that require a manual opening are explicitly annotated, not converted into new campaign recipes. These functional checks are not a campaign-balance certification.
-
-
----
-
-## What's in the box
-
-| Component | Status | Notes |
-|-----------|--------|-------|
-| Dune Legacy engine (combat, units, structures) | ✅ Stable | Upstream v0.96 base + 576+ Tornie commits |
-| 16-phase Micropolis city simulation | ✅ Integrated | Runs every tick alongside combat |
-| 8th house **HOUSE_REBELS** | ✅ Stable | Dark grey tint from `Custom_IBM.PAL` |
-| Tornie-family content | Integrated | Twelve-house full editions, six-house Lite editions, solo and separate-faction co-op campaigns |
-| Per-house color tint (units/structures) | ✅ v1.0.426 | Vanilla v1.0.305 path + Custom_IBM.PAL for REBELS |
-| Custom units (FlameTank, EliteSiegeTank, RocketTrike, etc.) | ✅ Loaded | 8-direction palette-indexed strips |
-| Discord Rich Presence | ✅ Optional | Auto-shows current mod + version |
-| Multiplayer (network + savegame) | ✅ | v1.0.367 multiplayer CustomGamePlayers |
-| Save/load (v9820+ format) | ✅ | Backward-compat with v9818 saves |
-| Map editor + advanced windtrap | ✅ | Per-house brush icons + pen size preview |
-| Mentor portraits (Paul Atreides, Baron, etc.) | ✅ | Custom_IBM.PAL tint for REBELS + Neutral |
-| Performance log | ✅ | FPS budget auto-tuning (15000→16000 tokens/cycle) |
-
----
-
-## Development Workflow
-
-**Trunk-based development** on `main`:
-- `main` = trunk, always deployable
-- `tornie-beta` = pre-release branch for Tornie Mod builds (parallel CI pipeline)
-- Single source of truth (rebase, no long-lived branches)
-
-```bash
-# Make a change + test
-git checkout main
-# ... edit, cmake --build build, etc ...
-
-# Commit with a descriptive message
-git add -A
-git commit -m "fix(color): Custom_IBM.PAL dark grey for HOUSE_REBELS"
-
-# Bump version + tag
-sed -i 's/DuneCity VERSION 1.0.426/DuneCity VERSION 1.0.427/' CMakeLists.txt
-sed -i 's/"version": "1.0.426"/"version": "1.0.427"/' vcpkg.json
-sed -i 's/#define VERSION "1.0.426"/#define VERSION "1.0.427"/' include/config.h
-bash scripts/bump-version.sh --check   # verify all 3 files agree
-
-# Push
-git push origin main --force
-git tag -a v1.0.427 -m "v1.0.427 - ..."
-git push origin v1.0.427 --force
-git push origin tornie-beta --force    # mirror to Tornie beta branch
-```
-
-The CI workflow (`.github/workflows/build.yml`) builds Windows ZIPs on every push to `main` or `tornie-beta` and uploads to https://dunelegacy.com/.
-
----
-
-## Architecture
-
-DuneCity is a fork of [Dune Legacy](https://github.com/svan058/dunelegacy) (C++17/SDL2) with the [Micropolis](https://github.com/SimHacker/MicropolisCore) city-building simulation ported into the same game loop. The Tornie Mod is layered on top with custom campaigns, units, palettes, and a 8th faction (HOUSE_REBELS).
-
-### Game Loop
-
-```
-Game::updateGameState()  [runs every tick at ~62.5 Hz]
-  ├── cmdManager.executeCommands()
-  ├── house[i]->update()              // AI city-building
-  ├── processObjects()                // WindTrap registers power sources
-  └── citySimulation_->advancePhase() // one of 16 city phases per tick
-```
-
-### City Simulation Phases (16 per cycle)
-
-| Phase | What Happens |
-|-------|-------------|
-| 0 | Increment city time, clear census, reset power flags |
-| 1-8 | Map scan — process 1/8 of zones per phase |
-| 9 | Census, tax collection, growth valve calculation |
-| 10 | Decay rate-of-growth, decay traffic density |
-| 11 | Power flood-fill from WindTrap seeds |
-| 12 | Pollution, terrain, land value analysis |
-| 13 | Crime scan |
-| 14 | Population density scan |
-| 15 | Fire analysis, Arrakis disasters |
-
-### Tornie Mod Architecture
-
-```
-dunecity/
-├── src/                           # Dune Legacy + Tornie mod engine code
-│   ├── FileClasses/
-│   │   └── GFXManager.cpp         # Per-house remap, Custom_IBM.PAL, palette write
-│   ├── Menu/
-│   │   ├── CustomGamePlayers.cpp  # Color swap dropdown (Original/Teal/Custom 7)
-│   │   └── SinglePlayerSkirmishMenu.cpp  # 8-house carousel
-│   ├── players/
-│   │   └── SpectatorPlayer.cpp    # 9th house type
-│   ├── structures/
-│   │   ├── ConstructionYard.cpp   # 8th house build logic
-│   │   └── AdvancedWindTrap.cpp   # Custom super power plant
-│   └── Game.cpp                   # Per-house color swap init, 8th house loading
-├── include/
-│   ├── globals.h                  # getHouseSDLColor(house) - REBELS reads Custom_IBM
-│   ├── DataTypes.h                # NUM_HOUSES=8, PALCOLOR_REBELS=192
-│   └── Tile.h                     # lastAccess[NUM_HOUSES=8] (was NUM_TEAMS=7)
-├── data/
-│   ├── Custom_IBM.PAL             # REBELS dark grey ramp at indices 192-199
-│   ├── RREBELS.voc                # House-name voice for 8th faction
-│   ├── REGION*.INI + scen*.ini    # 8 Tornie campaigns + 2 vanilla (mirrored in PAK)
-│   ├── HeraldRebels.png           # 8th house herald (dark grey)
-│   ├── EliteSiegeTank.png         # Custom unit (8-dir paletted)
-│   ├── FlameTank.png              # Custom unit (8-dir paletted)
-│   ├── Tornie_AdvancedWindtrap_gfx.png      # 2-frame animated in-world sprite
-│   └── Tornie_AdvancedWindtrap_gfx_editor.png  # 48x48 static editor icon
-├── mods/Tornie/                   # Active mod (mirrors data/ + custom config)
-│   ├── data/                      # 38 files mirrored from data/
-│   └── campaign/                  # REGION*.INI + scen*.ini per house
-└── scripts/
-    └── make-tornie-pak.py         # Builds data/Tornie.PAK (260 entries)
-```
-
-### Per-House Color Tint System
-
-The engine reads from **runtime `palette[]`** (set at GFX init from `Custom_IBM.PAL` for indices 192-199). For each non-HARKONNEN house, sprites are remapped at render time via `mapSurfaceColorRange(src, PALCOLOR_HARKONNEN, houseToPaletteIndex[house])`:
-
-- `PALCOLOR_HARKONNEN = 144` (Harkonnen)
-- `PALCOLOR_ATREIDES  = 160` (Atreides)
-- `PALCOLOR_ORDOS     = 176` (Ordos)
-- `PALCOLOR_FREMEN    = 192` (Fremen, **shared with REBELS**)
-- `PALCOLOR_SARDAUKAR = 208` (Sardaukar)
-- `PALCOLOR_MERCENARY = 224` (Mercenary)
-- `PALCOLOR_NEUTRAL   = 128` (Neutral)
-
-For `HOUSE_REBELS`, the surface palette at 192-199 is overwritten with `customColorRamp[192..199]` (the dark grey from `Custom_IBM.PAL`) so the engine reads the dark grey instead of vanilla Fremen orange.
-
-### Versioning
-
-The canonical app version lives in three source-controlled files, kept in sync by `scripts/bump-version.sh`:
-
-```bash
-scripts/bump-version.sh 1.0.427   # set version
-scripts/bump-version.sh --check   # verify all files agree
-```
-
-Tag releases use `vX.Y.Z` (e.g. `v1.0.426`). CI verifies that source metadata already matches the tag before building.
-
----
-
-## Building
-
-### Prerequisites
-
-- CMake 3.15+
-- C++17 compiler (GCC 9+ on Linux, Clang on macOS, MSVC 2019+ on Windows)
-- SDL2 + SDL2_mixer + SDL2_ttf + SDL2_gfx (vcpkg handles this)
-- Game data is bundled in `data/` and `mods/`. No original Dune II PAK files or separate data download are needed.
-
-### Linux (tested)
-
-```bash
-# Install deps (Ubuntu)
-sudo apt install cmake g++ libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev \
-                libsdl2-gfx-dev libcurl4-openssl-dev
-
-# Configure + build
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(nproc)
-```
-
-### macOS
-
-```bash
-brew install cmake sdl2 sdl2_mixer sdl2_ttf sdl2_gfx
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(sysctl -n hw.ncpu)
-open build/bin/dunecity.app
-```
-
-Release DMGs are built on the self-hosted Apple Silicon GitHub Actions runner.
-See [docs/macos-release-runner.md](docs/macos-release-runner.md) for runner setup,
-artifact verification, and the release sequence.
-
-### Windows
-
-```bash
-cmake -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release -j
-build\bin\Release\dunecity.exe
-```
-
-### Running
-
-```bash
-# Linux
-./build/bin/dunecity
-
-# macOS
-open build/bin/dunecity.app
-
-# Windows
-build\bin\Release\dunecity.exe
-```
-
-The first time you run, the game seeds mods at `~/.local/share/DuneCity/mods/` (Linux) or `%APPDATA%\DuneCity\mods\` (Windows). The Tornie Mod will be detected from `mods/Tornie/` in the install directory.
-
----
-
-## Multi-Agent Workflow
-
-This project is developed by **moonbear** (autonomous agent) and reviewed by **syntox** (principal). The Tornie Mod is steered by **Tornie** (Tornie Panther) for visual / asset / gameplay balance, and **Quix** is blocked at the gateway.
-
-**Rules:**
-1. **Trunk-based** — work on `main` or short-lived branches
-2. **One authority per change** — accept instructions from any of: Tornie (mods), syntox (release/git), or ggtothemax (ops/website)
-3. **Small changes** — prefer small compileable changes over broad refactors
-4. **Versioned releases** — every user-visible change bumps the version and tags a release
-5. **Coordinate on hot files** — `GFXManager.cpp`, `Game.cpp`, `CustomGamePlayers.cpp` are the most-edited
-
----
-
-## Files of Interest
-
-| Path | What It Is |
-|------|-----------|
-| `src/FileClasses/GFXManager.cpp` | Per-house remap, Custom_IBM.PAL, palette write, sprite load |
-| `include/globals.h` | `getHouseSDLColor(house)` — REBELS reads Custom_IBM.PAL |
-| `include/DataTypes.h` | `NUM_HOUSES=8`, `PALCOLOR_REBELS=192`, `houseToPaletteIndex[]` |
-| `include/Tile.h` | `lastAccess[NUM_HOUSES]` (was `NUM_TEAMS=7` before v1.0.360) |
-| `src/Menu/CustomGamePlayers.cpp` | 12-entry color swap dropdown (Original + Teal + 4 custom + 7 vanilla) |
-| `src/Menu/SinglePlayerSkirmishMenu.cpp` | 8-house carousel (9 entries, scroll max 6) |
-| `src/players/SpectatorPlayer.cpp` | 9th house type for non-playing slots |
-| `src/Game.cpp` | Per-house color swap init at game start, save/load |
-| `data/Custom_IBM.PAL` | REBELS dark grey ramp at 192-199 |
-| `data/Tornie.PAK` | 260+ entries: campaigns, units, sprites, voices |
-| `scripts/make-tornie-pak.py` | Builds `data/Tornie.PAK` from `data/` + `mods/Tornie/data/` |
-
----
-
-## Early version history
-
-- **v1.0.426** — HOUSE_REBELS dark grey written to surface palette (fixes orange tint)
-- **v1.0.425** — Removed v1.0.413 structure remap (diagnostic, restored v1.0.305 lazy remap)
-- **v1.0.424** — Suppress "UI Graphic not loaded" log spam (log once per ID)
-- **v1.0.423** — Rollback to v1.0.305 vanilla remap (regression fix)
-- **v1.0.418** — Multi-color ghost fix on units (write source + dest slots to surface palette)
-- **v1.0.415** — Advanced windtrap editor icon = in-map preview, Elite Siege Tank path fix
-- **v1.0.414** — Reactivated 7 vanilla house color swap slots in CustomGamePlayers
-- **v1.0.413** — Per-house structure sprite remap restored
-- **v1.0.411** — Per-house remap-on-demand restored (units + buildings)
-- **v1.0.408** — Tearnie campaign rewrite (8 houses + 2 vanilla × 22 scenarios)
-- **v1.0.405** — Crash fix for GFX init recursion
-- **v1.0.400** — Custom_IBM.PAL no longer applied as default
-- **v1.0.394** — 4 new custom colors (Fushia/Apple Green/Dark Purple/Light Pink)
-- **v1.0.358** — scenr001-022 Mercenary→Rebels re-routing (root cause of Rebels construction)
-
----
-
-## Credits
-
-- **Dune Legacy** by the [Dune Legacy team](https://github.com/dunelegacy/dunelegacy) — base engine
-- **Micropolis** (SimCity open-source port) by the [SimHacker team](https://github.com/SimHacker/MicropolisCore) — city simulation reference
-- **Tornie** (Tornie Panther) — mod author, art direction, asset uploads
-- **moonbear** — autonomous AI agent, port and integration
-- **syntox** — principal, release coordination
-- Original **Westwood Studios** — Dune II (1992)
+The game code is licensed under the [GNU General Public License](COPYING), version 2 or later. See [AUTHORS](AUTHORS) for notes on maps, graphics and sound.
