@@ -790,11 +790,27 @@ void RazorAIPlayer::updateFactory(const BuilderBase* pBuilder) {
     if(credits < RazorAIRomData::kProduceCreditsMin) return;
     if(!hasRefinery && credits < RazorAIRomData::kNoRefineryReserveCredits) return;
 
+    // Count already-active unit factories so a low-credit house (e.g. starting with 0 credits and
+    // 1 harvester across 5 pre-built factories) focuses income into finishing units/harvesters
+    // instead of starving 5 simultaneous queues at 0 credits.
+    int activeFactories = 0;
+    for(const StructureBase* s : getStructureList()) {
+        if(s->getOwner() != house || !s->isABuilder()) continue;
+        const Uint32 sid = s->getItemID();
+        if(sid == Structure_ConstructionYard || sid == Structure_StarPort) continue;
+        if(static_cast<const BuilderBase*>(s)->getProductionQueueSize() > 0) ++activeFactories;
+    }
+
     // ROM 0x076B4: 7/8 roll per tick to start production.
     if(getRandomGen().rand(0, 7) == 0) return;
 
     const Uint32 itemID = pickNextUnitToBuild(pBuilder);
     if(itemID == ItemID_Invalid) return;
+
+    if(activeFactories > 0 && itemID != Unit_Harvester
+       && credits < RazorAIRomData::kProduceCreditsMin + activeFactories * 450) {
+        return;
+    }
 
     // While still missing Refinery #1 / Windtrap #1 / Heavy Factory #1, only allow Harvesters
     // (or infantry at tech < 3) if credits are tight so the CY never stalls on Heavy Factory.
@@ -925,7 +941,9 @@ void RazorAIPlayer::launchStagedWave() {
     attackWaveCounter = 0;
     for(const UnitBase* pUnit : getUnitList()) {
         if(pUnit->getOwner() != getHouse() || !isCombatUnit(pUnit)) continue;
-        if(pUnit->getAttackMode() == AREAGUARD) {
+        // Pre-placed scenario defenders stay on Area Guard defending their base; only produced
+        // wave units launch when the ROM wave counter reaches threshold.
+        if(pUnit->getAttackMode() == AREAGUARD && !pUnit->isByScenario()) {
             doSetAttackMode(pUnit, HUNT);
             if(const ObjectBase* target = findBestTarget(pUnit)) {
                 doAttackObject(pUnit, target, false);
@@ -1059,7 +1077,7 @@ void RazorAIPlayer::updateUnits() {
         }
 
         const ATTACKMODE mode = pUnit->getAttackMode();
-        if(mode == AREAGUARD) {
+        if(mode == AREAGUARD && !pUnit->isByScenario()) {
             ++stagedUnits;
         } else if(mode == HUNT && !pUnit->hasATarget()) {
             if(const ObjectBase* target = findBestTarget(pUnit)) {
@@ -1072,10 +1090,11 @@ void RazorAIPlayer::updateUnits() {
         updateMCV(pMCV);
     }
 
-    // ROM 0x1A49C: release all staged AreaGuard units together when threshold is reached.
+    // ROM 0x1A49C: release produced staged AreaGuard units together once attackWaveCounter
+    // (incremented only on newly built units, ROM 0x07AE0) reaches the mission/difficulty threshold.
     if(house->isAIActivated() && stagedUnits > 0) {
         const int threshold = waveThreshold();
-        if(static_cast<int>(attackWaveCounter) >= threshold || stagedUnits >= threshold) {
+        if(static_cast<int>(attackWaveCounter) >= threshold) {
             launchStagedWave();
         }
     }
