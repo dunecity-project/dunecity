@@ -18,9 +18,9 @@
 #ifndef DEVASTATOR_H
 #define DEVASTATOR_H
 
-#include <units/TrackedUnit.h>
+#include <units/TankBase.h>
 
-class Devastator final : public TrackedUnit
+class Devastator final : public TankBase
 {
 public:
     explicit Devastator(House* newOwner);
@@ -45,7 +45,6 @@ public:
     bool update() override;
 
     void playAttackSound() override;
-    void refreshGraphics() override;
 
     /// True once a commanded detonation has been ordered and the fuse is running or spent.
     bool isArmedToDevastate() const { return armed; }
@@ -66,10 +65,6 @@ private:
     bool        armed = false;
     bool        terminalCredited = false;
     DeviationReward::Provenance armedProvenance;
-
-    // drawing information
-    zoomable_texture turretGraphic{}; ///< The graphic of the turret
-    int              gunGraphicID;    ///< The id of the turret graphic (needed if we want to reload the graphic)
 };
 
 #endif // DEVASTATOR_H

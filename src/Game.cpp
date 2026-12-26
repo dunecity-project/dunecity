@@ -121,6 +121,7 @@ std::mutex Game::performanceLogMutex;
 #include <structures/NuclearPlant.h>
 #include <structures/Scoutpost.h>
 #include <structures/ConstructionYard.h>
+#include <units/RazorMovement.h>
 #include <units/UnitBase.h>
 #include <units/SandWorm.h>
 #include <structures/BuilderBase.h>
@@ -3219,7 +3220,7 @@ void Game::drawScreen()
 ///////////draw game bar
     if(offscreenBoard) {
         SDL_SetRenderTarget(renderer, screenTarget);
-        SDL_RenderCopy(renderer, zoomBoardTexture.get(), nullptr, &screenborder->getScreenRect());
+        if(!zoomBoardToWindow) SDL_RenderCopy(renderer, zoomBoardTexture.get(), nullptr, &screenborder->getScreenRect());
     }
     worldDrawing.reset(); // Sidebar, menus, text and cursor stay at their original UI scale.
     pInterface->draw(Point(0,0));
@@ -3440,7 +3441,7 @@ void Game::doInput()
                     if(!wheelHandled && mapTouchEnabled
                        && screenborder->isScreenCoordInsideMap(drawnMouseX, drawnMouseY)) {
                         const int step = screenborder->mouseWheelZoom(event.wheel);
-                        if(step) setZoomStep(zoomStep + step, drawnMouseX, drawnMouseY, true);
+                        if(step) setZoomStep(nextZoomStep(step), drawnMouseX, drawnMouseY, true);
                     } else {
                         screenborder->resetMouseWheelZoom();
                     }
@@ -4689,16 +4690,41 @@ void Game::initializeGameLoop() {
 
 void Game::renderFrame() {
     const Uint64 renderStart = SDL_GetPerformanceCounter();
-    
+
+    refreshZoomBoard();
+    // The interface picture is smaller than the window. A Mega Drive map goes on the window directly, where its
+    // pixels can be whole ones, and the interface over it: transparent there, its colours already multiplied by alpha.
+    static const SDL_BlendMode premultiplied = SDL_ComposeCustomBlendMode(
+        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD);
+    SDL_BlendMode usualBlendMode = SDL_BLENDMODE_NONE;
+    SDL_GetTextureBlendMode(screenTexture, &usualBlendMode);
+    zoomBoardToWindow = zoomWholePixels && screenborder->drawsOffscreen() && zoomBoardTexture
+        && SDL_SetTextureBlendMode(screenTexture, premultiplied) == 0;
+
     SDL_SetRenderTarget(renderer, screenTexture);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, zoomBoardToWindow ? 0 : 255);
     SDL_RenderClear(renderer);
-    
+
     drawScreen();
-    
+
     // Copy to main screen and present in one step
     SDL_SetRenderTarget(renderer, nullptr);
+    if(zoomBoardToWindow) {
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        const SDL_Rect& area = screenborder->getScreenRect();
+        const SDL_Rect& board = screenborder->getDrawingRect();
+        const double scale = ZoomSteps::WholePixels::ratio(zoomStep, zoomPixelScale) / zoomPixelScale;
+        const SDL_FRect onWindow = { static_cast<float>(area.x), static_cast<float>(area.y),
+                                     static_cast<float>(board.w * scale), static_cast<float>(board.h * scale) };
+        SDL_RenderSetClipRect(renderer, &area);
+        SDL_RenderCopyF(renderer, zoomBoardTexture.get(), nullptr, &onWindow);
+        SDL_RenderSetClipRect(renderer, nullptr);
+    }
     SDL_RenderCopy(renderer, screenTexture, nullptr, nullptr);
+    if(zoomBoardToWindow) SDL_SetTextureBlendMode(screenTexture, usualBlendMode);
+    zoomBoardToWindow = false;      // drawScreen() has other callers, which want the whole picture
     // Menus use the arrow without discarding the pending gameplay command.
     const bool modalOpen = pInGameMenu || pInGameMentat || pWaitingForOtherPlayers;
     presentWithCursor(modalOpen ? CursorMode_Normal : currentCursorMode, !modalOpen);
@@ -5319,12 +5345,12 @@ void Game::cycleDune2RZoom() {
 
 void Game::zoomIn() {
     const SDL_Rect& area = screenborder->getScreenRect();
-    setZoomStep(zoomStep + 1, area.x + area.w / 2, area.y + area.h / 2, true);
+    setZoomStep(nextZoomStep(1), area.x + area.w / 2, area.y + area.h / 2, true);
 }
 
 void Game::zoomOut() {
     const SDL_Rect& area = screenborder->getScreenRect();
-    setZoomStep(zoomStep - 1, area.x + area.w / 2, area.y + area.h / 2, true);
+    setZoomStep(nextZoomStep(-1), area.x + area.w / 2, area.y + area.h / 2, true);
 }
 
 void Game::toggleDune2RVisuals() {
@@ -5406,13 +5432,36 @@ void Game::handleMapGesture(const TouchInput::MapGesture& gesture) {
         } break;
 
         case TouchInput::MapGestureKind::ZoomIn: {
-            setZoomStep(zoomStep + 1, gesture.x, gesture.y, false);
+            setZoomStep(nextZoomStep(1), gesture.x, gesture.y, false);
         } break;
 
         case TouchInput::MapGestureKind::ZoomOut: {
-            setZoomStep(zoomStep - 1, gesture.x, gesture.y, false);
+            setZoomStep(nextZoomStep(-1), gesture.x, gesture.y, false);
         } break;
     }
+}
+
+double Game::windowPixelScale() const {
+    int width = 0, height = 0, interfaceWidth = 0, interfaceHeight = 0;
+    SDL_RenderGetLogicalSize(renderer, &interfaceWidth, &interfaceHeight);
+    if(SDL_GetRenderTarget(renderer) != nullptr) return zoomPixelScale;     // only the window itself tells
+    if(interfaceWidth <= 0 || interfaceHeight <= 0 || SDL_GetRendererOutputSize(renderer, &width, &height) != 0
+       || width <= 0 || height <= 0) return 1.0;
+    return std::min(static_cast<double>(width) / interfaceWidth, static_cast<double>(height) / interfaceHeight);
+}
+
+void Game::refreshZoomBoard() {
+    const bool whole = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
+    if(currentGameMap == nullptr || (whole == zoomWholePixels && (!whole || windowPixelScale() == zoomPixelScale))) return;
+    // Another graphics style, or a window of another size.
+    const Coord center = screenborder->getCurrentCenter();
+    applyZoomStepView(zoomStep);
+    screenborder->adjustScreenBorderToMapsize(currentGameMap->getSizeX(), currentGameMap->getSizeY());
+    screenborder->setNewScreenCenter(center);
+}
+
+int Game::nextZoomStep(int direction) const {
+    return zoomWholePixels ? ZoomSteps::WholePixels::next(zoomStep, direction, zoomPixelScale) : zoomStep + direction;
 }
 
 bool Game::applyZoomStepView(int step) {
@@ -5423,7 +5472,13 @@ bool Game::applyZoomStepView(int step) {
         if(info.max_texture_width > 0) maxTextureSize = std::min(maxTextureSize, info.max_texture_width);
         if(info.max_texture_height > 0) maxTextureSize = std::min(maxTextureSize, info.max_texture_height);
     }
-    const std::optional<ZoomSteps::Render> render = ZoomSteps::renderFor(step, area.w, area.h, maxTextureSize);
+    zoomWholePixels = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
+    zoomPixelScale = windowPixelScale();
+    std::optional<ZoomSteps::Render> render = ZoomSteps::renderFor(step, area.w, area.h, maxTextureSize);
+    if(zoomWholePixels) {
+        render = ZoomSteps::WholePixels::renderFor(step, area.w, area.h, zoomPixelScale);
+        if(render->boardWidth > maxTextureSize || render->boardHeight > maxTextureSize) render.reset();
+    }
     if(!render) {
         return false;
     }
@@ -5441,9 +5496,10 @@ bool Game::applyZoomStepView(int step) {
                 return false;
             }
             SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_NONE);
-            SDL_SetTextureScaleMode(texture.get(), SDL_ScaleModeLinear);
             zoomBoardTexture = std::move(texture);
         }
+        const bool whole = zoomWholePixels && ZoomSteps::WholePixels::ratio(step, zoomPixelScale) >= 1;
+        SDL_SetTextureScaleMode(zoomBoardTexture.get(), whole ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
     } else {
         zoomBoardTexture.reset();
     }
@@ -5475,7 +5531,8 @@ bool Game::setZoomStep(int step, int screenX, int screenY, bool announce) {
     screenborder->setNewScreenCenter(screenborder->getCurrentCenter() + anchor - moved);
 
     if(announce) {
-        addToNewsTicker(fmt::sprintf(_("Zoom %d%%"), ZoomSteps::percent(zoomStep)));
+        addToNewsTicker(fmt::sprintf(_("Zoom %d%%"), zoomWholePixels
+            ? ZoomSteps::WholePixels::percent(zoomStep, zoomPixelScale) : ZoomSteps::percent(zoomStep)));
     }
     return true;
 }
@@ -5954,6 +6011,15 @@ bool Game::loadSaveGame(InputStream& stream) {
                 for(int house = 0; house < NUM_HOUSES; ++house) objectData.data[item][house] = fresh->data[item][house];
         } catch(const std::exception& e) {
             SDL_Log("Game::loadSaveGame(): no ObjectData.ini for items added after this save (%s); they stay disabled", e.what());
+        }
+    }
+    if(savegameVersion < SAVEGAMEVERSION_RAZOR_MOVEMENT && ModManager::instance().isRazorContentActive()) {
+        // MaxSpeed stands for the hack's own movement since 9928 (units/RazorMovement.h). An older save brings the
+        // mod's older numbers with it, and so does the mod revision it was made with.
+        for(const auto& unit : RazorMovementRomData::kUnits) {
+            for(int house = 0; house < NUM_HOUSES; ++house) {
+                objectData.data[unit.item][house].maxspeed = RazorMovement::speed(RazorMovement::referenceFrames(unit.item));
+            }
         }
     }
     if(savegameVersion >= SAVEGAMEVERSION_TORNIE546) {

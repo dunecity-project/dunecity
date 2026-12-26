@@ -68,6 +68,43 @@ inline int percent(int step) {
     return static_cast<int>(std::lround(kScales[clampStep(step)] * 100.0f));
 }
 
+/**
+    Mega Drive graphics are pixel art at sprite level 1 and look right only when every one of their pixels covers the
+    same whole number of screen pixels. In that style each step takes the nearest whole number instead of its own
+    scale; pixelScale is how many screen pixels one interface pixel covers. The one step below that shows two of
+    their pixels per screen pixel, an exact average (0.5). No SDL dependency here either.
+*/
+namespace WholePixels {
+
+inline constexpr int kSpriteLevel = 1;
+
+/// Screen pixels per Mega Drive pixel: 0.5, 1, 2, 3...
+inline double ratio(int step, double pixelScale) {
+    const double wanted = kScales[clampStep(step)] / (kSpriteLevel + 1) * pixelScale;
+    return wanted < 0.75 ? 0.5 : std::floor(wanted + 0.5);
+}
+
+/// The next step in this direction (+1 or -1) that looks different, or the same step at either end.
+inline int next(int step, int direction, double pixelScale) {
+    for(int other = step + direction; other >= 0 && other < kCount; other += direction) {
+        if(ratio(other, pixelScale) != ratio(step, pixelScale)) return other;
+    }
+    return step;
+}
+
+/// The board always covers the map area: up to one of its pixels more on each side.
+inline Render renderFor(int step, int screenWidth, int screenHeight, double pixelScale) {
+    const double boardScale = pixelScale / ratio(step, pixelScale);
+    return Render{kSpriteLevel, static_cast<int>(std::ceil(screenWidth * boardScale)),
+                  static_cast<int>(std::ceil(screenHeight * boardScale))};
+}
+
+inline int percent(int step, double pixelScale) {
+    return static_cast<int>(std::lround(ratio(step, pixelScale) * (kSpriteLevel + 1) / pixelScale * 100.0));
+}
+
+} // namespace WholePixels
+
 } // namespace ZoomSteps
 
 #endif

@@ -46,6 +46,12 @@ public:
     void refreshGraphics() override;
 
 protected:
+    /// For a tank whose turret turns in the Razor mod only: elsewhere every rule here is TrackedUnit's, and nothing
+    /// of the turret is saved or drawn from the random numbers. Leaves the turret of a new tank to the caller.
+    TankBase(House* newOwner, bool turretTurns);
+    /// \param turretSaved  the save has the turret; otherwise it points where the hull does
+    TankBase(InputStream& stream, bool turretTurns, bool turretSaved);
+
     /// Draws hull and turret as the Razor mod's sheets hold them: both centred on the unit.
     void blitRazorTank();
 
@@ -58,6 +64,7 @@ protected:
     void idleAction() override;
 
     void turn() override;
+    FixPoint turretTurnStep() const;
     void turnTurretLeft();
     void turnTurretRight();
 
@@ -65,8 +72,8 @@ protected:
     FixPoint turretTurnSpeed = 0.0625_fix;        ///< How fast can we turn the turret
 
     // tank state
-    FixPoint turretAngle;            ///< The angle of the turret
-    Sint8    drawnTurretAngle;       ///< The drawn angle of the turret
+    FixPoint turretAngle = 0;        ///< The angle of the turret
+    Sint8    drawnTurretAngle = 0;   ///< The drawn angle of the turret
 
     ObjectPointer   closeTarget;     ///< a enemy target that can be shot at while moving
 

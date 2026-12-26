@@ -111,9 +111,9 @@ void SoundPlayer::playSoundAt(Sound_enum soundID, const Coord& location)
     }
 }
 
-bool SoundPlayer::playModAttackSoundAt(Uint32 itemID, const Coord& location, bool closeRange) {
+bool SoundPlayer::playModAttackSoundAt(Uint32 itemID, const Coord& location, int bulletID) {
     if(!soundOn) return false;
-    Mix_Chunk* chunk = pSFXManager->getAttackSound(itemID, closeRange);
+    Mix_Chunk* chunk = pSFXManager->getAttackSound(itemID, bulletID);
     if(chunk == nullptr) return false;
     if(const int volume = volumeAt(location); volume >= 0) playChunk(chunk, ChannelGroup::Gun, volume);
     return true;

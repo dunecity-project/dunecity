@@ -205,8 +205,9 @@ Uint32 SFXManager::getVoiceRepeatTime(Voice_enum id) const {
     return found != modSounds.repeat.end() ? found->second : 0;
 }
 
-Mix_Chunk* SFXManager::getAttackSound(Uint32 itemID, bool closeRange) const {
-    if(closeRange && itemID == Unit_Trooper && modSounds.trooperClose != nullptr) return modSounds.trooperClose;
+Mix_Chunk* SFXManager::getAttackSound(Uint32 itemID, int bulletID) const {
+    if(bulletID == Bullet_ShellSmall && itemID == Unit_Trooper && modSounds.trooperClose != nullptr) return modSounds.trooperClose;
+    if(bulletID == Bullet_SmallRocket && itemID == Unit_EliteSiegeTank && ModManager::instance().isRazorContentActive()) itemID = Unit_Trooper;
     const auto found = modSounds.attack.find(itemID);
     return found != modSounds.attack.end() ? found->second : nullptr;
 }

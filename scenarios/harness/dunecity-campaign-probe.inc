@@ -32,6 +32,8 @@
 #include <FileClasses/SFXManager.h>
 #include <FileClasses/music/AlternativeMusicPlayer.h>
 
+#include "razor-combat.inc"
+
 #include <algorithm>
 #include <array>
 #include <map>
@@ -366,7 +368,7 @@ int runDuneCityCampaignProbe() {
     // Razor Missions: the 153 missions of the hacks' 17 campaigns, on the Razor mod.
     {
         const auto usualSounds = [] {
-            return pSFXManager->modSounds.files.empty() && pSFXManager->getAttackSound(Unit_Tank, false) == nullptr
+            return pSFXManager->modSounds.files.empty() && pSFXManager->getAttackSound(Unit_Tank, Bullet_ShellMedium) == nullptr
                 && pSFXManager->isVoiceSilent(EnemyUnitsDetected) && !pSFXManager->isVoiceSilent(UnitDeployed)
                 && musicPlayer->getModSoundtrack().empty();
         };
@@ -386,10 +388,12 @@ int runDuneCityCampaignProbe() {
                     && sounds.repeat.size() == listed("Repeat") && sounds.trooperClose != nullptr,
                     "Some of the hack's sounds did not load");
             const auto heard = [&](Mix_Chunk* chunk, const char* file) { return chunk != nullptr && chunk == sounds.files.at(file).get(); };
-            require(heard(pSFXManager->getAttackSound(Unit_Tank, false), "sfx_051.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_SiegeTank, false), "sfx_031.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_Trooper, false), "sfx_074.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_Trooper, true), "sfx_050.ogg")
+            require(heard(pSFXManager->getAttackSound(Unit_Tank, Bullet_ShellMedium), "sfx_051.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_SiegeTank, Bullet_ShellLarge), "sfx_031.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_Trooper, Bullet_SmallRocket), "sfx_074.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_Trooper, Bullet_ShellSmall), "sfx_050.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_EliteSiegeTank, Bullet_SmallRocket), "sfx_074.ogg")
+                    && !heard(pSFXManager->getAttackSound(Unit_EliteSiegeTank, Bullet_ShellLarge), "sfx_074.ogg")
                     && heard(pSFXManager->getSound(Sound_ExplosionStructure), "sfx_056.ogg")
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "sfx_065.ogg")
                     && pSFXManager->isVoiceSilent(UnitDeployed) && !pSFXManager->isVoiceSilent(HouseOrdos)
@@ -428,7 +432,7 @@ int runDuneCityCampaignProbe() {
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "ru_116.ogg")
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_FREMEN), "ru_065.ogg")
                     && heard(pSFXManager->getVoice(YesSir, HOUSE_ORDOS), "ru_067.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_Tank, false), "sfx_051.ogg")
+                    && heard(pSFXManager->getAttackSound(Unit_Tank, Bullet_ShellMedium), "sfx_051.ogg")
                     && !pSFXManager->isVoiceSilent(StructureLost) && pSFXManager->isVoiceSilent(UnitDeployed),
                     "The hack's Russian voices are missing or on the wrong house");
             updateMusicPlayerForActiveMod();
@@ -774,8 +778,13 @@ int runDuneCityCampaignProbe() {
             House* sardaukar = game->getHouse(HOUSE_SARDAUKAR);
             ordos->returnCredits(6000, 6000);
             sardaukar->placeUnit(Unit_Ornithopter, 48, 48, true);
-            run(*game, 25000);
-            require(ordos->getNumItems(Structure_HighTechFactory) > 0 && ordos->getNumItems(Structure_RocketTurret) > 0,
+            // Seen on the way: a rival may have flattened the base by the end.
+            bool defended = false;
+            for(int step = 0; step < 100 && !defended; ++step) {
+                run(*game, 250);
+                defended = ordos->getNumItems(Structure_HighTechFactory) > 0 && ordos->getNumItems(Structure_RocketTurret) > 0;
+            }
+            require(defended,
                     "Razor Brutal AI did not unlock Hi-Tech Factory and build Rocket Turrets against ornithopters");
             finish(game);
         }
@@ -1025,6 +1034,7 @@ int runDuneCityCampaignProbe() {
             require(foundRazorAI, "RazorAIPlayer did not survive save/load roundtrip with Brutal difficulty");
             finish(reloaded);
         }
+        RazorCombatProbe::check();
         require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod) && usualSounds(),
                 "The hack's sounds or music stayed after leaving the Razor mod");
     }

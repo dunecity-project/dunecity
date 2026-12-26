@@ -193,7 +193,7 @@ void Trooper::targeting() {
     // it comes into range. A Trooper with a target or an order to fire at ground keeps it.
     const bool mayFight = attackMode == GUARD || attackMode == AREAGUARD || attackMode == HUNT || attackMode == HOLD;
     if(mayFight && !target && !attackPos && !forced && ornithopterReachActive()
-       && ((!moving && !justStoppedMoving) || isAttackMoving())) {
+       && ((!moving && !justStoppedMoving) || drivesWithoutPause() || isAttackMoving())) {
         if(const ObjectBase* aircraft = ornithopterInRange()) {
             // As the engine's own attack-move acquisition does: remember where the walk left off.
             if(isAttackMoving()) attackMoveBreakOff = location;

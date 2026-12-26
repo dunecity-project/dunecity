@@ -50,10 +50,10 @@ public:
 
     /**
         Plays the active mod's own sound for a unit or building that fires.
-        \param  closeRange  a Trooper that uses its gun instead of its rocket
+        \param  bulletID    what it fires, for units with two weapons
         \return false if the mod has none: then the usual sound is to be played
     */
-    bool playModAttackSoundAt(Uint32 itemID, const Coord& location, bool closeRange = false);
+    bool playModAttackSoundAt(Uint32 itemID, const Coord& location, int bulletID = -1);
 
     /**
         Plays the active mod's own sound for a projectile that lands.

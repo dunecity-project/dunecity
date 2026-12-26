@@ -775,6 +775,10 @@ public:
     static int       activeGraphicsStyle();
     /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
     static bool      usesRazorSheets();
+    /// Where a build picture made from one of the hack's 32x24 icons shows it: at twice its size, whole pixels only.
+    static constexpr SDL_Rect razorIconArea{13, 3, 64, 48};
+    /// Whether this texture, from getSmallDetailPic(), is one of those pictures.
+    bool             isRazorDetailPic(const SDL_Texture* texture) const;
     Uint32           getEnhancedUnitAnimationDuration(int itemID, int house,
                                                       EnhancedUnitState state,
                                                       int direction);
@@ -1038,7 +1042,7 @@ private:
     std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, 2> megaDriveMetatilesTex;
     bool megaDriveLoaded = false;
     bool megaDriveRazorSheets = false;      ///< the loaded sheets include the Razor mod's own
-    std::map<unsigned int, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id
+    std::map<std::pair<unsigned int, int>, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id and player's house
     SDL_Texture* getRazorDetailPic(unsigned int id);
     static std::string findMegaDriveDirectory();
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;

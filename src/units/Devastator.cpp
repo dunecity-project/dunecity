@@ -31,16 +31,20 @@
 #include <players/HumanPlayer.h>
 
 
-Devastator::Devastator(House* newOwner) : TrackedUnit(newOwner)
+Devastator::Devastator(House* newOwner) : TankBase(newOwner, ModManager::instance().isRazorContentActive())
 {
     Devastator::init();
+    if(turreted) turretAngle = drawnTurretAngle = currentGame->randomGen.rand(0, 7);
 
     setHealth(getMaxHealth());
 
     devastateTimer = 0;
 }
 
-Devastator::Devastator(InputStream& stream) : TrackedUnit(stream)
+Devastator::Devastator(InputStream& stream)
+    : TankBase(stream, ModManager::instance().isRazorContentActive(),
+               ModManager::instance().isRazorContentActive()
+                   && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_RAZOR_MOVEMENT)
 {
     Devastator::init();
 
@@ -76,16 +80,9 @@ void Devastator::init()
 
 Devastator::~Devastator() = default;
 
-void Devastator::refreshGraphics() {
-    TrackedUnit::refreshGraphics();
-    if(owner != nullptr && gunGraphicID >= 0 && pGFXManager != nullptr) {
-        turretGraphic = pGFXManager->getObjPic(gunGraphicID, owner->getHouseID());
-    }
-}
-
 void Devastator::save(OutputStream& stream) const
 {
-    TrackedUnit::save(stream);
+    TankBase::save(stream);
     stream.writeSint32(devastateTimer);
     stream.writeBools(armed, terminalCredited);
     armedProvenance.save(stream);
@@ -94,17 +91,11 @@ void Devastator::save(OutputStream& stream) const
 void Devastator::blitToScreen()
 {
     if(GFXManager::usesRazorSheets()) {
-        // Hull and turret sheets are both centred on the unit.
-        const int x = screenborder->world2screenX(realX);
-        const int y = screenborder->world2screenY(realY);
-        for(SDL_Texture* sheet : {graphic[currentZoomlevel], turretGraphic[currentZoomlevel]}) {
-            const SDL_Rect source = calcSpriteSourceRect(sheet, drawnAngle, numImagesX);
-            const SDL_Rect dest = calcSpriteDrawingRect(sheet, x, y, numImagesX, 1, HAlign::Center, VAlign::Center);
-            SDL_RenderCopy(renderer, sheet, &source, &dest);
-        }
-        if(isBadlyDamaged()) drawSmoke(x, y);
+        blitRazorTank();
         return;
     }
+    // The Razor mod's Devastator has a turret that turns; everywhere else it points where the hull does.
+    const int gunAngle = turreted ? drawnTurretAngle : drawnAngle;
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);
 
@@ -123,16 +114,16 @@ void Devastator::blitToScreen()
         SDL_RenderCopy(renderer, classicBase, &classicBaseSource, &classicBaseDest);
 
         SDL_Texture* classicTurret = turretGraphic[currentZoomlevel];
-        SDL_Rect classicTurretSource = calcSpriteSourceRect(classicTurret, drawnAngle, numImagesX);
+        SDL_Rect classicTurretSource = calcSpriteSourceRect(classicTurret, gunAngle, numImagesX);
         SDL_Rect classicTurretDest = calcSpriteDrawingRect(
             classicTurret,
-            screenborder->world2screenX(realX + devastatorTurretOffset[drawnAngle].x),
-            screenborder->world2screenY(realY + devastatorTurretOffset[drawnAngle].y),
+            screenborder->world2screenX(realX + devastatorTurretOffset[gunAngle].x),
+            screenborder->world2screenY(realY + devastatorTurretOffset[gunAngle].y),
             numImagesX, 1, HAlign::Center, VAlign::Center);
         SDL_RenderCopy(renderer, classicTurret, &classicTurretSource, &classicTurretDest);
     }
 
-    if(drawEnhancedUnitSprite(x1, y1, drawnAngle, drawnAngle)) {
+    if(drawEnhancedUnitSprite(x1, y1, drawnAngle, gunAngle)) {
         if(isBadlyDamaged()) {
             drawSmoke(x1, y1);
         }
@@ -152,10 +143,10 @@ void Devastator::blitToScreen()
     SDL_RenderCopy(renderer, pUnitGraphic, &source1, &dest1);
 
     SDL_Texture* pTurretGraphic = turretGraphic[currentZoomlevel];
-    SDL_Rect source2 = calcSpriteSourceRect(pTurretGraphic, drawnAngle, numImagesX);
+    SDL_Rect source2 = calcSpriteSourceRect(pTurretGraphic, gunAngle, numImagesX);
     SDL_Rect dest2 = calcSpriteDrawingRect( pTurretGraphic,
-                                            screenborder->world2screenX(realX + devastatorTurretOffset[drawnAngle].x),
-                                            screenborder->world2screenY(realY + devastatorTurretOffset[drawnAngle].y),
+                                            screenborder->world2screenX(realX + devastatorTurretOffset[gunAngle].x),
+                                            screenborder->world2screenY(realY + devastatorTurretOffset[gunAngle].y),
                                             numImagesX, 1, HAlign::Center, VAlign::Center);
 
     SDL_RenderCopy(renderer, pTurretGraphic, &source2, &dest2);
@@ -204,7 +195,7 @@ void Devastator::destroy()
         }
     }
 
-    TrackedUnit::destroy();
+    TankBase::destroy();
 }
 
 bool Devastator::update()
@@ -224,7 +215,7 @@ bool Devastator::update()
         }
     }
 
-    return UnitBase::update();
+    return TankBase::update();
 }
 
 void Devastator::playAttackSound() {

@@ -15,7 +15,7 @@ Every table, map, damage multiplier and tile comes straight from the ROMs. Nothi
 written by hand except the engine mapping below and the translation of Missions 2.
 
 Writes data/maps/singleplayer/RAZOR*_<H|A|O|F|S>0<1-9>.INI, mods/Razor/ObjectData.ini,
-include/players/RazorAIRomData.h and imported_sprites/megadrive/razor/*.png.
+include/players/RazorAIRomData.h, include/units/RazorMovementRomData.h and imported_sprites/megadrive/razor/*.png.
 
     uv run --no-project --with pillow python3 scripts/import-razor-missions.py FOLDER
 """
@@ -56,6 +56,10 @@ SETS = (
 MAPS, MISSIONS, TEXTS = 0x83C04, 0x83CB8, 0x83D6C
 TERRAIN_TYPES = 0x268
 UNIT_INFO, STRUCTURE_INFO, FACTORY_LISTS = 0x82494, 0x831B4, 0x25E90
+LANDSCAPES = 0x240A0                         # 28 bytes per landscape type; the first five are the throttles
+UNIT_ICONS, STRUCTURE_ICONS = 0x5E308, 0x5E2A4                     # 32x24 pictures of the build menu
+UNIT_ICON_LINES, STRUCTURE_ICON_LINES, ICON_COLOURS = 0x26206, 0x26226, 0x2623A
+HARVEST_DUST = 0x8430E                       # sprite frame per layer (3) and direction (8)
 TURRET_WEAPONS, TURRET_RANGES = 0x25E60, 0x25E6C
 DAMAGE_MULTIPLIERS = 0x25C3A
 AI_TABLES = dict(
@@ -83,6 +87,15 @@ RAZOR_MOUNTAIN_BITMASK = [
 # --- What each ROM item is in DuneCity --------------------------------------------------------
 HOUSES = ("Harkonnen", "Atreides", "Ordos", "Fremen", "Sardaukar")
 LETTERS = "HAOFS"
+# DuneCity's names of the ground units: C++ enumerator, or two for a squad and its single man.
+GROUND_UNITS = {
+    2: ("Unit_Infantry", "Unit_Soldier"), 3: ("Unit_Troopers", "Unit_Trooper"), 4: ("Unit_GasInfantry",),
+    5: ("Unit_EliteSiegeTank",), 6: ("Unit_Saboteur",), 7: ("Unit_Launcher",), 8: ("Unit_Deviator",), 9: ("Unit_Tank",),
+    10: ("Unit_SiegeTank",), 11: ("Unit_Devastator",), 12: ("Unit_SonicTank",), 13: ("Unit_Trike",),
+    14: ("Unit_FlameTank",), 15: ("Unit_Quad",), 16: ("Unit_Harvester",), 17: ("Unit_MCV",),
+    27: ("Unit_EliteLauncher",), 28: ("Unit_RocketTrike",), 29: ("Unit_ChemicalSiegeTank",), 30: ("Unit_SonicTrike",),
+}
+MOVEMENT_LANDSCAPES = (("Sand", 0), ("Dunes", 2), ("Rock", 1), ("Slab", 10), ("Mountain", 15), ("Spice", 8), ("Bloom", 14))
 TEXT_ORDER = (2, 0, 1, 3, 4)                 # the texts are stored Atreides, Ordos, Harkonnen, Fremen, Sardaukar
 HOUSE_SECTIONS = {2: 0, 3: 1, 4: 2, 11: 3, 5: 4}
 UNITS = {
@@ -101,6 +114,7 @@ MODES = {3: "Guard", 4: "Area Guard", 7: "Stop", 8: "Ambush", 11: "Hunt"}
 TEAM_MODES = {78: "Normal", 75: "Kamikaze", 71: "Guard", 83: "Staging", 70: "Flee"}
 TEAM_TYPES = {70: "Foot", 87: "Wheeled", 84: "Tracked"}
 LAYOUTS = {0: (1, 1), 3: (2, 2), 5: (3, 2), 6: (3, 3)}
+WORM_SPEED = round(61.44 / 35, 4)             # speed 60 on sand (throttle 192): 35 frames per tile
 SANDY = "-^~+"
 VOID = 17                                    # the strips between and beyond the maps of Missions 2
 DROPS = {0: "North", 1: "East", 2: "South", 3: "West", 4: "Air", 5: "Visible", 6: "Enemybase", 7: "Homebase"}
@@ -312,6 +326,19 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
 
 # --- Object data ------------------------------------------------------------------------------
 
+def movement_class(rom: Rom, unit: int) -> int:
+    """The throttle column of a ground unit: foot, tracked, harvester, wheeled, or 4 for the Stingray's hover drive."""
+    a = rom.u32(UNIT_INFO + 4 * unit)
+    return 4 if rom.u16(a + 0x38) & 0x800 else rom.u16(a + 0x3E)
+
+
+def tile_frames(rom: Rom, unit: int, landscape: int) -> int:
+    """Frames (1/60 s) the hack takes for one straight tile. include/units/RazorMovement.h explains and repeats this."""
+    speed = rom.u16(rom.u32(UNIT_INFO + 4 * unit) + 0x42) * rom.u8(LANDSCAPES + 28 * landscape + movement_class(rom, unit)) + 0x50 >> 8
+    moves = -(-8 * 256 // (255 if speed >= 16 else speed * 16))
+    return -(-3 * moves // 15) * 15 + (0 if unit in (6, 16, 17) else 5)
+
+
 def object_data(rom: Rom) -> str:
     """mods/Razor/ObjectData.ini: the hack's numbers in DuneCity's units."""
 
@@ -360,7 +387,7 @@ def object_data(rom: Rom) -> str:
     for i, name in sorted(UNITS.items()):
         a = rom.u32(UNIT_INFO + 4 * i)
         air = rom.u16(a + 0x3E) == 4
-        speed = rom.u16(a + 0x42)
+        ground = i in GROUND_UNITS
         twice = bool(rom.u16(a + 0x38) & 0x400)
         damage = rom.u16(a + 0x54)
         if name in fires_twice and not twice:
@@ -370,9 +397,13 @@ def object_data(rom: Rom) -> str:
             "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
             "ViewRange": max(rom.u16(a + 0x12), 5 if air else 1), "WeaponDamage": damage,
             "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": rom.u16(a + 0x50) * 3,
-            # The original engine moves ground units in steps of 16; air units are linear.
-            "MaxSpeed": round(speed * 0.0768 if air else 1.28 * (speed // 16 if speed >= 16 else speed / 16), 4),
-            "TurnSpeed": round(0.03 * rom.u16(a + 0x44), 2), "BuildTime": rom.u16(a + 0x18),
+            # Ground units: the speed on rock (RazorMovement.h does the rest); 61.44 = 64 units per tile, 16 ms per
+            # cycle, 60 frames a second. Air units are linear.
+            "MaxSpeed": round(61.44 / tile_frames(rom, i, 1) if ground else rom.u16(a + 0x42) * 0.0768, 4),
+            # Every second frame a unit turns by its turn speed * 4 of 256; on foot and on tracks it also
+            # turns with each movement tick, every third frame.
+            "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
+            "BuildTime": rom.u16(a + 0x18),
             "InfSpawnProp": 25 if rom.u16(a + 0x3E) in (1, 2, 3) else 0,
             "Builder": factory.get(i, "Invalid"), "TechLevel": max(1, rom.u16(a + 0x1A)),
             "Prerequisite": requires(rom.u32(a + 0x1C)),
@@ -380,7 +411,7 @@ def object_data(rom: Rom) -> str:
         if name in ("Ornithopter", "Elite Ornithopter"):
             entry |= {"WeaponRange": 5, "WeaponReloadTime": 150}       # the hack keeps the scripted attack run
         if name == "Tame Sandworm":
-            entry |= {"WeaponDamage": 5000, "WeaponRange": 0, "WeaponReloadTime": 60, "TurnSpeed": 0.09}
+            entry |= {"WeaponDamage": 5000, "WeaponRange": 0, "WeaponReloadTime": 60, "MaxSpeed": WORM_SPEED}
         if name == "Frigate":
             entry |= {"HitPoints": 10000, "Price": 0, "MaxSpeed": 10.24, "TurnSpeed": 0.06}
         if name == "Saboteur":
@@ -396,7 +427,7 @@ def object_data(rom: Rom) -> str:
             entry |= {"HitPoints": man["HitPoints"], "WeaponDamage": man["WeaponDamage"]}
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
     out += ["[Sandworm]", "Enabled = true", "HitPoints = 3000", "ViewRange = 2", "WeaponDamage = 5000",
-            "WeaponReloadTime = 60", "MaxSpeed = 3.84", "TurnSpeed = 0.09", ""]
+            "WeaponReloadTime = 60", f"MaxSpeed = {WORM_SPEED}", "TurnSpeed = 0.06", ""]
     out += [
         "# V25 projectile-type vs movement-class damage multipliers (ROM 0x25C3A, 256 = 100%).",
         "# Columns: Foot, Tracked, Harvester, Wheeled, Air, Sandworm.",
@@ -442,14 +473,14 @@ VEHICLES = {"sonictank_gun": 141, "launcher_gun": 146, "stingray": 367, "deviato
             "harvester": 248, "mcv": 253, "frigate": 298}
 WHEELED = {"quad": 238, "trike": 243, "pitbull": 378}
 FOOT = {"soldier": 311, "trooper": 320, "fedaykin": 311, "saboteur": 301}      # the squads' single men
-ICONS = {**{f"structure_{name}": 64 + k for k, name in enumerate(
-    ("", "slab1", "palace", "light_factory", "heavy_factory", "hightech_factory", "ix", "wor", "construction_yard",
-     "windtrap", "barracks", "starport", "refinery", "repair_yard", "wall", "gun_turret", "rocket_turret", "silo",
-     "radar", "slab4")) if name},
-    "siegetank": 84, "launcher": 85, "quad": 86, "devastator": 87, "wolverine": 88, "carryall": 89, "tank": 90,
-    "sonictank": 91, "trike": 92, "infantry": 93, "saboteur": 96, "ornithopter": 97, "deviator": 98, "rhino": 99,
-    "harvester": 100, "mcv": 101, "fedaykin": 102, "troopers": 103, "sandworm": 105, "deathhand": 106,
-    "hurricane": 357, "stingray": 370, "orka": 371, "eradicator": 397, "pitbull": 398}
+UNIT_ICON_NAMES = {                                                         # ROM unit -> icon_<name>.png
+    0: "carryall", 1: "ornithopter", 2: "infantry", 3: "troopers", 4: "fedaykin", 5: "wolverine", 6: "saboteur",
+    7: "launcher", 8: "deviator", 9: "tank", 10: "siegetank", 11: "devastator", 12: "sonictank", 13: "trike", 14: "rhino",
+    15: "quad", 16: "harvester", 17: "mcv", 18: "deathhand", 25: "sandworm", 27: "hurricane", 28: "pitbull",
+    29: "eradicator", 30: "stingray", 31: "orka"}
+STRUCTURE_ICON_NAMES = {k: f"structure_{name}" for k, name in enumerate(
+    ("slab1", "slab4", "palace", "light_factory", "heavy_factory", "hightech_factory", "ix", "wor", "construction_yard",
+     "windtrap", "barracks", "starport", "refinery", "repair_yard", "wall", "gun_turret", "rocket_turret", "silo", "radar"))}
 
 # The hack's own buildings: 32x32 metatiles left to right, top to bottom. Its Moto-Factory is 3x2 and its
 # Hi-Tech 2x2 (getStructureSize). The third number is the frame count of DuneCity's sheet.
@@ -512,8 +543,9 @@ def export_sprites(rom: Rom, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     tiles, palette = tiles_and_palette(rom)
 
-    def load(sid: int):
-        source, at = rom.u32(SPRITES + 8 * sid), rom.u32(SPRITES + 8 * sid + 4) & 0xFFFFFF
+    def load(sid: int, frame: int = 0):
+        source = rom.u32(SPRITES + 8 * sid)
+        at = (frame or rom.u32(SPRITES + 8 * sid + 4)) & 0xFFFFFF
         pieces = [struct.unpack(">hhhHHh", rom.bytes(at + 2 + 12 * k, 12)) for k in range(rom.u16(at) + 1)]
         own = {}
         if source not in (1, 0x7F000000):                 # own tiles, uploaded at the first piece's tile number
@@ -555,18 +587,21 @@ def export_sprites(rom: Rom, out: Path) -> None:
 
     for name, sid in TURRETED.items():
         at = rom.u32(SPRITES + 8 * sid + 4) & 0xFFFFFF       # 64 frames: body octant * 8 + turret octant
-        parts = [[], []]
-        for angle in range(8):
-            octant = (2 - angle) % 8
-            for k in (0, 1):                                 # piece 0 is the turret, piece 1 the chassis
-                parts[k].append(pixels([struct.unpack(">hhhHHh", rom.bytes(at + octant * 9 * 26 + 2 + 12 * k, 12))], {}))
-        sheet(f"{name}_gun", [parts[0]])
-        sheet(f"{name}_base", [parts[1]])
+        part = lambda angle, k, shot=0: pixels([struct.unpack(                # piece 0 is the turret, piece 1 the chassis
+            ">hhhHHh", rom.bytes(at + 64 * 26 * shot + (2 - angle) % 8 * 9 * 26 + 2 + 12 * k, 12))], {})
+        # The next 64 frames are the same tank as its gun goes off: the second row of the turret sheet.
+        if any(part(angle, 1) != part(angle, 1, 1) for angle in range(8)):
+            raise SystemExit(f"{name}: the chassis changes when the gun fires")
+        sheet(f"{name}_gun", [[part(angle, 0, shot) for angle in range(8)] for shot in (0, 1)])
+        sheet(f"{name}_base", [[part(angle, 1) for angle in range(8)]])
     for name, sid in VEHICLES.items():
         sheet(name, [facing(sid)])
     for name, sid in WHEELED.items():
         sheet(name, [[pixels(*load(sid + v), fx, fy) for v, fx, fy in (SECTORS[(4 - 2 * a) % 16] for a in range(8))]])
     sheet("carryall", [facing(283), facing(286)])
+    # The dust a harvester throws up behind it, already in its place: columns E, NE, N, ...; rows are the frames.
+    sheet("harvester_sand", [[pixels(*load(223 + layer, rom.u32(HARVEST_DUST + 32 * layer + 4 * ((2 - angle) % 8))), house=False)
+                              for angle in range(8)] for layer in range(3)])
     sheet("ornithopter", [facing(419 + 3 * frame) for frame in range(3)])      # wing frames
     sheet("orka", [facing(372)] * 3)
     for name, sid in FOOT.items():                           # columns E, N, W, S; rows are the walk frames
@@ -619,14 +654,52 @@ def export_sprites(rom: Rom, out: Path) -> None:
 
     export_metatiles(rom, out / "metatiles.png")
 
-    for name, sid in ICONS.items():
-        shape = pixels(*load(sid), house=False)
-        left, top = min(x for x, _ in shape), min(y for _, y in shape)
-        small = Image.new("P", (32, 24), 0)
-        small.putpalette(palette)
-        for (x, y), value in shape.items():
-            small.putpixel((x - left, y - top), value)
-        small.save(out / f"icon_{name}.png", optimize=True)
+    # The build menu's pictures. The menu colours each with palette line 3 or 1; two units replace the last three
+    # colours of line 1: the Devastator by three of its own, the Hurricane by the player's house colours.
+    level = (0, 36, 72, 109, 145, 182, 218, 255)
+    special = [level[rom.u16(ICON_COLOURS + 2 * k) >> shift & 7] for k in range(3) for shift in (1, 5, 9)]
+    for table, lines, icons in ((UNIT_ICONS, UNIT_ICON_LINES, UNIT_ICON_NAMES),
+                                (STRUCTURE_ICONS, STRUCTURE_ICON_LINES, STRUCTURE_ICON_NAMES)):
+        for item, name in icons.items():
+            raw, colours = rom.bytes(rom.u32(table + 4 * item), 12 * 32), rom.u8(lines + item)
+            first = 48 if colours == 0 else 16
+            last = {254: 67, 255: 64}.get(colours, first + 13)
+            icon = Image.new("P", (32, 24), 0)
+            icon.putpalette(palette + special)
+            for y in range(24):
+                for x in range(32):
+                    value = raw[(x // 8 * 3 + y // 8) * 32 + y % 8 * 4 + (x % 8 >> 1)] >> (0 if x & 1 else 4) & 15
+                    icon.putpixel((x, y), 0 if not value else last + value - 13 if value >= 13 else first + value)
+            icon.save(out / f"icon_{name}.png", optimize=True)
+
+
+def export_movement_header(roms: list[Rom]) -> str:
+    """include/units/RazorMovementRomData.h: speed, movement class and landscape throttles of the ground units."""
+    rom = roms[0]
+    speed = lambda r, unit: r.u16(r.u32(UNIT_INFO + 4 * unit) + 0x42)
+    data = lambda r: ([(speed(r, unit), movement_class(r, unit)) for unit in GROUND_UNITS],
+                      [r.bytes(LANDSCAPES + 28 * landscape, 5) for _, landscape in MOVEMENT_LANDSCAPES])
+    if any(data(r) != data(rom) for r in roms):
+        raise SystemExit("the ROMs no longer share their movement tables")
+    out = [
+        "// SPDX-License-Identifier: GPL-2.0-or-later",
+        f"// Generated by scripts/import-razor-missions.py from Razor Missions ({ROM_VERSION}).",
+        "// Do not edit by hand.",
+        "#ifndef RAZOR_MOVEMENT_ROM_DATA_H", "#define RAZOR_MOVEMENT_ROM_DATA_H", "",
+        "#include <data.h>", "", "namespace RazorMovementRomData {", "",
+        "struct Unit { int item; int speed; int column; };", "",
+        "// ROM 0x82494: movement speed and throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover).",
+        "inline constexpr Unit kUnits[] = {",
+        *(f"    {{ {item}, {speed(rom, unit)}, {movement_class(rom, unit)} }}," for unit, items in GROUND_UNITS.items() for item in items),
+        "};", "",
+        "enum Landscape { " + ", ".join(name for name, _ in MOVEMENT_LANDSCAPES) + " };", "",
+        "// ROM 0x240A0: throttle of 256 per landscape and column. 0 is impassable.",
+        f"inline constexpr int kThrottle[{len(MOVEMENT_LANDSCAPES)}][5] = {{",
+        *("    { " + ", ".join(f"{v:3}" for v in rom.bytes(LANDSCAPES + 28 * landscape, 5)) + f" }},  // {name}"
+          for name, landscape in MOVEMENT_LANDSCAPES),
+        "};", "", "} // namespace RazorMovementRomData", "", "#endif", "",
+    ]
+    return "\n".join(out)
 
 
 def export_ai_header(roms: list[Rom]) -> str:
@@ -778,6 +851,7 @@ def main() -> None:
                 path.write_text(mission_ini(rom, campaigns, texts, changes, house, number))
     (ROOT / "mods/Razor/ObjectData.ini").write_text(object_data(roms[0]))
     (ROOT / "include/players/RazorAIRomData.h").write_text(export_ai_header(roms))
+    (ROOT / "include/units/RazorMovementRomData.h").write_text(export_movement_header(roms))
     sprites = ROOT / "imported_sprites/megadrive/razor"
     export_sprites(roms[0], sprites)
     export_metatiles(roms[3], sprites / "metatiles_dynasty.png")      # the one ROM with its own tileset

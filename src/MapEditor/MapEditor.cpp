@@ -2524,11 +2524,17 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
         if(objectPicGun >= 0) {
             SDL_Texture* pGunSprite = pGFXManager->getZoomedObjPic(objectPicGun, objectPicGunHouse, currentZoomlevel);
 
-            SDL_Rect source2 = calcSpriteSourceRect(pGunSprite, unit.angle, NUM_ANGLES);
+            // The Razor mod's tank turrets have a second row, the recoil.
+            const bool recoilRow = GFXManager::usesRazorSheets()
+                && (objectPicGun == ObjPic_Tank_Gun || objectPicGun == ObjPic_Siegetank_Gun || objectPicGun == ObjPic_Devastator_Gun
+                    || objectPicGun == ObjPic_FlameTankGunTornie || objectPicGun == ObjPic_EliteSiegeTankGunTornie
+                    || objectPicGun == ObjPic_ChemicalSiegeTankGunTornie);
+            const int gunRows = recoilRow ? 2 : 1;
+            SDL_Rect source2 = calcSpriteSourceRect(pGunSprite, unit.angle, NUM_ANGLES, 0, gunRows);
             SDL_Rect drawLocation2 = calcSpriteDrawingRect( pGunSprite,
                                                             pScreenborder->world2screenX((position.x*TILESIZE)+(TILESIZE/2)+gunOffset[unit.angle].x),
                                                             pScreenborder->world2screenY((position.y*TILESIZE)+(TILESIZE/2)+gunOffset[unit.angle].y),
-                                                            NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
+                                                            NUM_ANGLES, gunRows, HAlign::Center, VAlign::Center);
 
             SDL_RenderCopy(renderer, pGunSprite, &source2, &drawLocation2);
         }

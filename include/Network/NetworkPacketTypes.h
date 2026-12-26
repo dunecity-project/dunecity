@@ -762,7 +762,10 @@
 // 267: DuneCity 1.0.899. QuantBot in the Razor campaign missions: World Trooper Facility before the
 //      Heavy Factory, no Barracks, and no wave before it has an army of its own. The 153 missions of
 //      R82 V25 and its object data replace the 45 of 266. No save change.
-#define NETWORK_PROTOCOL_VERSION            267
+// 268: Razor mod: ground units take the hack's time per tile and turn, its shells fly over buildings (walls stop
+//      them), the Devastator's turret turns, the Wolverine fires mini-rockets beyond 6 tiles and Troopers' rockets
+//      do full damage. Other mods play as before. Save change (SAVEGAMEVERSION 9928).
+#define NETWORK_PROTOCOL_VERSION            268
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

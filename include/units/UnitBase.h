@@ -708,6 +708,9 @@ protected:
 
     virtual void navigate();
     bool usesDynastyGroundTiming() const;
+    /// Does one step follow the other at once (the Razor mod)? What a unit does in the pause after a step, such as
+    /// looking for targets, it must then do on the way.
+    bool drivesWithoutPause() const;
     bool turnDynastyBody(int wantedAngle);
     bool beginDynastyStep(Uint64 routeTick);
     /// The time the formation's pace unit takes for this step (now-units), or 0 without one or

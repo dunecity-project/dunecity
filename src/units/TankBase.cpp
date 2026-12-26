@@ -26,6 +26,7 @@
 #include <Explosion.h>
 #include <ScreenBorder.h>
 #include <SoundPlayer.h>
+#include <mod/ModManager.h>
 
 #include <structures/StructureBase.h>
 #include <players/QuantBotMissionAuthority.h>
@@ -37,6 +38,21 @@ TankBase::TankBase(House* newOwner) : TrackedUnit(newOwner) {
 
     drawnTurretAngle = currentGame->randomGen.rand(0, 7);
     turretAngle = drawnTurretAngle;
+}
+
+TankBase::TankBase(House* newOwner, bool turretTurns) : TrackedUnit(newOwner) {
+    turreted = turretTurns;
+}
+
+TankBase::TankBase(InputStream& stream, bool turretTurns, bool turretSaved) : TrackedUnit(stream) {
+    turreted = turretTurns;
+    if(turretSaved) {
+        turretAngle = stream.readFixPoint();
+        drawnTurretAngle = stream.readSint8();
+        closeTarget.load(stream);
+    } else {
+        turretAngle = drawnTurretAngle = drawnAngle;
+    }
 }
 
 TankBase::TankBase(InputStream& stream) : TrackedUnit(stream) {
@@ -56,6 +72,7 @@ TankBase::~TankBase() = default;
 
 void TankBase::save(OutputStream& stream) const {
     TrackedUnit::save(stream);
+    if(!turreted) return;
 
     stream.writeFixPoint(turretAngle);
     stream.writeSint8(drawnTurretAngle);
@@ -70,7 +87,7 @@ void TankBase::setTurretAngle(int newAngle) {
 }
 
 int TankBase::getCurrentAttackAngle() const {
-    return drawnTurretAngle;
+    return turreted ? drawnTurretAngle : TrackedUnit::getCurrentAttackAngle();
 }
 
 void TankBase::refreshGraphics() {
@@ -85,11 +102,15 @@ void TankBase::blitRazorTank() {
     const int y = screenborder->world2screenY(realY);
     SDL_Texture* hull = graphic[currentZoomlevel];
     SDL_Texture* turret = turretGraphic[currentZoomlevel];
+    // The turret sheet's second row is the recoil after a shell has left the gun. The hack shows it until it
+    // next turns the tank, two to four of its frames; its mini-rockets have none.
+    const bool recoil = lastFiredBulletType != Bullet_SmallRocket
+        && currentGame->getGameTime() - enhancedCombatAnimationStartMs < 4*GAMESPEED_DEFAULT;
     const SDL_Rect hullSource = calcSpriteSourceRect(hull, drawnAngle, numImagesX);
     const SDL_Rect hullDest = calcSpriteDrawingRect(hull, x, y, numImagesX, 1, HAlign::Center, VAlign::Center);
     SDL_RenderCopy(renderer, hull, &hullSource, &hullDest);
-    const SDL_Rect turretSource = calcSpriteSourceRect(turret, drawnTurretAngle, NUM_ANGLES);
-    const SDL_Rect turretDest = calcSpriteDrawingRect(turret, x, y, NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
+    const SDL_Rect turretSource = calcSpriteSourceRect(turret, turreted ? drawnTurretAngle : drawnAngle, NUM_ANGLES, recoil ? 1 : 0, 2);
+    const SDL_Rect turretDest = calcSpriteDrawingRect(turret, x, y, NUM_ANGLES, 2, HAlign::Center, VAlign::Center);
     SDL_RenderCopy(renderer, turret, &turretSource, &turretDest);
 
     if(isBadlyDamaged()) {
@@ -98,7 +119,7 @@ void TankBase::blitRazorTank() {
 }
 
 void TankBase::navigate() {
-    if(moving && !justStoppedMoving) {
+    if(turreted && moving && !justStoppedMoving) {
         if(location == destination) {
             targetAngle = INVALID;
         } else {
@@ -110,6 +131,10 @@ void TankBase::navigate() {
 }
 
 void TankBase::idleAction() {
+    if(!turreted) {
+        TrackedUnit::idleAction();
+        return;
+    }
     if(getAttackMode() == GUARD) {
         // do some random turning with 20% chance
         switch(currentGame->randomGen.rand(0, 9)) {
@@ -133,6 +158,7 @@ void TankBase::idleAction() {
 void TankBase::revalidateMissionTarget() {
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     TrackedUnit::revalidateMissionTarget();
+    if(!turreted) return;
     const Uint32 rawID = closeTarget.getObjectID();
     if(rawID == NONE_ID) return;
     if(!missionTargetSearchScoped()) return;
@@ -144,6 +170,10 @@ void TankBase::revalidateMissionTarget() {
 }
 
 void TankBase::engageTarget() {
+    if(!turreted) {
+        TrackedUnit::engageTarget();
+        return;
+    }
     revalidateMissionTarget();
 
     TrackedUnit::engageTarget();
@@ -199,9 +229,13 @@ void TankBase::engageTarget() {
 }
 
 void TankBase::targeting() {
+    if(!turreted) {
+        TrackedUnit::targeting();
+        return;
+    }
     revalidateMissionTarget();
     if(findTargetTimer == 0) {
-        if(attackMode != STOP && !closeTarget && !moving && !justStoppedMoving) {
+        if(attackMode != STOP && !closeTarget && ((!moving && !justStoppedMoving) || drivesWithoutPause())) {
             // find a temporary target
             closeTarget = findTarget();
         }
@@ -211,6 +245,10 @@ void TankBase::targeting() {
 }
 
 void TankBase::turn() {
+    if(!turreted) {
+        TrackedUnit::turn();
+        return;
+    }
     FixPoint angleLeft = 0;
     FixPoint angleRight = 0;
 
@@ -252,9 +290,15 @@ void TankBase::turn() {
     }
 }
 
+FixPoint TankBase::turretTurnStep() const {
+    const FixPoint bodyTurnSpeed = currentGame->objectData.data[itemID][getProductionHouseID()].turnspeed;
+    // The hack turns hull and turret alike every second frame, and the hull also with every movement tick.
+    if(ModManager::instance().isRazorContentActive()) return bodyTurnSpeed*0.6_fix;
+    return itemID==Unit_Tank || itemID==Unit_SiegeTank ? bodyTurnSpeed : turretTurnSpeed;
+}
+
 void TankBase::turnTurretLeft() {
-    turretAngle += (itemID==Unit_Tank || itemID==Unit_SiegeTank)
-        ? currentGame->objectData.data[itemID][getProductionHouseID()].turnspeed : turretTurnSpeed;
+    turretAngle += turretTurnStep();
     if(turretAngle >= 7.5_fix) {
         drawnTurretAngle = lround(turretAngle) - NUM_ANGLES;
         turretAngle -= NUM_ANGLES;
@@ -264,8 +308,7 @@ void TankBase::turnTurretLeft() {
 }
 
 void TankBase::turnTurretRight() {
-    turretAngle -= (itemID==Unit_Tank || itemID==Unit_SiegeTank)
-        ? currentGame->objectData.data[itemID][getProductionHouseID()].turnspeed : turretTurnSpeed;
+    turretAngle -= turretTurnStep();
     if(turretAngle <= -0.5_fix) {
         drawnTurretAngle = lround(turretAngle) + NUM_ANGLES;
         turretAngle += NUM_ANGLES;

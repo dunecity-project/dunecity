@@ -26,6 +26,7 @@
 #include <mod/RadarResearch.h>
 #include <misc/exceptions.h>
 #include <units/DynastyMovement.h>
+#include <units/RazorMovement.h>
 #include <FormationOrders.h>
 
 #include <globals.h>
@@ -397,6 +398,18 @@ bool UnitBase::canFireSecondaryWeapon() const {
     return !isBadlyDamaged();
 }
 
+namespace {
+/// The Razor mod's Trooper and Wolverine have two weapons: a gun up close and mini-rockets, which hit as hard, beyond
+/// 2 tiles and 6 tiles. Distance alone decides, for aircraft as well (ROM 0x1B00A, table 0x25DD8).
+/// \return the projectile, or -1 for every other unit and mod
+int razorBulletByDistance(int itemID, FixPoint distance) {
+    if((itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank) || !ModManager::instance().isRazorContentActive()) return -1;
+    const bool trooper = itemID == Unit_Trooper;
+    if(distance > (trooper ? 2 : 6)*TILESIZE) return Bullet_SmallRocket;
+    return trooper ? Bullet_ShellSmall : Bullet_ShellLarge;
+}
+}
+
 bool UnitBase::attack() {
 
     if(numWeapons) {
@@ -426,7 +439,9 @@ bool UnitBase::attack() {
                 currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
             }
 
-            if(getItemID() == Unit_Trooper && !bAirBullet
+            if(const int razorBullet = razorBulletByDistance(itemID, distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
+                currentBulletType = razorBullet;
+            } else if(getItemID() == Unit_Trooper && !bAirBullet
                && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {
                 // Troopers change weapon type depending on distance
 
@@ -436,7 +451,7 @@ bool UnitBase::attack() {
                 } else {
                     currentWeaponDamage -= currentWeaponDamage/4;
                 }
-            } 
+            }
             // Dynasty: Launchers and Deviators use same rocket type for both ground and air
             // Air targets double the arming/steering counter; the impact destination stays fixed.
 
@@ -460,7 +475,7 @@ bool UnitBase::attack() {
                 lastFiredBulletType = currentBulletType;
                 enhancedCombatAnimationStartMs = currentGame->getGameTime();
                 enhancedRenderInteractionKey = -1;
-                if(!soundPlayer->playModAttackSoundAt(itemID, location, currentBulletType == Bullet_ShellSmall)) playAttackSound();
+                if(!soundPlayer->playModAttackSoundAt(itemID, location, currentBulletType)) playAttackSound();
                 // A launcher restarts this timer on its second rocket; arming it here
                 // too means an interrupted pair still reloads instead of stalling.
                 primaryWeaponTimer = getWeaponReloadTime();
@@ -495,7 +510,7 @@ bool UnitBase::attack() {
                 lastFiredBulletType = currentBulletType;
                 enhancedCombatAnimationStartMs = currentGame->getGameTime();
                 enhancedRenderInteractionKey = -1;
-                if(!soundPlayer->playModAttackSoundAt(itemID, location, currentBulletType == Bullet_ShellSmall)) playAttackSound();
+                if(!soundPlayer->playModAttackSoundAt(itemID, location, currentBulletType)) playAttackSound();
                 secondaryWeaponTimer = INVALID;
 
                 if(usesLauncherRocketPair()) {
@@ -1095,8 +1110,27 @@ void UnitBase::engageTarget() {
     }
 }
 
+namespace {
+/// The Razor mod's ground units take the hack's own time for each tile (units/RazorMovement.h).
+bool usesRazorGroundTiming(int itemID) {
+    return ModManager::instance().isRazorContentActive() && RazorMovement::unit(itemID) != nullptr;
+}
+
+/// The match's movement rule (GameOptionsClass::continuousGroundSteps): every peer runs the same.
+/// The Razor mod's tiles always follow each other without a pause.
+bool continuousGroundSteps() {
+    return currentGame->getGameInitSettings().getGameOptions().continuousGroundSteps
+        || ModManager::instance().isRazorContentActive();
+}
+}
+
+bool UnitBase::drivesWithoutPause() const {
+    return isAGroundUnit() && usesRazorGroundTiming(itemID);
+}
+
 bool UnitBase::usesDynastyGroundTiming() const {
-    return isAGroundUnit() && !isSandwormUnit(itemID) && DynastyMovement::factor(itemID) != 0;
+    return isAGroundUnit() && !isSandwormUnit(itemID)
+        && (DynastyMovement::factor(itemID) != 0 || usesRazorGroundTiming(itemID));
 }
 
 Coord UnitBase::movementEndpoint() const {
@@ -1110,15 +1144,18 @@ bool UnitBase::beginDynastyStep(Uint64 routeTick) {
     const int cargo = standardHarvester
         ? std::clamp((static_cast<Harvester*>(this)->getAmountOfSpice()*100
             / static_cast<Harvester*>(this)->getSpiceCapacity()).floor(), 0, 100) : 0;
-    const int step=DynastyMovement::step(itemID,
-        DynastyMovement::throttle(itemID,static_cast<TERRAINTYPE>(tile->getType())),
-        getHealth()<getMaxHealth()/2,cargo);
+    const auto terrain=static_cast<TERRAINTYPE>(tile->getType());
+    const bool damaged=getHealth()<getMaxHealth()/2;
     const bool diagonal=location.x!=nextSpot.x && location.y!=nextSpot.y;
-    const int ticks=DynastyMovement::movementTicks(step, diagonal);
-    if(ticks==0 || getMaxSpeed()<=0) return false;
+    const bool razor=usesRazorGroundTiming(itemID);
+    const int frames=razor ? RazorMovement::tileFrames(itemID,terrain,diagonal,damaged) : 0;
+    const int step=razor ? 0 : DynastyMovement::step(itemID,DynastyMovement::throttle(itemID,terrain),damaged,cargo);
+    const int ticks=razor ? 0 : DynastyMovement::movementTicks(step, diagonal);
+    if((ticks==0 && frames==0) || getMaxSpeed()<=0) return false;
     // One Dynasty coordinate unit per20Hz movement tick is0.08 world
     // units per16ms cycle (64/256 *20 *0.016). INI caps remain configurable.
-    const FixPoint referenceCap=DynastyMovement::step(itemID,255,false,0)*0.08_fix;
+    const FixPoint referenceCap=razor ? RazorMovement::speed(RazorMovement::referenceFrames(itemID))
+        : DynastyMovement::step(itemID,255,false,0)*0.08_fix;
     // Apply family research and slowing on every cycle, including mid-step impacts.
     const FixPoint stepSpeed = ModManager::instance().isTornieFamilyContentActive()
         ? currentGame->objectData.data[itemID][getProductionHouseID()].maxspeed : getMaxSpeed();
@@ -1127,28 +1164,38 @@ bool UnitBase::beginDynastyStep(Uint64 routeTick) {
     // Formation pace (docs/formations.md): a member crosses this tile no faster than the
     // group's pace unit would - the same step time for every member, so the block moves at one
     // speed whatever each unit's own speed is.
-    const Uint64 paceLength=formationPaceStepLength(routeTick, static_cast<TERRAINTYPE>(tile->getType()), tile->isRoad(), diagonal);
+    const Uint64 paceLength=formationPaceStepLength(routeTick, terrain, tile->isRoad(), diagonal);
     if(paceLength==0) {
         // No Dynasty pace unit: hold the realized speed of this step, step*0.08*scale world
         // units per cycle, to the group's speed cap.
-        const FixPoint realized=FixPoint(step)*0.08_fix*scale;
+        const FixPoint realized=(razor ? RazorMovement::speed(frames) : FixPoint(step)*0.08_fix)*scale;
         const FixPoint capped=applyFormationSpeedCap(realized);
         if(capped<realized) scale=scale*capped/realized;
     }
     dynastyStepStart=routeTick*50;
     // Movement precedes scripting: the first movement tick is strictly after
     // the route call, then every3 ticks, independently of rendering cadence.
-    const Uint64 duration=(routeTick/3*3+ticks*3-routeTick)*50;
+    const Uint64 duration=razor ? static_cast<Uint64>(frames)*50 : (routeTick/3*3+ticks*3-routeTick)*50;
     const Uint64 length=std::max<Uint64>(1,lround(FixPoint(static_cast<int>(duration))/scale));
     dynastyStepEnd=dynastyStepStart+std::max(length,paceLength);
     dynastyStepTimeOffset = 0;
+    // The hack's wait for the next script call is part of tileFrames, so the next tile follows at once.
+    if(razor) dynastyRouteTick=routeTick+(dynastyStepEnd-dynastyStepStart+49)/50;
     dynastyStartX=realX-bumpyOffsetX; dynastyStartY=realY-bumpyOffsetY;
     return true;
 }
 
 Uint64 UnitBase::formationPaceStepLength(Uint64 routeTick, TERRAINTYPE terrain, bool road, bool diagonal) const {
     if(formationGroup==0 || formationMarch==FormationPlanner::March::Recover || formationPaceItem==ItemID_Invalid
-       || DynastyMovement::factor(formationPaceItem)==0) return 0;
+       || (DynastyMovement::factor(formationPaceItem)==0 && !usesRazorGroundTiming(formationPaceItem))) return 0;
+    if(usesRazorGroundTiming(formationPaceItem)) {
+        const FixPoint paceSpeed=currentGame->objectData.data[formationPaceItem][getProductionHouseID()].maxspeed;
+        if(paceSpeed<=0) return 0;
+        FixPoint paceScale=paceSpeed/RazorMovement::speed(RazorMovement::referenceFrames(formationPaceItem));
+        if(road) paceScale*=ROADSPEEDMULTIPLIER;
+        const int frames=RazorMovement::tileFrames(formationPaceItem, terrain, diagonal, false);
+        return std::max<Uint64>(1,lround(FixPoint(frames*50)/paceScale));
+    }
     const int paceStep=DynastyMovement::step(formationPaceItem, DynastyMovement::throttle(formationPaceItem, terrain), false, 0);
     const int paceTicks=DynastyMovement::movementTicks(paceStep, diagonal);
     const FixPoint paceMax=currentGame->objectData.data[formationPaceItem][getProductionHouseID()].maxspeed;
@@ -1157,13 +1204,6 @@ Uint64 UnitBase::formationPaceStepLength(Uint64 routeTick, TERRAINTYPE terrain, 
     if(road) paceScale*=ROADSPEEDMULTIPLIER;
     const Uint64 duration=(routeTick/3*3+paceTicks*3-routeTick)*50;
     return std::max<Uint64>(1,lround(FixPoint(static_cast<int>(duration))/paceScale));
-}
-
-namespace {
-/// The match's movement rule (GameOptionsClass::continuousGroundSteps): every peer runs the same.
-bool continuousGroundSteps() {
-    return currentGame->getGameInitSettings().getGameOptions().continuousGroundSteps;
-}
 }
 
 bool UnitBase::moveDynastyStep() {
@@ -2495,7 +2535,9 @@ bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, 
         currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
     }
     // As attack(): a Trooper uses its gun up close and loses a quarter of its rocket's damage further out.
-    if(getItemID() == Unit_Trooper && !bAirBullet
+    if(const int razorBullet = razorBulletByDistance(itemID, distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
+        currentBulletType = razorBullet;
+    } else if(getItemID() == Unit_Trooper && !bAirBullet
        && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {
         if(distanceFrom(centerPoint, targetCenterPoint) <= 2*TILESIZE) {
             currentBulletType = Bullet_ShellSmall;
@@ -2514,7 +2556,7 @@ bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, 
     lastFiredBulletType = currentBulletType;
     if(currentGameMap->tileExists(fromTile)) {
         // playAttackSound() plays at the unit's own (hidden) location.
-        if(!soundPlayer->playModAttackSoundAt(itemID, fromTile, currentBulletType == Bullet_ShellSmall)) {
+        if(!soundPlayer->playModAttackSoundAt(itemID, fromTile, currentBulletType)) {
             soundPlayer->playSoundAt(lastFiredBulletType == Bullet_ShellSmall || getItemID() == Unit_Soldier
                                          ? Sound_Gun : Sound_RocketSmall, fromTile);
         }
@@ -2555,10 +2597,14 @@ FixPoint UnitBase::getTerrainAdjustedSpeed(int cargoPercent) const {
     FixPoint speed = getMaxSpeed() * getMovementSpeedFactor();
     if(isAFlyingUnit()) return speed;
     // Dynasty selects the terrain of the tile being entered.
-    const bool dynastyUnit = DynastyMovement::factor(itemID) != 0;
+    const bool razorUnit = usesRazorGroundTiming(itemID);
+    const bool dynastyUnit = razorUnit || DynastyMovement::factor(itemID) != 0;
     const Coord speedTile = dynastyUnit && nextSpot.isValid() && currentGameMap->tileExists(nextSpot) ? nextSpot : location;
     const Tile* tile = currentGameMap->getTile(speedTile);
-    if(dynastyUnit) {
+    if(razorUnit) {
+        speed = speed * RazorMovement::referenceFrames(itemID)
+            / RazorMovement::tileFrames(itemID, static_cast<TERRAINTYPE>(tile->getType()), false, getHealth() < getMaxHealth()/2);
+    } else if(dynastyUnit) {
         const int base = DynastyMovement::step(itemID,255,false,0);
         const int step = DynastyMovement::step(itemID,
             DynastyMovement::throttle(itemID,static_cast<TERRAINTYPE>(tile->getType())),
@@ -2639,6 +2685,9 @@ void UnitBase::endFormUp() {
 
 FixPoint UnitBase::getFormationReferenceSpeed() const {
     const FixPoint speed = getMaxSpeed();
+    if(usesRazorGroundTiming(itemID)) {
+        return speed * RazorMovement::referenceFrames(itemID) / RazorMovement::tileFrames(itemID, Terrain_Sand, false, false);
+    }
     if(DynastyMovement::factor(itemID) != 0) {
         const int base = DynastyMovement::step(itemID,255,false,0);
         if(base <= 0) return speed;
@@ -2922,7 +2971,7 @@ void UnitBase::targeting() {
             }
             
             // Acquire new target if we don't have one
-            if(!target && !attackPos && ((!moving && !justStoppedMoving)
+            if(!target && !attackPos && ((!moving && !justStoppedMoving) || drivesWithoutPause()
                || (attackMode == HUNT && missionTargetSearchScoped())
                || (ModManager::instance().usesExtendedUnits() && isOrnithopterUnit(getItemID()))) && !forced) {
                 const ObjectBase* pNewTarget = findTarget();

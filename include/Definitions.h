@@ -302,7 +302,11 @@
 //       planned slab was planned for. An older save loads the switch on and no links.
 // 9927: Auto upgrade: each house's switch (House::autoUpgradeEnabled, after concreteFirstEnabled).
 //       An older save loads it off.
-#define SAVEGAMEVERSION     9927
+// 9928: Razor mod only: a Devastator writes its turret, as every TankBase does (after TrackedUnit's fields),
+//       and the unit speeds are the hack's. An older Razor save takes both from the mod as it is now.
+#define SAVEGAMEVERSION     9928
+/// First save with the Razor mod's turreted Devastator and the hack's ground speeds.
+#define SAVEGAMEVERSION_RAZOR_MOVEMENT 9928
 /// First save with the Auto upgrade switch.
 #define SAVEGAMEVERSION_AUTO_UPGRADE 9927
 /// First save with the Concrete first switch and each planned slab's building.

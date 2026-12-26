@@ -434,19 +434,15 @@ def main() -> None:
                             sheet.putpixel((px, py), pc)
         save_indexed(sheet, fname)
 
-    # Turrets (1x1, 10 frames: 0=build1, 1=build2, 2..9 = 8 angles)
-    # Check angle order: DuneCity turrets use 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW, 8=S, 9=SE
-    # MD turret metatiles 276..283 are N, NE, E, SE, S, SW, W, NW (clock-wise from N)
-    # Wait: let us map dc_angle (0=E,1=NE,2=N,3=NW,4=W,5=SW,6=S,7=SE) -> md_idx = (2 - dc_angle) % 8!
+    # Turrets (1x1, 10 frames: 0=build1, 1=build2, 2..9 = 8 directions). Both the game (TurretBase: frame
+    # (10 - angle) % 8 + 2) and the metatiles run N, NE, E, SE, S, SW, W, NW.
     for fname, set_id in [("gun_turret.png", 23), ("rocket_turret.png", 24)]:
         tids = groups[set_id]
         sheet = new_indexed(10 * 32, 32)
         blit_metatile(sheet, tids[0], 0, 0, transparent0=False)
         blit_metatile(sheet, tids[0], 32, 0, transparent0=False)
-        for dc_ang in range(8):
-            md_idx = (2 - dc_ang) % 8
-            fx0 = (2 + dc_ang) * 32
-            blit_metatile(sheet, tids[2 + md_idx], fx0, 0, transparent0=False)
+        for direction in range(8):
+            blit_metatile(sheet, tids[2 + direction], (2 + direction) * 32, 0, transparent0=False)
         save_indexed(sheet, fname)
 
     # 5. Sprite piece renderer (357 sprites + 4x64 tank frames)

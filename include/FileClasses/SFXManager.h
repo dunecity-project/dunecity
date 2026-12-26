@@ -130,9 +130,9 @@ public:
     Uint32          getVoiceRepeatTime(Voice_enum id) const;
 
     /// The active mod's own sounds of a weapon; the engine's usual ones apply where nothing is found.
-    /// \param closeRange  a Trooper that uses its gun instead of its rocket
+    /// \param bulletID  what it fires: a Trooper's gun has its own sound, a Wolverine's rockets have the Trooper's
     /// \return nullptr if the active mod has no sound for this unit or building
-    Mix_Chunk*      getAttackSound(Uint32 itemID, bool closeRange) const;
+    Mix_Chunk*      getAttackSound(Uint32 itemID, int bulletID) const;
     /// \param shooterItemID  what fired: a mod can give its projectiles another sound than others of their kind
     /// \param chunk  receives the sound, nullptr if this impact is silent
     /// \return false if the active mod says nothing about it

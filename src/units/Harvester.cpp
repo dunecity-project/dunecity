@@ -128,7 +128,15 @@ void Harvester::blitToScreen()
         SDL_RenderCopy(renderer, pUnitGraphic, &source, &dest);
     }
 
-    if(isHarvesting() == true) {
+    if(isHarvesting() && GFXManager::usesRazorSheets()) {
+        // The hack's dust: three pictures, each shown for ten of its frames (ROM 0x1A2C4, 0x55B0). The sheet holds
+        // them in their place behind the harvester, centred on the unit.
+        SDL_Texture* dust = pGFXManager->getZoomedObjPic(ObjPic_Harvester_Sand, getOwner()->getHouseID(), currentZoomlevel);
+        const int picture = static_cast<int>((currentGame->getGameTime()*60/1000/10 + getObjectID()) % 3);
+        const SDL_Rect dustSource = calcSpriteSourceRect(dust, drawnAngle, NUM_ANGLES, picture, 3);
+        const SDL_Rect dustDest = calcSpriteDrawingRect(dust, x, y, NUM_ANGLES, 3, HAlign::Center, VAlign::Center);
+        SDL_RenderCopy(renderer, dust, &dustSource, &dustDest);
+    } else if(isHarvesting() == true) {
 
         const Coord harvesterSandOffset[] = {   Coord(-56, 4),
                                                 Coord(-28, 20),

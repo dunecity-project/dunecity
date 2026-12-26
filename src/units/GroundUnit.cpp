@@ -76,7 +76,7 @@ void GroundUnit::checkPos() {
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     revalidateMissionTarget();
     auto* pTile = currentGameMap->getTile(location);
-    if(!moving && !justStoppedMoving && !isInfantry()) {
+    if(!moving && (!justStoppedMoving || drivesWithoutPause()) && !isInfantry()) {
         pTile->setTrack(drawnAngle);
     }
 

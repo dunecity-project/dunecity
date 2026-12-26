@@ -93,6 +93,13 @@ sdl2::texture_ptr createFittedOverlayText(const std::string& text) {
 /// Draw a build picture scaled into a grid button: aspect ratio kept, centred, never enlarged.
 /// Linear filtering keeps the downscaled pixel art readable; the texture's own mode is restored.
 void drawItemPicture(SDL_Texture* pTexture, const SDL_Rect& button) {
+    if(pGFXManager->isRazorDetailPic(pTexture)) {
+        // A Mega Drive icon is pixel art at a whole multiple of its size: its original 32x24 fits the button.
+        constexpr SDL_Rect icon = GFXManager::razorIconArea;
+        const SDL_Rect dest = { button.x + (button.w - icon.w/2)/2, button.y + (button.h - icon.h/2)/2, icon.w/2, icon.h/2 };
+        SDL_RenderCopy(renderer, pTexture, &icon, &dest);
+        return;
+    }
     const int w = getWidth(pTexture);
     const int h = getHeight(pTexture);
     if(w <= 0 || h <= 0) {

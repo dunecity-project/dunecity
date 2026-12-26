@@ -7403,7 +7403,10 @@ std::string GFXManager::findMegaDriveDirectory() {
 /// The hack's 32x24 build icon for a Picture id, or nullptr outside the Razor mod's Mega Drive graphics.
 SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
     if(!usesRazorSheets() || HeadlessAssets::enabled()) return nullptr;
-    if(const auto it = razorDetailPicTex.find(id); it != razorDetailPicTex.end()) return it->second.get();
+    int house = currentGame != nullptr ? currentGame->getInterfaceHouseID() : HOUSE_HARKONNEN;
+    if(house < HOUSE_HARKONNEN || house > HOUSE_MERCENARY) house = HOUSE_HARKONNEN;
+    const auto key = std::make_pair(id, house);
+    if(const auto it = razorDetailPicTex.find(key); it != razorDetailPicTex.end()) return it->second.get();
 
     static const std::map<unsigned int, const char*> icons = {
         { Picture_Barracks, "structure_barracks" }, { Picture_ConstructionYard, "structure_construction_yard" },
@@ -7425,7 +7428,7 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
         { Picture_EliteLauncher, "hurricane" }, { Picture_EliteSiegeTank, "wolverine" },
         { Picture_ChemicalSiegeTank, "eradicator" }, { Picture_GasInfantry, "fedaykin" },
     };
-    auto& texture = razorDetailPicTex[id];
+    auto& texture = razorDetailPicTex[key];
     const auto icon = icons.find(id);
     if(icon == icons.end()) return nullptr;
     const std::string path = findMegaDriveDirectory() + "razor/icon_" + icon->second + ".png";
@@ -7433,15 +7436,23 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
     if(!rw) return nullptr;
     const auto indexed = LoadPNG_RW(rw.get());
     sdl2::surface_ptr canvas{ SDL_CreateRGBSurface(0, 91, 55, SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
-    if(!indexed || !canvas) return nullptr;
+    if(!indexed || !canvas || indexed->format->palette == nullptr) return nullptr;
+    // One icon, the Hurricane's, has the player's house colours.
+    const auto ramp = MegaDriveGraphics::houseRamp(house);
+    SDL_SetPaletteColors(indexed->format->palette, ramp.data(), 64, static_cast<int>(ramp.size()));
     sdl2::surface_ptr rgba{ SDL_ConvertSurface(indexed.get(), canvas->format, 0) };
     if(!rgba) return nullptr;
     SDL_SetSurfaceBlendMode(rgba.get(), SDL_BLENDMODE_NONE);
-    SDL_Rect destination = { (91 - 73) / 2, 0, 73, 55 };
+    SDL_Rect destination = razorIconArea;
     SDL_BlitScaled(rgba.get(), nullptr, canvas.get(), &destination);
     texture = convertSurfaceToTexture(canvas.get());
     if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
     return texture.get();
+}
+
+bool GFXManager::isRazorDetailPic(const SDL_Texture* texture) const {
+    return texture != nullptr && std::any_of(razorDetailPicTex.begin(), razorDetailPicTex.end(),
+                                             [&](const auto& entry) { return entry.second.get() == texture; });
 }
 
 void GFXManager::loadMegaDriveSpriteOverrides() {
@@ -7629,9 +7640,18 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_GasInfantry,                 "fedaykin.png",        true, true  },
         { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
         { ObjPic_TameSandworm,                "sandworm.png",        true, false },
+        { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
     };
     std::vector<MegaDriveSheetSpec> sheets(std::begin(specs), std::end(specs));
-    if(megaDriveRazorSheets) sheets.insert(sheets.end(), std::begin(razorSpecs), std::end(razorSpecs));
+    if(megaDriveRazorSheets) {
+        sheets.insert(sheets.end(), std::begin(razorSpecs), std::end(razorSpecs));
+    } else {
+        // Back from the Razor mod: only its own sheets above are loaded anew.
+        for(const auto& spec : razorSpecs) {
+            for(auto& slot : megaDriveObjPic[spec.id]) for(auto& surface : slot) surface.reset();
+            for(auto& slot : megaDriveObjPicTex[spec.id]) for(auto& texture : slot) texture.reset();
+        }
+    }
 
     int loadedCount = 0;
     sdl2::surface_ptr terrainIndexed;

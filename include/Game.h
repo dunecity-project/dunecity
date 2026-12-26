@@ -826,6 +826,12 @@ private:
         \return false at either end of the steps, or if the step cannot be drawn
     */
     bool setZoomStep(int step, int screenX, int screenY, bool announce);
+    /// Screen pixels one interface pixel covers in the window as it is now.
+    double windowPixelScale() const;
+    /// Makes the drawing board anew when the graphics style or the window's size has changed.
+    void refreshZoomBoard();
+    /// The step in this direction (+1 or -1) from the current one that looks different.
+    int nextZoomStep(int direction) const;
     /// Applies zoomStep's sprite level and drawing board without moving the view.
     bool applyZoomStepView(int step);
 
@@ -1365,6 +1371,9 @@ private:
 
     int zoomStep = 1;                           ///< ZoomSteps::kScales index; local view only
     sdl2::texture_ptr zoomBoardTexture;         ///< offscreen map for steps between sprite levels (ScreenBorder::drawsOffscreen)
+    bool zoomWholePixels = false;               ///< Mega Drive graphics: the board is scaled by whole screen pixels (ZoomSteps::WholePixels)
+    double zoomPixelScale = 1.0;                ///< screen pixels per interface pixel the board was made for
+    bool zoomBoardToWindow = false;             ///< renderFrame() puts the board on the window itself, under the interface
 
     struct QueuedShimmer {
         SDL_Texture* maskTex;

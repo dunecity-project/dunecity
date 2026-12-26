@@ -773,6 +773,9 @@ void Bullet::update()
                     && currentGameMap->tileExists(location)
                     && currentGameMap->getTile(location)->hasAGroundObject()
                     && currentGameMap->getTile(location)->getGroundObject()->isAStructure()
+                    // In the Mega Drive hack only walls stop a shell on its way; it flies over every other building.
+                    && (currentGameMap->getTile(location)->getGroundObject()->getItemID() == Structure_Wall
+                        || !ModManager::instance().isRazorContentActive())
                     && ((bulletID != Bullet_ShellTurret) || (currentGameMap->getTile(location)->getGroundObject()->getOwner() != owner))) {
             destroy();
             return;
