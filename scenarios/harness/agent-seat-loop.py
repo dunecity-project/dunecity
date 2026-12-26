@@ -404,7 +404,9 @@ def run_cli(command, payload, stdout_path, stderr_path, timeout, engine):
     """run_command for a model CLI: one that exits non-zero after printing its own error (a usage limit,
     an expired login) raises that error, not only its exit status."""
     try:
-        return run_command(command, payload, stdout_path, stderr_path, timeout)
+        with agent_seat_platform.long_arguments(
+                engine, command, payload, Path(stdout_path).with_suffix('.system-prompt.txt')) as (call, stdin):
+            return run_command(call, stdin, stdout_path, stderr_path, timeout)
     except RuntimeError as failure:
         try:
             decode_reply(stdout_path.read_text(encoding='utf-8', errors='replace'), engine)

@@ -558,8 +558,10 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
                     f"{debrief.get('game_id') or 'round'}:reflection", args.effort)
                 response = loop.parse_decision(text, usage, actual_model)
             else:
-                raw, latency = run_reflection_command(
-                    loop, command, stdin, raw_path, stderr_path, args.agent_timeout, logs_root)
+                with agent_seat_platform.long_arguments(
+                        engine, command, stdin, raw_path.with_suffix('.system-prompt.txt')) as (call, call_stdin):
+                    raw, latency = run_reflection_command(
+                        loop, call, call_stdin, raw_path, stderr_path, args.agent_timeout, logs_root)
                 response, usage, actual_model = decode_reflection_reply(loop, raw, engine)
             if type(response.get('round')) is not int or response.get('round') != debrief['round']:
                 raise loop.DecisionFormatError(

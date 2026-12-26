@@ -1,9 +1,11 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/LoadSavePNG.h>
+#include <GUI/TextBox.h>
 #include <misc/MegaDriveGraphics.h>
 #include <misc/MenuPalette.h>
 #include <misc/draw_util.h>
 
+#include <cstring>
 #include <dlfcn.h>
 #include <memory>
 #include <stdexcept>
@@ -144,6 +146,34 @@ int runMenuSkinProbe() {
     if(!mdGfx->drawEnhancedTerrain(Terrain_Rock, 15, d2rSample, 0, 0, false))
         throw std::runtime_error("Dune 2R bundled terrain did not render via Graphics Style toggle");
     settings.video.graphicsStyle = prevStyle;
+
+    // Guard rail for UTF-8 TextBox truncation (GitHub #171): multi-byte characters typed at maxTextLength
+    // must be inserted whole rather than sliced after their first byte.
+    {
+        auto sendUtf8 = [](TextBox& box, const char* utf8) {
+            SDL_TextInputEvent ev{};
+            ev.type = SDL_TEXTINPUT;
+            std::strncpy(ev.text, utf8, sizeof(ev.text) - 1);
+            box.handleTextInput(ev);
+        };
+        TextBox box;
+        box.setActive(true);
+        box.setMaximumTextLength(3);
+        sendUtf8(box, "ab\xD0\x94"); // "abД" (2-byte Cyrillic at the 3-char limit)
+        sendUtf8(box, "\xC3\xA9");   // "é" must be ignored past limit
+        if(box.getText() != "ab\xD0\x94")
+            throw std::runtime_error("TextBox corrupted 2-byte UTF-8 character at maxTextLength");
+
+        box.setText("");
+        sendUtf8(box, "ab\xED\x95\x9C"); // "ab한" (3-byte Hangul at the 3-char limit)
+        sendUtf8(box, "x");
+        if(box.getText() != "ab\xED\x95\x9C")
+            throw std::runtime_error("TextBox corrupted 3-byte UTF-8 character at maxTextLength");
+
+        if(utf8Substr("\xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0\xD0\x94", 0, 9)
+           != "\xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0")
+            throw std::runtime_error("utf8Substr failed on 2-byte Cyrillic string");
+    }
 
     SDL_Log("SCENARIO_PASS: menu_skin_modern");
     return MENU_QUIT_DEFAULT;

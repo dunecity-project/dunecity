@@ -2643,8 +2643,8 @@ void CustomGamePlayers::extractMapInfo(INIFile* pMap)
     mapPropertyPlayers.setText(std::to_string(numHouses));
 
     std::string authors = pMap->getStringValue("BASIC","Author", "-");
-    if(authors.size() > 11) {
-        authors = authors.substr(0,9) + "...";
+    if(utf8Length(authors) > 11) {
+        authors = utf8Substr(authors,0,9) + "...";
     }
     mapPropertyAuthors.setText(authors);
 

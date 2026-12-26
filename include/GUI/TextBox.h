@@ -24,6 +24,7 @@
 #include <misc/SDL2pp.h>
 #include <misc/MobilePlatform.h>
 #include <string>
+#include <string_view>
 
 #include <stdio.h>
 
@@ -402,18 +403,56 @@ private:
     */
     void insertText(const std::string& newText) {
         bool bChanged = false;
-        for(char c : newText) {
-            if((static_cast<unsigned char>(c) >= 32) && (c != 127)
-                && ((maxTextLength < 0) || ((int) utf8Length(text) < maxTextLength))
-                && (allowedChars.empty() || allowedChars.find(c) != std::string::npos)
-                && (forbiddenChars.find(c) == std::string::npos)) {
-                text += c;
+        size_t pos = 0;
+        while(pos < newText.size()) {
+            const unsigned char lead = static_cast<unsigned char>(newText[pos]);
+            size_t seqLen = 1;
+            if((lead & 0x80) == 0) {
+                seqLen = 1;
+            } else if((lead & 0xE0) == 0xC0) {
+                seqLen = 2;
+            } else if((lead & 0xF0) == 0xE0) {
+                seqLen = 3;
+            } else if((lead & 0xF8) == 0xF0) {
+                seqLen = 4;
+            } else {
+                pos += 1;
+                continue;
+            }
+
+            if(pos + seqLen > newText.size()) {
+                break;
+            }
+
+            bool validCont = true;
+            for(size_t i = 1; i < seqLen; ++i) {
+                if((static_cast<unsigned char>(newText[pos + i]) & 0xC0) != 0x80) {
+                    validCont = false;
+                    break;
+                }
+            }
+            if(!validCont) {
+                pos += 1;
+                continue;
+            }
+
+            const std::string_view codepoint(newText.data() + pos, seqLen);
+            if(((seqLen > 1) || ((lead >= 32) && (lead != 127)))
+                && ((maxTextLength < 0) || (static_cast<int>(utf8Length(text)) < maxTextLength))
+                && (allowedChars.empty() || allowedChars.find(codepoint) != std::string::npos)
+                && (forbiddenChars.find(codepoint) == std::string::npos)) {
+                text.append(codepoint);
                 bChanged = true;
             }
+
+            pos += seqLen;
         }
 
-        if(bChanged && pOnTextChange) {
-            pOnTextChange(true);
+        if(bChanged) {
+            invalidateTextures();
+            if(pOnTextChange) {
+                pOnTextChange(true);
+            }
         }
     }
 

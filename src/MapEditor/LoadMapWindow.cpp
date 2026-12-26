@@ -30,6 +30,7 @@
 #include <misc/FileSystem.h>
 #include <misc/draw_util.h>
 #include <misc/format.h>
+#include <misc/string_util.h>
 
 #include <INIMap/CampaignMapLibrary.h>
 #include <INIMap/INIMapPreviewCreator.h>
@@ -351,8 +352,8 @@ void LoadMapWindow::onMapListSelectionChange(bool bInteractive)
 
 
     std::string authors = inimap.getStringValue("BASIC","Author", "-");
-    if(authors.size() > 11) {
-        authors = authors.substr(0,9) + "...";
+    if(utf8Length(authors) > 11) {
+        authors = utf8Substr(authors,0,9) + "...";
     }
     mapPropertyAuthors.setText(authors);
 

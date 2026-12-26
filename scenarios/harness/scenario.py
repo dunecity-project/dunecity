@@ -628,6 +628,34 @@ def hosted_seat(build, out):
         raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
     if (profile / 'replay' / 'auto.rpl').exists():
         raise AssertionError('A game with an agent seat recorded a replay')
+    # Guard rail for GitHub #168: Windows caps command lines at 32,767 chars (.cmd at 8,191),
+    # so long Claude and Codex prompts must move off the command line onto a file + stdin.
+    import importlib.util
+    import agent_seat_platform
+    loop_spec = importlib.util.spec_from_file_location('_scenario_loop', HERE / 'agent-seat-loop.py')
+    loop_mod = importlib.util.module_from_spec(loop_spec)
+    loop_spec.loader.exec_module(loop_mod)
+    big_system = 'S' * 40000
+    big_prompt = 'P' * 60000
+    for engine in ('claude', 'codex'):
+        call_args = argparse.Namespace(command=None, engine=engine, model='test-model', effort='low')
+        cmd, stdin, kind = loop_mod.engine_command(call_args, big_system, big_prompt, out, lambda: '')
+        sys_file = out / f'{engine}.system-prompt.txt'
+        with agent_seat_platform.long_arguments(kind, cmd, stdin, sys_file, windows=True) as (win_cmd, win_stdin):
+            if sum(len(part) + 1 for part in win_cmd) >= 4096:
+                raise AssertionError(f'Windows {engine} command line remained too long: {sum(len(p) for p in win_cmd)}')
+            if engine == 'claude':
+                if '--system-prompt' in win_cmd or '--system-prompt-file' not in win_cmd:
+                    raise AssertionError(f'Windows claude command did not switch to --system-prompt-file: {win_cmd}')
+                if not sys_file.is_file() or sys_file.read_text(encoding='utf-8') != big_system:
+                    raise AssertionError('Windows claude system-prompt file missing or mismatched')
+                if win_stdin != big_prompt:
+                    raise AssertionError('Windows claude prompt did not move to stdin')
+            else:
+                if win_cmd[-1] != '-' or win_stdin != big_system + big_prompt:
+                    raise AssertionError(f'Windows codex prompt did not move to stdin: tail={win_cmd[-1]!r}')
+        if sys_file.exists():
+            raise AssertionError(f'Temporary system-prompt file was not cleaned up: {sys_file}')
     discard_profile_assets(profile)
 
 

@@ -18,6 +18,7 @@
 #include <Menu/CrossplayMenu.h>
 #include <mod/ModManager.h>
 #include <misc/MenuPalette.h>
+#include <misc/string_util.h>
 #include <Network/WorkshopGameContent.h>
 #include <Menu/PlaySetup.h>
 #include <Menu/SinglePlayerMenu.h>
@@ -291,8 +292,8 @@ void CrossplayMenu::refreshDirectory() {
         std::string mapLabel=game.mapName;
         const auto last=mapLabel.rfind(" - ");
         if(last!=std::string::npos) mapLabel=mapLabel.substr(last+3);
-        if(mapLabel.size()>22) mapLabel=mapLabel.substr(0,19)+"...";
-        if(modLabel.size()>14) modLabel=modLabel.substr(0,11)+"...";
+        if(utf8Length(mapLabel)>22) mapLabel=utf8Substr(mapLabel,0,19)+"...";
+        if(utf8Length(modLabel)>14) modLabel=utf8Substr(modLabel,0,11)+"...";
         if(mapLabel.empty()) mapLabel = _("Unknown map");
         const std::string state = game.running
             ? _("Live") + "  " + std::to_string(game.elapsedSeconds/60) + _(" min") : _("Open lobby");

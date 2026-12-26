@@ -1,11 +1,14 @@
-"""What the agent harness does differently on Windows: file locks, process groups and finding commands.
+"""What the agent harness does differently on Windows: file locks, process groups, finding commands and long prompts.
 
 macOS and Linux lock with flock and end a process group with SIGTERM, then SIGKILL. Windows has
 neither: it locks a byte with msvcrt.locking and ends a process tree with taskkill, which cannot ask
-politely, so a request to stop ends the tree at once.
+politely, so a request to stop ends the tree at once. Windows also caps a command line at 32,767
+characters (and .cmd launchers at 8,191), so long CLI prompts move to a file and standard input.
 """
+import contextlib
 import errno
 import os
+from pathlib import Path
 import shutil
 import subprocess
 
@@ -61,3 +64,41 @@ def command(words):
         if found:
             return [found, *words[1:]]
     return list(words)
+
+
+@contextlib.contextmanager
+def long_arguments(engine, words, stdin, system_path, *, windows=None):
+    """Keep long prompts off the command line on Windows (CreateProcessW caps it at 32,767 chars and
+    .cmd launchers at 8,191).
+
+    For claude, moves --system-prompt text into system_path (--system-prompt-file) and moves the
+    trailing prompt onto stdin. For codex, replaces the trailing prompt with '-' and moves it onto
+    stdin. Removes any temporary system-prompt file when the block exits.
+    """
+    use_windows = WINDOWS if windows is None else windows
+    if not use_windows or stdin is not None or len(words) < 2:
+        yield list(words), stdin
+        return
+    call = list(words)
+    written = None
+    try:
+        if engine == 'claude':
+            for index in range(len(call) - 1):
+                if call[index] == '--system-prompt':
+                    written = Path(system_path)
+                    written.parent.mkdir(parents=True, exist_ok=True)
+                    written.write_text(call[index + 1], encoding='utf-8')
+                    call[index:index + 2] = ['--system-prompt-file', str(written)]
+                    break
+            prompt = call.pop()
+            yield call, prompt
+        elif engine == 'codex':
+            prompt = call.pop()
+            call.append('-')
+            yield call, prompt
+        else:
+            yield call, stdin
+    finally:
+        if written is not None:
+            with contextlib.suppress(OSError):
+                written.unlink()
