@@ -1,6 +1,8 @@
 #ifndef MULTIUNITINTERFACE_H
 #define MULTIUNITINTERFACE_H
 
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include "ObjectInterface.h"
 
 #include <GUI/ObjectInterfaces/UnitOrders.h>

@@ -18,6 +18,7 @@
 #ifndef RADARINTERFACE_H
 #define RADARINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 
@@ -127,34 +128,34 @@ protected:
 private:
     static const char* specialName(const House* house) {
         switch(getHouseFactionIdentity(static_cast<HOUSETYPE>(house->getFactionID()))) {
-            case HOUSE_HARKONNEN: return "Damage";
-            case HOUSE_ATREIDES: case HOUSE_FREMEN: return "Fast Troopers";
-            case HOUSE_ORDOS: return "Fast vehicles";
-            case HOUSE_SARDAUKAR: return "Tank crews";
-            case HOUSE_MERCENARY: return "Lower prices";
-            case HOUSE_NEUTRAL: return "Repairs";
-            case HOUSE_REBELS: return "Range +1";
-            case HOUSE_WILDSPADE: return "Aircraft";
-            case HOUSE_KLESHMERSH: return "Fire +2 s";
-            case HOUSE_CUSTOM: return "Armour";
-            case HOUSE_THARPIQUE: return "Scouting";
-            default: return "Specialization";
+            case HOUSE_HARKONNEN: return N_("Damage");
+            case HOUSE_ATREIDES: case HOUSE_FREMEN: return N_("Fast Troopers");
+            case HOUSE_ORDOS: return N_("Fast vehicles");
+            case HOUSE_SARDAUKAR: return N_("Tank crews");
+            case HOUSE_MERCENARY: return N_("Lower prices");
+            case HOUSE_NEUTRAL: return N_("Repairs");
+            case HOUSE_REBELS: return N_("Range +1");
+            case HOUSE_WILDSPADE: return N_("Aircraft");
+            case HOUSE_KLESHMERSH: return N_("Fire +2 s");
+            case HOUSE_CUSTOM: return N_("Armour");
+            case HOUSE_THARPIQUE: return N_("Scouting");
+            default: return N_("Specialization");
         }
     }
 
     static const char* specialDescription(const House* house) {
         switch(getHouseFactionIdentity(static_cast<HOUSETYPE>(house->getFactionID()))) {
-            case HOUSE_HARKONNEN: return "Combat Tank, Devastator explosion and Palace missile: +20% damage.";
-            case HOUSE_ATREIDES: case HOUSE_FREMEN: return "Troopers and squads: +15% movement speed.";
-            case HOUSE_ORDOS: return "Light vehicles: +15% movement speed.";
-            case HOUSE_SARDAUKAR: return "Destroyed tanks: 35% chance to rescue one Trooper, replacing the ordinary Soldier roll.";
-            case HOUSE_MERCENARY: return "Infantry, light vehicles and aircraft: -10% purchase price.";
-            case HOUSE_NEUTRAL: return "Building and Repair Yard repairs: +25% speed, unchanged credits per health point.";
-            case HOUSE_REBELS: return "Armed ground vehicles: +1 tile weapon range.";
-            case HOUSE_WILDSPADE: return "Ornithopters and Carryalls, including variants: +25% health.";
-            case HOUSE_KLESHMERSH: return "Persistent flames: +2 seconds with unchanged damage rate.";
-            case HOUSE_CUSTOM: return "Conventional tanks and variants: -20% incoming damage, -10% movement speed.";
-            case HOUSE_THARPIQUE: return "Scouts and artillery: +2 sight, stacking with the common research.";
+            case HOUSE_HARKONNEN: return N_("Combat Tank, Devastator explosion and Palace missile: +20% damage.");
+            case HOUSE_ATREIDES: case HOUSE_FREMEN: return N_("Troopers and squads: +15% movement speed.");
+            case HOUSE_ORDOS: return N_("Light vehicles: +15% movement speed.");
+            case HOUSE_SARDAUKAR: return N_("Destroyed tanks: 35% chance to rescue one Trooper, replacing the ordinary Soldier roll.");
+            case HOUSE_MERCENARY: return N_("Infantry, light vehicles and aircraft: -10% purchase price.");
+            case HOUSE_NEUTRAL: return N_("Building and Repair Yard repairs: +25% speed, unchanged credits per health point.");
+            case HOUSE_REBELS: return N_("Armed ground vehicles: +1 tile weapon range.");
+            case HOUSE_WILDSPADE: return N_("Ornithopters and Carryalls, including variants: +25% health.");
+            case HOUSE_KLESHMERSH: return N_("Persistent flames: +2 seconds with unchanged damage rate.");
+            case HOUSE_CUSTOM: return N_("Conventional tanks and variants: -20% incoming damage, -10% movement speed.");
+            case HOUSE_THARPIQUE: return N_("Scouts and artillery: +2 sight, stacking with the common research.");
             default: return "";
         }
     }

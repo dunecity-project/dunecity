@@ -85,15 +85,15 @@ BriefingMenu::BriefingMenu(int newHouse,int mission,int type,const std::string& 
         missionName = map->title;
         if(type == DEBRIEFING_WIN) text = fmt::sprintf(_("%s is under Atreides control."), missionName);
         else if(type == DEBRIEFING_LOST) text = fmt::sprintf(_("House Atreides has lost %s."), missionName);
-        else text = map->briefing;
+        else text = _(map->briefing);
     } else if(map || isRazor) {
         try {
             auto file = pFileManager->openCampaignFile(scenarioFilename);
             INIFile ini(file.get());
             const char* key = type == DEBRIEFING_WIN ? "Win" : type == DEBRIEFING_LOST ? "Lose" : "Text";
             const std::string authored = ini.getStringValue("BRIEFING", key, "");
-            if(!authored.empty()) text = authored;
-            missionName = ini.getStringValue("BRIEFING", "Name", "");
+            if(!authored.empty()) text = _(authored);
+            missionName = _(ini.getStringValue("BRIEFING", "Name", ""));
             if(isRazor) briefingGoals = MissionObjectivePolicy::briefingFromINI(ini, {});
         } catch(const std::exception& e) {
             SDL_Log("BriefingMenu: no briefing for '%s': %s", scenarioFilename.c_str(), e.what());

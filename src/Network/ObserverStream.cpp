@@ -1,5 +1,7 @@
 #include <Network/NetworkManager.h>
 #include <Network/GameInitSettingsPolicy.h>
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include <Network/ObserverStreamPolicy.h>
 #include <misc/OMemoryStream.h>
 #include <misc/IMemoryStream.h>
@@ -82,7 +84,7 @@ void NetworkManager::publishObserverCycle(Uint32 cycle, const std::string& bytes
 void NetworkManager::updateObservers() {
     auto* direct=getDirectTransport();
     if(observerResyncPending && SDL_TICKS_PASSED(SDL_GetTicks(),observerResyncDeadline)) {
-        failObserver("The host did not send a fresh game state in time.\nPlease try joining again.");
+        failObserver(_("The host did not send a fresh game state in time.\nPlease try joining again."));
         if(pOnPeerDisconnected) pOnPeerDisconnected({},true,NETWORKDISCONNECT_TIMEOUT);
         return;
     }
@@ -236,12 +238,12 @@ void NetworkManager::receiveObserverPacket(Uint32 peer, Uint32 op, Uint32 epoch,
         return;
     }
     if(!direct->isSpectating()) return;
-    const auto fail=[&]() { failObserver("The game transfer could not be read. Please try joining again."); if(pOnPeerDisconnected) pOnPeerDisconnected({},true,NETWORKDISCONNECT_TIMEOUT); };
+    const auto fail=[&]() { failObserver(_("The game transfer could not be read. Please try joining again.")); if(pOnPeerDisconnected) pOnPeerDisconnected({},true,NETWORKDISCONNECT_TIMEOUT); };
     if(op==10) {
         if(!SnapshotTransfer::readHeader(bytes,offset,observerDecodedSize)) { fail(); return; }
         observerEpoch=epoch; observerTotal=offset; observerBytes.clear(); observerIncoming.clear();
         joinSnapshot.reset(); observerRuntime.clear(); observerNextCycle=0;
-        joinStage=JoinStage::Receiving; joinStatus="Downloading game state";
+        joinStage=JoinStage::Receiving; joinStatus=_("Downloading game state");
         observerCatchup=false; observerResyncPending=false; observerStartCycle=observerHostCycle=observerAppliedCycle=0;
         observerEndCycle=0; observerAckedCycle=0;
         joinFailureReason.clear();
@@ -323,7 +325,7 @@ bool NetworkManager::observerStreamsDelivered() const {
 
 void NetworkManager::observerLoaded(Uint32 cycle) {
     if(!isSpectating()) return;
-    observerBytes.clear(); joinStatus="Synchronizing with the host";
+    observerBytes.clear(); joinStatus=_("Synchronizing with the host");
     observerStartCycle=observerAppliedCycle=observerAckedCycle=cycle; observerHostCycle=0; observerCatchup=true;
     SDL_Log("Spectator checkpoint loaded locally: cycle=%u bytes=%u",cycle,observerTotal);
     sendObserverPacket(relayHostPeerId(),13,observerEpoch,cycle,{});
@@ -358,7 +360,7 @@ void NetworkManager::observerAdvanced(Uint32 cycle) {
     observerAppliedCycle=cycle;
     if(observerResyncPending) return;
     if(observerCatchup && observerHostCycle && cycle+16>=observerHostCycle) {
-        observerCatchup=false; joinStatus="Connected — spectating";
+        observerCatchup=false; joinStatus=_("Connected — spectating");
         SDL_Log("Spectator synchronized: cycle=%u host=%u",cycle,observerHostCycle);
     }
 }

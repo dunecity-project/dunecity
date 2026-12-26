@@ -162,10 +162,10 @@ std::vector<std::pair<std::string, bool>> MissionObjectives::describe(const Game
     if(targets.used[Credits])
         add(Credits, fmt::sprintf(_("Treasury %s / %s"), groupedNumber(m.credits), groupedNumber(targets.value[Credits])));
     if(targets.used[Crime])
-        add(Crime, fmt::sprintf(_("Crime %s (%d) - at most %d"), m.sampled ? DuneCity::crimeCategory(m.crime) : "-",
+        add(Crime, fmt::sprintf(_("Crime %s (%d) - at most %d"), m.sampled ? _(DuneCity::crimeCategory(m.crime)) : std::string("-"),
                                 m.crime, targets.value[Crime]));
     if(targets.used[LandValue])
-        add(LandValue, fmt::sprintf(_("Land value %s (%d) - at least %d"), m.sampled ? DuneCity::landValueCategory(m.landValue) : "-",
+        add(LandValue, fmt::sprintf(_("Land value %s (%d) - at least %d"), m.sampled ? _(DuneCity::landValueCategory(m.landValue)) : std::string("-"),
                                     m.landValue, targets.value[LandValue]));
     if(targets.used[Pollution])
         add(Pollution, fmt::sprintf(_("Pollution %d - at most %d"), m.pollution, targets.value[Pollution]));

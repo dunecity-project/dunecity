@@ -1,5 +1,7 @@
 #ifndef AIRPORTINTERFACE_H
 #define AIRPORTINTERFACE_H
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 #include <GUI/Label.h>

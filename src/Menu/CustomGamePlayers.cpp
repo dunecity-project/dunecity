@@ -96,13 +96,13 @@ Uint32 getMenuColorForHouse(int house) {
 const char* getCustomColorName(int colorSlot) {
     const bool tornieActive = ModManager::instance().isTornieFamilyContentActive();
     switch(colorSlot) {
-        case HOUSECOLOR_CUSTOM_DARK_VIOLET: return "Dark Violet";
-        case HOUSECOLOR_CUSTOM_FUCHSIA:     return "Fuchsia";
-        case HOUSECOLOR_CUSTOM_TEAL:        return "Teal";
-        case HOUSECOLOR_CUSTOM_APPLE_GREEN: return tornieActive ? "Dark Grey" : "Dark Green";
-        case HOUSECOLOR_CUSTOM_LIGHT_PINK:  return tornieActive ? "Pink" : "Light Pink";
-        case HOUSECOLOR_CUSTOM_BRIGHT_YELLOW: return tornieActive ? "Brown" : "Bright Yellow";
-        default:                            return "Custom";
+        case HOUSECOLOR_CUSTOM_DARK_VIOLET: return N_("Dark Violet");
+        case HOUSECOLOR_CUSTOM_FUCHSIA:     return N_("Fuchsia");
+        case HOUSECOLOR_CUSTOM_TEAL:        return N_("Teal");
+        case HOUSECOLOR_CUSTOM_APPLE_GREEN: return tornieActive ? N_("Dark Grey") : N_("Dark Green");
+        case HOUSECOLOR_CUSTOM_LIGHT_PINK:  return tornieActive ? N_("Pink") : N_("Light Pink");
+        case HOUSECOLOR_CUSTOM_BRIGHT_YELLOW: return tornieActive ? N_("Brown") : N_("Bright Yellow");
+        default:                            return N_("Custom");
     }
 }
 
@@ -121,18 +121,18 @@ void addColorDropDownEntries(DropDownBox& colorDropDown, int selectedColor, bool
                 HOUSECOLOR_CUSTOM_BRIGHT_YELLOW
             };
             for(const int colorSlot : tornieBonusColorSlots) {
-                colorDropDown.addEntry(getCustomColorName(colorSlot), colorSlot);
+                colorDropDown.addEntry(_(getCustomColorName(colorSlot)), colorSlot);
             }
         } else {
             for(int colorSlot = HOUSECOLOR_CUSTOM_DARK_VIOLET;
                 colorSlot < HOUSECOLOR_GUEST_1; ++colorSlot) {
-                colorDropDown.addEntry(getCustomColorName(colorSlot), colorSlot);
+                colorDropDown.addEntry(_(getCustomColorName(colorSlot)), colorSlot);
             }
         }
     } else {
         for(int h = 0; h < getCustomGameHouseCount(); ++h) {
             colorDropDown.addEntry(
-                getHouseNameByNumber(static_cast<HOUSETYPE>(h)),
+                getLocalizedHouseName(static_cast<HOUSETYPE>(h)),
                 getDefaultHouseColorSlot(static_cast<HOUSETYPE>(h)));
         }
     }
@@ -372,7 +372,7 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
         boundHousesOnMap.clear();
         boundHousesOnMap.push_back(gameInitSettings.getHouseID());
         brainEqHumanSlot = 0;
-        mapPropertyPlayers.setText("2 co-op");
+        mapPropertyPlayers.setText(_("2 co-op"));
         captionLabel.setText(gameInitSettings.getServername().empty()
             ? _("Campaign co-op") : gameInitSettings.getServername());
     } else if(gameInitSettings.getGameType() == GameType::CustomGame || gameInitSettings.getGameType() == GameType::CustomMultiplayer) {
@@ -606,7 +606,7 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
                                            entryWidth(difficulty.empty() ? std::string("-") : _(difficulty)));
         }
     }
-    for(const char* role : {"Both", "Builder", "Fighter"}) {
+    for(const char* role : {N_("Both"), N_("Builder"), N_("Fighter")}) {
         seatCols.role = std::max(seatCols.role, entryWidth(_(role)));
     }
     const auto seatWidth = [&] { return seatCols.label + seatCols.box + seatCols.difficulty + seatCols.role; };
@@ -841,7 +841,7 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
                             }
                         } else if(const PlayerFactory::PlayerData* pPlayerData = PlayerFactory::getByPlayerClass(playerInfo.playerClass)) {
                             const int index = PlayerFactory::getIndexByPlayerClass(playerInfo.playerClass);
-                            setSeatFixed(slot, pPlayerData->getName(), -(index+2));
+                            setSeatFixed(slot, _(pPlayerData->getName()), -(index+2));
                             setSeatEnabled(slot, false);
                             setSeatOnClickEnabled(slot, false);
                         }
@@ -1230,7 +1230,7 @@ void CustomGamePlayers::update() {
             Uint32 secondsLeft = ((startGameTime - SDL_GetTicks())/1000) + 1;
             if(lastSecondLeft != secondsLeft) {
                 lastSecondLeft = secondsLeft;
-                addInfoMessage("Starting game in " + std::to_string(secondsLeft) + "...");
+                addInfoMessage(_("Starting game in ") + std::to_string(secondsLeft) + "...");
             }
         }
     }
@@ -1311,7 +1311,7 @@ void CustomGamePlayers::onReceiveChangeEventList(const std::string& senderName,
                         "CustomGamePlayers: refusing lobby change %zu from '%s': %s",
                         refusedIndex, senderName.c_str(),
                         LobbyAuthorization::describeDecision(decision));
-            addInfoMessage("Ignored an unauthorized lobby change from " + senderName);
+            addInfoMessage(_("Ignored an unauthorized lobby change from ") + senderName);
             return;
         }
     }
@@ -1694,7 +1694,7 @@ void CustomGamePlayers::onReceiveModInfo(const std::string& modName, const std::
             if(newChecksum == modChecksum) {
                 // Local mod matches host - no download needed!
                 SDL_Log("CLIENT: Local mod '%s' matches host after switching!", modName.c_str());
-                addInfoMessage("Switched to mod: " + modName);
+                addInfoMessage(_("Switched to mod: ") + modName);
                 
                 if(pNetworkManager != nullptr) {
                     pNetworkManager->sendConfigHash(getQuantBotConfig().getConfigHash(), getObjectDataHash(), VERSIONSTRING);
@@ -1710,10 +1710,10 @@ void CustomGamePlayers::onReceiveModInfo(const std::string& modName, const std::
                 // If checksums differ, it's likely a game version mismatch
                 if(modName == "vanilla") {
                     SDL_Log("CLIENT: Vanilla mod checksum mismatch - cannot sync (possible version mismatch)");
-                    addInfoMessage("Vanilla mod version mismatch with host!");
+                    addInfoMessage(_("Vanilla mod version mismatch with host!"));
                     bConfigMismatchDetected = true;
                     
-                    openWindow(MsgBox::create(_("Vanilla mod checksum mismatch.\n\nThis usually means different game versions.\nHost: ") + modChecksum + "\nLocal: " + newChecksum));
+                    openWindow(MsgBox::create(_("Vanilla mod checksum mismatch.\n\nThis usually means different game versions.\nHost: ") + modChecksum + _("\nLocal: ") + newChecksum));
                     
                     if(pNetworkManager != nullptr) {
                         pNetworkManager->sendModAck(false, "");
@@ -1728,7 +1728,7 @@ void CustomGamePlayers::onReceiveModInfo(const std::string& modName, const std::
     // Note: vanilla mod cannot be downloaded (it's seeded locally)
     if(modName == "vanilla") {
         SDL_Log("CLIENT: Cannot download vanilla mod - should be seeded locally!");
-        addInfoMessage("Error: vanilla mod not found locally!");
+        addInfoMessage(_("Error: vanilla mod not found locally!"));
         bConfigMismatchDetected = true;
         
         // Try to seed vanilla now
@@ -1746,7 +1746,7 @@ void CustomGamePlayers::onReceiveModInfo(const std::string& modName, const std::
     }
     
     // Show message and start download
-    addInfoMessage("Downloading mod '" + modName + "' from host...");
+    addInfoMessage(_("Downloading mod '") + modName + _("' from host..."));
     bModDownloadInProgress = true;
     
     if(pNetworkManager != nullptr) {
@@ -1759,7 +1759,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
     
     if(!success) {
         SDL_Log("CLIENT: Mod download failed: %s", data.c_str());
-        addInfoMessage("Mod download failed: " + data);
+        addInfoMessage(_("Mod download failed: ") + data);
         
         // Show error dialog
         openWindow(MsgBox::create(_("Mod download failed: ") + data + "\n\n" + _("Cannot join game with mismatched mods.")));
@@ -1774,7 +1774,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
 
     if(hostModName.empty() || !ModManager::instance().isValidModName(hostModName)) {
         SDL_Log("CLIENT: Refusing mod payload without a valid announced mod name");
-        addInfoMessage("Mod sync failed: unexpected payload");
+        addInfoMessage(_("Mod sync failed: unexpected payload"));
         bConfigMismatchDetected = true;
         if(pNetworkManager != nullptr) {
             pNetworkManager->sendModAck(false, "");
@@ -1814,7 +1814,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
                     quit();
                     return;
                 }
-                addInfoMessage("Mod '" + hostModName + "' synced successfully!");
+                addInfoMessage(_("Mod '") + hostModName + _("' synced successfully!"));
                 if(pNetworkManager != nullptr) {
                     pNetworkManager->sendConfigHash(getQuantBotConfig().getConfigHash(), getObjectDataHash(), VERSIONSTRING);
                     pNetworkManager->sendModAck(true, newChecksum);
@@ -1822,7 +1822,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
             } else {
                 SDL_Log("CLIENT: Downloaded mod checksum mismatch (host=%s, local=%s)",
                         hostModChecksum.c_str(), newChecksum.c_str());
-                addInfoMessage("Downloaded mod failed integrity verification: " + hostModName);
+                addInfoMessage(_("Downloaded mod failed integrity verification: ") + hostModName);
                 bConfigMismatchDetected = true;
                 if(pNetworkManager != nullptr) {
                     pNetworkManager->sendModAck(false, newChecksum);
@@ -1830,7 +1830,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
             }
         } else {
             SDL_Log("CLIENT: Failed to switch to mod '%s'", hostModName.c_str());
-            addInfoMessage("Failed to activate mod: " + hostModName);
+            addInfoMessage(_("Failed to activate mod: ") + hostModName);
             bConfigMismatchDetected = true;
             
             // Send failure ACK
@@ -1842,7 +1842,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
         // Either the payload was malformed or it did not match the announced checksum; in
         // both cases nothing was installed and the previously active mod is untouched.
         SDL_Log("CLIENT: Refused mod '%s' (verification or unpacking failed)", hostModName.c_str());
-        addInfoMessage("Mod rejected before installation: " + hostModName);
+        addInfoMessage(_("Mod rejected before installation: ") + hostModName);
         bConfigMismatchDetected = true;
         
         // Send failure ACK
@@ -1866,7 +1866,7 @@ void CustomGamePlayers::onReceiveModAck(const std::string& playerName, bool succ
     
     if(!success) {
         SDL_Log("HOST: Client '%s' failed to sync mod!", playerName.c_str());
-        addInfoMessage("Client '" + playerName + "' failed to sync mod!");
+        addInfoMessage(_("Client '") + playerName + _("' failed to sync mod!"));
         
         // Cancel game start
         bConfigMismatchDetected = true;
@@ -1882,7 +1882,7 @@ void CustomGamePlayers::onReceiveModAck(const std::string& playerName, bool succ
     if(modChecksum != hostChecksum) {
         SDL_Log("HOST: Client '%s' has wrong checksum! Expected: %s, Got: %s",
                 playerName.c_str(), hostChecksum.c_str(), modChecksum.c_str());
-        addInfoMessage("Checksum mismatch from '" + playerName + "'!");
+        addInfoMessage(_("Checksum mismatch from '") + playerName + "'!");
         
         // Cancel game start
         bConfigMismatchDetected = true;
@@ -1894,7 +1894,7 @@ void CustomGamePlayers::onReceiveModAck(const std::string& playerName, bool succ
     }
     
     SDL_Log("HOST: Client '%s' mod synced OK (checksum: %s)", playerName.c_str(), modChecksum.c_str());
-    addInfoMessage("Client '" + playerName + "' ready");
+    addInfoMessage(_("Client '") + playerName + _("' ready"));
     
     clientsAckedMod.insert(playerName);
     checkAllClientsReady();
@@ -1960,17 +1960,17 @@ void CustomGamePlayers::checkAllClientsReady() {
             }
         }
         SDL_Log("HOST: All %zu clients ready! Starting game...", connectedPlayers.size());
-        addInfoMessage("All clients synced - starting game!");
+        addInfoMessage(_("All clients synced - starting game!"));
         bWaitingForModAcks = false;
         
         // Now actually start the game
         unsigned int timeLeft = startImmediately ? 1 : 3000;  // Lobby hosts keep their countdown.
         if(!pNetworkManager->sendStartGame(timeLeft)) {
-            addInfoMessage("The match could not start because a player disconnected or was not ready.");
+            addInfoMessage(_("The match could not start because a player disconnected or was not ready."));
             return;
         }
         if(!pNetworkManager->isDirectSession()) startGameTime = SDL_GetTicks() + timeLeft;
-        else addInfoMessage("Confirming the final players before starting...");
+        else addInfoMessage(_("Confirming the final players before starting..."));
         disableAllDropDownBoxes();
         
         // Send Discord presence with game details
@@ -1999,9 +1999,9 @@ void CustomGamePlayers::updateDiscordGameStarting() {
         // Get house name
         std::string houseName;
         if(houseID == HOUSE_INVALID) {
-            houseName = "Random";
+            houseName = _("Random");
         } else {
-            houseName = getHouseNameByNumber((HOUSETYPE)houseID);
+            houseName = getLocalizedHouseName((HOUSETYPE)houseID);
         }
         
         // Get player names
@@ -2194,7 +2194,7 @@ void CustomGamePlayers::onNext()
 
                 // Wait for all clients to acknowledge mod sync before starting
                 // The actual game start will happen in checkAllClientsReady() after all ACKs
-                addInfoMessage("Waiting for clients to sync mod...");
+                addInfoMessage(_("Waiting for clients to sync mod..."));
                 SDL_Log("HOST: Waiting for mod ACKs from clients before starting game");
             } else {
                 // Crossplay carries bundled content only: there is nothing to transfer and so
@@ -2273,7 +2273,7 @@ void CustomGamePlayers::initializeSeparateCoopLobby() {
                 if(controller == 0) {
                     const int ai = PlayerFactory::getIndexByPlayerClass(slot.playerClass);
                     const auto* player = PlayerFactory::getByIndex(ai);
-                    setSeatFixed(seat, player ? player->getName() : slot.playerName, ai);
+                    setSeatFixed(seat, player ? _(player->getName()) : slot.playerName, ai);
                 } else {
                     setSeatFixed(seat, _("closed"), PLAYER_CLOSED);
                 }
@@ -2291,7 +2291,7 @@ void CustomGamePlayers::initializeSeparateCoopLobby() {
                 const int ai = PlayerFactory::getIndexByPlayerClass(slot.playerClass);
                 if(loading) {
                     const auto* player = PlayerFactory::getByIndex(ai);
-                    setSeatFixed(seat, player ? player->getName() : slot.playerName, -(ai+2));
+                    setSeatFixed(seat, player ? _(player->getName()) : slot.playerName, -(ai+2));
                 } else {
                     setSeatChoice(seat, ai);
                 }
@@ -2610,7 +2610,7 @@ void CustomGamePlayers::extractMapInfo(INIFile* pMap)
         INIMapPreviewCreator mapPreviewCreator(pMap);
         pMapSurface = mapPreviewCreator.createMinimapImageOfMap(1, DuneStyle::buttonBorderColor);
     } catch(...) {
-        pMapSurface = sdl2::surface_ptr{ GUIStyle::getInstance().createButtonSurface(130, 130, "Error", true, false) };
+        pMapSurface = sdl2::surface_ptr{ GUIStyle::getInstance().createButtonSurface(130, 130, _("Error"), true, false) };
         nextButton.setEnabled(false);
     }
     minimap.setSurface(std::move(pMapSurface));
@@ -3000,7 +3000,7 @@ void CustomGamePlayers::onPeerDisconnected(const std::string& playername, bool b
 
         checkPlayerBoxes();
 
-        addInfoMessage(playername + " disconnected!");
+        addInfoMessage(playername + _(" disconnected!"));
         
         // Update Discord presence when player count changes
         updateDiscordLobbyPresence();
@@ -3097,7 +3097,7 @@ std::string CustomGamePlayers::getSeatName(int slot) const {
         return seat.fixedBox.getSelectedEntry();
     }
     const PlayerFactory::PlayerData* pPlayerData = PlayerFactory::getByIndex(getSeatPlayer(slot));
-    return (pPlayerData != nullptr) ? pPlayerData->getName() : seat.selector.aiBox.getSelectedEntry();
+    return (pPlayerData != nullptr) ? _(pPlayerData->getName()) : seat.selector.aiBox.getSelectedEntry();
 }
 
 int CustomGamePlayers::localPartnerSlot() const {
@@ -3293,7 +3293,7 @@ void CustomGamePlayers::addToHouseDropDown(DropDownBox& houseDropDownBox, int ho
         if(house == HOUSE_INVALID) {
             houseDropDownBox.addEntry(_("Random"), HOUSE_INVALID);
         } else {
-            houseDropDownBox.addEntry(getHouseNameByNumber((HOUSETYPE) house), house);
+            houseDropDownBox.addEntry(getLocalizedHouseName((HOUSETYPE) house), house);
         }
 
         if(bSelect) {
@@ -3325,7 +3325,7 @@ void CustomGamePlayers::addToHouseDropDown(DropDownBox& houseDropDownBox, int ho
                     currentItemIndex++;
                 } else {
                     if(h == house) {
-                        houseDropDownBox.insertEntry(currentItemIndex, getHouseNameByNumber((HOUSETYPE) h), h);
+                        houseDropDownBox.insertEntry(currentItemIndex, getLocalizedHouseName((HOUSETYPE) h), h);
 
                         if(bSelect) {
                             houseDropDownBox.setSelectedItem(currentItemIndex);

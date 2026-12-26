@@ -86,11 +86,13 @@ bool available(int set) {
     return true;
 }
 
-std::string missionName(const std::string& name) {
+std::string missionName(const std::string& name, bool localized) {
     const Key key = parse(name);
     if(key.house == HOUSE_INVALID) return {};
-    const std::string mission = fmt::sprintf(_("House %s, mission %d"), getHouseNameByNumber(key.house), key.mission);
-    return key.set == 0 ? mission : std::string(kSets[key.set].menuName) + ": " + mission;
+    const std::string mission = localized
+        ? fmt::sprintf(_("House %s, mission %d"), getLocalizedHouseName(key.house), key.mission)
+        : fmt::sprintf("House %s, mission %d", getHouseNameByNumber(key.house), key.mission);
+    return key.set == 0 ? mission : (localized ? _(kSets[key.set].menuName) : std::string(kSets[key.set].menuName)) + ": " + mission;
 }
 
 } // namespace RazorMissionsCampaign

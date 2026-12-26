@@ -16,6 +16,5 @@ private:
     Label caption;
     TextView text;
     TextButton achievementButton,statisticsButton,closeButton;
-    bool french;
 };
 #endif

@@ -1,6 +1,7 @@
 #ifndef DUNECITY_CITYEFFECTS_H
 #define DUNECITY_CITYEFFECTS_H
 
+#include <misc/Translation.h>
 #include <data.h>
 #include <dunecity/ParkTerrainPolicy.h>
 #include <fixmath/FixPoint.h>
@@ -575,24 +576,24 @@ inline int cityCrimeUnrestRate(int crime, int displayedPopulation) {
 // crime: 0–63, 64–127, 128–191, 192+;
 // pollution: 0, 1–127, 128–191, 192+.
 inline const char* landValueCategory(int value) {
-    if (value < 30)  return "Slum";
-    if (value < 80)  return "Lower Class";
-    if (value < 150) return "Middle Class";
-    return "High";
+    if (value < 30)  return N_("Slum");
+    if (value < 80)  return N_("Lower Class");
+    if (value < 150) return N_("Middle Class");
+    return N_("High");
 }
 
 inline const char* crimeCategory(int value) {
-    if (value < 64)  return "Safe";
-    if (value < 128) return "Light";
-    if (value < 192) return "Moderate";
-    return "Dangerous";
+    if (value < 64)  return N_("Safe");
+    if (value < 128) return N_("Light");
+    if (value < 192) return N_("Moderate");
+    return N_("Dangerous");
 }
 
 inline const char* pollutionCategory(int value) {
-    if (value <= 0)  return "None";
-    if (value < 128) return "Moderate";
-    if (value < 192) return "Heavy";
-    return "Very Heavy";
+    if (value <= 0)  return N_("None");
+    if (value < 128) return N_("Moderate");
+    if (value < 192) return N_("Heavy");
+    return N_("Very Heavy");
 }
 
 // --- Sprite-atlas indexing ---------------------------------------------------

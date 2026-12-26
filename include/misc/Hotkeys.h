@@ -1,6 +1,7 @@
 #ifndef MISC_HOTKEYS_H
 #define MISC_HOTKEYS_H
 
+#include <misc/Translation.h>
 #include <SDL_keyboard.h>
 
 #include <array>
@@ -71,39 +72,39 @@ inline const std::array<ActionInfo, actionCount>& actions() {
     static const std::array<ActionInfo, actionCount> table = {{
         // The classic shortcuts (Game::handleKeyInput before the registry) keep their keys;
         // the commands that had none (marked +) take the letters those left free.
-        {Action::Move,                   "Move",                    "Move",                          {SDLK_m, 0},                      true},
-        {Action::AttackMove,             "Attack Move",             "Attack Move",                   {SDLK_a, 0},                      true},
-        {Action::Patrol,                 "Patrol",                  "Patrol",                        {SDLK_q, 0},                      true},
-        {Action::Stop,                   "Stop",                    "Stop",                          {SDLK_s, 0},                      true},
-        {Action::Guard,                  "Guard",                   "Guard",                         {SDLK_e, 0},                      false},  // +
-        {Action::AreaGuard,              "Area Guard",              "Area Guard",                    {SDLK_x, 0},                      false},  // +
-        {Action::Hold,                   "Hold",                    "Hold / return harvesters",      {SDLK_h, 0},                      true},
-        {Action::Ambush,                 "Ambush",                  "Ambush",                        {SDLK_b, 0},                      false},  // +
-        {Action::Hunt,                   "Hunt",                    "Hunt",                          {SDLK_n, 0},                      false},  // +
-        {Action::Retreat,                "Retreat",                 "Retreat",                       {SDLK_k, 0},                      false},  // +
-        {Action::Sabotage,               "Sabotage",                "Sabotage (Tornie mods)",        {SDLK_j, 0},                      false},  // +
-        {Action::Capture,                "Capture",                 "Capture",                       {SDLK_c, 0},                      true},
-        {Action::CarryallDrop,           "Carryall Drop",           "Request Carryall drop",         {SDLK_d, 0},                      true},
-        {Action::DeployMCV,              "Deploy MCV",              "Deploy MCV",                    {SDLK_y, 0},                      false},  // +
-        {Action::SelfDestruct,           "Self-Destruct",           "Self-destruct Devastator",      {SDLK_DELETE, 0},                 false},  // +
-        {Action::Heal,                   "Heal",                    "Heal (Tornie mods)",            {SDLK_l, 0},                      false},  // +
-        {Action::Repair,                 "Repair",                  "Repair",                        {SDLK_r, 0},                      true},
-        {Action::Upgrade,                "Upgrade",                 "Upgrade structure",             {SDLK_u, 0},                      true},
-        {Action::PlaceStructure,         "Place Structure",         "Place structure",               {SDLK_p, 0},                      true},
-        {Action::NextConstructionYard,   "Next Construction Yard",  "Select next Construction Yard", {SDLK_g, 0},                      true},
-        {Action::NextFactory,            "Next Factory",            "Select next factory",           {SDLK_f, 0},                      true},
-        {Action::SelectOrnithopters,     "Select Ornithopters",     "Select all ornithopters",       {SDLK_o, 0},                      true},
-        {Action::SelectSameTypeOnScreen, "Select Same Type",        "Select same type on screen",    {SDLK_t, 0},                      false},
-        {Action::SelectSameTypeOnMap,    "Select Same Type On Map", "Select same type on map",       {SDLK_t, Mod::Ctrl},              false},
-        {Action::SelectAllCombatUnits,   "Select Combat Units",     "Select all combat units",       {SDLK_a, Mod::Ctrl},              true},
-        {Action::ToggleFormationMoves,   "Formation Moves",         "Formation moves on/off",        {SDLK_f, Mod::Ctrl},              false},
-        {Action::NextFormationShape,     "Next Formation Shape",    "Next formation shape",          {SDLK_f, Mod::Ctrl | Mod::Shift}, false},
-        {Action::ToggleMovementPaths,    "Movement Paths",          "Show movement paths",           {SDLK_v, 0},                      false},  // +
-        {Action::CityZoneTool,           "City Zone Tool",          "City zone tool",                {SDLK_z, 0},                      true},
-        {Action::CityRoadTool,           "City Road Tool",          "City road tool",                {SDLK_r, Mod::Shift},             false},
-        {Action::CityBudget,             "City Budget",             "City budget",                   {SDLK_b, Mod::Shift},             false},
-        {Action::CityStatsOverlay,       "City Statistics",         "City statistics overlay",       {SDLK_c, Mod::Shift},             false},
-        {Action::ToggleGameTime,         "Show Game Time",          "Show game time",                {SDLK_t, Mod::Shift},             false},
+        {Action::Move,                   "Move",                    N_("Move"),                          {SDLK_m, 0},                      true},
+        {Action::AttackMove,             "Attack Move",             N_("Attack Move"),                   {SDLK_a, 0},                      true},
+        {Action::Patrol,                 "Patrol",                  N_("Patrol"),                        {SDLK_q, 0},                      true},
+        {Action::Stop,                   "Stop",                    N_("Stop"),                          {SDLK_s, 0},                      true},
+        {Action::Guard,                  "Guard",                   N_("Guard"),                         {SDLK_e, 0},                      false},  // +
+        {Action::AreaGuard,              "Area Guard",              N_("Area Guard"),                    {SDLK_x, 0},                      false},  // +
+        {Action::Hold,                   "Hold",                    N_("Hold / return harvesters"),      {SDLK_h, 0},                      true},
+        {Action::Ambush,                 "Ambush",                  N_("Ambush"),                        {SDLK_b, 0},                      false},  // +
+        {Action::Hunt,                   "Hunt",                    N_("Hunt"),                          {SDLK_n, 0},                      false},  // +
+        {Action::Retreat,                "Retreat",                 N_("Retreat"),                       {SDLK_k, 0},                      false},  // +
+        {Action::Sabotage,               "Sabotage",                N_("Sabotage (Tornie mods)"),        {SDLK_j, 0},                      false},  // +
+        {Action::Capture,                "Capture",                 N_("Capture"),                       {SDLK_c, 0},                      true},
+        {Action::CarryallDrop,           "Carryall Drop",           N_("Request Carryall drop"),         {SDLK_d, 0},                      true},
+        {Action::DeployMCV,              "Deploy MCV",              N_("Deploy MCV"),                    {SDLK_y, 0},                      false},  // +
+        {Action::SelfDestruct,           "Self-Destruct",           N_("Self-destruct Devastator"),      {SDLK_DELETE, 0},                 false},  // +
+        {Action::Heal,                   "Heal",                    N_("Heal (Tornie mods)"),            {SDLK_l, 0},                      false},  // +
+        {Action::Repair,                 "Repair",                  N_("Repair"),                        {SDLK_r, 0},                      true},
+        {Action::Upgrade,                "Upgrade",                 N_("Upgrade structure"),             {SDLK_u, 0},                      true},
+        {Action::PlaceStructure,         "Place Structure",         N_("Place structure"),               {SDLK_p, 0},                      true},
+        {Action::NextConstructionYard,   "Next Construction Yard",  N_("Select next Construction Yard"), {SDLK_g, 0},                      true},
+        {Action::NextFactory,            "Next Factory",            N_("Select next factory"),           {SDLK_f, 0},                      true},
+        {Action::SelectOrnithopters,     "Select Ornithopters",     N_("Select all ornithopters"),       {SDLK_o, 0},                      true},
+        {Action::SelectSameTypeOnScreen, "Select Same Type",        N_("Select same type on screen"),    {SDLK_t, 0},                      false},
+        {Action::SelectSameTypeOnMap,    "Select Same Type On Map", N_("Select same type on map"),       {SDLK_t, Mod::Ctrl},              false},
+        {Action::SelectAllCombatUnits,   "Select Combat Units",     N_("Select all combat units"),       {SDLK_a, Mod::Ctrl},              true},
+        {Action::ToggleFormationMoves,   "Formation Moves",         N_("Formation moves on/off"),        {SDLK_f, Mod::Ctrl},              false},
+        {Action::NextFormationShape,     "Next Formation Shape",    N_("Next formation shape"),          {SDLK_f, Mod::Ctrl | Mod::Shift}, false},
+        {Action::ToggleMovementPaths,    "Movement Paths",          N_("Show movement paths"),           {SDLK_v, 0},                      false},  // +
+        {Action::CityZoneTool,           "City Zone Tool",          N_("City zone tool"),                {SDLK_z, 0},                      true},
+        {Action::CityRoadTool,           "City Road Tool",          N_("City road tool"),                {SDLK_r, Mod::Shift},             false},
+        {Action::CityBudget,             "City Budget",             N_("City budget"),                   {SDLK_b, Mod::Shift},             false},
+        {Action::CityStatsOverlay,       "City Statistics",         N_("City statistics overlay"),       {SDLK_c, Mod::Shift},             false},
+        {Action::ToggleGameTime,         "Show Game Time",          N_("Show game time"),                {SDLK_t, Mod::Shift},             false},
     }};
     return table;
 }
@@ -203,34 +204,34 @@ inline std::optional<Binding> parse(const std::string& text) {
 /// Why a key chord cannot be bound, or nullptr.
 inline const char* reservedReason(const Binding& binding) {
     if(!binding.bound()) return nullptr;
-    if(!isBindableKey(binding.key)) return "This key cannot be used for a command";
-    if(binding.key == SDLK_p && (binding.mods & Mod::Ctrl)) return "Ctrl+P takes a screenshot";
+    if(!isBindableKey(binding.key)) return N_("This key cannot be used for a command");
+    if(binding.key == SDLK_p && (binding.mods & Mod::Ctrl)) return N_("Ctrl+P takes a screenshot");
     return nullptr;
 }
 
 /// Why a pressed key is one of the fixed shortcuts, or nullptr.
 inline const char* fixedKeyReason(SDL_Keycode key) {
-    if(key >= SDLK_0 && key <= SDLK_9) return "0-9 are control groups (Shift+1-8: city overlays)";
-    if(key >= SDLK_F1 && key <= SDLK_F12) return "F1-F12 are fixed (zoom, time skip, sound, FPS)";
+    if(key >= SDLK_0 && key <= SDLK_9) return N_("0-9 are control groups (Shift+1-8: city overlays)");
+    if(key >= SDLK_F1 && key <= SDLK_F12) return N_("F1-F12 are fixed (zoom, time skip, sound, FPS)");
     switch(key) {
-        case SDLK_SPACE: return "Space pauses the match";
-        case SDLK_RETURN: case SDLK_KP_ENTER: return "Enter opens the chat";
-        case SDLK_TAB: return "Tab is reserved";
-        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT: return "Arrow keys scroll the map";
+        case SDLK_SPACE: return N_("Space pauses the match");
+        case SDLK_RETURN: case SDLK_KP_ENTER: return N_("Enter opens the chat");
+        case SDLK_TAB: return N_("Tab is reserved");
+        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT: return N_("Arrow keys scroll the map");
         case SDLK_MINUS: case SDLK_KP_MINUS: case SDLK_PLUS: case SDLK_KP_PLUS: case SDLK_EQUALS:
-            return "+ and - change the game speed";
-        case SDLK_PRINTSCREEN: case SDLK_SYSREQ: return "Print Screen takes a screenshot";
-        case SDLK_BACKSPACE: return "Backspace is reserved";
+            return N_("+ and - change the game speed");
+        case SDLK_PRINTSCREEN: case SDLK_SYSREQ: return N_("Print Screen takes a screenshot");
+        case SDLK_BACKSPACE: return N_("Backspace is reserved");
         default: return nullptr;
     }
 }
 
 /// The fixed shortcuts, listed on the Options tab (explicit lines: it sits in a 540 px panel).
 inline const char* fixedShortcutsSummary() {
-    return "Fixed: 0-9 select groups, Ctrl+0-9 set, Alt+0-9 add; Shift+1-8 city overlays;\n"
+    return N_("Fixed: 0-9 select groups, Ctrl+0-9 set, Alt+0-9 add; Shift+1-8 city overlays;\n"
            "F1-F3 zoom, F4-F6 skip time, F10/F11 sound/music, F12 FPS; Space pause;\n"
            "+/- game speed; Enter chat; Esc menu; arrows scroll; Ctrl+P screenshot.\n"
-           "With the WASD camera on, W/A/S/D scroll and hotkeys on them need Shift.";
+           "With the WASD camera on, W/A/S/D scroll and hotkeys on them need Shift.");
 }
 
 /// The WASD camera is off unless the player switches it on (Options > Controls). While it is
@@ -440,8 +441,8 @@ inline AssignResult assign(Bindings& bindings, Action action, const Binding& bin
         if(bindings.get(*other) != binding) {
             const bool withWasd = Hotkeys::effective(binding, true) == bindings.effective(*other, true);
             return {AssignOutcome::Rejected, std::nullopt,
-                    std::string("Collides with ") + info(*other).label
-                        + (withWasd ? " when the WASD camera is on" : " when the WASD camera is off")};
+                    withWasd ? N_("Collides with another action when the WASD camera is on")
+                             : N_("Collides with another action when the WASD camera is off")};
         }
         bindings.set(*other, Binding{});
         displaced = *other;
@@ -468,7 +469,7 @@ inline Capture capture(SDL_Keycode key, Uint16 sdlMods) {
             return {CaptureKind::Waiting, {}, {}};
         default: break;
     }
-    if(sdlMods & KMOD_GUI) return {CaptureKind::Rejected, {}, "Cmd and Windows-key shortcuts belong to the system"};
+    if(sdlMods & KMOD_GUI) return {CaptureKind::Rejected, {}, N_("Cmd and Windows-key shortcuts belong to the system")};
     if(const char* why = fixedKeyReason(key)) return {CaptureKind::Rejected, {}, why};
     const Binding binding{key, modifiersFrom(sdlMods)};
     if(const char* why = reservedReason(binding)) return {CaptureKind::Rejected, {}, why};

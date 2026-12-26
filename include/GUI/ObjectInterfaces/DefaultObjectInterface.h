@@ -124,7 +124,7 @@ protected:
         if(pOwner == nullptr) return;
         std::string name;
         try {
-            name = getHouseNameByNumber(static_cast<HOUSETYPE>(pOwner->getHouseID()));
+            name = getLocalizedHouseName(static_cast<HOUSETYPE>(pOwner->getHouseID()));
         } catch(const std::exception&) {
             return;     // a house slot without a name in this mod: no owner line
         }
@@ -148,7 +148,7 @@ protected:
         if(captured) {
             const int builtBy = structure->getOriginalHouseID();
             try {
-                text = _("Captured from") + " " + getHouseNameByNumber(static_cast<HOUSETYPE>(builtBy));
+                text = _("Captured from") + " " + getLocalizedHouseName(static_cast<HOUSETYPE>(builtBy));
             } catch(const std::exception&) {
                 text = _("Captured");   // a house slot without a name in this mod
             }

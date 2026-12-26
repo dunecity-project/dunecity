@@ -292,11 +292,9 @@ std::vector<std::string> FileManager::getNeededFiles() {
         "Tornie.PAK",
     };
 
-    std::string LanguagePakFiles = (pTextManager != nullptr) ? _("LanguagePakFiles") : "";
-
-    if(LanguagePakFiles.empty() || LanguagePakFiles == "LanguagePakFiles") {
-        LanguagePakFiles = "ENGLISH.PAK,HARK.PAK,ATRE.PAK,ORDOS.PAK";
-    }
+    const std::string englishPakFiles = "ENGLISH.PAK,HARK.PAK,ATRE.PAK,ORDOS.PAK";
+    const std::string LanguagePakFiles = (pTextManager != nullptr)
+        ? pTextManager->getLanguageProperty("X-Dune2-PAK-Files", englishPakFiles) : englishPakFiles;
 
     std::vector<std::string> additionalPakFiles = splitStringToStringVector(LanguagePakFiles);
     fileList.insert(std::end(fileList), std::begin(additionalPakFiles), std::end(additionalPakFiles));
@@ -312,6 +310,14 @@ std::string FileManager::getActiveModDataDirectory(const std::string& name) {
 
 std::string FileManager::getModDataDirectory(const std::string& mod, const std::string& name) {
     return ModManager::instance().isInitialized() ? findDirectory(getModDataPaths(mod), name) : "";
+}
+
+std::string FileManager::getModDataFile(const std::string& mod, const std::string& name) {
+    if(!ModManager::instance().isInitialized()) return "";
+    for(const std::string& path : getModDataPaths(mod)) {
+        if(existsFile(path + "/" + name)) return path + "/" + name;
+    }
+    return "";
 }
 
 std::vector<std::string> FileManager::getMissingFiles() {

@@ -23,6 +23,13 @@
 #include <map>
 #include <string>
 
+/// All translations of a .po file; the header is the translation of "".
 std::map<std::string, std::string> loadPOFile(SDL_RWops* rwop, const std::string& filename = "");
+
+/// The "Name: value" fields of a .po file's header.
+std::map<std::string, std::string> parsePOHeader(const std::string& header);
+
+/// Reads only the header of a .po file and returns its fields.
+std::map<std::string, std::string> loadPOHeader(SDL_RWops* rwop, const std::string& filename = "");
 
 #endif // POFILE_H

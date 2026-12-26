@@ -90,7 +90,7 @@ CivWarsMenu::CivWarsMenu(bool multiplayer, const SettingsClass::GameOptionsClass
         sizeBox.addEntry(std::to_string(size.x) + " x " + std::to_string(size.y), i);
     }
     for(int n = 0; n <= CivWarsGenerator::kMaxWormsPerLane; ++n) wormsBox.addEntry(std::to_string(n), n);
-    const char* spiceNames[] = {"None", "Low", "Medium", "High", "Very high"};
+    const char* spiceNames[] = {N_("None"), N_("Low"), N_("Medium"), N_("High"), N_("Very high")};
     for(int n = 0; n < 5; ++n) spiceBox.addEntry(_(spiceNames[n]), n);
     seedBox.setAllowedChars("0123456789");
     seedBox.setMaximumTextLength(10);
@@ -113,7 +113,7 @@ CivWarsMenu::CivWarsMenu(bool multiplayer, const SettingsClass::GameOptionsClass
         houseCount = 0;
         for(int h = 0; h < NUM_PLAYER_HOUSES; ++h) {
             if(h == HOUSE_NATIVES || !isCustomGameHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
-            houseBox.addEntry(getHouseNameByNumber(static_cast<HOUSETYPE>(h)), h);
+            houseBox.addEntry(getLocalizedHouseName(static_cast<HOUSETYPE>(h)), h);
             ++houseCount;
         }
         fillCivAI(allyAI, allyAIBox);

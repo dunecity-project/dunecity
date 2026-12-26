@@ -18,6 +18,8 @@
 #ifndef REPAIRYARDINTERFACE_H
 #define REPAIRYARDINTERFACE_H
 
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 

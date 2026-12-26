@@ -75,16 +75,16 @@ constexpr Setting newBeginning[] = {
 // Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 7, 7. They are rivals, except for two pairs in mission 6 and one pair in mission 9.
 constexpr Mission duneCity[] = {
     original[0], {"DCITY_M17.INI"}, original[2], original[6],
-    {"4P - 384x384 - BigCityMap.ini", "BigCityMap v2",
-     "Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes.", "player1",
+    {"4P - 384x384 - BigCityMap.ini", N_("BigCityMap v2"),
+     N_("Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes."), "player1",
      kMapDirectory, bigCityMap},
     original[8],
-    {"Alkozeltser 4 Cities.ini", "Alkozeltser 4 Cities",
-     "You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other.", "rebels"},
-    {"8P - 256x256 - Colonists.ini", "Colonists v2",
-     "Your western shelf has little room for a city. Claim a second site before the other seven colonies close the gap.", "neutral"},
-    {"4P - 384x384 - new beginning.ini", "New Beginning v3",
-     "Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces. After two hours the side with the largest city wins.",
+    {"Alkozeltser 4 Cities.ini", N_("Alkozeltser 4 Cities"),
+     N_("You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other."), "rebels"},
+    {"8P - 256x256 - Colonists.ini", N_("Colonists v2"),
+     N_("Your western shelf has little room for a city. Claim a second site before the other seven colonies close the gap."), "neutral"},
+    {"4P - 384x384 - new beginning.ini", N_("New Beginning v3"),
+     N_("Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces. After two hours the side with the largest city wins."),
      "player7", kMapDirectory, newBeginning}
 };
 
@@ -106,12 +106,12 @@ constexpr Setting habbanyaNarrows[] = {
 // Enemies per mission: 1, 1, 2, 3, 3, 3, 5, 6, 6. Their largest alliance grows: rivals to mission 5, then 2, 3, 3, 4.
 constexpr Mission urban[] = {
     original[1],
-    {"2P - 192x192 - City.ini", "City",
-     "You hold the southern city and the larger treasury. Keep the factories running and break the northern defences before the enemy can rebuild its funds.",
+    {"2P - 192x192 - City.ini", N_("City"),
+     N_("You hold the southern city and the larger treasury. Keep the factories running and break the northern defences before the enemy can rebuild its funds."),
      "player2", kMapDirectory, city},
     original[3], original[5],
-    {"4P - 192x192 - Metropolis.ini", "Metropolis",
-     "The spice is gone. You hold the northeastern district, the largest of four, and the other three are at war with each other. Cut power to the enemy turret belts and open a road into their cities.",
+    {"4P - 192x192 - Metropolis.ini", N_("Metropolis"),
+     N_("The spice is gone. You hold the northeastern district, the largest of four, and the other three are at war with each other. Cut power to the enemy turret belts and open a road into their cities."),
      "player2", "maps/multiplayer", metropolis},
     original[7], original[11], original[13], original[15]
 };
@@ -123,19 +123,19 @@ constexpr Setting fourCorners[] = {
 
 // Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 6, 7. Their largest alliance grows: rivals to mission 5, then 3, 3, 4, 6.
 constexpr Mission sprawl[] = {
-    {"2P - 128x128 - Sihaya Basin.ini", "Sihaya Basin",
-     "Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen.",
+    {"2P - 128x128 - Sihaya Basin.ini", N_("Sihaya Basin"),
+     N_("Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen."),
      nullptr, kMapDirectory, sihayaBasin},
-    {"2P - 256x256 - Twin Cities.ini", "Twin Cities",
-     "Two cities stand at opposite ends of the desert. Expand beyond your walls and take the far corner.", "player1"},
-    {"3P - 128x128 - Habbanya Narrows.ini", "Habbanya Narrows",
-     "Unpack your convoy at the Narrows and spend your treasury on a yard and defences. The Harkonnen and Ordos hold both approaches, but they are also at war with each other.",
+    {"2P - 256x256 - Twin Cities.ini", N_("Twin Cities"),
+     N_("Two cities stand at opposite ends of the desert. Expand beyond your walls and take the far corner."), "player1"},
+    {"3P - 128x128 - Habbanya Narrows.ini", N_("Habbanya Narrows"),
+     N_("Unpack your convoy at the Narrows and spend your treasury on a yard and defences. The Harkonnen and Ordos hold both approaches, but they are also at war with each other."),
      nullptr, kMapDirectory, habbanyaNarrows},
-    {"4P - 128x128 - 4 corners.ini", "Four Corners",
-     "Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals.", "player1",
+    {"4P - 128x128 - 4 corners.ini", N_("Four Corners"),
+     N_("Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals."), "player1",
      kMapDirectory, fourCorners},
-    {"4P - 192x192 - BigCityLife.ini", "BigCityLife",
-     "Three rival cities lie beyond your southwestern district. Grow the tax base behind your turrets before sending armour across the desert.", "player2"},
+    {"4P - 192x192 - BigCityLife.ini", N_("BigCityLife"),
+     N_("Three rival cities lie beyond your southwestern district. Grow the tax base behind your turrets before sending armour across the desert."), "player2"},
     original[9], original[10], original[12], original[14]
 };
 static_assert(std::size(duneCity) == 9 && std::size(urban) == 9 && std::size(sprawl) == 9);
@@ -146,9 +146,9 @@ int number(const std::string& filename) {
 } // namespace
 
 const Campaign campaigns[] = {
-    {'D', "DuneCity", "Build a city from your first construction yard.", duneCity, std::size(duneCity)},
-    {'U', "Urban Terror", "Fight street by street through established cities.", urban, std::size(urban)},
-    {'S', "City Sprawl", "Expand across rock shelves and link distant towns.", sprawl, std::size(sprawl)}
+    {'D', N_("DuneCity"), N_("Build a city from your first construction yard."), duneCity, std::size(duneCity)},
+    {'U', N_("Urban Terror"), N_("Fight street by street through established cities."), urban, std::size(urban)},
+    {'S', N_("City Sprawl"), N_("Expand across rock shelves and link distant towns."), sprawl, std::size(sprawl)}
 };
 const Campaign legacy{'M', "DuneCity", "", original, std::size(original)};
 

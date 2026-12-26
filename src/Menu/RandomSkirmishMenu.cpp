@@ -78,7 +78,7 @@ GameInitSettings makeInit(const Result& result, const SettingsClass::GameOptions
     for(const HouseSetup& house : result.houses) {
         GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(house.house), house.team);
         info.graphicsSkin = skin;
-        const std::string houseName = getHouseNameByNumber(static_cast<HOUSETYPE>(house.house));
+        const std::string houseName = getLocalizedHouseName(static_cast<HOUSETYPE>(house.house));
         if(house.role == Role::Human) {
             if(params.spectate) {
                 // The house's own AI, as the Allies/Enemies AI boxes offer it: Builder + Fighter, not a human.
@@ -130,8 +130,8 @@ int columnX(int screenWidth, int column) {
     return (screenWidth - contentWidth(screenWidth)) / 2 + column * (columnSpan(screenWidth) + 16);
 }
 
-const char* const kSpiceNames[] = {"None", "Low", "Medium", "High", "Very high"};
-const char* const kBaseNames[] = {"MCV only", "Outpost", "Small", "Medium", "Large", "Fortress"};
+const char* const kSpiceNames[] = {N_("None"), N_("Low"), N_("Medium"), N_("High"), N_("Very high")};
+const char* const kBaseNames[] = {N_("MCV only"), N_("Outpost"), N_("Small"), N_("Medium"), N_("Large"), N_("Fortress")};
 
 std::string withThousands(int value) {
     std::string text = std::to_string(value);
@@ -282,7 +282,7 @@ RandomSkirmishMenu::RandomSkirmishMenu(bool multiplayer, const std::string& host
     } else {
         houseBox.addEntry(_("Random"), HOUSE_INVALID);
         for(int h = 0; h < NUM_HOUSES; ++h)
-            if(isCustomGameHouseAvailable(static_cast<HOUSETYPE>(h))) houseBox.addEntry(getHouseNameByNumber(static_cast<HOUSETYPE>(h)), h);
+            if(isCustomGameHouseAvailable(static_cast<HOUSETYPE>(h))) houseBox.addEntry(getLocalizedHouseName(static_cast<HOUSETYPE>(h)), h);
         // Every installed mod, as in Custom Game. City size only applies to a mod that runs the city sim.
         availableMods = ModManager::instance().listModChoices();
         for(size_t i = 0; i < availableMods.size(); ++i) modBox.addEntry(availableMods[i].selectionLabel(), static_cast<int>(i));
@@ -590,7 +590,7 @@ void RandomSkirmishMenu::refreshFamilyRoster() {
         houseBox.addEntry(_("Random"), HOUSE_INVALID);
         for(int h = 0; h < NUM_PLAYER_HOUSES; ++h) {
             if(isCustomGameHouseAvailable(static_cast<HOUSETYPE>(h)))
-                houseBox.addEntry(getHouseNameByNumber(static_cast<HOUSETYPE>(h)), h);
+                houseBox.addEntry(getLocalizedHouseName(static_cast<HOUSETYPE>(h)), h);
         }
         selectData(houseBox, house);
         const int others = maxOtherHouses(houseCount, tornieFamily);

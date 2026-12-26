@@ -1,5 +1,7 @@
 #include <misc/DesktopUpdater.h>
 #include <UpdateConfig.h>
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include <config.h>
 #include <SDL.h>
 #include <winsparkle.h>
@@ -22,7 +24,7 @@ bool begin(std::string& message) {
         win_sparkle_set_app_details(L"Dune City Team", L"Dune City", wideVersion.c_str());
         win_sparkle_set_appcast_url(DUNECITY_UPDATE_FEED_BASE "/appcast-windows-x64.xml");
         if (!win_sparkle_set_eddsa_public_key(DUNECITY_UPDATE_PUBLIC_KEY)) {
-            message = "The update signing key is invalid."; return false;
+            message = _("The update signing key is invalid."); return false;
         }
         win_sparkle_set_automatic_check_for_updates(0);
         win_sparkle_set_can_shutdown_callback(canShutdown);
@@ -41,7 +43,7 @@ bool begin(std::string& message) {
 }
 bool busy() { return active.load(); }
 std::string takeError() {
-    return failed.exchange(false) ? "The update could not be installed. Your current game has been kept. Please try again later." : "";
+    return failed.exchange(false) ? _("The update could not be installed. Your current game has been kept. Please try again later.") : "";
 }
 void cleanup() { if (initialized) win_sparkle_cleanup(); }
 }

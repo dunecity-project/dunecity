@@ -12,7 +12,7 @@ namespace achievements {
 enum class Mode { Campaign, Skirmish, Custom, Multiplayer };
 
 struct Achievement {
-    std::string id, name, nameFr, description, descriptionFr;
+    std::string id, name, description;
     std::string rule, statistic;
     std::uint64_t target = 1;
     bool secret = false;

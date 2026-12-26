@@ -84,7 +84,7 @@ inline House* resolve(int houseID) {
 /// Display name of a house, from the same helper the rest of the game uses.
 inline std::string name(const House* house) {
     if(house == nullptr) return "-";
-    return getHouseNameByNumber(static_cast<HOUSETYPE>(house->getHouseID()));
+    return getLocalizedHouseName(static_cast<HOUSETYPE>(house->getHouseID()));
 }
 
 } // namespace ObservedHouse

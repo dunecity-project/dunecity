@@ -26,22 +26,22 @@
 namespace {
 
 constexpr std::array<const char*, static_cast<size_t>(GFXManager::EnhancedUnitState::Count)> kStateLabels = {
-    "Idle", "Movement", "Combat", "Smoking", "Damaged",
-    "Exploded", "Aftermath", "Dissipation", "Return to Idle"
+    N_("Idle"), N_("Movement"), N_("Combat"), N_("Smoking"), N_("Damaged"),
+    N_("Exploded"), N_("Aftermath"), N_("Dissipation"), N_("Return to Idle")
 };
 
 constexpr std::array<const char*, 8> kDirectionLabels = {
-    "East", "Northeast", "North", "Northwest",
-    "West", "Southwest", "South", "Southeast"
+    N_("East"), N_("Northeast"), N_("North"), N_("Northwest"),
+    N_("West"), N_("Southwest"), N_("South"), N_("Southeast")
 };
 
 const char* renderModeLabel(GFXManager::EnhancedRenderMode mode) {
     switch(mode) {
-        case GFXManager::EnhancedRenderMode::Layered:       return "Layered";
-        case GFXManager::EnhancedRenderMode::Random:        return "Random";
-        case GFXManager::EnhancedRenderMode::FullAnimation: return "Full Animation";
+        case GFXManager::EnhancedRenderMode::Layered:       return N_("Layered");
+        case GFXManager::EnhancedRenderMode::Random:        return N_("Random");
+        case GFXManager::EnhancedRenderMode::FullAnimation: return N_("Full Animation");
     }
-    return "Full Animation";
+    return N_("Full Animation");
 }
 
 } // namespace
@@ -235,7 +235,7 @@ void Dune2REditorMenu::rebuildUnitEntries() {
             }
         } catch(const std::exception&) {
             if(label.empty()) {
-                label = "Unit " + std::to_string(units[i].itemID);
+                label = _("Unit ") + std::to_string(units[i].itemID);
             }
         }
         unitDropDown.addEntry(label, static_cast<int>(i));
@@ -385,9 +385,9 @@ void Dune2REditorMenu::refreshStatus(const std::string& message) {
         return;
     }
 
-    std::string text = std::string(kStateLabels[static_cast<int>(selectedState())])
-                       + " / " + kDirectionLabels[selectedDirection()]
-                       + "\nMode: " + renderModeLabel(selectedMode());
+    std::string text = _(kStateLabels[static_cast<int>(selectedState())])
+                       + " / " + _(kDirectionLabels[selectedDirection()])
+                       + _("\nMode: ") + _(renderModeLabel(selectedMode()));
     if(selectedMode() == GFXManager::EnhancedRenderMode::Layered) {
         text += _("\nUses independent DuneLegacy chassis/turret rendering.");
     } else if(selectedMode() == GFXManager::EnhancedRenderMode::Random) {

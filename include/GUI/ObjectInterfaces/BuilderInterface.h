@@ -18,6 +18,7 @@
 #ifndef BUILDERINTERFACE_H
 #define BUILDERINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 
 #include <FileClasses/FontManager.h>

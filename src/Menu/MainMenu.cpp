@@ -56,6 +56,7 @@
 #endif
 
 #include <GUI/QstBox.h>
+#include <GUI/dune/LanguageWindow.h>
 #include <misc/DiscordManager.h>
 #include <misc/fnkdat.h>
 #include <mod/ModManager.h>
@@ -112,12 +113,12 @@ public:
         if(showAchievements) AchievementEvents::initializeProfile();
         const int top = std::max(20, (getSize().y - (editors ? 330 : showAchievements ? 328 : 280)) / 2);
         content.addWidget(&title, Point(x, top), Point(width, 36));
-        const char* editorLabels[] = {"Map Editor", "Mod Editor", "Asset Editors", "Back"};
-        const char* extraLabels[] = {"Replays", "How to Play", "About & Credits", "Achievements", "Back"};
+        const char* editorLabels[] = {N_("Map Editor"), N_("Mod Editor"), N_("Asset Editors"), N_("Back")};
+        const char* extraLabels[] = {N_("Replays"), N_("How to Play"), N_("About & Credits"), N_("Achievements"), N_("Back")};
         const char* descriptions[] = {
-            "Create and edit maps using your chosen mod.",
-            "Create mods and change units, buildings, rules and AI.",
-            "Preview Dune2R sprites and choose animation settings."
+            N_("Create and edit maps using your chosen mod."),
+            N_("Create mods and change units, buildings, rules and AI."),
+            N_("Preview Dune2R sprites and choose animation settings.")
         };
         const int count = showAchievements ? 5 : 4;
         for(int i = 0; i < count; ++i) {
@@ -238,7 +239,7 @@ MainMenu::MainMenu()
     editorsButton.setOnClick([]() { createExtrasMenu(true)->showMenu(); });
     modesButton.setText(_("Extras"));
     modesButton.setOnClick(std::bind(&MainMenu::onModes, this));
-    dune2rEditorButton.setText("DUNE2R ASSETS");
+    dune2rEditorButton.setText(_("DUNE2R ASSETS"));
     dune2rEditorButton.setOnClick(std::bind(&MainMenu::onDune2REditor, this));
     optionsButton.setText(_("Settings"));
     optionsButton.setOnClick(std::bind(&MainMenu::onOptions, this));
@@ -283,7 +284,7 @@ MainMenu::MainMenu()
     } else if(classic) {
         // Use the title already in the player's language pack. Leave its
         // subtitle strip free for the live mod name, as in Dynasty.
-        const auto file = "TITLE." + _("LanguageFileExtension");
+        const auto file = "TITLE." + pTextManager->getDuneFileExtension();
         auto title = LoadCPS_RW(pFileManager->openFile(pFileManager->exists(file) ? file : "TITLE.ENG").get());
         // The runtime Rebels ramp replaces the original title reds with grey.
         // Restore IBM.PAL only on this image, never on the shared palette.
@@ -359,6 +360,13 @@ MainMenu::MainMenu()
     const int skinWidth = std::min(cinematic ? 360 : width, footerRight - footerLeft);
     const int skinX = std::clamp((w-skinWidth)/2, footerLeft, footerRight-skinWidth);
     windowWidget.addWidget(&skinButton, Point(skinX,h-38), Point(skinWidth,28));
+
+    // In the corner of the first screen, so that a player finds it without reading the current language.
+    languageButton.setKeyboardFocusVisible(false);
+    languageButton.setText(fmt::sprintf(_("Language: %s"), pTextManager->getLanguageProperty("X-Native-Name", "English")));
+    languageButton.setOnClick([this]() { openWindow(LanguageWindow::create([this]() { quit(MENU_QUIT_REINITIALIZE); })); });
+    const int languageWidth = std::max(150, languageButton.getMinimumSize().x + 12);
+    windowWidget.addWidget(&languageButton, Point(w-versionX-languageWidth,12), Point(languageWidth,28));
 #if defined(DUNECITY_DESKTOP_UPDATER)
     updateButton.setKeyboardFocusVisible(false);
     updateButton.setText(_("Check for updates"));
@@ -377,7 +385,7 @@ void MainMenu::handleInput(SDL_Event& event)
         for(auto* button : std::initializer_list<TextButton*>{
                 &onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
                 &customButton, &randomSkirmishButton, &aiButton, &loadButton, &optionsButton,
-                &editorsButton, &modesButton, &quitButton, &skinButton, &updateButton}) {
+                &editorsButton, &modesButton, &quitButton, &skinButton, &languageButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
             if(keyboard) button->handleMouseMovement(-1,-1,false);
         }
@@ -420,7 +428,7 @@ void MainMenu::refreshModVersionLabel()
     try {
         std::transform(modDisplayName.begin(), modDisplayName.end(), modDisplayName.begin(),
             [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        const std::string bannerText = "MOD: " + modDisplayName;
+        const std::string bannerText = _("MOD: ") + modDisplayName;
         int bannerFontSize = 16;
         const int bannerWidth = getSize().x - 48;
         while (bannerFontSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(bannerText, bannerFontSize).x > bannerWidth)
@@ -469,10 +477,10 @@ void MainMenu::update()
     updater.poll();
     using State = DesktopUpdater::State;
     const auto state = updater.state();
-    const char* label = state == State::Checking ? "Checking for updates..." :
-                        state == State::Installing ? "Installing update..." :
-                        state == State::Available ? "Update available" : "Check for updates";
-    if (updateButton.getText() != label) updateButton.setText(_(label));
+    const char* label = state == State::Checking ? N_("Checking for updates...") :
+                        state == State::Installing ? N_("Installing update...") :
+                        state == State::Available ? N_("Update available") : N_("Check for updates");
+    if (updateButton.getText() != _(label)) updateButton.setText(_(label));
     updateButton.setEnabled(state != State::Checking && state != State::Installing);
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.

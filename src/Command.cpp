@@ -23,6 +23,7 @@
 #include <misc/CampaignControls.h>
 
 #include <globals.h>
+#include <FileClasses/TextManager.h>
 
 #include <Game.h>
 #include <House.h>
@@ -884,14 +885,14 @@ case CMD_INFANTRY_CAPTURE: {
             
             // Get player name
             Player* pPlayer = currentGame->getPlayerByID(playerID);
-            std::string playerName = pPlayer ? pPlayer->getPlayername() : "Player " + std::to_string((int)playerID);
+            std::string playerName = pPlayer ? pPlayer->getPlayername() : _("Player ") + std::to_string((int)playerID);
             
             SDL_Log("Player %s (ID %d) has paused", playerName.c_str(), (int)playerID);
             
             // If it's a remote player, show a message
             Player* pLocalPlayer = currentGame->getPlayerByName(currentGame->getLocalPlayerName());
             if(pLocalPlayer && playerID != pLocalPlayer->getPlayerID()) {
-                currentGame->addToNewsTicker(playerName + " is paused");
+                currentGame->addToNewsTicker(playerName + _(" is paused"));
             }
         } break;
         
@@ -905,14 +906,14 @@ case CMD_INFANTRY_CAPTURE: {
             
             // Get player name
             Player* pPlayer = currentGame->getPlayerByID(playerID);
-            std::string playerName = pPlayer ? pPlayer->getPlayername() : "Player " + std::to_string((int)playerID);
+            std::string playerName = pPlayer ? pPlayer->getPlayername() : _("Player ") + std::to_string((int)playerID);
             
             SDL_Log("Player %s (ID %d) has resumed", playerName.c_str(), (int)playerID);
             
             // If it's a remote player, show a message
             Player* pLocalPlayer = currentGame->getPlayerByName(currentGame->getLocalPlayerName());
             if(pLocalPlayer && playerID != pLocalPlayer->getPlayerID()) {
-                currentGame->addToNewsTicker(playerName + " resumed");
+                currentGame->addToNewsTicker(playerName + _(" resumed"));
             }
         } break;
 

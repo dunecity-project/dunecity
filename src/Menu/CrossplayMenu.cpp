@@ -1021,7 +1021,7 @@ void CrossplayMenu::update() {
             try { startMultiPlayerGame(*resumed); }
             catch(const std::exception& error) {
                 SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Online checkpoint load failed: %s",error.what());
-                if(pNetworkManager) pNetworkManager->failObserver("The downloaded game could not be loaded.\nPlease try joining again.");
+                if(pNetworkManager) pNetworkManager->failObserver(_("The downloaded game could not be loaded.\nPlease try joining again."));
             }
             const auto failure=pNetworkManager ? pNetworkManager->joinFailure() : std::string();
             teardownSession(failure);

@@ -55,13 +55,13 @@ ModEditorMenu::ModEditorMenu(const std::string& name) : modName(name), modPath(M
         windowWidget.addWidget(&label, Point(x,y+offset), Point(105,26));
         windowWidget.addWidget(&widget, Point(x+112,y+offset), Point(width-112,26));
     };
-    row(nameLabel, nameText, "Name", 42);
-    row(authorLabel, authorText, "Author", 75);
-    row(descriptionLabel, descriptionText, "Description", 108);
-    row(fileLabel, fileChoice, "Edit", 155);
-    row(sectionLabel, sectionChoice, "Section", 191);
-    row(keyLabel, keyChoice, "Property", 227);
-    row(valueLabel, valueText, "Value", 263);
+    row(nameLabel, nameText, N_("Name"), 42);
+    row(authorLabel, authorText, N_("Author"), 75);
+    row(descriptionLabel, descriptionText, N_("Description"), 108);
+    row(fileLabel, fileChoice, N_("Edit"), 155);
+    row(sectionLabel, sectionChoice, N_("Section"), 191);
+    row(keyLabel, keyChoice, N_("Property"), 227);
+    row(valueLabel, valueText, N_("Value"), 263);
     nameText.setMaximumTextLength(100);
     authorText.setMaximumTextLength(100);
     descriptionText.setMaximumTextLength(300);
@@ -169,7 +169,7 @@ void ModEditorMenu::loadValue() {
                 valueType = ValueType::Number;
         }
     }
-    const char* hints[] = {"Boolean: true / false or 1 / 0", "Whole number", "Finite decimal number", "Text or a named game value"};
+    const char* hints[] = {N_("Boolean: true / false or 1 / 0"), N_("Whole number"), N_("Finite decimal number"), N_("Text or a named game value")};
     hintLabel.setText(std::string(_(hints[static_cast<int>(valueType)])) + "\n" + _("Changes stay in this draft until you save."));
     changingSelection = false;
 }

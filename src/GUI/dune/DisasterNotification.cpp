@@ -56,7 +56,7 @@ void DisasterNotification::setDisaster(DisasterType type, const std::string& mes
     // Create message texture
     std::string fullMsg = message;
     if (affectedCount > 0) {
-        fullMsg += " (" + std::to_string(affectedCount) + " zones)";
+        fullMsg += " (" + std::to_string(affectedCount) + _(" zones)");
     }
     pMessage_ = pFontManager->createTextureWithText(fullMsg, COLOR_WHITE, 12);
 

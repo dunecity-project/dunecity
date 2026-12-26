@@ -138,7 +138,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         int index = 0;
         for(const auto& campaign : DuneCityCampaign::campaigns)
             addChoice(campaign.name, index++, campaign.description);
-        addChoice(_("Civilization Wars"), kCivilizationWars, "Research new weapons and fight across three lanes.");
+        addChoice(_("Civilization Wars"), kCivilizationWars, N_("Research new weapons and fight across three lanes."));
         campaignMapsDropDown.setSelectedItem(s_cityIndex);
         campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
             if(!interactive) return;
@@ -161,7 +161,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
     } else if(razorOnly) {
         for(size_t set = 0; set < RazorMissionsCampaign::kSets.size(); ++set)
-            campaignMapsDropDown.addEntry(RazorMissionsCampaign::kSets[set].menuName, static_cast<int>(set));
+            campaignMapsDropDown.addEntry(_(RazorMissionsCampaign::kSets[set].menuName), static_cast<int>(set));
         campaignMapsDropDown.setSelectedItem(s_razorSet);
         campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
             if(!interactive) return;
@@ -222,7 +222,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         item->setAlignment(Alignment_Left);
         windowWidget.addWidget(item, Point(x, y), Point(256, 18));
     };
-    label("Start from", 48, 294);
+    label(N_("Start from"), 48, 294);
     populateLevels();
     startLevelDropDown.setOnSelectionChange([this](bool) {
         s_startLevel = startLevelDropDown.getSelectedEntryIntData();
@@ -251,7 +251,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         windowWidget.addWidget(&campaignMapsDropDown, Point(180, 315), Point(124, 22));
     }
     if(!razorOnly) {
-        label("DuneCity skin", 48, 339);
+        label(N_("DuneCity skin"), 48, 339);
         campaignSkinDropDown.addEntry(_("Classic"), 0);
         campaignSkinDropDown.addEntry(_("Dune2"), 1);
         campaignSkinDropDown.setSelectedItem(s_campaignSkin);
@@ -275,7 +275,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         missionDescription.setTextColor(COLOR_WHITE);
         windowWidget.addWidget(&missionDescription, Point(48, descY), Point(256, descH));
     } else {
-        label("Campaign mod", 48, 365);
+        label(N_("Campaign mod"), 48, 365);
         availableMods = ModManager::instance().listModChoices();
         int activeIndex = 0;
         for(size_t i = 0; i < availableMods.size(); ++i) {
@@ -293,7 +293,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     }
 
     // AI partner: AI over full width, then Difficulty and Role side by side.
-    label("AI partner", 336, 294);
+    label(N_("AI partner"), 336, 294);
     partnerSelector.addSpecial(_("None"), 0);
     partnerSelector.setShowRole(true);
     populatePartners();
@@ -309,7 +309,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     onPartnerChanged(false);
 
     // Enemy AI: AI and Difficulty on one row; opponents always build and fight.
-    label("Enemy AI", 336, 387);
+    label(N_("Enemy AI"), 336, 387);
     enemySelector.setShowRole(false);
     populateEnemies();
     enemySelector.setOnChange(std::bind(&HouseChoiceMenu::onEnemyChanged, this, std::placeholders::_1));
@@ -436,15 +436,15 @@ void HouseChoiceMenu::onGameOptions() {
 void HouseChoiceMenu::onPartnerChanged(bool /*interactive*/) {
     s_partnerClass = partnerSelector.getPlayerClass();
     const auto* partner = PlayerFactory::getByPlayerClass(s_partnerClass);
-    const char* description = "You control economy, building and combat.";
+    const char* description = N_("You control economy, building and combat.");
     if(partner != nullptr) {
         switch(partner->getRole()) {
-            case AIRole::Builder: description = "AI builds and manages your economy.\nYou command combat units."; break;
-            case AIRole::Fighter: description = "AI commands your army: attacks and defends.\nYou build."; break;
+            case AIRole::Builder: description = N_("AI builds and manages your economy.\nYou command combat units."); break;
+            case AIRole::Fighter: description = N_("AI commands your army: attacks and defends.\nYou build."); break;
             case AIRole::Both:
             default:              description = partner->getDifficulty() == "Defend"
-                                      ? "Builds your economy and defends your base."
-                                      : "AI builds and fights alongside you."; break;
+                                      ? N_("Builds your economy and defends your base.")
+                                      : N_("AI builds and fights alongside you."); break;
         }
     }
     supportDescription.setText(_(description));
@@ -454,17 +454,17 @@ void HouseChoiceMenu::onEnemyChanged(bool /*interactive*/) {
     std::string& activeEnemy = razorOnly ? s_razorEnemyClass : s_enemyClass;
     activeEnemy = enemySelector.getPlayerClass();
     const std::pair<const char*, const char*> descriptions[] = {
-        {"qBotEasiest",      "Easy with smaller, later waves.\nEnemies only replace the army they start with."},
-        {"qBotEasy",         "Small waves and a limited economy.\nEnemy houses can attack at the same time."},
-        {"qBotMedium",       "Larger waves than Easy.\nEnemy houses can attack at the same time."},
-        {"qBotHard",         "Stronger economy and capped waves.\nEnemy houses can attack at the same time."},
-        {"qBotBrutal",       "Ground waves have no credit cap.\nEnemy houses can attack at the same time."},
-        {"qBotDefend",       "Builds and defends without main assaults."},
-        {"CampaignAIPlayer", "Uses the original campaign AI behaviour."},
-        {"razorEasy",        "Razor ROM AI on Easy (0.5x harvest, smaller waves)."},
-        {"razorNormal",      "Razor ROM AI on Normal (1x harvest, standard waves)."},
-        {"razorHard",        "Razor ROM AI on Hard (2x harvest, full waves)."},
-        {"razorBrutal",      "Razor ROM AI on Brutal (3x harvest, full waves)."}
+        {"qBotEasiest",      N_("Easy with smaller, later waves.\nEnemies only replace the army they start with.")},
+        {"qBotEasy",         N_("Small waves and a limited economy.\nEnemy houses can attack at the same time.")},
+        {"qBotMedium",       N_("Larger waves than Easy.\nEnemy houses can attack at the same time.")},
+        {"qBotHard",         N_("Stronger economy and capped waves.\nEnemy houses can attack at the same time.")},
+        {"qBotBrutal",       N_("Ground waves have no credit cap.\nEnemy houses can attack at the same time.")},
+        {"qBotDefend",       N_("Builds and defends without main assaults.")},
+        {"CampaignAIPlayer", N_("Uses the original campaign AI behaviour.")},
+        {"razorEasy",        N_("Razor ROM AI on Easy (0.5x harvest, smaller waves).")},
+        {"razorNormal",      N_("Razor ROM AI on Normal (1x harvest, standard waves).")},
+        {"razorHard",        N_("Razor ROM AI on Hard (2x harvest, full waves).")},
+        {"razorBrutal",      N_("Razor ROM AI on Brutal (3x harvest, full waves).")}
     };
     std::string description;
     for(const auto& [playerClass, text] : descriptions) {
@@ -612,7 +612,7 @@ void HouseChoiceMenu::updateConnection() {
 void HouseChoiceMenu::updateHouseChoice() {
     if(!houseChoices.contains(s_house) && houseChoices.count > 0) s_house = houseChoices[0];
     if(razorOnly) updateMissionDescription();       // every house has its own missions
-    selectedHouseLabel.setText(_("Selected:") + std::string("\n") + getHouseNameByNumber(static_cast<HOUSETYPE>(s_house)));
+    selectedHouseLabel.setText(_("Selected:") + std::string("\n") + getLocalizedHouseName(static_cast<HOUSETYPE>(s_house)));
 
     PictureButton* buttons[] = {&house1Button, &house2Button, &house3Button};
     const int offset = houseChoices.count == 1 ? 1 : 0;
@@ -650,7 +650,7 @@ void HouseChoiceMenu::updateModDescription() {
     if(index < 0 || index >= static_cast<int>(availableMods.size())) return;
     const auto& mod = availableMods[index];
     const std::string description = mod.description.empty()
-        ? _("Use this mod's campaign content and rules.") : mod.description;
+        ? _("Use this mod's campaign content and rules.") : _(mod.description);
     modDescription.setText(description);
 }
 

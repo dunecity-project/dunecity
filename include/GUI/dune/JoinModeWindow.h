@@ -1,5 +1,7 @@
 #ifndef JOINMODEWINDOW_H
 #define JOINMODEWINDOW_H
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include <GUI/Window.h>
 #include <GUI/VBox.h>
 #include <GUI/Label.h>
@@ -17,9 +19,9 @@ private:
     JoinModeWindow() : Window(0,0,500,212) {
         setWindowWidget(&box);
         setCurrentPosition((getRendererWidth()-500)/2,(getRendererHeight()-212)/2,500,212);
-        title.setText("Join this running game"); title.setTextFontSize(22); box.addWidget(&title,40);
-        help.setText("Request a player slot, or watch as a spectator."); box.addWidget(&help,40);
-        play.setText("Request to play"); spectate.setText("Spectate"); cancel.setText("Cancel");
+        title.setText(_("Join this running game")); title.setTextFontSize(22); box.addWidget(&title,40);
+        help.setText(_("Request a player slot, or watch as a spectator.")); box.addWidget(&help,40);
+        play.setText(_("Request to play")); spectate.setText(_("Spectate")); cancel.setText(_("Cancel"));
         play.setOnClick([this](){finish(Choice::Play);});
         spectate.setOnClick([this](){finish(Choice::Spectate);});
         cancel.setOnClick([this](){finish(Choice::Cancel);});

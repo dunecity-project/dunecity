@@ -31,7 +31,7 @@ MultiPlayerMenu::MultiPlayerMenu() : MenuBase() {
 
     windowWidget.addWidget(&mainVBox, Point(24,23), Point(getRendererWidth() - 48, getRendererHeight() - 46));
 
-    captionLabel.setText("Multiplayer Game");
+    captionLabel.setText(_("Multiplayer Game"));
     captionLabel.setAlignment(Alignment_HCenter);
     mainVBox.addWidget(&captionLabel, 24);
     mainVBox.addWidget(VSpacer::create(24));
@@ -89,11 +89,11 @@ MultiPlayerMenu::MultiPlayerMenu() : MenuBase() {
     }
 #else
     // Connect row
-    connectHBox.addWidget(Label::create("Host:"), 50);
+    connectHBox.addWidget(Label::create(_("Host:")), 50);
     connectHostTextBox.setText("localhost");
     connectHBox.addWidget(&connectHostTextBox);
     connectHBox.addWidget(HSpacer::create(20));
-    connectHBox.addWidget(Label::create("Port:"), 50);
+    connectHBox.addWidget(Label::create(_("Port:")), 50);
     connectPortTextBox.setText(std::to_string(DEFAULT_PORT));
     connectHBox.addWidget(&connectPortTextBox, 90);
     connectHBox.addWidget(HSpacer::create(20));
@@ -678,24 +678,24 @@ void MultiPlayerMenu::onGameServerInfoList(const std::list<GameServerInfo>& game
 void MultiPlayerMenu::onMetaServerError(int errorcause, const std::string& errorMessage) {
     switch(errorcause) {
         case METASERVERCOMMAND_ADD: {
-            openWindow(MsgBox::create("MetaServer error on adding game server:\n" + errorMessage));
+            openWindow(MsgBox::create(_("MetaServer error on adding game server:\n") + errorMessage));
         } break;
 
         case METASERVERCOMMAND_UPDATE: {
-            openWindow(MsgBox::create("MetaServer error on updating game server:\n" + errorMessage));
+            openWindow(MsgBox::create(_("MetaServer error on updating game server:\n") + errorMessage));
         } break;
 
         case METASERVERCOMMAND_REMOVE: {
-            openWindow(MsgBox::create("MetaServer error on removing game server:\n" + errorMessage));
+            openWindow(MsgBox::create(_("MetaServer error on removing game server:\n") + errorMessage));
         } break;
 
         case METASERVERCOMMAND_LIST : {
-            openWindow(MsgBox::create("MetaServer error on list game servers:\n" + errorMessage));
+            openWindow(MsgBox::create(_("MetaServer error on list game servers:\n") + errorMessage));
         } break;
 
         case METASERVERCOMMAND_EXIT:
         default: {
-            openWindow(MsgBox::create("MetaServer error:\n" + errorMessage));
+            openWindow(MsgBox::create(_("MetaServer error:\n") + errorMessage));
         } break;
     }
 }

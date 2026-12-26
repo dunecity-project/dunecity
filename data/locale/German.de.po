@@ -16,6 +16,11 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
+"X-Native-Name: Deutsch\n"
+"X-Dune2-Files: GER\n"
+"X-Dune2-PAK-Files: GERMAN.PAK\n"
+"X-Dune2-Voices: G\n"
+"X-Dune2-Map-Caption: 120\n"
 
 #: include/GUI/ObjectInterfaces/BuilderInterface.h:48
 #: include/GUI/ObjectInterfaces/BuilderInterface.h:54
@@ -161,28 +166,6 @@ msgstr "Prod."
 #: src/Choam.cpp:109
 msgid "New Starport prices"
 msgstr "Neue Preise am Raumflughafen"
-
-#. / GROUP1 / GERTXT 6: Add space after TXT
-#: src/CutScenes/Finale.cpp:90 src/CutScenes/Intro.cpp:99
-#: src/CutScenes/Meanwhile.cpp:47 src/FileClasses/GFXManager.cpp:132
-#: src/FileClasses/GFXManager.cpp:133 src/FileClasses/GFXManager.cpp:137
-#: src/FileClasses/GFXManager.cpp:141 src/FileClasses/GFXManager.cpp:142
-#: src/FileClasses/GFXManager.cpp:149 src/FileClasses/GFXManager.cpp:150
-#: src/FileClasses/GFXManager.cpp:556 src/FileClasses/GFXManager.cpp:557
-#: src/FileClasses/PictureFactory.cpp:199
-#: src/FileClasses/PictureFactory.cpp:200 src/FileClasses/TextManager.cpp:54
-#: src/FileClasses/TextManager.cpp:55 src/FileClasses/TextManager.cpp:56
-#: src/FileClasses/TextManager.cpp:57 src/FileClasses/TextManager.cpp:58
-#: src/FileClasses/TextManager.cpp:61 src/FileClasses/TextManager.cpp:62
-#: src/FileClasses/TextManager.cpp:63 src/main.cpp:544
-#: src/Menu/MapChoice.cpp:448 src/Menu/MapChoice.cpp:452
-#, c-format
-msgid "LanguageFileExtension"
-msgstr "GER"
-
-#: src/FileClasses/FileManager.cpp:94
-msgid "LanguagePakFiles"
-msgstr "GERMAN.PAK"
 
 #: src/FileClasses/TextManager.cpp:72
 msgid "@TEXTH.ENG|0#Description of House Harkonnen"

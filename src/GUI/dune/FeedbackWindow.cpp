@@ -94,20 +94,20 @@ FeedbackWindow::FeedbackWindow(Submit send) : Window(0, 0, 560, 440), send(std::
         item.setText(*text ? _(text) : std::string()); item.setTextColor(COLOR_WHITE); item.setTextFontSize(12);
         layout.addWidget(&item, Point(16, y), Point(528, height));
     };
-    label(heading, "Give feedback", 12, 24);
+    label(heading, N_("Give feedback"), 12, 24);
     heading.setTextFontSize(16);
-    label(helpLabel, "Creates a public request. No GitHub account needed.", 40);
-    label(summaryLabel, "Summary", 67);
+    label(helpLabel, N_("Creates a public request. No GitHub account needed."), 40);
+    label(summaryLabel, N_("Summary"), 67);
     summary.setMaximumTextLength(100);
     layout.addWidget(&summary, Point(16, 88), Point(528, 24));
-    label(detailsLabel, "Feedback (up to 2,000 characters; paste supported)", 122);
+    label(detailsLabel, N_("Feedback (up to 2,000 characters; paste supported)"), 122);
     details.setTextColor(COLOR_WHITE, COLOR_BLACK);
     layout.addWidget(&details, Point(16, 145), Point(528, 150));
 
     const auto& init = currentGame->getGameInitSettings();
     context = "DuneCity " + getDisplayVersion() + "\nPlatform: " + SDL_GetPlatform()
         + "\nMod: " + init.getModName()
-        + "\nHouse: " + (pLocalHouse ? getHouseNameByNumber(static_cast<HOUSETYPE>(pLocalHouse->getHouseID())) : _("Spectator"));
+        + "\nHouse: " + (pLocalHouse ? getHouseNameByNumber(static_cast<HOUSETYPE>(pLocalHouse->getHouseID())) : "Spectator");
     if(init.getMission() > 0) context += "\nLevel: " + std::to_string(missionNumberToLevelNumber(init.getMission()))
         + " / Scenario: " + std::to_string(init.getMission());
     context += "\nAI players:";
@@ -131,7 +131,7 @@ FeedbackWindow::FeedbackWindow(Submit send) : Window(0, 0, 560, 440), send(std::
     if(!hasAI) context += " None";
     contextView.setTextFontSize(11);
     contextView.setTextColor(COLOR_WHITE);
-    contextView.setText("Included with your feedback:\n" + context);
+    contextView.setText(_("Included with your feedback:") + "\n" + context);
     layout.addWidget(&contextView, Point(16, 303), Point(528, 65));
     label(statusLabel, "", 372);
     openButton.setText(_("Send feedback"));

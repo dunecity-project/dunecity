@@ -1,5 +1,6 @@
 #ifndef JOINPROGRESSWINDOW_H
 #define JOINPROGRESSWINDOW_H
+#include <FileClasses/TextManager.h>
 #include <GUI/Window.h>
 #include <GUI/VBox.h>
 #include <GUI/Label.h>
@@ -13,18 +14,18 @@ public:
         setWindowWidget(&box);
         const int width=std::min(580,getRendererWidth()-24);
         setCurrentPosition((getRendererWidth()-width)/2,(getRendererHeight()-196)/2,width,196);
-        title.setText("Joining player"); title.setTextFontSize(18); box.addWidget(&title,28);
+        title.setText(_("Joining player")); title.setTextFontSize(18); box.addWidget(&title,28);
         player.setTextFontSize(22); player.setTextColor(COLOR_RGB(255,210,64));
         player.setAlignment(static_cast<Alignment_Enum>(Alignment_HCenter | Alignment_VCenter));
         box.addWidget(&player,84);
         box.addWidget(&status,44);
-        cancel.setText("Cancel join and continue");
+        cancel.setText(_("Cancel join and continue"));
         cancel.setOnClick([](){if(pNetworkManager) pNetworkManager->cancelLateJoin();});
         box.addWidget(&cancel,32); refresh();
     }
     void refresh() {
         if(!pNetworkManager) return;
-        title.setText(pNetworkManager->isSpectating() ? "Refreshing game state" : "Joining player");
+        title.setText(pNetworkManager->isSpectating() ? _("Refreshing game state") : _("Joining player"));
         player.setText(pNetworkManager->lateJoinPlayerName().empty()
             ? settings.general.playerName : pNetworkManager->lateJoinPlayerName());
         status.setText(pNetworkManager->lateJoinProgressText());

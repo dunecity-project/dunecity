@@ -37,40 +37,114 @@
 #endif
 #define _(msgid) getLocalized(msgid)
 
+namespace {
+
+/// The parts of a string that count as a letter when looking for whole words: ASCII letters and every UTF-8 byte.
+bool isLetter(char c) {
+    return isalpha(static_cast<unsigned char>(c)) || (static_cast<unsigned char>(c) & 0x80);
+}
+
+} // namespace
+
+std::vector<TextManager::Language> TextManager::getAvailableLanguages() {
+    std::vector<Language> languages;
+    for(const std::string& localeDir : { getDuneLegacyDataDir() + "/locale", getDuneLegacyDataDir() + "/data/locale" }) {
+        for(const std::string& filename : getFileNamesList(localeDir, "po", true, FileListOrder_Name_Asc)) {
+            // <English name>.<code>.po
+            const std::string base = filename.substr(0, filename.size() - 3);
+            const size_t dot = base.rfind('.');
+            if(dot == std::string::npos) continue;
+
+            Language language;
+            language.code = base.substr(dot + 1);
+            language.filepath = localeDir + "/" + filename;
+            auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(language.filepath.c_str(), "r") };
+            const auto header = loadPOHeader(rwops.get(), filename);
+            const auto name = header.find("X-Native-Name");
+            const auto voices = header.find("X-Recorded-Voices");
+            if(voices != header.end()) language.recordedVoices = voices->second;
+            language.name = (name != header.end() && !name->second.empty()) ? name->second : base.substr(0, dot);
+            languages.push_back(std::move(language));
+        }
+        if(!languages.empty()) break;
+    }
+    return languages;
+}
+
 TextManager::TextManager() {
-    const std::vector<std::string> localeDirs = {
-        getDuneLegacyDataDir() + "/locale",
-        getDuneLegacyDataDir() + "/data/locale",
+    std::string filepath;
+    for(const Language& language : getAvailableLanguages()) {
+        if(language.code == settings.general.language) {
+            filepath = language.filepath;
+            break;
+        } else if(language.code == "en") {
+            filepath = language.filepath;
+        }
+    }
+
+    SDL_Log("Loading localization from '%s'...", filepath.c_str());
+    auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(filepath.c_str(), "r") };
+    localizedString = loadPOFile(rwops.get(), filepath);
+    languageProperties = parsePOHeader(localizedString[""]);
+    localizedString.erase("");
+    duneFileExtension = getLanguageProperty("X-Dune2-Files", "ENG");
+
+    const std::string formsPrefix = "X-House-Forms-";
+    for(const auto& [property, value] : languageProperties) {
+        if(property.compare(0, formsPrefix.size(), formsPrefix) == 0 && !value.empty())
+            houseForms[property.substr(formsPrefix.size())] = splitStringToStringVector(value, ",");
+    }
+}
+
+std::string TextManager::getLanguageProperty(const std::string& name, const std::string& fallback) const {
+    const auto found = languageProperties.find(name);
+    return (found != languageProperties.end() && !found->second.empty()) ? found->second : fallback;
+}
+
+std::string TextManager::replaceHouseNames(const std::string& original, const std::array<std::string, 4>& houses) const {
+    static const std::array<std::string, 4> sources = { "Harkonnen", "Atreides", "Ordos", "Sardaukar" };
+    if(houseForms.empty()) {
+        return campaign::replaceCampaignHouseNames(original, { getLocalized(houses[0]), getLocalized(houses[1]),
+                                                             getLocalized(houses[2]), getLocalized(houses[3]) });
+    }
+
+    const auto formOf = [&](const std::string& house, size_t form) {
+        const auto forms = houseForms.find(house);
+        if(forms != houseForms.end() && form < forms->second.size()) return forms->second[form];
+        return getLocalized(house);
     };
 
-    std::string languageFilename;
-    std::string languageFilepath;
-    for(const std::string& localeDir : localeDirs) {
-        std::list<std::string> languagesList = getFileNamesList(localeDir, settings.general.language + ".po", true, FileListOrder_Name_Asc);
-        if(!languagesList.empty()) {
-            languageFilename = languagesList.front();
-            languageFilepath = localeDir + "/" + languageFilename;
-            break;
+    std::string result;
+    for(size_t i = 0; i < original.size();) {
+        size_t bestLength = 0;
+        std::string replacement;
+        if(i == 0 || !isLetter(original[i-1])) {
+            const auto tryForms = [&](const std::string& source, const std::string& house, const std::string& pattern) {
+                const auto forms = houseForms.find(source);
+                if(forms == houseForms.end()) return;
+                for(size_t form = 0; form < forms->second.size(); ++form) {
+                    const std::string& word = forms->second[form];
+                    if(word.size() <= bestLength || original.compare(i, word.size(), word) != 0) continue;
+                    if(i + word.size() < original.size() && isLetter(original[i + word.size()])) continue;
+                    bestLength = word.size();
+                    // "the Emperor" stays one person: the head (in this form) of the house (second form, genitive)
+                    const auto patterns = splitStringToStringVector(pattern, ",");
+                    replacement = form < patterns.size()
+                        ? replaceAll(patterns[form], { { "%s", formOf(house, 1) } })
+                        : formOf(house, form);
+                }
+            };
+            for(size_t role = 0; role < sources.size(); ++role) tryForms(sources[role], houses[role], "");
+            if(houses[3] != "Sardaukar") tryForms("Emperor", houses[3], getLanguageProperty("X-House-Head-Forms"));
+        }
+        if(bestLength > 0) {
+            result += replacement;
+            i += bestLength;
+        } else {
+            result += original[i++];
         }
     }
-
-    if(languageFilepath.empty()) {
-        languageFilename = "English.en.po";
-        for(const std::string& localeDir : localeDirs) {
-            std::string candidate = localeDir + "/" + languageFilename;
-            if(existsFile(candidate)) {
-                languageFilepath = candidate;
-                break;
-            }
-        }
-        if(languageFilepath.empty()) {
-            languageFilepath = localeDirs.front() + "/" + languageFilename;
-        }
-    }
-
-    SDL_Log("Loading localization from '%s'...", languageFilepath.c_str());
-    auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(languageFilepath.c_str(), "r") };
-    localizedString = loadPOFile(rwops.get(), languageFilename);
+    return result;
 }
 
 TextManager::~TextManager() = default;
@@ -90,103 +164,90 @@ void TextManager::loadData() {
         mentatString.reset();
     }
 
-    addOrigDuneText("TEXTH." + _("LanguageFileExtension"), true);
-    addOrigDuneText("TEXTA." + _("LanguageFileExtension"), true);
-    addOrigDuneText("TEXTO." + _("LanguageFileExtension"), true);
-    addOrigDuneText("DUNE." + _("LanguageFileExtension"));
-    addOrigDuneText("MESSAGE." + _("LanguageFileExtension"));
+    addOrigDuneText("TEXTH." + getDuneFileExtension(), true);
+    addOrigDuneText("TEXTA." + getDuneFileExtension(), true);
+    addOrigDuneText("TEXTO." + getDuneFileExtension(), true);
+    addOrigDuneText("DUNE." + getDuneFileExtension());
+    addOrigDuneText("MESSAGE." + getDuneFileExtension());
 
     // load all mentat texts
-    mentatStrings[HOUSE_HARKONNEN] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATH." + _("LanguageFileExtension")).get());
-    mentatStrings[HOUSE_ATREIDES] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATA." + _("LanguageFileExtension")).get());
-    mentatStrings[HOUSE_ORDOS] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATO." + _("LanguageFileExtension")).get());
+    mentatStrings[HOUSE_HARKONNEN] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATH." + getDuneFileExtension()).get());
+    mentatStrings[HOUSE_ATREIDES] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATA." + getDuneFileExtension()).get());
+    mentatStrings[HOUSE_ORDOS] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATO." + getDuneFileExtension()).get());
 }
 
 std::string TextManager::getBriefingText(unsigned int mission, unsigned int texttype, int house) const {
     if(ModManager::instance().isTornieFamilyContentActive()) {
-        const bool french = settings.general.language == "fr";
-        const auto name = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
+        const std::string houseName = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
+        const std::string& name = _(houseName);
         const auto entry = campaignTextPlans.find(house);
         if(mission > 0 && mission <= 9 && entry != campaignTextPlans.end()) {
             const auto& plan = entry->second;
+            const auto quota = [&]() {
+                return plan.openingQuota > 0 ? fmt::sprintf(_("Objective: %d credits."), plan.openingQuota) + " " : std::string();
+            };
             if(mission == 1 && texttype == MISSION_DESCRIPTION) {
+                const std::string introduction = fmt::sprintf(_("House %s."), name) + " ";
                 if(plan.revision != 2) {
-                    return (french ? "Maison " : "House ") + name
-                        + (french ? u8". Établissez votre économie d'épice et protégez vos moissonneuses. "
-                                  : ". Establish your spice economy and protect your harvesters. ")
-                        + (plan.openingQuota > 0 ? (french ? "Objectif : " : "Objective: ")
-                           + std::to_string(plan.openingQuota) + (french ? u8" crédits. " : " credits. ") : "")
-                        + (french ? "Premier adversaire : " : "First opponent: ") + plan.opponents[0] + ".";
+                    return introduction + _("Establish your spice economy and protect your harvesters.") + " " + quota()
+                        + fmt::sprintf(_("First opponent: %s."), _(plan.opponents[0]));
                 }
                 const char letter = getHouseScenarioLetter(static_cast<HOUSETYPE>(house));
-                const std::string opening = letter == 'R'
-                    ? (french ? u8". Votre port stellaire et votre petite exploitation remplacent le chantier initial. Achetez un VCM au CHOAM pour commencer les constructions. "
-                              : ". Your starport and small spice operation replace the initial construction yard. Buy an MCV from CHOAM to begin construction. ")
-                    : letter == 'W'
-                    ? (french ? u8". Reconnaissez les approches avec vos appareils prêtés, utilisez le Carryall pour la logistique et gardez vos avions hors de portée des missiles. "
-                              : ". Scout with your loaned aircraft, use the Carryall for logistics and keep your aircraft clear of missiles. ")
-                    : (french ? u8". Établissez votre économie d'épice et protégez vos moissonneuses. "
-                              : ". Establish your spice economy and protect your harvesters. ");
-                return (french ? "Maison " : "House ") + name + opening
-                    + (plan.openingQuota > 0 ? (french ? "Objectif : " : "Objective: ")
-                       + std::to_string(plan.openingQuota) + (french ? u8" crédits. " : " credits. ") : "")
-                    + (french ? "Adversaire principal : " : "Main opponent: ") + plan.stageOpponents[0][0]
-                    + (french ? ", soutenu par " : ", supported by ") + plan.stageOpponents[0][1]
-                    + (french ? u8". Deux petites bases ennemies et des renforts espacés menacent votre exploitation. Vous commencez avec 1 500 crédits ; le quota compte l'épice raffinée."
-                              : ". Two small enemy bases and staggered reinforcements threaten your operation. You start with 1,500 credits; the quota counts refined spice.");
+                return introduction
+                    + (letter == 'R'
+                        ? _("Your starport and small spice operation replace the initial construction yard. Buy an MCV from CHOAM to begin construction.")
+                       : letter == 'W'
+                        ? _("Scout with your loaned aircraft, use the Carryall for logistics and keep your aircraft clear of missiles.")
+                        : _("Establish your spice economy and protect your harvesters."))
+                    + " " + quota()
+                    + fmt::sprintf(_("Main opponent: %s, supported by %s."), _(plan.stageOpponents[0][0]), _(plan.stageOpponents[0][1]))
+                    + " " + _("Two small enemy bases and staggered reinforcements threaten your operation. You start with 1,500 credits; the quota counts refined spice.");
             }
-            const auto filename = std::string("TEXT") + plan.templateLetter + "." + _("LanguageFileExtension");
+            const auto filename = std::string("TEXT") + plan.templateLetter + "." + getDuneFileExtension();
             const auto source = origDuneText.find(filename);
             const unsigned offset = texttype == MISSION_WIN ? 1 : texttype == MISSION_LOSE ? 2
                 : texttype == MISSION_ADVICE ? 3 : 0;
             const unsigned index = mission * 4 + offset;
             if(source != origDuneText.end() && index < source->second->getNumStrings()) {
                 const bool harkonnen = plan.templateLetter == 'H', atreides = plan.templateLetter == 'A';
-                const std::array<std::string_view, 4> names = {
-                    harkonnen ? name : atreides ? plan.opponents[1] : plan.opponents[0],
-                    harkonnen ? plan.opponents[0] : atreides ? name : plan.opponents[1],
-                    harkonnen ? plan.opponents[1] : atreides ? plan.opponents[0] : name,
+                const std::array<std::string, 4> names = {
+                    harkonnen ? houseName : atreides ? plan.opponents[1] : plan.opponents[0],
+                    harkonnen ? plan.opponents[0] : atreides ? houseName : plan.opponents[1],
+                    harkonnen ? plan.opponents[1] : atreides ? plan.opponents[0] : houseName,
                     plan.opponents[2]
                 };
-                auto result = campaign::replaceCampaignHouseNames(source->second->getString(index), names);
+                auto result = replaceHouseNames(_(source->second->getString(index)), names);
                 if(plan.revision == 2 && texttype == MISSION_DESCRIPTION) {
                     const auto& enemies = plan.stageOpponents[mission - 1];
-                    std::string roster = (french ? "Adversaire principal : " : "Main opponent: ") + enemies[0]
-                        + (french ? ". Soutien permanent : " : ". Persistent support: ") + enemies[1] + ". ";
+                    std::string roster = fmt::sprintf(_("Main opponent: %s. Persistent support: %s."), _(enemies[0]), _(enemies[1])) + " ";
                     for(int role = 2; role < 4; ++role) {
                         if(!enemies[role].empty())
-                            roster += (french ? "Adversaire additionnel : " : "Additional opponent: ") + enemies[role] + ". ";
+                            roster += fmt::sprintf(_("Additional opponent: %s."), _(enemies[role])) + " ";
                     }
                     result.insert(0, roster);
                 }
                 return result;
             }
             // Some original archives omit the final advice entry; do not reuse a legacy faction's index.
-            if(texttype == MISSION_WIN) return name + (french ? u8" a remporté cette bataille." : " has won this battle.");
-            if(texttype == MISSION_LOSE) return name + (french ? u8" doit reconstruire ses forces et réessayer." : " must rebuild its forces and try again.");
-            return name + (french ? u8" : protégez vos moissonneuses et développez votre base."
-                                 : ": protect your harvesters and develop your base.");
+            if(texttype == MISSION_WIN) return fmt::sprintf(_("%s has won this battle."), name);
+            if(texttype == MISSION_LOSE) return fmt::sprintf(_("%s must rebuild its forces and try again."), name);
+            return fmt::sprintf(_("%s: protect your harvesters and develop your base."), name);
         }
         if(house == HOUSE_CUSTOM || (house >= HOUSE_WILDSPADE && house < NUM_PLAYER_HOUSES)) {
             if(mission == 0) {
-                const char* description = house == HOUSE_WILDSPADE
-                    ? (french ? "Les Wildspade prennent le ciel pour frapper leurs adversaires sur Arrakis."
-                              : "Wildspade takes to the skies to strike its opponents on Arrakis.")
+                const std::string& description = house == HOUSE_WILDSPADE
+                    ? _("Wildspade takes to the skies to strike its opponents on Arrakis.")
                     : house == HOUSE_KLESHMERSH
-                    ? (french ? u8"Kleshmersh trace sa propre voie sur Arrakis, entre puissance militaire et commerce de l'épice."
-                              : "Kleshmersh follows its own path on Arrakis through military strength and the spice trade.")
+                    ? _("Kleshmersh follows its own path on Arrakis through military strength and the spice trade.")
                     : house == HOUSE_THARPIQUE
-                    ? (french ? u8"Tharpique combine mobilité et technologies spécialisées pour conquérir Arrakis."
-                              : "Tharpique combines mobility and specialized technologies to conquer Arrakis.")
-                    : (french ? u8"Corruptique déploie un arsenal lourd pour prendre le contrôle de l'épice."
-                              : "Corruptique deploys a heavy arsenal to take control of the spice.");
-                return (french ? "Maison " : "House ") + name + "\n" + description;
+                    ? _("Tharpique combines mobility and specialized technologies to conquer Arrakis.")
+                    : _("Corruptique deploys a heavy arsenal to take control of the spice.");
+                return fmt::sprintf(_("House %s"), name) + "\n" + description;
             }
-            if(texttype == MISSION_WIN) return name + (french ? u8" a remporté cette opération sur Arrakis." : " has won this operation on Arrakis.");
-            if(texttype == MISSION_LOSE) return name + (french ? u8" a perdu cette bataille. Reconstruisez vos forces et réessayez." : " has lost this battle. Rebuild your forces and try again.");
-            return (french ? "Commandez la maison " : "Command House ") + name
-                + (french ? u8". Développez votre base, protégez vos moissonneuses et accomplissez les objectifs de la mission."
-                          : ". Develop your base, protect your harvesters and complete the mission objectives.");
+            if(texttype == MISSION_WIN) return fmt::sprintf(_("%s has won this operation on Arrakis."), name);
+            if(texttype == MISSION_LOSE) return fmt::sprintf(_("%s has lost this battle. Rebuild your forces and try again."), name);
+            return fmt::sprintf(_("Command House %s."), name) + " "
+                + _("Develop your base, protect your harvesters and complete the mission objectives.");
         }
     }
     switch(house) {
@@ -674,6 +735,12 @@ std::vector<MentatTextFile::MentatEntry> TextManager::getAllMentatEntries(int ho
         } break;
     }
 
+    for(auto& entry : mentatEntries) {
+        entry.title = getLocalized(entry.title);
+        entry.name = getLocalized(entry.name);
+        entry.content = getLocalized(entry.content);
+    }
+
     return mentatEntries;
 }
 
@@ -706,10 +773,28 @@ const std::string& TextManager::postProcessString(const std::string& unprocessed
             std::map<std::string, std::string> mapping;
             for(unsigned int i=2;i<commands.size();i++) {
                 std::vector<std::string> parts = splitStringToStringVector(commands[i], "->");
-                mapping[parts[0]] = parts[1];
+                if(parts.size() >= 2) {
+                    mapping[parts[0]] = parts[1];
+                }
             }
 
-            localizedString[unprocessedString] = replaceAll(pIndexedTextFile->getString(index), mapping);
+            // A language without its own version of the original texts translates their English content.
+            std::string content = getLocalizedRaw(pIndexedTextFile->getString(index));
+            if(!houseForms.empty() && mapping.count("Harkonnen") && mapping.count("Atreides") && mapping.count("Ordos")) {
+                std::array<std::string, 4> houses = {
+                    mapping["Harkonnen"],
+                    mapping["Atreides"],
+                    mapping["Ordos"],
+                    mapping.count("Sardaukar") ? mapping["Sardaukar"] : "Sardaukar"
+                };
+                if(mapping.count("the Emperor was") || mapping.count("the Emperor's") || mapping.count("the Emperor")) {
+                    houses[3] = "Atreides";
+                }
+                content = replaceHouseNames(content, houses);
+            } else {
+                content = replaceAll(content, mapping);
+            }
+            localizedString[unprocessedString] = content;
 
             return localizedString[unprocessedString];
         } else {

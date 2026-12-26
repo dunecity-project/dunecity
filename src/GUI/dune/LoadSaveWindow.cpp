@@ -89,7 +89,7 @@ LoadSaveWindow::LoadSaveWindow(bool bSave, const std::string& caption, const std
 
     mainVBox.addWidget(&buttonHBox,36);
 
-    okButton.setText(_(bSave ? "Save" : "Load"));
+    okButton.setText(_(bSave ? N_("Save") : N_("Load")));
     okButton.setTextColor(color);
     okButton.setOnClick(std::bind(&LoadSaveWindow::onOK, this));
 

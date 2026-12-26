@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <Achievements/AchievementManager.h>
 #include <Achievements/AchievementDefaults.h>
+#include <FileClasses/TextManager.h>
+#include <globals.h>
 #ifdef __EMSCRIPTEN__
 #include <misc/WebRuntime.h>
 #endif
@@ -74,10 +76,10 @@ bool AchievementManager::configure(const std::string& catalogPath,const std::str
     const std::set<std::string> rules={"Lifetime","Match","Pacifism","TruePacifist","CapturePacifism","NoMercy","Annihilation","Roadkill","TrueColors","CampaignCount","CampaignHouse","ModCampaignCount","NoCasualties","Arsenal","HighDifficulty","VictoryHouses","SpiceTypes","SpiceCount","ChaosCampaign"};
     for(auto& entry:defs) {
         auto& s=entry.second;if(!rules.count(s["Rule"]))continue;
-        Achievement a;a.id=entry.first;a.name=s["Name"];a.nameFr=s["NameFr"];
-        a.description=s["Description"];a.descriptionFr=s["DescriptionFr"];
+        Achievement a;a.id=entry.first;a.name=s["Name"];
+        a.description=s["Description"];
         a.rule=s["Rule"];a.statistic=s["Statistic"];a.target=std::max<std::uint64_t>(1,number(s["Target"]));a.secret=s["Secret"]=="true";
-        if(a.name.empty())a.name=a.id;if(a.nameFr.empty())a.nameFr=a.name;
+        if(a.name.empty())a.name=a.id;
         catalog.push_back(std::move(a));
     }
     std::error_code profileError;
@@ -278,8 +280,8 @@ bool AchievementManager::unlock(const std::string& id) {
     notifications.push_back(id);dirty=true;return true;
 }
 std::string AchievementManager::takeNotification(){if(notifications.empty())return {};auto id=std::move(notifications.front());notifications.pop_front();return id;}
-std::string AchievementManager::displayName(const Achievement& a,bool fr) const{return a.secret&&!unlocked(a.id)?"???":fr?a.nameFr:a.name;}
-std::string AchievementManager::displayDescription(const Achievement& a,bool fr) const{return a.secret&&!unlocked(a.id)?(fr?"Haut fait secret.":"Secret achievement."):fr?a.descriptionFr:a.description;}
+std::string AchievementManager::displayName(const Achievement& a) const{return a.secret&&!unlocked(a.id)?std::string("???"):_(a.name);}
+std::string AchievementManager::displayDescription(const Achievement& a) const{return a.secret&&!unlocked(a.id)?_("Secret achievement."):a.description.empty()?std::string():_(a.description);}
 
 void AchievementManager::encodeMatch(Section& s) const {
     s.clear();s["RunID"]=active.runID;s["House"]=active.info.house;s["Mod"]=active.info.mod;s["Mode"]=std::to_string(static_cast<int>(active.info.mode));

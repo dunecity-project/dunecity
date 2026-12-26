@@ -18,6 +18,7 @@
 #ifndef POLICESTATIONINTERFACE_H
 #define POLICESTATIONINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 
@@ -62,7 +63,7 @@ protected:
         spawnSelectButton.setVisible(false);
         spawnSelectButton.setTooltipText(_("Deploy 3 troopers and 1 trike near this station"));
         spawnSelectButton.setOnClick(std::bind(&PoliceStationInterface::onSpawn, this));
-        reinforcementStatusLabel.setText("Unit limit\nreached");
+        reinforcementStatusLabel.setText(_("Unit limit\nreached"));
         reinforcementStatusLabel.setTextFontSize(11);
         reinforcementStatusLabel.setTextColor(COLOR_WHITE, COLOR_BLACK);
         reinforcementStatusLabel.setVisible(false);
@@ -94,13 +95,13 @@ protected:
             spawnSelectButton.setVisible(pPoliceStation->canSpawnVehicles());
             const bool unitLimitReached = pPoliceStation->isUnitLimitReached();
             const bool armyTargetReached = pPoliceStation->isReinforcementBudgetReached();
-            reinforcementStatusLabel.setText(unitLimitReached ? "Unit limit\nreached"
-                                                              : "Army target\nreached");
+            reinforcementStatusLabel.setText(unitLimitReached ? _("Unit limit\nreached")
+                                                              : _("Army target\nreached"));
             reinforcementStatusLabel.setVisible(unitLimitReached || armyTargetReached);
 
-            levelLabel.setText(" 3 Troopers");
-            vehiclesLabel.setText(" 1 Trike");
-            poweredLabel.setText(" Free / " + std::to_string(pPoliceStation->getMaxSpawnTimer() / MILLI2CYCLES(1000)) + "s");
+            levelLabel.setText(_(" 3 Troopers"));
+            vehiclesLabel.setText(_(" 1 Trike"));
+            poweredLabel.setText(_(" Free / ") + std::to_string(pPoliceStation->getMaxSpawnTimer() / MILLI2CYCLES(1000)) + "s");
 
             cityStats_.update(pPoliceStation);
         }

@@ -23,6 +23,7 @@
 #include <misc/FileSystem.h>
 
 #include <FileClasses/FileManager.h>
+#include <FileClasses/TextManager.h>
 #include <FileClasses/TTFFont.h>
 #include <FileClasses/RetroPixelFont.h>
 #include <FileClasses/LoadSavePNG.h>
@@ -118,6 +119,12 @@ sdl2::texture_ptr FontManager::createTextureWithMultilineText(const std::string&
 }
 
 std::unique_ptr<Font> FontManager::loadFont(unsigned int fontSize) {
+    if(pTextManager != nullptr) {
+        const std::string customFont = pTextManager->getLanguageProperty("X-Font");
+        if(!customFont.empty() && pFileManager->exists(customFont)) {
+            return std::make_unique<TTFFont>( pFileManager->openFile(customFont), fontSize );
+        }
+    }
     return std::make_unique<TTFFont>( pFileManager->openFile("Philosopher-Bold.ttf"), fontSize );
 }
 

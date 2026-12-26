@@ -1,3 +1,4 @@
+#include <misc/Translation.h>
 #include <mod/Workshop.h>
 #include <mod/Dune2RAssetManager.h>
 #include <mod/ModTransferValidation.h>
@@ -29,11 +30,11 @@ bool token(const std::string& s, size_t length) {
 }
 std::string read(const fs::path& path, uint64_t limit = 261120) {
     require(fs::is_regular_file(path) && !fs::is_symlink(path) && fs::file_size(path) <= limit,
-            "Workshop file is missing or too large.");
+            N_("Workshop file is missing or too large."));
     std::ifstream in(path, std::ios::binary);
-    require(bool(in), "Cannot read Workshop file.");
+    require(bool(in), N_("Cannot read Workshop file."));
     std::string data((std::istreambuf_iterator<char>(in)), {});
-    require(!in.bad(), "Cannot read Workshop file."); return data;
+    require(!in.bad(), N_("Cannot read Workshop file.")); return data;
 }
 void write(const fs::path& path, const std::string& data) {
     fs::create_directories(path.parent_path());
@@ -41,13 +42,13 @@ void write(const fs::path& path, const std::string& data) {
     try {
         std::ofstream out(temp, std::ios::binary | std::ios::trunc);
         out.write(data.data(), data.size()); out.close();
-        require(bool(out), "Cannot save Workshop file. Check free disk space.");
+        require(bool(out), N_("Cannot save Workshop file. Check free disk space."));
         replaceFile(temp, path);
     } catch(...) { std::error_code e; fs::remove(temp,e); throw; }
 }
 uint64_t number(const std::string& s) {
     require(!s.empty() && s.size() <= 10 && (s == "0" || s.front() != '0')
-            && s.find_first_not_of("0123456789") == std::string::npos, "Invalid Workshop size or version.");
+            && s.find_first_not_of("0123456789") == std::string::npos, N_("Invalid Workshop size or version."));
     return std::stoull(s);
 }
 bool validDisplayName(const std::string& text) {
@@ -92,11 +93,11 @@ bool safePath(const std::string& s) {
 void checkFile(const fs::path& root, const File& file) {
     auto path = root;
     for(const auto& part : fs::path(file.path)) {
-        path /= part; require(!fs::is_symlink(path), "Workshop packages cannot contain symbolic links.");
+        path /= part; require(!fs::is_symlink(path), N_("Workshop packages cannot contain symbolic links."));
     }
     require(fs::is_regular_file(path) && fs::file_size(path) == file.size
             && Dune2RAssetManager::sha256File(path.string()) == file.hash,
-            "Workshop content does not match its saved checksum.");
+            N_("Workshop content does not match its saved checksum."));
 }
 bool excluded(const fs::path& path) {
     for(const auto& part : path) {
@@ -120,9 +121,9 @@ Revision describe(const std::string& kind,const std::string& id,const std::strin
     Revision r; r.kind=kind;r.id=id;r.name=name;r.base=base;r.modHash=modHash;
     for(const auto& e:fs::recursive_directory_iterator(source)) {
         auto path=e.path().lexically_relative(source);
-        require(!e.is_symlink(),"Workshop packages cannot contain symbolic links.");
+        require(!e.is_symlink(),N_("Workshop packages cannot contain symbolic links."));
         if(e.is_directory() || excluded(path)) continue;
-        require(e.is_regular_file(),"Workshop packages must contain regular files.");
+        require(e.is_regular_file(),N_("Workshop packages must contain regular files."));
         const auto relative=path.generic_string();
         const auto other=replaced.find(relative);
         if(other==replaced.end()) r.files.push_back({relative,Dune2RAssetManager::sha256File(e.path().string()),e.file_size()});
@@ -133,7 +134,7 @@ Revision describe(const std::string& kind,const std::string& id,const std::strin
         const std::string now=change.nowHash, then=change.thenHash;
         require(now.empty() ? current==r.files.end()
                             : current!=r.files.end() && current->hash==now && current->size==change.nowSize,
-                "The installed payload is not the one this earlier payload was recorded against.");
+                N_("The installed payload is not the one this earlier payload was recorded against."));
         if(current!=r.files.end()) r.files.erase(current);
         if(!then.empty()) r.files.push_back({change.path,then,change.thenSize});
     }
@@ -159,7 +160,7 @@ std::string hex(const std::string& bytes) {
     for(unsigned char c : bytes) { out += digits[c>>4]; out += digits[c&15]; } return out;
 }
 std::string unhex(const std::string& s) {
-    require(s.size()%2 == 0 && s.find_first_not_of("0123456789abcdef") == std::string::npos,"Invalid Workshop encoding.");
+    require(s.size()%2 == 0 && s.find_first_not_of("0123456789abcdef") == std::string::npos,N_("Invalid Workshop encoding."));
     auto nibble=[](char c){return c<='9'?c-'0':c-'a'+10;};
     std::string out; out.reserve(s.size()/2);
     for(size_t i=0;i<s.size();i+=2) out += char((nibble(s[i])<<4)|nibble(s[i+1])); return out;
@@ -171,45 +172,45 @@ std::string newID() {
 }
 std::string hashBytes(const std::string& s) { return Dune2RAssetManager::sha256Bytes(s); }
 Revision parseManifest(const std::string& manifest) {
-    require(manifest.size() <= 261120 && !manifest.empty() && manifest.back() == '\n',"Invalid Workshop manifest.");
+    require(manifest.size() <= 261120 && !manifest.empty() && manifest.back() == '\n',N_("Invalid Workshop manifest."));
     std::istringstream in(manifest); std::string line; Revision r;
-    std::getline(in,line); require(line == "DUNEWORKSHOP1","Unsupported Workshop format.");
+    std::getline(in,line); require(line == "DUNEWORKSHOP1",N_("Unsupported Workshop format."));
     auto field=[&](const char* key){ std::getline(in,line); const std::string p=std::string(key)+"=";
-        require(line.rfind(p,0)==0,"Invalid Workshop manifest fields."); return line.substr(p.size()); };
+        require(line.rfind(p,0)==0,N_("Invalid Workshop manifest fields.")); return line.substr(p.size()); };
     r.kind=field("kind"); r.id=field("id"); r.name=unhex(field("name"));
     r.base=unhex(field("base")); r.modHash=field("mod");
     require((r.kind=="map"||r.kind=="mod") && token(r.id,32) && !r.name.empty() && r.name.size()<=128
             && validDisplayName(r.name)
             && (r.base.empty() || (r.base.size()<=64 && safePath(r.base) && r.base.find('/')==std::string::npos))
             && (r.modHash.empty() || token(r.modHash,64)) && (r.kind!="mod" || r.modHash.empty()),
-            "Invalid Workshop identity or dependency.");
+            N_("Invalid Workshop identity or dependency."));
     std::set<std::string> paths; uint64_t total=0; std::string previous;
     while(std::getline(in,line)) {
-        require(line.rfind("file=",0)==0,"Invalid Workshop file entry.");
+        require(line.rfind("file=",0)==0,N_("Invalid Workshop file entry."));
         auto a=line.find(',',5),b=line.find(',',a==std::string::npos?a:a+1);
-        require(a!=std::string::npos&&b!=std::string::npos,"Invalid Workshop file entry.");
+        require(a!=std::string::npos&&b!=std::string::npos,N_("Invalid Workshop file entry."));
         File f; f.hash=line.substr(5,a-5); f.size=number(line.substr(a+1,b-a-1)); f.path=unhex(line.substr(b+1));
         require(token(f.hash,64) && f.size<=maxFile && safePath(f.path) && f.path>previous
-            && paths.insert(ModTransferValidation::portablePathKey(f.path)).second,"Unsafe or repeated Workshop file.");
+            && paths.insert(ModTransferValidation::portablePathKey(f.path)).second,N_("Unsafe or repeated Workshop file."));
         // A file must never also be another file's directory.
         for(auto parent=fs::path(f.path).parent_path(); !parent.empty();parent=parent.parent_path())
-            require(paths.count(ModTransferValidation::portablePathKey(parent))==0,"Conflicting Workshop paths.");
-        total += f.size; require(total<=maxTotal && r.files.size()<4096,"Workshop package is too large.");
+            require(paths.count(ModTransferValidation::portablePathKey(parent))==0,N_("Conflicting Workshop paths."));
+        total += f.size; require(total<=maxTotal && r.files.size()<4096,N_("Workshop package is too large."));
         previous=f.path; r.files.push_back(f);
     }
     std::map<std::string,std::string> directories;
     for(const auto& f:r.files) {
         for(auto parent=fs::path(f.path).parent_path();!parent.empty();parent=parent.parent_path()) {
             auto key=ModTransferValidation::portablePathKey(parent);
-            require(paths.count(key)==0,"Conflicting Workshop paths.");
+            require(paths.count(key)==0,N_("Conflicting Workshop paths."));
             auto existing=directories.emplace(key,parent.generic_string());
-            require(existing.second||existing.first->second==parent.generic_string(),"Directory case aliases are not portable.");
+            require(existing.second||existing.first->second==parent.generic_string(),N_("Directory case aliases are not portable."));
         }
     }
-    require(!r.files.empty(),"Workshop package is empty.");
-    require(r.kind!="map" || (r.files.size()==1 && r.files[0].path=="map.ini" && r.files[0].size<=1024*1024),"Invalid map package.");
+    require(!r.files.empty(),N_("Workshop package is empty."));
+    require(r.kind!="map" || (r.files.size()==1 && r.files[0].path=="map.ini" && r.files[0].size<=1024*1024),N_("Invalid map package."));
     require(r.kind!="mod" || std::any_of(r.files.begin(),r.files.end(),[](const File& f){return f.path=="mod.ini";}),"Mod metadata is missing.");
-    require(serialize(r)==manifest,"Workshop manifest is not canonical.");
+    require(serialize(r)==manifest,N_("Workshop manifest is not canonical."));
     r.manifest=manifest; r.hash=hashBytes(manifest); return r;
 }
 Store::Store(fs::path root):root_(std::move(root)) {
@@ -227,9 +228,9 @@ Store::Store(fs::path root):root_(std::move(root)) {
 }
 Revision Store::get(const std::string& hash) const {
     std::lock_guard<std::recursive_mutex> lock(storeMutex);
-    require(token(hash,64),"Invalid Workshop checksum.");
+    require(token(hash,64),N_("Invalid Workshop checksum."));
     const auto dir=root_/"revisions"/hash;
-    auto r=parseManifest(read(dir/"manifest")); require(r.hash==hash,"Workshop manifest checksum mismatch.");
+    auto r=parseManifest(read(dir/"manifest")); require(r.hash==hash,N_("Workshop manifest checksum mismatch."));
     r.directory=(dir/"files").string(); r.version=static_cast<unsigned>(number(read(dir/"version",10)));
     for(const auto& f:r.files) checkFile(r.directory,f);
     return r;
@@ -240,7 +241,7 @@ std::vector<Revision> Store::list(const std::string& kind) const {
         if(!token(e.path().filename().string(),64)) continue;
         try { // Listing reads metadata only; activation/import verifies the complete package.
             auto r=parseManifest(read(e.path()/"manifest"));
-            require(r.hash==e.path().filename().string(),"Invalid snapshot.");
+            require(r.hash==e.path().filename().string(),N_("Invalid snapshot."));
             r.version=static_cast<unsigned>(number(read(e.path()/"version",10)));
             r.directory=(e.path()/"files").string();
             if(kind.empty()||r.kind==kind) out.push_back(std::move(r));
@@ -250,7 +251,7 @@ std::vector<Revision> Store::list(const std::string& kind) const {
 }
 Revision Store::importRevision(const std::string& manifest,const std::string& expectedHash,unsigned version,const fs::path& source) {
     std::lock_guard<std::recursive_mutex> lock(storeMutex);
-    auto r=parseManifest(manifest); require(r.hash==expectedHash,"Downloaded revision checksum does not match.");
+    auto r=parseManifest(manifest); require(r.hash==expectedHash,N_("Downloaded revision checksum does not match."));
     const auto destination=root_/"revisions"/r.hash;
     if(fs::exists(destination)) {
         try { return get(r.hash); }
@@ -293,30 +294,30 @@ std::string contentHash(const std::string& kind,const std::string& id,const std:
 }
 void Store::verifyDirectory(const Revision& revision,const fs::path& directory) const {
     std::lock_guard<std::recursive_mutex> lock(storeMutex);
-    require(!fs::is_symlink(directory),"Workshop folders cannot be symbolic links.");
+    require(!fs::is_symlink(directory),N_("Workshop folders cannot be symbolic links."));
     std::set<std::string> expected;
     for(const auto& f:revision.files){checkFile(directory,f);expected.insert(f.path);}
     for(const auto& e:fs::recursive_directory_iterator(directory)) {
         const auto relative=e.path().lexically_relative(directory);
-        require(!e.is_symlink(),"Workshop packages cannot contain symbolic links.");
+        require(!e.is_symlink(),N_("Workshop packages cannot contain symbolic links."));
         if(e.is_directory()||excluded(relative))continue;
-        require(e.is_regular_file()&&expected.count(relative.generic_string())!=0,"The saved revision contains unexpected files.");
+        require(e.is_regular_file()&&expected.count(relative.generic_string())!=0,N_("The saved revision contains unexpected files."));
     }
 }
 std::string Store::owner() {
     std::lock_guard<std::recursive_mutex> lock(storeMutex); auto path=root_/"owner";
-    if(fs::exists(path)) { auto s=read(path,64); require(token(s,64),"Invalid Workshop publishing identity."); return s; }
+    if(fs::exists(path)) { auto s=read(path,64); require(token(s,64),N_("Invalid Workshop publishing identity.")); return s; }
     auto s=newID()+newID(); write(path,s);
     fs::permissions(path,fs::perms::owner_read|fs::perms::owner_write,fs::perm_options::replace); return s;
 }
 void Store::setSharedVersion(const std::string& hash,unsigned version) {
-    std::lock_guard<std::recursive_mutex> lock(storeMutex); require(version>0,"Invalid shared version.");
+    std::lock_guard<std::recursive_mutex> lock(storeMutex); require(version>0,N_("Invalid shared version."));
     auto r=get(hash);
     unsigned next=version+1;
     auto revisions=list(r.kind);
     for(const auto& other:revisions) if(other.id==r.id) next=std::max(next,other.version+1);
     for(const auto& other:revisions) if(other.id==r.id && other.hash!=hash && other.version==version) {
-        require(!fs::exists(root_/"revisions"/other.hash/"shared-version"),"Conflicting server version.");
+        require(!fs::exists(root_/"revisions"/other.hash/"shared-version"),N_("Conflicting server version."));
         write(root_/"revisions"/other.hash/"version",std::to_string(next++));
     }
     write(root_/"revisions"/hash/"version",std::to_string(version));

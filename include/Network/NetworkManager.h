@@ -825,7 +825,7 @@ private:
                              Uint32 offset, const std::string& data);
     void receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream& stream);
     void updateCoopSetup();
-    void failCoopSetup(const char* reason);
+    void failCoopSetup(const std::string& reason);
     Transport transport = Transport::EnetMesh;
     std::unique_ptr<RoomSessionTransport> pRelayClient;
     Uint32 nextClientId = 1;        ///< source of the stable per-connection client ids

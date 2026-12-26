@@ -148,7 +148,7 @@ MapChoice::MapChoice(int newHouse, const DuneCityConquest& won) : MenuBase() {
     SDL_SetTextureBlendMode(mapTexture.get(), SDL_BLENDMODE_BLEND);
     mapChoiceState = MAPCHOICESTATE_FADEINPLANET;
 
-    const std::string houseName = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
+    const std::string houseName = getLocalizedHouseName(static_cast<HOUSETYPE>(house));
     const std::string title = fmt::sprintf(_("Mission %d of %d won"), mission, won.missionCount);
     conquestTitle = pFontManager->createTextureWithText(title, getHouseColorRGB(house, 2), 24);
     conquestTitleShadow = pFontManager->createTextureWithText(title, COLOR_RGB(60, 36, 0), 24);
@@ -566,17 +566,17 @@ void MapChoice::loadINI() {
 
         // read text
         for(int j = 1; j < 28; j++) {
-            std::string key = _("LanguageFileExtension") + "TXT" + std::to_string(j);
+            std::string key = pTextManager->getDuneFileExtension() + "TXT" + std::to_string(j);
 
             if(!RegionINI.hasKey(strSection, key)) {
                 // Workaround for bug in REGIONO.INI / GROUP1 / GERTXT 6: Add space after TXT
-                key = _("LanguageFileExtension") + "TXT " + std::to_string(j);
+                key = pTextManager->getDuneFileExtension() + "TXT " + std::to_string(j);
             }
 
             std::string str = convertCP850ToUTF8(RegionINI.getStringValue(strSection,key));
             if(!str.empty()) {
                 TGroup::TText tmp;
-                tmp.message = str;
+                tmp.message = _(str);
                 tmp.region = j;
                 group[i].text.push_back(tmp);
             } else {
@@ -586,7 +586,7 @@ void MapChoice::loadINI() {
                 std::string str = convertCP850ToUTF8(RegionINI.getStringValue(strSection,key));
                 if(!str.empty()) {
                     TGroup::TText tmp;
-                    tmp.message = str;
+                    tmp.message = _(str);
                     tmp.region = j;
                     group[i].text.push_back(tmp);
                 }

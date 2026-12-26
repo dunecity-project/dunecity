@@ -710,7 +710,7 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
 #endif
                                 "Play Intro = false          # Play the intro when starting the game?\n"
                                 "Player Name = %s            # The name of the player\n"
-                                "Language = %s               # en = English, fr = French, de = German\n"
+                                "Language = %s               # The code of a file in data/locale, e.g. en, fr, de, es, ru\n"
                                 "Scroll Speed = 50           # Amount to scroll the map when the cursor is near the screen border\n"
                                 "Show Tutorial Hints = true  # Show tutorial hints during the game\n"
                                 "DuneCity Campaign Skin = 0 # 0 = Classic, 1 = Dune2 (presentation only)\n"
@@ -1539,10 +1539,14 @@ int main(int argc, char *argv[]) {
 
             pTextManager = std::make_unique<TextManager>();
 
+            // Until the player chooses, the recorded voices follow the language.
+            if(!myINIFile.hasKey("Audio", "Mod Voices"))
+                settings.audio.modVoices = pTextManager->getLanguageProperty("X-Recorded-Voices");
+
             missingFiles = FileManager::getMissingFiles();
             if(!missingFiles.empty()) {
                 // set back to English
-                std::string setBackToEnglishWarning = fmt::sprintf("The following files are missing for language \"%s\":\n",_("LanguageFileExtension"));
+                std::string setBackToEnglishWarning = fmt::sprintf("The following files are missing for language \"%s\":\n",pTextManager->getDuneFileExtension());
                 for(const std::string& filename : missingFiles) {
                     setBackToEnglishWarning += filename + "\n";
                 }

@@ -199,8 +199,8 @@ PictureFactory::PictureFactory() {
 
     messageBoxBorder = getSubPicture(ScreenPic.get(),0,17,320,22);
 
-    if(pFileManager->exists("MISC." + _("LanguageFileExtension"))) {
-        mentatHouseChoiceQuestionSurface = Scaler::defaultDoubleSurface(LoadCPS_RW(pFileManager->openFile("MISC." + _("LanguageFileExtension")).get()).get());
+    if(pFileManager->exists("MISC." + pTextManager->getDuneFileExtension())) {
+        mentatHouseChoiceQuestionSurface = Scaler::defaultDoubleSurface(LoadCPS_RW(pFileManager->openFile("MISC." + pTextManager->getDuneFileExtension()).get()).get());
     } else {
         mentatHouseChoiceQuestionSurface = Scaler::defaultDoubleSurface(LoadCPS_RW(pFileManager->openFile("MISC.CPS").get()).get());
     }
@@ -732,18 +732,13 @@ sdl2::surface_ptr PictureFactory::createMapChoiceScreen(int House) const {
         } break;
     }
 
-    if(settings.general.language == "de") {
-        auto tmp = getSubPicture(pMapChoiceScreen.get(),8,120, 303, 23);
+    // MAPMACH.CPS has the caption in three languages; the English one is already in place.
+    const std::string captionRow = pTextManager->getLanguageProperty("X-Dune2-Map-Caption");
+    if(!captionRow.empty()) {
+        auto tmp = getSubPicture(pMapChoiceScreen.get(),8,std::stoi(captionRow), 303, 23);
         tmp = copySurface(tmp.get());       // Workaround: SDL2 leaks memory when blitting from A to B and afterwards from B to A
         SDL_Rect dest = {8,0,303,23};
         SDL_BlitSurface(tmp.get(),nullptr,pMapChoiceScreen.get(),&dest);
-    } else if(settings.general.language == "fr") {
-        auto tmp = getSubPicture(pMapChoiceScreen.get(),8,96, 303, 23);
-        tmp = copySurface(tmp.get());       // Workaround: SDL2 leaks memory when blitting from A to B and afterwards from B to A
-        SDL_Rect dest = {8,0,303,23};
-        SDL_BlitSurface(tmp.get(),nullptr,pMapChoiceScreen.get(),&dest);
-    } else {
-        ; // Nothing to do (use English)
     }
 
     // clear everything in the middle
@@ -796,7 +791,7 @@ sdl2::surface_ptr PictureFactory::createMentatHouseChoiceQuestion(int House, Pal
         case HOUSE_WILDSPADE:
         case HOUSE_KLESHMERSH:
         case HOUSE_THARPIQUE: {
-            const std::string houseName = std::string(getHouseNameByNumber(static_cast<HOUSETYPE>(House))) + " ?";
+            const std::string houseName = std::string(getLocalizedHouseName(static_cast<HOUSETYPE>(House))) + " ?";
             unsigned int fontSize = 30;
             while(fontSize > 18 && (pFontManager->getTextWidth(houseName, fontSize) > 198 || pFontManager->getTextHeight(fontSize) > 44)) {
                 fontSize--;

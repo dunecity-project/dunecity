@@ -1,6 +1,7 @@
 #ifndef DUNECITY_CITYCONSTANTS_H
 #define DUNECITY_CITYCONSTANTS_H
 
+#include <misc/Translation.h>
 #include <Command.h>
 #include <data.h>
 
@@ -122,7 +123,7 @@ inline CityBuildCommandDescriptor getRoadPlacementCommandDescriptor() {
 }
 
 inline const char* getRoadPlacementModeLabel() {
-    return "Road tool";
+    return N_("Road tool");
 }
 
 } // namespace DuneCity

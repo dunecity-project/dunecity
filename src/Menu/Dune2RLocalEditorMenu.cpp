@@ -32,16 +32,16 @@
 namespace {
 
 constexpr std::array<const char*, static_cast<size_t>(GFXManager::EnhancedUnitState::Count)> kStateLabels = {
-    "Idle", "Movement", "Combat", "Smoking", "Damaged",
-    "Exploded", "Aftermath", "Dissipation", "Return to idle"
+    N_("Idle"), N_("Movement"), N_("Combat"), N_("Smoking"), N_("Damaged"),
+    N_("Exploded"), N_("Aftermath"), N_("Dissipation"), N_("Return to idle")
 };
 constexpr std::array<const char*, static_cast<size_t>(GFXManager::EnhancedUnitState::Count)> kStateNames = {
     "Idle", "Movement", "Combat", "DamageSmoking", "DamageDamaged",
     "DamageExploded", "DamageAftermath", "DamageDissipation", "CombatReturn"
 };
 constexpr std::array<const char*, 8> kDirectionLabels = {
-    "East", "Northeast", "North", "Northwest",
-    "West", "Southwest", "South", "Southeast"
+    N_("East"), N_("Northeast"), N_("North"), N_("Northwest"),
+    N_("West"), N_("Southwest"), N_("South"), N_("Southeast")
 };
 
 class Dune2RTerrainMenu final : public MenuBase {
@@ -62,7 +62,7 @@ public:
         byClass.setChecked(options.byClass);
         container.addWidget(&byClass, Point(x + 16, y + 58), Point(width - 32, 26));
         const std::array<const char*, 3> labels = {
-            "Maximum active (0 = none)", "Start interval (ms)", "Playback FPS (0 = native)"
+            N_("Maximum active (0 = none)"), N_("Start interval (ms)"), N_("Playback FPS (0 = native)")
         };
         const std::array<int, 3> values = {options.maxActive, options.intervalMs, options.fps};
         for(size_t i = 0; i < fields.size(); ++i) {
@@ -292,7 +292,7 @@ public:
                 for(int d = 0; d < 8; ++d) {
                     const std::array<const char*, 8> facing = {"east","north_east","north","north_west","west","south_west","south","south_east"};
                     if(!manifest.getStringValue(std::string(kStateNames[i]) + "." + facing[d], "Atlas", "").empty())
-                        choices.addEntry(std::string(kStateLabels[i]) + " / " + kDirectionLabels[d], static_cast<int>(i) * 8 + d);
+                        choices.addEntry(_(kStateLabels[i]) + " / " + _(kDirectionLabels[d]), static_cast<int>(i) * 8 + d);
                 }
         } else {
             const std::array<const char*, 7> states = {"Placement", "Construction", "Idle", "Working", "Damaged", "Repair", "Destroyed"};
@@ -365,7 +365,7 @@ Dune2RLocalEditorMenu::Dune2RLocalEditorMenu() {
     houseDropDown.addEntry(_("All houses"), -1);
     for(int house = 0; house < NUM_HOUSES; ++house) {
         const auto candidate = static_cast<HOUSETYPE>(house);
-        if(isHouseAvailable(candidate)) houseDropDown.addEntry(getHouseNameByNumber(candidate), house);
+        if(isHouseAvailable(candidate)) houseDropDown.addEntry(getLocalizedHouseName(candidate), house);
     }
     houseDropDown.setSelectedItem(0);
     unitDropDown.setOnSelectionChange([this](bool interactive) { onUnitChanged(interactive); });
@@ -561,7 +561,7 @@ void Dune2RLocalEditorMenu::refreshStatus(const std::string& message) {
     const int house = selectedHouse() >= 0 ? selectedHouse() : HOUSE_HARKONNEN;
     const bool available = pGFXManager->hasEnhancedUnitAnimation(unit->itemID, house, selectedState(), selectedDirection());
     statusLabel.setText(getItemNameByID(unit->itemID) + " / " + houseDropDown.getSelectedEntry()
-        + " / " + kStateLabels[static_cast<int>(selectedState())] + " / " + kDirectionLabels[selectedDirection()]
+        + " / " + _(kStateLabels[static_cast<int>(selectedState())]) + " / " + _(kDirectionLabels[selectedDirection()])
         + (available ? _("\nMounted art shown at right. Save Scale updates the preview.")
                      : _("\nMissing slot: import a local asset here. Cross = no mounted art.")));
 }

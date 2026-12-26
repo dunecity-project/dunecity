@@ -43,6 +43,7 @@ docs/*
 !docs/spectator-transfer.md
 !docs/quantbot-army-recovery.md
 !docs/city-scenarios.md
+!docs/translating.md
 !docs/img/
 missing
 aclocal.m4

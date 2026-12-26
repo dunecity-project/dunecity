@@ -69,7 +69,7 @@ PlayerSettingsWindow::PlayerSettingsWindow(MapEditor* pMapEditor, HOUSETYPE curr
         playerWidgets[i].playerCheckbox.setTextColor(currentColor);
         playerWidgets[i].playerCheckbox.setOnClick(std::bind(&PlayerSettingsWindow::onPlayerCheckbox, this, i));
         if(pMapEditor->getMapVersion() < 2) {
-            playerWidgets[i].playerCheckbox.setText(_("House") + " " + getHouseNameByNumber((HOUSETYPE) i) + ":");
+            playerWidgets[i].playerCheckbox.setText(_("House") + " " + getLocalizedHouseName((HOUSETYPE) i) + ":");
             playerWidgets[i].playerHBox.addWidget(&playerWidgets[i].playerCheckbox, 150);
         } else {
             playerWidgets[i].playerCheckbox.setText(fmt::sprintf(_("Player %d:"), i+1));
@@ -81,7 +81,7 @@ PlayerSettingsWindow::PlayerSettingsWindow(MapEditor* pMapEditor, HOUSETYPE curr
             playerWidgets[i].anyHouseRadioButton.setTextColor(currentColor);
             playerWidgets[i].playerHBox.addWidget(&playerWidgets[i].anyHouseRadioButton);
 
-            playerWidgets[i].houseRadioButton.setText( getHouseNameByNumber(playerInfo.house));
+            playerWidgets[i].houseRadioButton.setText( getLocalizedHouseName(playerInfo.house));
             playerWidgets[i].houseRadioButton.setTextColor(currentColor);
             playerWidgets[i].playerHBox.addWidget(&playerWidgets[i].houseRadioButton, 110);
 
@@ -112,7 +112,7 @@ PlayerSettingsWindow::PlayerSettingsWindow(MapEditor* pMapEditor, HOUSETYPE curr
         playerWidgets[i].playerHBox.addWidget(&playerWidgets[i].teamLabel);
 
         if(pMapEditor->getMapVersion() < 2) {
-            playerWidgets[i].teamDropDownBox.addEntry("Human", 0);
+            playerWidgets[i].teamDropDownBox.addEntry(_("Human"), 0);
             playerWidgets[i].teamDropDownBox.addEntry("CPU", 1);
 
             if(playerInfo.brain == "Human") {
@@ -122,7 +122,7 @@ PlayerSettingsWindow::PlayerSettingsWindow(MapEditor* pMapEditor, HOUSETYPE curr
             }
         } else {
             for(int team = 0; team < playerCount; team++) {
-                playerWidgets[i].teamDropDownBox.addEntry("Team" + std::to_string(team + 1), team);
+                playerWidgets[i].teamDropDownBox.addEntry(_("Team") + std::to_string(team + 1), team);
             }
 
             for(int j = 0; j < playerCount; j++) {

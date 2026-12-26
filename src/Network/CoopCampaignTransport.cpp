@@ -1,5 +1,7 @@
 #include <Network/NetworkManager.h>
 #include <Network/GameInitSettingsPolicy.h>
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include <GameInitSettings.h>
 #include <mod/ModManager.h>
 #include <misc/IMemoryStream.h>
@@ -71,7 +73,7 @@ bool NetworkManager::queueCoopSetup(const std::uint8_t* bytes, std::size_t lengt
             coopSetupOutgoing[peer.id] = std::move(outgoing);
             if(!sendCoopSetupRecord(peer.id, offer, nextCoopSetupTransaction,
                                    static_cast<Uint32>(payload->bytes.size()), payload->header)) {
-                failCoopSetup("The co-op checkpoint could not be sent to every controller.");
+                failCoopSetup(_("The co-op checkpoint could not be sent to every controller."));
                 return false;
             }
             sent = true;
@@ -79,7 +81,7 @@ bool NetworkManager::queueCoopSetup(const std::uint8_t* bytes, std::size_t lengt
         return sent;
     } catch(const std::exception& error) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Co-op checkpoint setup failed: %s", error.what());
-        failCoopSetup("The co-op checkpoint could not be prepared.");
+        failCoopSetup(_("The co-op checkpoint could not be prepared."));
         return false;
     }
 }
@@ -91,25 +93,25 @@ void NetworkManager::receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream&
     const auto offset = stream.readUint32();
     const auto data = stream.readString();
     if(transaction == 0 || data.size() > chunkBytes || stream.getRemainingLength() != 0) {
-        failCoopSetup("A controller sent an invalid co-op checkpoint record.");
+        failCoopSetup(_("A controller sent an invalid co-op checkpoint record."));
         return;
     }
     if(bIsServer) {
         if(peerIsHost || operation != acknowledgment || !data.empty()) {
-            failCoopSetup("Only checkpoint acknowledgments may be sent to the host.");
+            failCoopSetup(_("Only checkpoint acknowledgments may be sent to the host."));
             return;
         }
         const auto found = coopSetupOutgoing.find(peer);
         if(found == coopSetupOutgoing.end() || found->second.transaction != transaction) return;
         auto& outgoing = found->second;
         if(offset != outgoing.expectedAck) {
-            failCoopSetup("A co-op checkpoint acknowledgment had the wrong offset.");
+            failCoopSetup(_("A co-op checkpoint acknowledgment had the wrong offset."));
             return;
         }
         if(offset == outgoing.payload->bytes.size()) {
             const auto* connected = pRelayClient ? pRelayClient->findPeer(peer) : nullptr;
             if(!connected || !pGetChangeEventListForNewPlayerCallback) {
-                failCoopSetup("The host lobby closed before the checkpoint was ready.");
+                failCoopSetup(_("The host lobby closed before the checkpoint was ready."));
                 return;
             }
             const std::string name = connected->name;
@@ -121,7 +123,7 @@ void NetworkManager::receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream&
             packet.writeUint32(NETWORKPACKET_CHANGEEVENTLIST);
             changes.save(packet);
             if(!sendPacketOverRelay(packet, 0, peer))
-                failCoopSetup("The current co-op lobby roster could not be sent.");
+                failCoopSetup(_("The current co-op lobby roster could not be sent."));
         } else {
             outgoing.nextOffset = offset == prepareAck ? 0 : offset;
             outgoing.readyToSend = true;
@@ -130,13 +132,13 @@ void NetworkManager::receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream&
         return;
     }
     if(!peerIsHost || operation == acknowledgment) {
-        failCoopSetup("Only the authenticated host may supply a co-op checkpoint.");
+        failCoopSetup(_("Only the authenticated host may supply a co-op checkpoint."));
         return;
     }
     if(operation == offer) {
         Uint32 decodedSize = 0;
         if(!SnapshotTransfer::readHeader(data, offset, decodedSize)) {
-            failCoopSetup("The co-op checkpoint header is invalid.");
+            failCoopSetup(_("The co-op checkpoint header is invalid."));
             return;
         }
         coopSetupIncoming = {};
@@ -147,13 +149,13 @@ void NetworkManager::receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream&
         coopSetupIncoming.deadline = SDL_GetTicks() + transferTimeout;
         coopSetupIncoming.bytes.reserve(offset);
         if(!sendCoopSetupRecord(peer, acknowledgment, transaction, prepareAck, {}))
-            failCoopSetup("The co-op checkpoint host could not be reached.");
+            failCoopSetup(_("The co-op checkpoint host could not be reached."));
         return;
     }
     if(operation != chunk || coopSetupIncoming.awaitingLobby || coopSetupIncoming.transaction != transaction
        || offset != coopSetupIncoming.bytes.size() || data.empty()
        || data.size() > coopSetupIncoming.total - coopSetupIncoming.bytes.size()) {
-        failCoopSetup("The co-op checkpoint stream is incomplete or out of order.");
+        failCoopSetup(_("The co-op checkpoint stream is incomplete or out of order."));
         return;
     }
     coopSetupIncoming.bytes += data;
@@ -163,7 +165,7 @@ void NetworkManager::receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream&
         std::string decoded;
         if(!SnapshotTransfer::decode(coopSetupIncoming.bytes, coopSetupIncoming.decodedSize, decoded)
            || !isFamilyCheckpointSetup(reinterpret_cast<const std::uint8_t*>(decoded.data()), decoded.size())) {
-            failCoopSetup("The co-op checkpoint did not contain a valid family campaign setup.");
+            failCoopSetup(_("The co-op checkpoint did not contain a valid family campaign setup."));
             return;
         }
         // Keep both peers fenced until the newly constructed lobby can consume authoritative
@@ -172,14 +174,14 @@ void NetworkManager::receiveCoopSetup(Uint32 peer, bool peerIsHost, InputStream&
         std::string().swap(coopSetupIncoming.bytes);
         handleRelayGamePayload(peer, reinterpret_cast<const std::uint8_t*>(decoded.data()), decoded.size());
     } else if(!sendCoopSetupRecord(peer, acknowledgment, transaction, received, {}))
-        failCoopSetup("The co-op checkpoint host could not be reached.");
+        failCoopSetup(_("The co-op checkpoint host could not be reached."));
 }
 
 void NetworkManager::markCoopSetupLobbyReady() {
     if(!isDirectSession() || bIsServer || !coopSetupIncoming.awaitingLobby) return;
     if(!sendCoopSetupRecord(coopSetupIncoming.hostPeer, acknowledgment,
                            coopSetupIncoming.transaction, coopSetupIncoming.total, {})) {
-        failCoopSetup("The co-op checkpoint host could not be reached.");
+        failCoopSetup(_("The co-op checkpoint host could not be reached."));
         return;
     }
     coopSetupIncoming = {};
@@ -189,13 +191,13 @@ void NetworkManager::updateCoopSetup() {
     if(!isDirectSession() || !pRelayClient || !pRelayClient->isJoined()) return;
     const auto now = SDL_GetTicks();
     if(coopSetupIncoming.transaction != 0 && SDL_TICKS_PASSED(now, coopSetupIncoming.deadline)) {
-        failCoopSetup("The co-op checkpoint transfer timed out.");
+        failCoopSetup(_("The co-op checkpoint transfer timed out."));
         return;
     }
     for(auto& entry : coopSetupOutgoing) {
         auto& outgoing = entry.second;
         if(!pRelayClient->findPeer(entry.first) || SDL_TICKS_PASSED(now, outgoing.deadline)) {
-            failCoopSetup("A controller left before receiving the co-op checkpoint.");
+            failCoopSetup(_("A controller left before receiving the co-op checkpoint."));
             return;
         }
         if(!outgoing.readyToSend) continue;
@@ -204,14 +206,14 @@ void NetworkManager::updateCoopSetup() {
         outgoing.readyToSend = false;
         if(!sendCoopSetupRecord(entry.first, chunk, outgoing.transaction, outgoing.nextOffset,
                                outgoing.payload->bytes.substr(outgoing.nextOffset, count))) {
-            failCoopSetup("The co-op checkpoint could not be sent to every controller.");
+            failCoopSetup(_("The co-op checkpoint could not be sent to every controller."));
             return;
         }
     }
 }
 
-void NetworkManager::failCoopSetup(const char* reason) {
-    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", reason);
+void NetworkManager::failCoopSetup(const std::string& reason) {
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", reason.c_str());
     coopSetupOutgoing.clear();
     coopSetupIncoming = {};
     if(pRelayClient && isDirectSession()) pRelayClient->stop(3);

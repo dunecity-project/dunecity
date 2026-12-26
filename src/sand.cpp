@@ -583,7 +583,7 @@ std::string resolveItemName(int itemID) {
         case Structure_ResearchLab:         return _("Research Lab");
         case Structure_Scoutpost:           return _("Scoutpost");                         break;
         case Structure_Flamepost:           return _("Flamepost");                         break;
-        case Structure_Slowpost:            return settings.general.language == "fr" ? "Poste ralentisseur" : "Slowpost";
+        case Structure_Slowpost:            return _("Slowpost");
         case Structure_Chemipost:           return _("Chemipost");                         break;
         case Structure_LoveFactory:         return _("Love Factory");
         case Structure_ChaosFactory:        return _("Chaos Factory");             break;
@@ -616,16 +616,16 @@ std::string resolveItemName(int itemID) {
         case Unit_Troopers:                 return _("@DUNE.ENG|201#Troopers");            break;
         case Unit_Infantry5:                return _("Super Infantry Squad");                break;
         case Unit_Troopers5:                return _("Super Heavy Trooper Squad");           break;
-        case Unit_EliteOrnithopter:         return settings.general.language == "fr" ? "Ornithoptère élite" : "Elite Ornithopter";
-        case Unit_RaiderQuad:               return settings.general.language == "fr" ? "Quad rapide" : "Raider Quad";
-        case Unit_RangedTank:               return settings.general.language == "fr" ? "Tank longue portée" : "Ranged Tank";
-        case Unit_SlowTank:                 return settings.general.language == "fr" ? "Tank ralentisseur" : "Slow Tank";
-        case Unit_CapacityHarvester:        return settings.general.language == "fr" ? "Moissonneuse grande capacité" : "Capacity Harvester";
-        case Unit_FastHarvester:            return settings.general.language == "fr" ? "Moissonneuse rapide" : "Fast Harvester";
-        case Unit_TameSandworm:             return settings.general.language == "fr" ? "Ver apprivoisé" : "Tame Sandworm";
-        case Unit_FlameQuad:                return settings.general.language == "fr" ? "Quad lance-flammes" : "Flame Quad";
-        case Unit_GasInfantry:              return settings.general.language == "fr" ? "Infanterie à gaz" : "Gas Infantry";
-        case Unit_FlameTrooper:             return settings.general.language == "fr" ? "Trooper lance-flammes" : "Flame Trooper";
+        case Unit_EliteOrnithopter:         return _("Elite Ornithopter");
+        case Unit_RaiderQuad:               return _("Raider Quad");
+        case Unit_RangedTank:               return _("Ranged Tank");
+        case Unit_SlowTank:                 return _("Slow Tank");
+        case Unit_CapacityHarvester:        return _("Capacity Harvester");
+        case Unit_FastHarvester:            return _("Fast Harvester");
+        case Unit_TameSandworm:             return _("Tame Sandworm");
+        case Unit_FlameQuad:                return _("Flame Quad");
+        case Unit_GasInfantry:              return _("Gas Infantry");
+        case Unit_FlameTrooper:             return _("Flame Trooper");
         case Unit_AmbientAirplane:          return _("City Airplane");                     break;
         case Unit_AmbientHelicopter:        return _("City Helicopter");                   break;
         case Unit_RocketTrike:              return _("Rocket Trike");                      break;
@@ -673,6 +673,10 @@ HOUSETYPE getHouseByName(const std::string& name) {
     \param house the number of the house (e.g. HOUSE_ATREIDES)
     \return the name of the house (e.g. "Atreides").
 */
+std::string getLocalizedHouseName(HOUSETYPE house) {
+    return _(getHouseNameByNumber(house));
+}
+
 std::string getHouseNameByNumber(HOUSETYPE house) {
     if(house == HOUSE_NATIVES) return "Natives";
     if(house == HOUSE_CUSTOM) {
@@ -1004,8 +1008,8 @@ void startSinglePlayerGame(const GameInitSettings& init)
                             MapChoice::DuneCityConquest won;
                             won.missionWon = mission;
                             won.missionCount = campaign->count;
-                            won.missionName = DuneCityCampaign::missionName(currentGameInitInfo.getFilename());
-                            if(mission < campaign->count) won.nextName = DuneCityCampaign::missionName(campaign->filename(mission + 1));
+                            won.missionName = _(DuneCityCampaign::missionName(currentGameInitInfo.getFilename()));
+                            if(mission < campaign->count) won.nextName = _(DuneCityCampaign::missionName(campaign->filename(mission + 1)));
                             MapChoice(houseID, won).showMenu();
                         } else if(currentGameInitInfo.isRazorMissionsCampaign()) {
                             SDL_Log("Razor Missions campaign conquest...");

@@ -18,6 +18,7 @@
 #ifndef PALACEINTERFACE_H
 #define PALACEINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 
@@ -183,7 +184,7 @@ protected:
             int level = static_cast<int>(pPalace->getCityOccupancy());
             if (level < 1) level = 1;
             int maxLevel = DuneCity::getStructureMaxLevel(Structure_Palace);
-            levelLabel.setText(" Level: " + std::to_string(level) + "/" + std::to_string(maxLevel));
+            levelLabel.setText(_(" Level: ") + std::to_string(level) + "/" + std::to_string(maxLevel));
 
             const bool powered = pPalace->getOwner()->hasPower();
             poweredLabel.setText(std::string(" ") + (powered ? _("Powered") : _("UNPOWERED")));

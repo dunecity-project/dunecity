@@ -1,5 +1,8 @@
 #include <Network/NetworkManager.h>
 #include <Network/GameInitSettingsPolicy.h>
+#include <globals.h>
+#include <FileClasses/TextManager.h>
+#include <misc/format.h>
 #include <misc/OMemoryStream.h>
 #include <misc/IMemoryStream.h>
 #include <algorithm>
@@ -36,13 +39,13 @@ bool NetworkManager::beginLateJoin(const std::string& request, const std::string
     Uint32 promotingPeer=0;
     for(const auto& peer : direct->peers()) if(peer.spectator && peer.name==name) promotingPeer=peer.id;
     for(const auto& house : snapshot.getHouseInfoList()) for(const auto& p : house.playerInfoList) {
-        if(joinSpectators.count(p.playerName)) { joinStatus="That name already belongs to a game controller."; return false; }
+        if(joinSpectators.count(p.playerName)) { joinStatus=_("That name already belongs to a game controller."); return false; }
     }
     OMemoryStream stream; stream.open();
     stream.writeUint32(static_cast<Uint32>(joinSpectators.size()));
     for(const auto& observer : joinSpectators) stream.writeString(observer);
     snapshot.save(stream);
-    if(stream.getDataLength()>maxSnapshot) { joinStatus="This game is too large to synchronize."; return false; }
+    if(stream.getDataLength()>maxSnapshot) { joinStatus=_("This game is too large to synchronize."); return false; }
     joinBytes.assign(stream.getData(),stream.getDataLength());
     joinSnapshot=std::make_unique<GameInitSettings>(snapshot);
     joinRequestId=request; joinName=name;
@@ -54,11 +57,11 @@ bool NetworkManager::beginLateJoin(const std::string& request, const std::string
         // Stop only this viewer's stream. Existing players are already entering the
         // usual player-admission barrier; unrelated spectators never join it.
         observerTransfers.erase(promotingPeer);
-        if(!sendJoinSync(20,0,name,promotingPeer)) { abortLateJoin("Could not reach the spectator."); return false; }
+        if(!sendJoinSync(20,0,name,promotingPeer)) { abortLateJoin(_("Could not reach the spectator.")); return false; }
     }
-    joinStatus="Pausing to add "+name+"...";
+    joinStatus=fmt::sprintf(_("Pausing to add %s..."),name);
     if(!joinOriginalPeers.empty() && !sendJoinSync(1,static_cast<Uint32>(joinBytes.size()),name)) {
-        abortLateJoin("Could not pause all players."); return false;
+        abortLateJoin(_("Could not pause all players.")); return false;
     }
     return true;
 }
@@ -69,7 +72,7 @@ void NetworkManager::receiveJoinSync(Uint32 peer, Uint32 operation, Uint32 trans
         if(!bIsServer && peer==relayHostPeerId() && data==playerName && direct->prepareSpectatorPromotion()) {
             joinExpected=true; observerIncoming.clear();
             joinName=playerName;
-            joinStatus=playerName+": request approved. Preparing your player slot...";
+            joinStatus=fmt::sprintf(_("%s: request approved. Preparing your player slot..."),playerName);
         }
         return;
     }
@@ -85,17 +88,17 @@ void NetworkManager::receiveJoinSync(Uint32 peer, Uint32 operation, Uint32 trans
         if(lateJoinPaused() || (!bGameInProgress && !joinExpected) || offset==0 || offset>maxSnapshot) return;
         joinTransaction=transaction; joinName=data; joinBytes.clear(); joinTotal=offset;
         joinDeadline=SDL_GetTicks()+120000; joinStage=JoinStage::Receiving;
-        joinStatus="Synchronizing the game for "+data+"...";
-        if(bGameInProgress && !joinExpected && !direct->openJoinWindow(data)) { abortLateJoin("Could not prepare the game connection."); return; }
+        joinStatus=fmt::sprintf(_("Synchronizing the game for %s..."),data);
+        if(bGameInProgress && !joinExpected && !direct->openJoinWindow(data)) { abortLateJoin(_("Could not prepare the game connection.")); return; }
         bGameInProgress=false;
         sendJoinSync(0,prepareAck,{});
         return;
     }
     if(transaction!=joinTransaction || !lateJoinPaused()) return;
-    if(operation==3) { abortLateJoin("The host cancelled the join request."); return; }
+    if(operation==3) { abortLateJoin(_("The host cancelled the join request.")); return; }
     if(operation!=2 || joinStage!=JoinStage::Receiving || offset!=joinBytes.size()
        || data.empty() || data.size()>chunkSize || data.size()>joinTotal-joinBytes.size()) {
-        abortLateJoin("The saved game transfer was incomplete."); return;
+        abortLateJoin(_("The saved game transfer was incomplete.")); return;
     }
     joinBytes+=data;
     if(joinBytes.size()==joinTotal) {
@@ -117,7 +120,7 @@ void NetworkManager::receiveJoinSync(Uint32 peer, Uint32 operation, Uint32 trans
                || (next->getGameType()!=GameType::LoadMultiplayer && next->getGameType()!=GameType::LoadCoop))
                 throw std::runtime_error("Invalid game snapshot.");
             joinSnapshot=std::move(next);
-        } catch(const std::exception&) { abortLateJoin("The saved game could not be read."); return; }
+        } catch(const std::exception&) { abortLateJoin(_("The saved game could not be read.")); return; }
     }
     sendJoinSync(0,static_cast<Uint32>(joinBytes.size()),{});
 }
@@ -125,25 +128,25 @@ void NetworkManager::receiveJoinSync(Uint32 peer, Uint32 operation, Uint32 trans
 void NetworkManager::updateLateJoin() {
     auto* direct=getDirectTransport();
     if(!direct || direct->isSpectating() || !lateJoinPaused() || lateJoinReady()) return;
-    if(SDL_TICKS_PASSED(SDL_GetTicks(),joinDeadline)) { abortLateJoin("The join request timed out. Your game can continue."); return; }
+    if(SDL_TICKS_PASSED(SDL_GetTicks(),joinDeadline)) { abortLateJoin(_("The join request timed out. Your game can continue.")); return; }
     if(!bIsServer) return;
     if(joinStage==JoinStage::Preparing) {
         for(auto id : joinOriginalPeers) if(joinAcks[id]!=prepareAck) return;
         if(!direct->openJoinWindow(joinName) || !direct->manageJoin(joinAsSpectator ? "approve_spectator" : "approve",joinRequestId)) {
-            abortLateJoin("The join request could not be approved."); return;
+            abortLateJoin(_("The join request could not be approved.")); return;
         }
         bGameInProgress=false; joinStage=JoinStage::Admission; return;
     }
     if(joinStage==JoinStage::Admission) {
         if(direct->joinDecisionPending()) return;
-        if(!direct->joinDecisionSucceeded()) { abortLateJoin("The game service could not approve the request."); return; }
-        joinStage=JoinStage::Connecting; joinStatus="Connecting "+joinName+" to every player...";
+        if(!direct->joinDecisionSucceeded()) { abortLateJoin(_("The game service could not approve the request.")); return; }
+        joinStage=JoinStage::Connecting; joinStatus=fmt::sprintf(_("Connecting %s to every player..."),joinName);
     }
     if(joinStage==JoinStage::Connecting) {
         if(!direct->meshReady() || static_cast<std::size_t>(std::count_if(direct->peers().begin(),direct->peers().end(),[](const auto& p){return !p.spectator;}))!=joinOriginalPeers.size()+1) return;
         const auto found=std::find_if(direct->peers().begin(),direct->peers().end(),[&](const auto& p){return p.name==joinName;});
         if(found==direct->peers().end()) return;
-        if(!sendJoinSync(1,static_cast<Uint32>(joinBytes.size()),joinName,found->id)) { abortLateJoin("Could not reach the new player."); return; }
+        if(!sendJoinSync(1,static_cast<Uint32>(joinBytes.size()),joinName,found->id)) { abortLateJoin(_("Could not reach the new player.")); return; }
         joinOffset=joinNextOffset=0; joinAcks.clear();
         joinStage=JoinStage::Sending;
     }
@@ -153,14 +156,14 @@ void NetworkManager::updateLateJoin() {
             joinOffset=joinNextOffset;
         }
         if(joinOffset==joinBytes.size()) {
-            joinStage=JoinStage::Starting; joinStatus="All players synchronized. Resuming with "+joinName+"...";
-            if(!sendStartGame(0)) abortLateJoin("The players could not confirm the new roster.");
+            joinStage=JoinStage::Starting; joinStatus=fmt::sprintf(_("All players synchronized. Resuming with %s..."),joinName);
+            if(!sendStartGame(0)) abortLateJoin(_("The players could not confirm the new roster."));
             return;
         }
         const auto data=joinBytes.substr(joinOffset,chunkSize);
         joinNextOffset=joinOffset+static_cast<Uint32>(data.size()); joinAcks.clear();
-        if(!sendJoinSync(2,joinOffset,data)) { abortLateJoin("Could not send the saved game."); return; }
-        joinStatus="Synchronizing game: "+std::to_string(100u*joinOffset/joinBytes.size())+"%";
+        if(!sendJoinSync(2,joinOffset,data)) { abortLateJoin(_("Could not send the saved game.")); return; }
+        joinStatus=fmt::sprintf(_("Synchronizing game: %d%%"),static_cast<int>(100u*joinOffset/joinBytes.size()));
     }
 }
 

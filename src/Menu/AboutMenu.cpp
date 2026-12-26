@@ -47,39 +47,39 @@ AboutMenu::AboutMenu() : MenuBase()
     credits.setAutohideScrollbar(false);
     const auto soundtrack = SoundtrackPack::loadInstalled();
     const std::string soundtrackCredit = soundtrack
-        ? "ALTERNATIVE SOUNDTRACK\n" + soundtrack->creditText() + "\n\n" : "";
+        ? _("ALTERNATIVE SOUNDTRACK") + "\n" + soundtrack->creditText() + "\n\n" : "";
     credits.setText(
         "DuneCity " + getDisplayVersion() + "\n\n"
-        + "Dune Legacy, DuneCity, and Dune2R have been built and maintained by many people.\n\n"
-        + soundtrackCredit +
-        "PROJECT LEADERSHIP\n"
-        "Stefan van der Wel - creator of Dune Legacy and DuneCity\n"
-        "Vukasin Ristic - Dune Legacy repository maintainer; DuneCity maintainer and gameplay developer; "
-        "creator of Dune2R\n\n"
-        "DUNE LEGACY CONTRIBUTORS\n"
-        "Anthony Cole\n"
-        "Richard Schaller\n"
-        "Olaf van der Spek\n"
-        "Raal Goff\n"
-        "Stefen Hendriks - random map generator\n"
-        "Felix Medrano - Spanish translation\n"
-        "and many others\n\n"
-        "Dune Legacy team - base engine and ongoing contributions\n"
-        "SimHacker and Micropolis teams - city simulation reference\n"
-        "Tornie - Tornie mod content and design\n"
-        "Razor and Ti_ - Razor Missions for the Mega Drive: units, campaigns, AI and sounds\n"
-        "Razor - Razor Missions CD soundtrack\n\n"
-        "Most graphics and sounds are loaded from the original Dune II PAK files, "
-        "which are not distributed with Dune Legacy. Shipped map-editor icons are "
-        "primarily from the public-domain Tango icon theme. Other contributed graphics "
-        "use the Dune Legacy license; maps are CC-BY-SA.\n\n"
-        "Dune Legacy collects gameplay statistics when matches start and end, including "
-        "player display names, houses, results, and unit statistics. These statistics help "
-        "improve game balance and the player experience.\n\n"
-        "DuneCity is an unofficial fan project, not affiliated with or endorsed by Electronic Arts, "
-        "Westwood Studios, the Herbert estate or any Dune licensee. Dune and SimCity are trademarks "
-        "of their respective owners.\n\n"
-        "Dune Legacy is free software released under the GNU General Public License.");
+        + _("Dune Legacy, DuneCity, and Dune2R have been built and maintained by many people.") + "\n\n"
+        + soundtrackCredit
+        + _("PROJECT LEADERSHIP\n"
+            "Stefan van der Wel - creator of Dune Legacy and DuneCity\n"
+            "Vukasin Ristic - Dune Legacy repository maintainer; DuneCity maintainer and gameplay developer; "
+            "creator of Dune2R") + "\n\n"
+        + _("DUNE LEGACY CONTRIBUTORS\n"
+            "Anthony Cole\n"
+            "Richard Schaller\n"
+            "Olaf van der Spek\n"
+            "Raal Goff\n"
+            "Stefen Hendriks - random map generator\n"
+            "Felix Medrano - Spanish translation\n"
+            "and many others") + "\n\n"
+        + _("Dune Legacy team - base engine and ongoing contributions\n"
+            "SimHacker and Micropolis teams - city simulation reference\n"
+            "Tornie - Tornie mod content and design\n"
+            "Razor and Ti_ - Razor Missions for the Mega Drive: units, campaigns, AI and sounds\n"
+            "Razor - Razor Missions CD soundtrack") + "\n\n"
+        + _("Most graphics and sounds are loaded from the original Dune II PAK files, "
+            "which are not distributed with Dune Legacy. Shipped map-editor icons are "
+            "primarily from the public-domain Tango icon theme. Other contributed graphics "
+            "use the Dune Legacy license; maps are CC-BY-SA.") + "\n\n"
+        + _("Dune Legacy collects gameplay statistics when matches start and end, including "
+            "player display names, houses, results, and unit statistics. These statistics help "
+            "improve game balance and the player experience.") + "\n\n"
+        + _("DuneCity is an unofficial fan project, not affiliated with or endorsed by Electronic Arts, "
+            "Westwood Studios, the Herbert estate or any Dune licensee. Dune and SimCity are trademarks "
+            "of their respective owners.") + "\n\n"
+        + _("Dune Legacy is free software released under the GNU General Public License."));
     windowWidget.addWidget(&credits, Point(panelX, panelY + 40), Point(panelWidth, panelHeight - 88));
 
     backButton.setText(_("BACK"));

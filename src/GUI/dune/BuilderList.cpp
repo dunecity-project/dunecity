@@ -588,9 +588,9 @@ void BuilderList::drawOverlay(Point position) {
             text += UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::PlaceStructure);
         }
         if(pBuilder->isRepeating(buildItemIter->itemID)) {
-            text += " - repeating (Alt+click: stop, right-click: cancel)";
+            text += _(" - repeating (Alt+click: stop, right-click: cancel)");
         } else if(pBuilder->supportsRepeat(buildItemIter->itemID)) {
-            text += " (Alt+click: repeat)";
+            text += _(" (Alt+click: repeat)");
         }
 
         if(text != tooltipText) {

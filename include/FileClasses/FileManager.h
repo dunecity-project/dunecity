@@ -53,6 +53,7 @@ public:
 
     /// The same for any mod that came with the game, active or not.
     static std::string getModDataDirectory(const std::string& mod, const std::string& name);
+    static std::string getModDataFile(const std::string& mod, const std::string& name);
 
     /**
         Opens the file specified via filename. This method first tries to open the file in one of the

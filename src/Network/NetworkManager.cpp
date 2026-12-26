@@ -18,6 +18,8 @@
 #include <Network/NetworkManager.h>
 
 #include <config.h>
+#include <FileClasses/TextManager.h>
+#include <misc/format.h>
 
 #include <Network/ContentCompatibility.h>
 #include <Network/ENetHelper.h>
@@ -163,8 +165,8 @@ void NetworkManager::installSessionBridges() {
             if(!direct->acceptStartCallback()) return;
         }
         if(joinStage==JoinStage::Starting || joinStage==JoinStage::Receiving) {
-            if(joinSnapshot) { joinStage=JoinStage::Ready; joinStatus="Resuming with "+joinName+"..."; }
-            else abortLateJoin("The game snapshot was not ready.");
+            if(joinSnapshot) { joinStage=JoinStage::Ready; joinStatus=fmt::sprintf(_("Resuming with %s..."),joinName); }
+            else abortLateJoin(_("The game snapshot was not ready."));
             return;
         }
         if(pOnStartGame) pOnStartGame(timeLeft);
@@ -1275,7 +1277,7 @@ NetworkManager::ContentCheck NetworkManager::checkRelayContent(
 bool NetworkManager::startDirectSession(const DirectRoomTransport::Config& config,
                                        std::string& error) {
     if(transport != Transport::DirectP2P) {
-        error = "This game session is not a direct one.";
+        error = _("This game session is not a direct one.");
         return false;
     }
 
@@ -1301,13 +1303,13 @@ bool NetworkManager::isMeshReady() const {
 
 std::string NetworkManager::getMeshBlockedReason() const {
     const DirectRoomTransport* direct = getDirectTransport();
-    if(direct && hasPendingCoopSetup()) return "Synchronizing the co-op checkpoint with every controller...";
+    if(direct && hasPendingCoopSetup()) return _("Synchronizing the co-op checkpoint with every controller...");
     return direct == nullptr ? std::string() : direct->meshBlockedReason();
 }
 
 bool NetworkManager::startRelaySession(const RoomRelayClient::Config& config, std::string& error) {
     if(transport != Transport::RoomRelay) {
-        error = "This game session is not using the game service.";
+        error = _("This game session is not using the game service.");
         return false;
     }
 
@@ -1382,7 +1384,7 @@ void NetworkManager::updateRelaySession() {
         switch(event.type) {
             case RoomSessionTransport::Event::Type::PeerJoined: {
                 if(bGameInProgress && event.spectator) {
-                    joinNotice=event.name+" joined as a spectator";
+                    joinNotice=fmt::sprintf(_("%s joined as a spectator"),event.name);
                     joinNoticeTime=SDL_GetTicks();
                 }
                 debugNetwork("Relay peer '%s' joined (%s, %s)\n", event.name.c_str(),
@@ -1409,7 +1411,7 @@ void NetworkManager::updateRelaySession() {
                     spectators.erase(event.name); break;
                 }
                 if(event.name==joinName && event.role!=RoomRelay::Role::Host) {
-                    if(lateJoinPaused()) abortLateJoin("The new player disconnected.");
+                    if(lateJoinPaused()) abortLateJoin(_("The new player disconnected."));
                     break;
                 }
                 debugNetwork("Relay peer '%s' left (reason %u)\n", event.name.c_str(),
@@ -2544,7 +2546,7 @@ void NetworkManager::beginSimulation(Uint32 seed) {
     if(joinLoading) {
         seed=resumeSeed; joinLoading=false;
         if(!joinName.empty() && !isSpectating()) {
-            joinNotice=joinName+" joined to play";
+            joinNotice=fmt::sprintf(_("%s joined to play"),joinName);
             joinStatus=joinNotice;
             joinNoticeTime=SDL_GetTicks();
         }

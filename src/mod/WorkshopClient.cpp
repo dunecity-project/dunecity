@@ -1,5 +1,7 @@
 #include <mod/WorkshopClient.h>
 #include <Network/BoundedHttpClient.h>
+#include <FileClasses/TextManager.h>
+#include <misc/format.h>
 #include <Network/RelayWebSocket.h>
 #include <globals.h>
 #include <misc/WebRuntime.h>
@@ -63,7 +65,7 @@ public:
     }
     void beginPublish() {
         current=publishQueue.front();publishQueue.pop_front();fileIndex=0;offset=0;
-        message="Sharing "+current.name+" (version "+std::to_string(current.version)+") for this online game...";
+        message=fmt::sprintf(_("Sharing %s (version %d) for this online game..."),current.name,current.version);
         // A host upload: the server records it as an unpromoted, host-sourced revision.
         send(Phase::Begin,"begin","hash="+current.hash+"&manifest="+hex(current.manifest)+"&owner="+store().owner()
              +"&source=host&promoted=0");
@@ -72,7 +74,7 @@ public:
         if(!version)throw std::runtime_error("The metaserver did not assign a version.");
         store().setSharedVersion(current.hash,version);current.version=version;result=current;
         if(!publishQueue.empty())beginPublish();
-        else {status=Status::Succeeded;message="Shared "+result.name+" (version "+std::to_string(result.version)+")"+".";WebRuntime::syncPersistentFiles();}
+        else {status=Status::Succeeded;message=fmt::sprintf(_("Shared %s (version %d)."),result.name,result.version);WebRuntime::syncPersistentFiles();}
     }
     void sendChunk() {
         if(fileIndex==current.files.size()){send(Phase::Commit,"commit","upload="+upload);return;}
@@ -82,8 +84,8 @@ public:
         std::string data(n,'\0');in.read(data.data(),n);
         if(!in || static_cast<size_t>(in.gcount())!=n)throw std::runtime_error("The saved content could not be read.");
         lastChunk=n;
-        message="Saving to metaserver: "+current.name+": file "+std::to_string(fileIndex+1)+"/"+std::to_string(current.files.size())
-               +" ("+std::to_string(offset/1024)+"/"+std::to_string(f.size/1024)+" KB)";
+        message=fmt::sprintf(_("Saving to metaserver: %s: file %d/%d"),current.name,fileIndex+1,current.files.size())
+               +" ("+std::to_string(offset/1024)+"/"+std::to_string(f.size/1024)+_(" KB)");
         send(Phase::Chunk,"chunk","upload="+upload+"&file="+f.hash+"&offset="+std::to_string(offset)+"&data="+hex(data));
     }
     void beginDownload() {
@@ -92,7 +94,7 @@ public:
             current=store().get(hash);
             downloaded();return;
         } catch(const std::exception&) { /* A missing or corrupt cache is downloaded again. */ }
-        message="Finding the selected version...";
+        message=_("Finding the selected version...");
         send(Phase::Manifest,"manifest","hash="+hash);
     }
     void receiveBlob() {
@@ -103,7 +105,7 @@ public:
         const auto& f=current.files[fileIndex];
         if(f.size==0){fs::create_directories((stage/f.path).parent_path());std::ofstream(stage/f.path,std::ios::binary);++fileIndex;receiveBlob();return;}
         const auto count=std::min<uint64_t>(65536,f.size-offset);
-        message="Downloading "+current.name+": file "+std::to_string(fileIndex+1)+"/"+std::to_string(current.files.size());
+        message=fmt::sprintf(_("Downloading %s: file %d/%d"),current.name,fileIndex+1,current.files.size());
         lastChunk=count;
         send(Phase::Blob,"blob","hash="+current.hash+"&file="+f.hash+"&offset="+std::to_string(offset)+"&count="+std::to_string(count));
     }
@@ -113,7 +115,7 @@ public:
             try {store().get(current.modHash);}catch(...) {downloadQueue.push_back(current.modHash);}
         }
         if(!downloadQueue.empty())beginDownload();
-        else{status=Status::Succeeded;message="Downloaded and verified "+result.name+" (version "+std::to_string(result.version)+")"+".";WebRuntime::syncPersistentFiles();}
+        else{status=Status::Succeeded;message=fmt::sprintf(_("Downloaded and verified %s (version %d)."),result.name,result.version);WebRuntime::syncPersistentFiles();}
     }
     void update() {
         if(status!=Status::Busy)return;
@@ -124,7 +126,7 @@ public:
         http->update();BoundedHttpClient::Result response;if(!http->poll(response))return;
         if(response.httpStatus==429 && retries++<3) {
             retryAt=SDL_GetTicks()+61000;
-            message="The metaserver is busy. Resuming this transfer in a minute...";
+            message=_("The metaserver is busy. Resuming this transfer in a minute...");
             return;
         }
         retries=0;
@@ -132,7 +134,7 @@ public:
             if(!response.transportError.empty())throw std::runtime_error("Could not reach the metaserver. Saved versions are still available locally.");
             auto f=fields(response.body);
             if(response.httpStatus!=200||f["status"]!="ok") {
-                std::string error="The metaserver could not complete this request.";
+                std::string error=_("The metaserver could not complete this request.");
                 if(f.count("message")){try{error=unhex(f["message"]);}catch(...) {}}
                 throw std::runtime_error(error);
             }
@@ -163,18 +165,18 @@ public:
             }
             default:break;
             }
-        } catch(const std::exception& e){http->cancel();status=Status::Failed;message=e.what();}
+        } catch(const std::exception& e){http->cancel();status=Status::Failed;message=_(e.what());}
     }
 };
 Client::Client():impl_(std::make_unique<Impl>()){}
 Client::~Client()=default;
 void Client::publish(const Revision& revision){impl_->reset();
     try{auto r=store().get(revision.hash);if(!r.modHash.empty())impl_->publishQueue.push_back(store().get(r.modHash));impl_->publishQueue.push_back(r);impl_->beginPublish();}
-    catch(const std::exception& e){impl_->status=Status::Failed;impl_->message=e.what();}}
+    catch(const std::exception& e){impl_->status=Status::Failed;impl_->message=_(e.what());}}
 void Client::download(const std::string& hash){impl_->reset();impl_->wanted=hash;
-    if(!digest(hash)){impl_->status=Status::Failed;impl_->message="Invalid content checksum.";return;}
+    if(!digest(hash)){impl_->status=Status::Failed;impl_->message=_("Invalid content checksum.");return;}
     try{impl_->downloadQueue.push_back(hash);impl_->beginDownload();}
-    catch(const std::exception& e){impl_->status=Status::Failed;impl_->message=e.what();}}
+    catch(const std::exception& e){impl_->status=Status::Failed;impl_->message=_(e.what());}}
 void Client::update(){impl_->update();}
 void Client::cancel(){impl_->cancel();}
 Client::Status Client::status()const{return impl_->status;}

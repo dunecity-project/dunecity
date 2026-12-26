@@ -72,7 +72,7 @@ void WaitingForOtherPlayers::update() {
                 
                 // Check if this player is paused
                 if(currentGame->pausedPlayers.count(pPlayer->getPlayerID()) > 0) {
-                    text += " (PAUSED)";
+                    text += _(" (PAUSED)");
                 }
             }
         }

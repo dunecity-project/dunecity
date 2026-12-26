@@ -169,7 +169,7 @@ ReinforcementsWindow::ReinforcementsWindow(MapEditor* pMapEditor, HOUSETYPE curr
     dropLocationDropDownBox.setSelectedItem(7);
     hBox3.addWidget(&dropLocationDropDownBox, 120);
     hBox3.addWidget(HSpacer::create(15));
-    timeLabel.setText(_("Time") + " (min):");
+    timeLabel.setText(_("Time") + _(" (min):"));
     timeLabel.setTextColor(color);
     hBox3.addWidget(&timeLabel, 125);
     timeTextBox.setColor(house, color);
@@ -351,7 +351,7 @@ std::string ReinforcementsWindow::getDescribingString(const ReinforcementInfo& r
     return getPlayerName((HOUSETYPE) reinforcementInfo.houseID) + ", "
             + resolveItemName(reinforcementInfo.unitID) + ", "
             + resolveDropLocationName(reinforcementInfo.dropLocation) + ", "
-            + std::to_string(reinforcementInfo.droptime) + " min"
+            + std::to_string(reinforcementInfo.droptime) + _(" min")
             + (reinforcementInfo.bRepeat ? ", +" : "");
 }
 

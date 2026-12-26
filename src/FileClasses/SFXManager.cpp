@@ -26,6 +26,7 @@
 #include <FileClasses/FileManager.h>
 #include <FileClasses/HeadlessAssets.h>
 #include <FileClasses/INIFile.h>
+#include <FileClasses/TextManager.h>
 #include <FileClasses/Vocfile.h>
 
 #include <FileClasses/adl/sound_adlib.h>
@@ -107,12 +108,12 @@ void SFXManager::reloadVoices() {
     if(HeadlessAssets::enabled()) return;
     kleshmershNameVoice.reset();
     loadModSounds();
+    loadLanguageVoices();
     // Reload language-specific voices after an active-mod switch so optional
     // mod assets cannot leak into another mod.
-    if(settings.general.language == "de") {
-        loadNonEnglishVoice("G");
-    } else if(settings.general.language == "fr") {
-        loadNonEnglishVoice("F");
+    const std::string voicePrefix = pTextManager->getLanguageProperty("X-Dune2-Voices");
+    if(!voicePrefix.empty()) {
+        loadNonEnglishVoice(voicePrefix);
     } else {
         loadEnglishVoice();
     }
@@ -191,6 +192,40 @@ void SFXManager::loadModSounds() {
             ModManager::instance().getActiveModName().c_str());
 }
 
+void SFXManager::loadLanguageVoices() {
+    languageVoices = ModSounds();
+    // The Razor mod has recordings in languages that the original game never spoke. A language that names
+    // such a set uses them in every mod, for the lines that the engine speaks; the others stay as they are.
+    const std::string voiceSet = pTextManager->getLanguageProperty("X-Recorded-Voices");
+    if(voiceSet.empty() || voiceSet != settings.audio.modVoices) return;
+
+    const std::string inifile = FileManager::getModDataFile("Razor", "SOUNDS.INI");
+    if(inifile.empty()) return;
+
+    INIFile ini(inifile);
+    const auto load = [&](const std::string& section, auto&& use) {
+        if(!ini.hasSection(section)) return;
+        for(const auto& key : ini.getSection(section)) {
+            const int id = idOf(voiceNames, key.getKeyName());
+            if(id < 0 || id >= NUM_VOICE) continue;
+            auto& loaded = languageVoices.files[key.getStringValue()];
+            if(loaded == nullptr) {
+                const std::string file = FileManager::getModDataFile("Razor", key.getStringValue());
+                Mix_Init(MIX_INIT_OGG);
+                loaded = sdl2::mix_chunk_ptr{ Mix_LoadWAV(file.c_str()) };
+                if(loaded == nullptr) SDL_Log("SFXManager: cannot load '%s': %s", file.c_str(), Mix_GetError());
+            }
+            if(loaded != nullptr) use(id, loaded.get());
+        }
+    };
+    const std::string section = "Voices " + voiceSet;
+    load(section, [&](int id, Mix_Chunk* chunk) { languageVoices.voices[id] = chunk; });
+    for(int house = 0; house < NUM_LEGACY_HOUSES; ++house) {
+        load(section + " " + getHouseNameByNumber(static_cast<HOUSETYPE>(house)),
+             [&](int id, Mix_Chunk* chunk) { languageVoices.houseVoices[{id, house}] = chunk; });
+    }
+}
+
 bool SFXManager::isVoiceSilent(Voice_enum id) const {
     const auto found = modSounds.voices.find(id);
     return found != modSounds.voices.end() ? found->second == nullptr : id >= NUM_VOICE;
@@ -227,7 +262,9 @@ Mix_Chunk* SFXManager::getVoice(Voice_enum id, int house) {
     if(const auto found = modSounds.voices.find(id); found != modSounds.voices.end()) return found->second;
     if(ModManager::instance().isTornieFamilyContentActive())
         house = House::factionForRuntimeHouse(house);
-    if(settings.general.language == "de" || settings.general.language == "fr") {
+    if(const auto found = languageVoices.houseVoices.find({id, house}); found != languageVoices.houseVoices.end()) return found->second;
+    if(const auto found = languageVoices.voices.find(id); found != languageVoices.voices.end()) return found->second;
+    if(!pTextManager->getLanguageProperty("X-Dune2-Voices").empty()) {
         return getNonEnglishVoice(id,house);
     } else {
         return getEnglishVoice(id,house);

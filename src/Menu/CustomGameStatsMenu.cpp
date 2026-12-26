@@ -100,7 +100,7 @@ CustomGameStatsMenu::CustomGameStatsMenu() : MenuBase()
         const auto totals=values(house);
         const int visualColor=getHouseVisualHouse(i);
         const Uint32 textColor=getHouseColorRGB(visualColor,3);
-        row.houseName.setText(_("House")+" "+getHouseNameByNumber(static_cast<HOUSETYPE>(i)));
+        row.houseName.setText(_("House")+" "+getLocalizedHouseName(static_cast<HOUSETYPE>(i)));
         row.houseName.setTextFontSize(fontSize);
         row.houseName.setTextColor(textColor);
         row.houseHBox.addWidget(&row.houseName,nameWidth);

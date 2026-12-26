@@ -5,6 +5,7 @@
 #include <FileClasses/FileManager.h>
 #include <FileClasses/Wsafile.h>
 #include <globals.h>
+#include <FileClasses/TextManager.h>
 #include <mod/ModManager.h>
 #include <sand.h>
 
@@ -59,5 +60,5 @@ void CampaignStory::apply(Wsafile* animation) const {
 
 std::string CampaignStory::text(const std::string& original) const {
     if(!enabled) return original;
-    return campaign::replaceCampaignHouseNames(original, {roleNames[0], roleNames[1], roleNames[2], roleNames[3]});
+    return pTextManager->replaceHouseNames(original, roleNames);
 }

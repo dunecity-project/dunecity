@@ -18,6 +18,7 @@
 #include <exception>
 #include <iomanip>
 #include <sstream>
+#include <FileClasses/TextManager.h>
 
 namespace AchievementEvents {
 namespace {
@@ -56,8 +57,6 @@ std::string houseName(int faction) {
     return faction >= 0 && faction < static_cast<int>(sizeof(names) / sizeof(*names))
         ? names[faction] : "Unknown";
 }
-
-bool french() { return settings.general.language == "fr"; }
 }
 
 bool initializeProfile() {
@@ -174,8 +173,7 @@ void pump(Game& game) {
     if(id.empty()) return;
     for(const auto& achievement : manager().definitions()) {
         if(achievement.id != id) continue;
-        game.addToNewsTicker(std::string(french() ? "Haut fait débloqué : " : "Achievement unlocked: ")
-            + manager().displayName(achievement, french()));
+        game.addToNewsTicker(fmt::sprintf(_("Achievement unlocked: %s"), manager().displayName(achievement)));
         break;
     }
     lastNotification = now;

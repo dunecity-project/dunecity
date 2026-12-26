@@ -900,7 +900,7 @@ MapEditorInterface::MapEditorInterface(MapEditor* pMapEditor)
     editorModeUnits_HBox6.addWidget(HSpacer::create(2));
 
     editorModeUnits_SpecialUnit.setToggleButton(true);
-    editorModeUnits_SpecialUnit.setTooltipText("Special");
+    editorModeUnits_SpecialUnit.setTooltipText(_("Special"));
     editorModeUnits_SpecialUnit.setOnClick(std::bind(&MapEditorInterface::onUnitButton, this, Unit_Special));
     editorModeUnits_HBox6.addWidget(&editorModeUnits_SpecialUnit);
 
@@ -1021,7 +1021,7 @@ MapEditorInterface::MapEditorInterface(MapEditor* pMapEditor)
     // bottom bar (structure edit)
     structureDetailsHBox.addWidget(HSpacer::create(4));
     structureDetailsHealthLabel.setTextFontSize(12);
-    structureDetailsHealthLabel.setText("Health:");
+    structureDetailsHealthLabel.setText(_("Health:"));
     structureDetailsHBox.addWidget(&structureDetailsHealthLabel, 0.1);
 
     for(int i=1;i<=256;i++) {

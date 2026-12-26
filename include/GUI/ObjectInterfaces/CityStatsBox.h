@@ -1,3 +1,4 @@
+#include <globals.h>
 #include <dunecity/CityStructurePopulation.h>
 #ifndef CITYSTATSBOX_H
 #define CITYSTATSBOX_H
@@ -103,7 +104,7 @@ public:
         const bool isWindtrap = itemID == Structure_WindTrap;
         emissionsLabel_.setVisible(isWindtrap);
         if (isWindtrap) {
-            setFitted(emissionsLabel_, " Emissions: "
+            setFitted(emissionsLabel_, _(" Emissions: ")
                 + std::to_string(DuneCity::getPollutionEmission(itemID, level)));
         }
 
@@ -113,14 +114,14 @@ public:
         const bool showPop = forceShowPop_ || (role != DuneCity::CityRole::None);
         const bool isTurret = itemID == Structure_RocketTurret || itemID == Structure_GunTurret;
         populationLabel_.setVisible(showPop || isTurret);
-        if (isTurret) setFitted(populationLabel_, " Police: 15%");
+        if (isTurret) setFitted(populationLabel_, _(" Police: 15%"));
         if (showPop) {
             // A Palace is one residential zone since 2026-11-22 (no commercial half), so it
             // shows a plain population like any residential building.
             const int pop = DuneCity::getStructurePopulation(pStructure, level);
-            std::string text = " Pop: " + std::to_string(pop);
+            std::string text = _(" Pop: ") + std::to_string(pop);
             if (maxLevel > 0 && !pZone) {
-                text += " (lvl " + std::to_string(level) + "/" + std::to_string(maxLevel) + ")";
+                text += _(" (lvl ") + std::to_string(level) + "/" + std::to_string(maxLevel) + ")";
             }
             setFitted(populationLabel_, text);
         }
@@ -146,20 +147,20 @@ public:
             // Show this building's own emission alongside the tile total.
             const int ownEmission = DuneCity::getPollutionEmission(itemID, level);
 
-            setFitted(landValueLabel_, std::string(" Value: ") + DuneCity::landValueCategory(landValue));
+            setFitted(landValueLabel_, _(" Value: ") + _(DuneCity::landValueCategory(landValue)));
             if (ownEmission > 0) {
-                setFitted(pollutionLabel_, std::string(" Pollution: ")
-                                        + DuneCity::pollutionCategory(pollution) + " (emits)");
+                setFitted(pollutionLabel_, _(" Pollution: ")
+                                        + _(DuneCity::pollutionCategory(pollution)) + _(" (emits)"));
             } else {
-                setFitted(pollutionLabel_, std::string(isWindtrap ? " Local pollution: " : " Pollution: ")
-                                        + DuneCity::pollutionCategory(pollution));
+                setFitted(pollutionLabel_, std::string(isWindtrap ? _(" Local pollution: ") : _(" Pollution: "))
+                                        + _(DuneCity::pollutionCategory(pollution)));
             }
-            setFitted(crimeLabel_, std::string(" Crime: ") + DuneCity::crimeCategory(crimeRate));
+            setFitted(crimeLabel_, _(" Crime: ") + _(DuneCity::crimeCategory(crimeRate)));
         } else {
-            setFitted(landValueLabel_, " Value: \xE2\x80\x94");
-            setFitted(pollutionLabel_, std::string(isWindtrap ? " Local pollution: " : " Pollution: ")
+            setFitted(landValueLabel_, _(" Value: \xE2\x80\x94"));
+            setFitted(pollutionLabel_, std::string(isWindtrap ? _(" Local pollution: ") : _(" Pollution: "))
                                     + "\xE2\x80\x94");
-            setFitted(crimeLabel_, " Crime: \xE2\x80\x94");
+            setFitted(crimeLabel_, _(" Crime: \xE2\x80\x94"));
         }
         rows_.pack();
     }
@@ -177,29 +178,29 @@ private:
     /// Human-readable SC Classic mapping per the spec discussion.
     static std::string roleStringFor(int itemID) {
         switch (itemID) {
-            case Structure_ZoneResidential:  return "Role: Residential";
-            case Structure_ZoneCommercial:   return "Role: Commercial";
-            case Structure_ZoneIndustrial:   return "Role: Industrial";
-            case Structure_Refinery:         return "Role: I-medium";
-            case Structure_Silo:             return "Role: I-light";
-            case Structure_Radar:            return "Role: C-medium";
-            case Structure_HighTechFactory:  return "Role: I-medium";
-            case Structure_IX:               return "Role: C-high";
-            case Structure_LightFactory:     return "Role: I-light";
-            case Structure_HeavyFactory:     return "Role: I-medium";
-            case Structure_RepairYard:       return "Role: I-medium";
-            case Structure_StarPort:         return "Role: Seaport";
-            case Structure_Palace:           return "Role: R Palace";
-            case Structure_PoliceStation:    return "Role: Police";
-            case Structure_Barracks:         return "Role: Infantry";
-            case Structure_WOR:              return "Role: Infantry";
-            case Structure_GunTurret:        return "Park: 1 fountain";
-            case Structure_RocketTurret:     return "Park: 1 fountain";
-            case Structure_Wall:             return "Role: Park bonus";
-            case Structure_Park:             return "Role: Park";
-            case Structure_WindTrap:         return "Role: Wind Power";
-            case Structure_NuclearPlant:     return "Role: Nuclear Power";
-            default:                         return "Role: \xE2\x80\x94";
+            case Structure_ZoneResidential:  return _("Role: Residential");
+            case Structure_ZoneCommercial:   return _("Role: Commercial");
+            case Structure_ZoneIndustrial:   return _("Role: Industrial");
+            case Structure_Refinery:         return _("Role: I-medium");
+            case Structure_Silo:             return _("Role: I-light");
+            case Structure_Radar:            return _("Role: C-medium");
+            case Structure_HighTechFactory:  return _("Role: I-medium");
+            case Structure_IX:               return _("Role: C-high");
+            case Structure_LightFactory:     return _("Role: I-light");
+            case Structure_HeavyFactory:     return _("Role: I-medium");
+            case Structure_RepairYard:       return _("Role: I-medium");
+            case Structure_StarPort:         return _("Role: Seaport");
+            case Structure_Palace:           return _("Role: R Palace");
+            case Structure_PoliceStation:    return _("Role: Police");
+            case Structure_Barracks:         return _("Role: Infantry");
+            case Structure_WOR:              return _("Role: Infantry");
+            case Structure_GunTurret:        return _("Park: 1 fountain");
+            case Structure_RocketTurret:     return _("Park: 1 fountain");
+            case Structure_Wall:             return _("Role: Park bonus");
+            case Structure_Park:             return _("Role: Park");
+            case Structure_WindTrap:         return _("Role: Wind Power");
+            case Structure_NuclearPlant:     return _("Role: Nuclear Power");
+            default:                         return _("Role: \xE2\x80\x94");
         }
     }
 

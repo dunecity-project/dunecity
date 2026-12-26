@@ -84,12 +84,12 @@ InGameMenu::InGameMenu(bool bMultiplayer, int color)
     auto gap=[&]() { mainVBox.addWidget(VSpacer::create(6)); };
     addButton(resumeButton,bMultiplayer ? _("Back to Game") : _("Resume Game"),std::bind(&InGameMenu::onResume,this));
     if(canJoin) {
-        gap(); addButton(joinRequestsButton,"Join requests ("+std::to_string(pNetworkManager->getDirectTransport()->joinRequests().size())+")",[this](){openWindow(JoinRequestsWindow::create());});
+        gap(); addButton(joinRequestsButton,_("Join requests (")+std::to_string(pNetworkManager->getDirectTransport()->joinRequests().size())+")",[this](){openWindow(JoinRequestsWindow::create());});
     }
     if(canRequest) {
         auto* direct=pNetworkManager->getDirectTransport();
         const bool pending=direct->playRequestState()=="pending";
-        gap(); addButton(requestPlayButton,pending ? "Cancel request to play" : "Request to play",[this,pending]() {
+        gap(); addButton(requestPlayButton,pending ? _("Cancel request to play") : _("Request to play"),[this,pending]() {
             auto* direct=pNetworkManager->getDirectTransport();
             if(direct->requestToPlay(pending)) currentGame->resumeGame();
         });

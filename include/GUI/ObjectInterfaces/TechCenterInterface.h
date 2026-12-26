@@ -18,6 +18,7 @@
 #ifndef TECHCENTERINTERFACE_H
 #define TECHCENTERINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 
@@ -95,7 +96,7 @@ protected:
                 level = 1;
             }
             const int maxLevel = DuneCity::getStructureMaxLevel(Structure_TechCenter);
-            levelLabel.setText(" Level: " + std::to_string(level) + "/" + std::to_string(maxLevel));
+            levelLabel.setText(_(" Level: ") + std::to_string(level) + "/" + std::to_string(maxLevel));
 
             const bool powered = pTechCenter->getOwner()->hasPower();
             poweredLabel.setText(std::string(" ") + (powered ? _("Powered") : _("UNPOWERED")));

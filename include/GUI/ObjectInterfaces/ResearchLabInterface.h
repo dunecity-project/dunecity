@@ -1,6 +1,8 @@
 #ifndef RESEARCHLABINTERFACE_H
 #define RESEARCHLABINTERFACE_H
 
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include "DefaultStructureInterface.h"
 #include <GUI/ResearchButton.h>
 #include <GUI/Label.h>

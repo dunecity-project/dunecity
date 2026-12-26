@@ -395,8 +395,8 @@ GFXManager::GFXManager() {
         auto radar = loadWsafile("STATIC.WSA");
         uiGraphic[UI_RadarAnimation][HOUSE_HARKONNEN] =
             Scaler::doubleSurfaceNN(radar->getAnimationAsPictureRow(NUM_STATIC_ANIMATIONS_PER_ROW).get());
-        auto choam = loadShpfile(pFileManager->exists("CHOAM." + _("LanguageFileExtension"))
-            ? "CHOAM." + _("LanguageFileExtension") : "CHOAMSHP.SHP");
+        auto choam = loadShpfile(pFileManager->exists("CHOAM." + pTextManager->getDuneFileExtension())
+            ? "CHOAM." + pTextManager->getDuneFileExtension() : "CHOAMSHP.SHP");
         uiGraphic[UI_ButtonUp][HOUSE_HARKONNEN] = choam->getPicture(0);
         uiGraphic[UI_ButtonUp_Pressed][HOUSE_HARKONNEN] = choam->getPicture(1);
         uiGraphic[UI_ButtonDown][HOUSE_HARKONNEN] = choam->getPicture(2);
@@ -417,25 +417,25 @@ GFXManager::GFXManager() {
     std::unique_ptr<Shpfile> menshpm = loadShpfile("MENSHPM.SHP");
 
     std::unique_ptr<Shpfile> choam;
-    if(pFileManager->exists("CHOAM." + _("LanguageFileExtension"))) {
-        choam = loadShpfile("CHOAM." + _("LanguageFileExtension"));
+    if(pFileManager->exists("CHOAM." + pTextManager->getDuneFileExtension())) {
+        choam = loadShpfile("CHOAM." + pTextManager->getDuneFileExtension());
     } else if(pFileManager->exists("CHOAMSHP.SHP")) {
         choam = loadShpfile("CHOAMSHP.SHP");
     } else {
-        THROW(std::runtime_error, "GFXManager::GFXManager(): Cannot open CHOAMSHP.SHP or CHOAM."+_("LanguageFileExtension")+"!");
+        THROW(std::runtime_error, "GFXManager::GFXManager(): Cannot open CHOAMSHP.SHP or CHOAM."+pTextManager->getDuneFileExtension()+"!");
     }
 
     std::unique_ptr<Shpfile> bttn;
-    if(pFileManager->exists("BTTN." + _("LanguageFileExtension"))) {
-        bttn = loadShpfile("BTTN." + _("LanguageFileExtension"));
+    if(pFileManager->exists("BTTN." + pTextManager->getDuneFileExtension())) {
+        bttn = loadShpfile("BTTN." + pTextManager->getDuneFileExtension());
     } else {
         // The US-Version has the buttons in SHAPES.SHP
         // => bttn == nullptr
     }
 
     std::unique_ptr<Shpfile> mentat;
-    if(pFileManager->exists("MENTAT." + _("LanguageFileExtension"))) {
-        mentat = loadShpfile("MENTAT." + _("LanguageFileExtension"));
+    if(pFileManager->exists("MENTAT." + pTextManager->getDuneFileExtension())) {
+        mentat = loadShpfile("MENTAT." + pTextManager->getDuneFileExtension());
     } else {
         mentat = loadShpfile("MENTAT.SHP");
     }
@@ -2718,8 +2718,8 @@ GFXManager::GFXManager() {
 
     { // Scope
         sdl2::surface_ptr pHouseChoiceBackground;
-        if (pFileManager->exists("HERALD." + _("LanguageFileExtension"))) {
-            pHouseChoiceBackground = LoadCPS_RW(pFileManager->openFile("HERALD." + _("LanguageFileExtension")).get());
+        if (pFileManager->exists("HERALD." + pTextManager->getDuneFileExtension())) {
+            pHouseChoiceBackground = LoadCPS_RW(pFileManager->openFile("HERALD." + pTextManager->getDuneFileExtension()).get());
         }
         else {
             pHouseChoiceBackground = LoadCPS_RW(pFileManager->openFile("HERALD.CPS").get());

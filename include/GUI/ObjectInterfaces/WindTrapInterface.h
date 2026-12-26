@@ -18,6 +18,7 @@
 #ifndef WINDTRAPINTERFACE_H
 #define WINDTRAPINTERFACE_H
 
+#include <globals.h>
 #include <structures/NuclearPlant.h>
 #include <structures/WindTrap.h>
 #include "DefaultStructureInterface.h"

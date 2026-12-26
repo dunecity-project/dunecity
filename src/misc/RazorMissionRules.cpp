@@ -88,7 +88,7 @@ void eachWin(Uint32 win, int quota, const std::string& clock,
     if(win & EnemyUnitsQuota) add(fmt::sprintf(_("destroy every enemy unit and hold %s credits"), credits), EnemyUnitsQuota);
     for(Uint32 i = 0; i < std::size(kHouseBits); ++i)
         if(win & (HouseBase << i))
-            add(fmt::sprintf(_("destroy every building of House %s"), getHouseNameByNumber(kHouseBits[i])), HouseBase << i);
+            add(fmt::sprintf(_("destroy every building of House %s"), getLocalizedHouseName(kHouseBits[i])), HouseBase << i);
     if(win & Quota) add(fmt::sprintf(_("hold %s credits"), credits), Quota);
     if(win & Survive) add(fmt::sprintf(_("hold out for %s"), clock), Survive);
 }

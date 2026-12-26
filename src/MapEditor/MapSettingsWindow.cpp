@@ -359,9 +359,9 @@ void MapSettingsWindow::onMapTypeChange(bool bInteractive) {
 
 void MapSettingsWindow::updateMapTypeNote() {
     const auto plan=pMapEditor->planMapTypeConversion(getSelectedMapType());
-    std::string note="Category: "+MapMetadata::modLabel(pMapEditor->getMapType())+". Convert changes the editing palette.\n";
-    note+="Removes "+std::to_string(plan.removedStructureIDs.size())+" buildings, "+std::to_string(plan.removedUnitIDs.size())+" units. Saved category: "+MapMetadata::modLabel(plan.resultingType)+".";
-    if(!plan.reachesTarget()) note+="\nCategory follows buildings or a sparse city map's name.";
+    std::string note=_("Category: ")+MapMetadata::modLabel(pMapEditor->getMapType())+_(". Convert changes the editing palette.\n");
+    note+=_("Removes ")+std::to_string(plan.removedStructureIDs.size())+_(" buildings, ")+std::to_string(plan.removedUnitIDs.size())+_(" units. Saved category: ")+MapMetadata::modLabel(plan.resultingType)+".";
+    if(!plan.reachesTarget()) note+=_("\nCategory follows buildings or a sparse city map's name.");
     mapTypeNoteLabel.setText(note);
 }
 
@@ -386,15 +386,15 @@ void MapSettingsWindow::onOK() { applyChanges(); }
 void MapSettingsWindow::onConvert() {
     const auto plan=pMapEditor->planMapTypeConversion(getSelectedMapType());
     if(!plan.isLossless() || !plan.reachesTarget()) {
-        std::string question="Convert to "+MapMetadata::modLabel(plan.target)+"?\n";
-        question+="Remove: "+std::to_string(plan.removedStructureIDs.size())+" buildings, "+std::to_string(plan.removedUnitIDs.size())+" units.\n";
-        question+=std::to_string(plan.removedReinforcementIndices.size())+" reinforcements, "+std::to_string(plan.removedChoamItemIDs.size())+" starport entries.\n";
-        question+="Terrain, spice and compatible objects stay.";
+        std::string question=_("Convert to ")+MapMetadata::modLabel(plan.target)+"?\n";
+        question+=_("Remove: ")+std::to_string(plan.removedStructureIDs.size())+_(" buildings, ")+std::to_string(plan.removedUnitIDs.size())+_(" units.\n");
+        question+=std::to_string(plan.removedReinforcementIndices.size())+_(" reinforcements, ")+std::to_string(plan.removedChoamItemIDs.size())+_(" starport entries.\n");
+        question+=_("Terrain, spice and compatible objects stay.");
         if(!plan.reachesTarget()) {
-            question+="\nAfter saving: "+MapMetadata::modLabel(plan.resultingType)+".";
+            question+=_("\nAfter saving: ")+MapMetadata::modLabel(plan.resultingType)+".";
             question+=plan.resultingType==MapMetadata::ModDuneCity
-                ? "\nIts city name keeps this starter map in DuneCity.\nUse Save As with a non-city name to change that category."
-                : "\nAdd buildings from the selected type to change its category.";
+                ? _("\nIts city name keeps this starter map in DuneCity.\nUse Save As with a non-city name to change that category.")
+                : _("\nAdd buildings from the selected type to change its category.");
         }
         auto* box=QstBox::create(question,_("Convert"),_("Cancel"),QSTBOX_BUTTON2);
         box->setTextColor(color); openWindow(box); return;

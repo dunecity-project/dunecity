@@ -152,6 +152,7 @@ private:
         Mix_Chunk* trooperClose = nullptr;
     };
     void            loadModSounds();
+    void            loadLanguageVoices();
     sdl2::mix_chunk_ptr loadMixFromADL(const std::string& adlFile, int index, int volume = MIX_MAX_VOLUME/2) const;
 
     void            loadSoundEffects();
@@ -165,6 +166,7 @@ private:
     std::array<sdl2::mix_chunk_ptr, NUM_SOUNDCHUNK> soundChunk;
     sdl2::mix_chunk_ptr kleshmershNameVoice;
     ModSounds modSounds;
+    ModSounds languageVoices;   ///< recordings for the text language, used where the active mod has none
 };
 
 #endif // SFXMANAGER_H

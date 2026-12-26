@@ -18,6 +18,7 @@
 #ifndef REFINERYANDSILOINTERFACE_H
 #define REFINERYANDSILOINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 

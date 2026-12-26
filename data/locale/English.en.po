@@ -16,23 +16,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-
-#: src/CutScenes/Finale.cpp:145 src/CutScenes/Intro.cpp:169
-#: src/CutScenes/Meanwhile.cpp:56 src/FileClasses/GFXManager.cpp:88
-#: src/FileClasses/GFXManager.cpp:89 src/FileClasses/GFXManager.cpp:93
-#: src/FileClasses/GFXManager.cpp:97 src/FileClasses/GFXManager.cpp:98
-#: src/FileClasses/GFXManager.cpp:105 src/FileClasses/GFXManager.cpp:106
-#: src/FileClasses/GFXManager.cpp:663 src/FileClasses/GFXManager.cpp:664
-#: src/FileClasses/PictureFactory.cpp:198
-#: src/FileClasses/PictureFactory.cpp:199 src/FileClasses/TextManager.cpp:34
-#: src/FileClasses/TextManager.cpp:35 src/FileClasses/TextManager.cpp:36
-#: src/FileClasses/TextManager.cpp:37 src/FileClasses/TextManager.cpp:41
-#: src/FileClasses/TextManager.cpp:42 src/FileClasses/TextManager.cpp:43
-#: src/main.cpp:510 src/Menu/MapChoice.cpp:429
-msgid "LanguageFileExtension"
-msgstr "ENG"
-
-#: src/FileClasses/FileManager.cpp:105
-msgid "LanguagePakFiles"
-msgstr "ENGLISH.PAK,HARK.PAK,ATRE.PAK,ORDOS.PAK"
+"X-Native-Name: English\n"
+"X-Dune2-Files: ENG\n"
+"X-Dune2-PAK-Files: ENGLISH.PAK,HARK.PAK,ATRE.PAK,ORDOS.PAK\n"
+"X-Intro-Voices: yes\n"
 

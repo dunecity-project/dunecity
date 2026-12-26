@@ -1,5 +1,8 @@
 #include <Network/RoomAdmissionClient.h>
 #include <sstream>
+#include <globals.h>
+#include <FileClasses/TextManager.h>
+#include <misc/format.h>
 /*
  *  This file is part of Dune Legacy.
  *
@@ -44,20 +47,20 @@ bool isAcceptableSignalingBaseUrl(const std::string& url, bool allowLoopbackPlai
     // is that an admission answer cannot move gameplay back onto somebody's server, so the client
     // decides what it will talk to rather than taking the service's word for it.
     if(url.find("/relay") != std::string::npos) {
-        error = "That game service address is a relay, and this game plays directly between players.";
+        error = _("That game service address is a relay, and this game plays directly between players.");
         return false;
     }
     const bool https = url.compare(0, 8, "https://") == 0;
     const bool http  = url.compare(0, 7, "http://") == 0;
     if(!https && !http) {
         error = url.compare(0, 5, "ws://") == 0 || url.compare(0, 6, "wss://") == 0
-                    ? "This game service is a relay, and this game plays directly between players."
-                    : "The game service address is not usable.";
+                    ? _("This game service is a relay, and this game plays directly between players.")
+                    : _("The game service address is not usable.");
         return false;
     }
     if(url.size() > 200 || url.find('?') != std::string::npos
        || url.find('#') != std::string::npos || url.back() == '/') {
-        error = "The game service address is not usable.";
+        error = _("The game service address is not usable.");
         return false;
     }
     for(const char c : url) {
@@ -65,7 +68,7 @@ bool isAcceptableSignalingBaseUrl(const std::string& url, bool allowLoopbackPlai
                              || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'
                              || c == ':' || c == '/' || c == '[' || c == ']';
         if(!acceptable) {
-            error = "The game service address is not usable.";
+            error = _("The game service address is not usable.");
             return false;
         }
     }
@@ -76,14 +79,14 @@ bool isAcceptableSignalingBaseUrl(const std::string& url, bool allowLoopbackPlai
                            || host.compare(0, 6, "[::1]:") == 0 || host == "[::1]"
                            || host.compare(0, 10, "localhost:") == 0 || host == "localhost";
         if(!allowLoopbackPlaintext || !loopback) {
-            error = "The game service must be reached over HTTPS.";
+            error = _("The game service must be reached over HTTPS.");
             return false;
         }
         // A development endpoint on this computer may live anywhere under the document root.
         return true;
     }
     if(!endsWithP2p) {
-        error = "That game service address is not a direct-play service.";
+        error = _("That game service address is not a direct-play service.");
         return false;
     }
     return true;
@@ -159,26 +162,26 @@ BoundedHttpClient::Request DirectRoomTransport::signalingRequest() const {
 
 bool DirectRoomTransport::start(const Config& config, std::string& error) {
     if(status_ != Status::Idle) {
-        error = "A direct session is already running.";
+        error = _("A direct session is already running.");
         return false;
     }
     if(!isAcceptableSignalingBaseUrl(config.signalingBaseUrl, config.allowLoopbackPlaintext, error)) {
         return false;
     }
     if(!RoomRelay::isAcceptableGrant(config.grant) || config.grant.size() != 64) {
-        error = "The invitation from the game service is not usable.";
+        error = _("The invitation from the game service is not usable.");
         return false;
     }
     if(!RoomRelay::isAcceptableDisplayName(config.displayName)) {
-        error = "That player name cannot be used online.";
+        error = _("That player name cannot be used online.");
         return false;
     }
     if(config.runtime != "native" && config.runtime != "browser") {
-        error = "This build cannot describe itself to the game service.";
+        error = _("This build cannot describe itself to the game service.");
         return false;
     }
     if(!isDirectPeerConnectionAvailable()) {
-        error = "This build cannot open direct connections to other players.";
+        error = _("This build cannot open direct connections to other players.");
         return false;
     }
 
@@ -186,14 +189,14 @@ bool DirectRoomTransport::start(const Config& config, std::string& error) {
     roomCode_ = config.roomCode;
     http_     = dependencies_.httpFactory();
     if(!http_) {
-        error = "This build cannot reach the game service.";
+        error = _("This build cannot reach the game service.");
         return false;
     }
 
     status_           = Status::Connecting;
     sessionStartedMs_ = now();
     lastAnswerMs_     = sessionStartedMs_;
-    statusMessage_    = "Setting up a direct connection.";
+    statusMessage_    = _("Setting up a direct connection.");
     beginSession();
     return true;
 }
@@ -226,7 +229,7 @@ void DirectRoomTransport::update() {
     pumpPlayRequest(nowMs);
     if(status_ == Status::Joined && startStage_ != StartStage::Idle && startStage_ != StartStage::Committed
        && SDL_TICKS_PASSED(nowMs, startDeadline_)) {
-        finish(RoomRelay::Close::Timeout, "The players could not confirm the start. Please host a new game.");
+        finish(RoomRelay::Close::Timeout, _("The players could not confirm the start. Please host a new game."));
     }
     acknowledgeStartIfReady();
 }
@@ -256,7 +259,7 @@ void DirectRoomTransport::pumpSignaling(std::uint32_t nowMs) {
                 signalingLost_ = false;
                 Event event;
                 event.type    = Event::Type::Diagnostic;
-                event.message = "The game service is reachable again.";
+                event.message = _("The game service is reachable again.");
                 pushEvent(std::move(event));
             }
         }
@@ -276,13 +279,13 @@ void DirectRoomTransport::pumpSignaling(std::uint32_t nowMs) {
                         outgoing_.push_front(inFlightSignal_);
                     } else {
                         dropLink(inFlightSignal_.to,
-                                 "Could not exchange connection details through the game service.");
+                                 _("Could not exchange connection details through the game service."));
                     }
                 }
             }
             if(stage_ == SignalingStage::OpeningSession) {
                 finish(RoomRelay::Close::Timeout,
-                       "The game service did not answer, so the match could not be set up.");
+                       _("The game service did not answer, so the match could not be set up."));
             }
         }
         // Losing the service is survivable only once the match has started and the roster is
@@ -299,12 +302,12 @@ void DirectRoomTransport::pumpSignaling(std::uint32_t nowMs) {
             signalingLost_ = true;
             if(!matchStarted_) {
                 finish(RoomRelay::Close::Timeout,
-                       "The game service stopped answering before the match started.");
+                       _("The game service stopped answering before the match started."));
                 return;
             }
             Event event;
             event.type    = Event::Type::Diagnostic;
-            event.message = "The game service is unreachable. The match continues between the players.";
+            event.message = _("The game service is unreachable. The match continues between the players.");
             pushEvent(std::move(event));
         }
         return;
@@ -354,7 +357,7 @@ void DirectRoomTransport::beginNextSignalingRequest(std::uint32_t nowMs) {
             // without it, so the connection is ended and the player is told.
             haveInFlightSignal_ = false;
             dropLink(inFlightSignal_.to,
-                     "This computer produced connection details the game service cannot carry.");
+                     _("This computer produced connection details the game service cannot carry."));
             return;
         }
         http_->begin(request);
@@ -397,7 +400,7 @@ void DirectRoomTransport::handleSessionResult(const BoundedHttpClient::Result& r
             beginSession(); return;
         }
         finish(RoomRelay::Close::Timeout,
-               "The game service could not be reached, so the match could not be set up.");
+               _("The game service could not be reached, so the match could not be set up."));
         return;
     }
     P2PSignal::SessionResponse response;
@@ -408,7 +411,7 @@ void DirectRoomTransport::handleSessionResult(const BoundedHttpClient::Result& r
     }
     if(!response.ok) {
         finish(RoomRelay::Close::Unauthorized, response.errorCode == "name_taken"
-            ? "That name is in use. Change your player name above and try again." : response.errorMessage);
+            ? _("That name is in use. Change your player name above and try again.") : response.errorMessage);
         return;
     }
 
@@ -427,7 +430,7 @@ void DirectRoomTransport::handleSessionResult(const BoundedHttpClient::Result& r
     }
     status_        = Status::Joined;
     stage_         = SignalingStage::Running;
-    statusMessage_ = "Connecting directly to the other players.";
+    statusMessage_ = _("Connecting directly to the other players.");
     lastPollMs_    = 0;   // poll immediately
 }
 
@@ -442,14 +445,14 @@ void DirectRoomTransport::handlePollResult(const BoundedHttpClient::Result& resu
         // themselves, so it is only worth saying out loud.
         if(!matchStarted_) {
             finish(RoomRelay::Close::Unauthorized,
-                   "The game service ended this room before the match started.");
+                   _("The game service ended this room before the match started."));
             return;
         }
         if(!signalingLost_) {
             signalingLost_ = true;
             Event event;
             event.type    = Event::Type::Diagnostic;
-            event.message = "The game service ended this room. The match continues between the players.";
+            event.message = _("The game service ended this room. The match continues between the players.");
             pushEvent(std::move(event));
         }
         stage_ = SignalingStage::Stopped;
@@ -514,7 +517,7 @@ void DirectRoomTransport::handlePollResult(const BoundedHttpClient::Result& resu
                     Event event;
                     event.type    = Event::Type::Refused;
                     event.peerId  = member.id;
-                    event.message = "A player tried to join a match that had already started.";
+                    event.message = _("A player tried to join a match that had already started.");
                     pushEvent(std::move(event));
                 }
                 continue;
@@ -545,7 +548,7 @@ void DirectRoomTransport::handlePollResult(const BoundedHttpClient::Result& resu
             // A player's id, role and name are fixed for the life of the room. Letting the
             // service change them afterwards would let it rename one player into another, and
             // names are identity everywhere the lobby and the command path look at them.
-            dropLink(member.id, "The game service changed who a player is.");
+            dropLink(member.id, _("The game service changed who a player is."));
         }
     }
 
@@ -588,7 +591,7 @@ void DirectRoomTransport::handlePollResult(const BoundedHttpClient::Result& resu
                 // First one wins, for the life of this pair. A service that changes its mind is
                 // either confused or being used to put somebody else on this channel.
                 dropLink(fingerprint.from,
-                         "The game service changed a player's identity during the handshake.");
+                         _("The game service changed a player's identity during the handshake."));
                 continue;
             }
             link->fingerprintAlgorithm = fingerprint.algorithm;
@@ -608,7 +611,7 @@ void DirectRoomTransport::handlePollResult(const BoundedHttpClient::Result& resu
     if(response.closed && !matchStarted_) {
         // An explicit closure from the authority that admitted us, before the match exists.
         finish(response.closeCode != 0 ? response.closeCode : RoomRelay::Close::Normal,
-               "The game service closed this room.");
+               _("The game service closed this room."));
     }
 }
 
@@ -621,7 +624,7 @@ void DirectRoomTransport::handlePostResult(const BoundedHttpClient::Result& resu
         if(startStage_ == StartStage::ClosingRoster) {
             if(succeeded) { phaseUpdatePending_ = false; beginStartPrepare(result); }
             else if(refused) { phaseUpdatePending_ = false;
-                finish(RoomRelay::Close::Normal, "The game service could not confirm this roster. Please host a new game."); }
+                finish(RoomRelay::Close::Normal, _("The game service could not confirm this roster. Please host a new game.")); }
             return;
         }
         // A phase update. It is retried until the service takes it, because the whole point of
@@ -632,7 +635,7 @@ void DirectRoomTransport::handlePostResult(const BoundedHttpClient::Result& resu
         if(!succeeded && refused) {
             Event event;
             event.type    = Event::Type::Refused;
-            event.message = "The game service did not accept the start of the match.";
+            event.message = _("The game service did not accept the start of the match.");
             pushEvent(std::move(event));
         }
         return;
@@ -655,10 +658,9 @@ void DirectRoomTransport::handlePostResult(const BoundedHttpClient::Result& resu
     }
     const Peer* peer = findPeer(inFlightSignal_.to);
     const std::string name = peer != nullptr && !peer->name.empty() ? peer->name
-                                                                   : std::string("another player");
+                                                                   : _("another player");
     dropLink(inFlightSignal_.to,
-             "Could not exchange connection details with " + name
-                 + " through the game service.");
+             fmt::sprintf(_("Could not exchange connection details with %s through the game service."), name));
 }
 
 void DirectRoomTransport::openLink(std::uint32_t peerId, std::uint32_t nowMs) {
@@ -685,7 +687,7 @@ void DirectRoomTransport::openLink(std::uint32_t peerId, std::uint32_t nowMs) {
     if(!link->connection) {
         Event event;
         event.type    = Event::Type::Diagnostic;
-        event.message = "A direct connection could not be created on this computer.";
+        event.message = _("A direct connection could not be created on this computer.");
         pushEvent(std::move(event));
         return;
     }
@@ -721,7 +723,7 @@ void DirectRoomTransport::applyDescription(Link& link, const P2PSignal::SignalRe
         // say so rather than quietly discarding the one that mattered.
         if(link.deferred.size() >= 4) {
             dropLink(link.peerId,
-                     "A player sent connection details the game service never vouched for.");
+                     _("A player sent connection details the game service never vouched for."));
             return;
         }
         link.deferred.push_back(record);
@@ -735,7 +737,7 @@ void DirectRoomTransport::applyDescription(Link& link, const P2PSignal::SignalRe
     }
     if(algorithm != link.fingerprintAlgorithm || value != link.fingerprintValue) {
         // Somebody other than the admitted player is trying to take this seat.
-        dropLink(link.peerId, "A player's identity did not match what the game service admitted.");
+        dropLink(link.peerId, _("A player's identity did not match what the game service admitted."));
         return;
     }
     if(P2PSignal::mentionsRelayCandidate(record.payload)) {
@@ -869,7 +871,7 @@ void DirectRoomTransport::pumpConnections(std::uint32_t nowMs) {
            || state == DirectPeerConnection::State::Closed || deadlineMissed) {
             const Peer* peer = findPeer(peerId);
             const std::string name = peer != nullptr && !peer->name.empty()
-                                         ? peer->name : std::string("another player");
+                                         ? peer->name : _("another player");
             // A timeout or generic backend failure alone does not establish that NAT blocked it.
             // Record each completed handshake phase and candidate types, never addresses/SDP.
             const auto& detail=link->connection->lastError();
@@ -887,13 +889,13 @@ void DirectRoomTransport::pumpConnections(std::uint32_t nowMs) {
                 bool(link->localCandidateTypes & 1), bool(link->localCandidateTypes & 2), bool(link->localCandidateTypes & 4),
                 bool(link->remoteCandidateTypes & 1), bool(link->remoteCandidateTypes & 2), bool(link->remoteCandidateTypes & 4));
             const std::string reason = link->connected
-                ? "The direct connection to " + name + " was lost."
-                : "Could not open a direct connection to " + name + ". "
+                ? fmt::sprintf(_("The direct connection to %s was lost."), name)
+                : fmt::sprintf(_("Could not open a direct connection to %s."), name) + " "
                     + (!described
-                        ? "Connection setup did not finish exchanging details through the game service. Please try again."
+                        ? _("Connection setup did not finish exchanging details through the game service. Please try again.")
                         : iceFailed
-                            ? "The networks could not establish a direct route. A firewall or NAT may be blocking it. Try another network; this game has no relay fallback."
-                            : "Connection details were exchanged, but the direct data channel did not open. Please try again or use another network.");
+                            ? _("The networks could not establish a direct route. A firewall or NAT may be blocking it. Try another network; this game has no relay fallback.")
+                            : _("Connection details were exchanged, but the direct data channel did not open. Please try again or use another network."));
             dropLink(peerId, reason);
             continue;       // dropLink erased this entry
         }
@@ -922,7 +924,7 @@ bool DirectRoomTransport::chargeIngress(Link& link, std::size_t bytes, std::uint
 void DirectRoomTransport::handleReceivedValue(Link& link, const std::string& assembled,
                                              std::uint32_t nowMs) {
     if(!chargeIngress(link, assembled.size(), nowMs)) {
-        dropLink(link.peerId, "A player sent more data than this game will accept.");
+        dropLink(link.peerId, _("A player sent more data than this game will accept."));
         return;
     }
     P2PWire::Envelope envelope;
@@ -931,7 +933,7 @@ void DirectRoomTransport::handleReceivedValue(Link& link, const std::string& ass
         // Not a refusal to shrug off. A peer whose messages this game cannot read is a peer whose
         // command stream may already have holes in it, and applying the rest of it is how a
         // lockstep match desynchronises without anybody noticing.
-        dropLink(link.peerId, std::string("A player sent something this game could not read (")
+        dropLink(link.peerId, _("A player sent something this game could not read (")
                                   + (envelopeReason != nullptr ? envelopeReason : "unreadable")
                                   + ").");
         return;
@@ -939,14 +941,14 @@ void DirectRoomTransport::handleReceivedValue(Link& link, const std::string& ass
 
     switch(envelope.kind) {
         case P2PWire::EnvelopeKind::Start:
-            if(isSpectatorPeer(link.peerId) || localSpectator_) { dropLink(link.peerId,"Spectators do not start matches."); return; }
+            if(isSpectatorPeer(link.peerId) || localSpectator_) { dropLink(link.peerId,_("Spectators do not start matches.")); return; }
             handleStartEnvelope(link, envelope); return;
         case P2PWire::EnvelopeKind::Game: {
             // Addressed to someone else: fatal, not forwarded. This transport has no route to
             // another peer's channel and is not going to grow one, and a peer that asks for one
             // is not speaking this protocol.
             if(envelope.recipient != 0 && envelope.recipient != localPeerId_) {
-                dropLink(link.peerId, "A player asked this game to pass a message to someone else.");
+                dropLink(link.peerId, _("A player asked this game to pass a message to someone else."));
                 return;
             }
             Event event;
@@ -1036,7 +1038,7 @@ bool DirectRoomTransport::meshReady() const {
 
 std::string DirectRoomTransport::meshBlockedReason() const {
     if(status_ != Status::Joined) {
-        return "The direct session is not ready yet.";
+        return _("The direct session is not ready yet.");
     }
     if(peers_.empty()) {
         // Nobody else is in the room, so there are no pairs to be ready. A host playing against
@@ -1053,14 +1055,12 @@ std::string DirectRoomTransport::meshBlockedReason() const {
             }
         }
         if(link == nullptr || !link->connected) {
-            return "Still connecting directly to "
-                 + (peer.name.empty() ? std::string("another player") : peer.name) + ".";
+            return fmt::sprintf(_("Still connecting directly to %s."), peer.name.empty() ? _("another player") : peer.name);
         }
         if(!link->reportedReadiness || link->rosterKey != roster) {
             // Either that peer has not reported yet, or it sees a different room than we do.
             // Starting across a disagreement is how a player ends up missing from a match.
-            return (peer.name.empty() ? std::string("Another player") : peer.name)
-                 + " has not confirmed the same set of players yet.";
+            return fmt::sprintf(_("%s has not confirmed the same set of players yet."), peer.name.empty() ? _("Another player") : peer.name);
         }
         // Every other player must appear in that peer's own connection list, or there is a
         // guest-to-guest link missing and its commands would never arrive.
@@ -1076,9 +1076,8 @@ std::string DirectRoomTransport::meshBlockedReason() const {
                 }
             }
             if(!found) {
-                return (peer.name.empty() ? std::string("A player") : peer.name)
-                     + " is not connected to "
-                     + (other.name.empty() ? std::string("another player") : other.name) + " yet.";
+                return fmt::sprintf(_("%s is not connected to %s yet."), peer.name.empty() ? _("A player") : peer.name,
+                                    other.name.empty() ? _("another player") : other.name);
             }
         }
         bool sawUs = false;
@@ -1088,8 +1087,7 @@ std::string DirectRoomTransport::meshBlockedReason() const {
             }
         }
         if(!sawUs) {
-            return (peer.name.empty() ? std::string("A player") : peer.name)
-                 + " has not confirmed the connection to this computer yet.";
+            return fmt::sprintf(_("%s has not confirmed the connection to this computer yet."), peer.name.empty() ? _("A player") : peer.name);
         }
     }
     return std::string();
@@ -1137,7 +1135,7 @@ bool DirectRoomTransport::sendGamePayload(const std::uint8_t* payload, std::size
     }
     const std::string envelope = P2PWire::encodeGameEnvelope(payload, length, channel, recipient);
     if(envelope.empty()) {
-        statusMessage_ = "A game message was too large to send.";
+        statusMessage_ = _("A game message was too large to send.");
         return false;
     }
 
@@ -1172,7 +1170,7 @@ bool DirectRoomTransport::sendGamePayload(const std::uint8_t* payload, std::size
     for(const std::uint32_t peerId : failed) {
         const Peer* peer = findPeer(peerId);
         const std::string name = peer != nullptr && !peer->name.empty()
-                                     ? peer->name : std::string("another player");
+                                     ? peer->name : _("another player");
         // A refused send ends the match, and the sentence below reads the same for every
         // cause: the backend returns a bare false whether it was at its buffered bound, had
         // closed, or rejected the frame. Buffered bytes separate those. Local state and a
@@ -1201,11 +1199,10 @@ bool DirectRoomTransport::sendGamePayload(const std::uint8_t* payload, std::size
                 localSpectator_ ? 1 : 0, peer != nullptr && peer->spectator ? 1 : 0,
                 static_cast<unsigned>(dropped->refusals), category);
         }
-        dropLink(peerId, "The direct connection to " + name
-                             + " could not take any more of the game's messages.");
+        dropLink(peerId, fmt::sprintf(_("The direct connection to %s could not take any more of the game's messages."), name));
     }
     if(!failed.empty()) {
-        statusMessage_ = "A direct connection could not keep up with the match.";
+        statusMessage_ = _("A direct connection could not keep up with the match.");
         return false;
     }
     return anyTarget;
@@ -1259,7 +1256,7 @@ void DirectRoomTransport::beginStartPrepare(const BoundedHttpClient::Result& res
     if(at != result.body.size() || fields["status"] != "ok" || fields["phase"] != "match"
        || fields["roster"] != startRoster_ || localRosterKey() != startRoster_
        || id.size() != 32 || !P2PSignal::isLowercaseHexText(id) || !meshReady()) {
-        finish(RoomRelay::Close::ProtocolError, "The game service did not confirm the same players."); return;
+        finish(RoomRelay::Close::ProtocolError, _("The game service did not confirm the same players.")); return;
     }
     startId_ = id;
     startStage_ = StartStage::Preparing;
@@ -1267,20 +1264,20 @@ void DirectRoomTransport::beginStartPrepare(const BoundedHttpClient::Result& res
     phase_ = RoomRelay::Phase::Match;
     const auto message = P2PWire::encodeStartEnvelope('p', startId_, startRoster_);
     for(auto& link : links_) if(!isSpectatorPeer(link->peerId) && (!link->connected || !sendEnvelopeTo(*link, message))) {
-        finish(RoomRelay::Close::Normal, "A player disconnected before confirming the start."); return;
+        finish(RoomRelay::Close::Normal, _("A player disconnected before confirming the start.")); return;
     }
     completeStartIfReady();
 }
 
 void DirectRoomTransport::handleStartEnvelope(Link& link, const P2PWire::Envelope& e) {
     if(e.startStage == 'p') {
-        if(isHost() || link.role != RoomRelay::Role::Host) { dropLink(link.peerId,"Only the host can start a match."); return; }
+        if(isHost() || link.role != RoomRelay::Role::Host) { dropLink(link.peerId,_("Only the host can start a match.")); return; }
         if(startStage_ != StartStage::Idle) {
-            if(e.startId != startId_ || e.rosterKey != startRoster_) finish(RoomRelay::Close::ProtocolError,"Conflicting match starts.");
+            if(e.startId != startId_ || e.rosterKey != startRoster_) finish(RoomRelay::Close::ProtocolError,_("Conflicting match starts."));
             return; // exact replay does not reset deadline or countdown
         }
         if(e.rosterKey != localRosterKey()) {
-            finish(RoomRelay::Close::Normal,"The players disagree about who is in the game."); return;
+            finish(RoomRelay::Close::Normal,_("The players disagree about who is in the game.")); return;
         }
         startId_ = e.startId; startRoster_ = e.rosterKey;
         // Readiness and prepare are ordered on the host channel, but another
@@ -1293,18 +1290,18 @@ void DirectRoomTransport::handleStartEnvelope(Link& link, const P2PWire::Envelop
         return;
     }
     if(e.startId != startId_ || e.rosterKey != startRoster_ || startStage_ == StartStage::Idle) {
-        dropLink(link.peerId,"Unrecognized match start."); return;
+        dropLink(link.peerId,_("Unrecognized match start.")); return;
     }
     if(e.startStage == 'a') {
-        if(!isHost()) { dropLink(link.peerId,"Unexpected start acknowledgement."); return; }
+        if(!isHost()) { dropLink(link.peerId,_("Unexpected start acknowledgement.")); return; }
         if(startStage_ == StartStage::Committed) return;
         if(std::find(startAcks_.begin(),startAcks_.end(),link.peerId)==startAcks_.end()) startAcks_.push_back(link.peerId);
         completeStartIfReady(); return;
     }
-    if(isHost() || link.role != RoomRelay::Role::Host) { dropLink(link.peerId,"Only the host can commit a start."); return; }
+    if(isHost() || link.role != RoomRelay::Role::Host) { dropLink(link.peerId,_("Only the host can commit a start.")); return; }
     if(startStage_ == StartStage::Committed) return;
     if(startStage_ != StartStage::Preparing) {
-        finish(RoomRelay::Close::ProtocolError,"The host committed before this player confirmed the start."); return;
+        finish(RoomRelay::Close::ProtocolError,_("The host committed before this player confirmed the start.")); return;
     }
     startStage_ = StartStage::Committed;
     Event event; event.type=Event::Type::GamePayload; event.peerId=link.peerId; event.payload=e.payload;
@@ -1314,12 +1311,12 @@ void DirectRoomTransport::handleStartEnvelope(Link& link, const P2PWire::Envelop
 void DirectRoomTransport::acknowledgeStartIfReady() {
     if(status_ != Status::Joined || isHost() || startStage_ != StartStage::AwaitingMesh) return;
     if(localRosterKey() != startRoster_) {
-        finish(RoomRelay::Close::ProtocolError,"The players changed while confirming the start."); return;
+        finish(RoomRelay::Close::ProtocolError,_("The players changed while confirming the start.")); return;
     }
     if(!meshReady()) return;
     for(auto& link : links_) if(link->role == RoomRelay::Role::Host) {
         if(!sendEnvelopeTo(*link,P2PWire::encodeStartEnvelope('a',startId_,startRoster_))) {
-            finish(RoomRelay::Close::Normal,"The host could not receive the start confirmation."); return;
+            finish(RoomRelay::Close::Normal,_("The host could not receive the start confirmation.")); return;
         }
         startStage_ = StartStage::Preparing;
         return;
@@ -1330,7 +1327,7 @@ void DirectRoomTransport::completeStartIfReady() {
     if(!isHost() || startStage_ != StartStage::Preparing || startAcks_.size() != frozenRoster_.size()) return;
     const auto message=P2PWire::encodeStartEnvelope('c',startId_,startRoster_,startPayload_);
     for(auto& link:links_) if(!isSpectatorPeer(link->peerId) && (!link->connected || !sendEnvelopeTo(*link,message))) {
-        finish(RoomRelay::Close::Normal,"A player disconnected while starting the match."); return;
+        finish(RoomRelay::Close::Normal,_("A player disconnected while starting the match.")); return;
     }
     startStage_=StartStage::Committed;
     Event event; event.type=Event::Type::MatchStart; event.code=static_cast<std::uint16_t>(startDelay_);
@@ -1347,7 +1344,7 @@ bool DirectRoomTransport::prepareMatchStart() {
     if(matchStarted_) return status_ == Status::Joined;
     const std::string blocked = meshBlockedReason();
     if(!blocked.empty()) {
-        finish(RoomRelay::Close::Normal, "The match could not start: " + blocked);
+        finish(RoomRelay::Close::Normal, _("The match could not start: ") + blocked);
         return false;
     }
     freezeRoster("the players committed to starting the match");
@@ -1412,7 +1409,7 @@ void DirectRoomTransport::queueSignal(std::uint32_t to, P2PSignal::SignalKind ki
            && !P2PSignal::isAcceptableCandidatePayload(payload))) {
         // Dropping one of our own handshake messages would leave the other player waiting for
         // something that is never coming, so this ends the attempt instead of hiding it.
-        dropLink(to, "This computer could not produce usable connection details.");
+        dropLink(to, _("This computer could not produce usable connection details."));
         return;
     }
     OutgoingSignal signal;
@@ -1430,7 +1427,7 @@ void DirectRoomTransport::refuse(Link& link, const char* reason) {
     event.message = reason != nullptr ? reason : "refused";
     pushEvent(std::move(event));
     if(link.refusals >= kMaxRefusalsPerPeer) {
-        dropLink(link.peerId, "A player kept sending messages this game could not accept.");
+        dropLink(link.peerId, _("A player kept sending messages this game could not accept."));
     }
 }
 
@@ -1519,15 +1516,15 @@ void DirectRoomTransport::dropLink(std::uint32_t peerId, const std::string& reas
     if(role == RoomRelay::Role::Host && localRole_ != RoomRelay::Role::Host) {
         finish(RoomRelay::Close::HostLeft,
                reason.empty()
-                   ? (name.empty() ? std::string("The host left the game.")
-                                   : "The host, " + name + ", left the game.")
+                   ? (name.empty() ? _("The host left the game.")
+                                   : fmt::sprintf(_("The host, %s, left the game."), name))
                    : reason);
         return;
     }
     if((matchStarted_ || !joinName_.empty()) && isFrozenMember(peerId) && !spectators_.count(name)) {
         finish(RoomRelay::Close::Normal,
-               name.empty() ? "A player left, so the match cannot continue."
-                            : name + " left, so the match cannot continue.");
+               name.empty() ? _("A player left, so the match cannot continue.")
+                            : fmt::sprintf(_("%s left, so the match cannot continue."), name));
         return;
     }
     if(peers_.empty() && links_.empty() && localRole_ != RoomRelay::Role::Host && !reason.empty()) {
@@ -1567,7 +1564,7 @@ void DirectRoomTransport::stop(std::uint8_t reason) {
         status_    = Status::Closed;
         closeCode_ = RoomRelay::Close::Normal;
         if(statusMessage_.empty()) {
-            statusMessage_ = "The direct session ended.";
+            statusMessage_ = _("The direct session ended.");
         }
     }
 }
@@ -1608,7 +1605,7 @@ void DirectRoomTransport::pushEvent(Event&& event) {
         Event closed;
         closed.type    = Event::Type::Closed;
         closed.code    = RoomRelay::Close::SlowConsumer;
-        closed.message = "This computer could not keep up with the match.";
+        closed.message = _("This computer could not keep up with the match.");
         status_        = Status::Closed;
         closeCode_     = closed.code;
         statusMessage_ = closed.message;
@@ -1716,7 +1713,7 @@ void DirectRoomTransport::abortJoinWindow() {
     if(joinName_.empty()) return;
     std::vector<std::uint32_t> remove;
     for(const auto& peer : peers_) if(!peer.spectator && !isFrozenMember(peer.id)) remove.push_back(peer.id);
-    for(auto id : remove) dropLink(id,"The host cancelled the join request.");
+    for(auto id : remove) dropLink(id,_("The host cancelled the join request."));
     joinName_.clear();
     matchStarted_=true; phase_=RoomRelay::Phase::Match;
     startStage_=StartStage::Committed; startCallbackAccepted_=true;

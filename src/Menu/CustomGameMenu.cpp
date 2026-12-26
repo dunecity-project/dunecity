@@ -146,9 +146,9 @@ CustomGameMenu::CustomGameMenu(bool multiplayer, bool LANServer, CustomPlaySetup
     mapModFilter.addEntry(_("Any type"));
     for(const auto& id:{MapMetadata::ModVanilla,MapMetadata::ModTornie,MapMetadata::ModDuneCity})
         mapModFilter.addEntry(MapMetadata::modLabel(id));
-    for(const char* label:{"Any size","Up to 64","65 - 128","129 - 192","193 - 256","Over 256"})mapSizeFilter.addEntry(label);
+    for(const char* label:{N_("Any size"),N_("Up to 64"),"65 - 128","129 - 192","193 - 256",N_("Over 256")})mapSizeFilter.addEntry(_(label));
     mapPlayersFilter.addEntry(_("Any players"));
-    for(int i=1;i<=12;++i)mapPlayersFilter.addEntry(std::to_string(i)+" players");
+    for(int i=1;i<=12;++i)mapPlayersFilter.addEntry(std::to_string(i)+_(" players"));
     mapModFilter.setSelectedItem(0);mapSizeFilter.setSelectedItem(0);mapPlayersFilter.setSelectedItem(0);
     for(auto* filter:{&mapModFilter,&mapSizeFilter,&mapPlayersFilter}) {
         filter->setOnSelectionChange([this](bool interactive){if(interactive)rebuildMapList();});
@@ -669,7 +669,7 @@ void CustomGameMenu::onMapListSelectionChange(bool bInteractive)
         INIMapPreviewCreator mapPreviewCreator(&inimap);
         pMapSurface = mapPreviewCreator.createMinimapImageOfMap(1, DuneStyle::buttonBorderColor);
     } catch(...) {
-        pMapSurface = sdl2::surface_ptr{ GUIStyle::getInstance().createButtonSurface(130, 130, "Error", true, false) };
+        pMapSurface = sdl2::surface_ptr{ GUIStyle::getInstance().createButtonSurface(130, 130, _("Error"), true, false) };
         loadButton.setEnabled(false);
     }
     minimap.setSurface(std::move(pMapSurface) );

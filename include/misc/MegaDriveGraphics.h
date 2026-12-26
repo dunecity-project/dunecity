@@ -8,6 +8,7 @@
 #ifndef DUNECITY_MEGADRIVE_GRAPHICS_H
 #define DUNECITY_MEGADRIVE_GRAPHICS_H
 
+#include <misc/Translation.h>
 #include <Colors.h>
 #include <DataTypes.h>
 #include <misc/SDL2pp.h>
@@ -36,9 +37,9 @@ inline constexpr int nextGraphicsStyle(int value) {
 
 inline const char* graphicsStyleName(int value) {
     switch(validatedGraphicsStyle(value)) {
-        case GRAPHICS_STYLE_MEGADRIVE: return "Mega Drive";
-        case GRAPHICS_STYLE_DUNE2R:    return "Dune 2R";
-        default:                       return "Classic";
+        case GRAPHICS_STYLE_MEGADRIVE: return N_("Mega Drive");
+        case GRAPHICS_STYLE_DUNE2R:    return N_("Dune 2R");
+        default:                       return N_("Classic");
     }
 }
 

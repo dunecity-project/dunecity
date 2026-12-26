@@ -2,6 +2,7 @@
 #ifndef RAZORMISSIONSCAMPAIGN_H
 #define RAZORMISSIONSCAMPAIGN_H
 
+#include <misc/Translation.h>
 #include <DataTypes.h>
 #include <array>
 #include <string>
@@ -26,15 +27,15 @@ struct Set {
 
 /// The order is that of the tables in RazorAIRomData.h and of SETS in scripts/import-razor-missions.py.
 inline constexpr std::array<Set, 5> kSets = {{
-    {"RAZOR", "Razor Missions", "Razor Missions", "Five new campaigns, in the style of\nCommand & Conquer.",
+    {"RAZOR", "Razor Missions", N_("Razor Missions"), N_("Five new campaigns, in the style of\nCommand & Conquer."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR}},
-    {"RAZOR2", "Razor Missions 2", "Missions 2", "The sequel: hunt the Sardaukar conspiracy\nacross long and very large maps.",
+    {"RAZOR2", "Razor Missions 2", N_("Missions 2"), N_("The sequel: hunt the Sardaukar conspiracy\nacross long and very large maps."),
         {HOUSE_ATREIDES, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID, HOUSE_INVALID}},
-    {"RAZORO", "Razor Missions Origins", "Origins", "The campaigns of the original game,\nagainst much stronger enemy bases.",
+    {"RAZORO", "Razor Missions Origins", N_("Origins"), N_("The campaigns of the original game,\nagainst much stronger enemy bases."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
-    {"RAZORD", "Razor Missions Dynasty", "Dynasty", "Maps from Dune II on DOS, with little\nrock to build on.",
+    {"RAZORD", "Razor Missions Dynasty", N_("Dynasty"), N_("Maps from Dune II on DOS, with little\nrock to build on."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
-    {"RAZORR", "Razor Missions Remix", "Remix", "Four more campaigns, against bases that\nare large from the first mission.",
+    {"RAZORR", "Razor Missions Remix", N_("Remix"), N_("Four more campaigns, against bases that\nare large from the first mission."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_INVALID}},
 }};
 
@@ -61,8 +62,8 @@ int missionNumber(const std::string& filename);
 bool available(int set = 0);
 
 /// "House Fremen, mission 2", or "Origins: House Ordos, mission 2" outside the first set, for a campaign
-/// filename, or nothing. The hack's missions have no titles.
-std::string missionName(const std::string& filename);
+/// filename, or nothing. The hack's missions have no titles. In the player's language unless localized is false.
+std::string missionName(const std::string& filename, bool localized = true);
 
 } // namespace RazorMissionsCampaign
 

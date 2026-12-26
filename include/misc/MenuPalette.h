@@ -1,6 +1,7 @@
 #ifndef DUNECITY_MENU_PALETTE_H
 #define DUNECITY_MENU_PALETTE_H
 
+#include <misc/Translation.h>
 #include <Colors.h>
 #include <array>
 #include <cmath>
@@ -16,9 +17,9 @@ struct UISkinChoice {
     const char* switchLabel;
 };
 inline constexpr std::array<UISkinChoice, 3> uiSkins{{
-    {0, "Modern", "Switch to Modern"},
-    {3, "Classic", "Switch to Classic"},
-    {2, "Dune Legacy Classic", "Switch to Dune Legacy Classic"},
+    {0, N_("Modern"), N_("Switch to Modern")},
+    {3, N_("Classic"), N_("Switch to Classic")},
+    {2, N_("Dune Legacy Classic"), N_("Switch to Dune Legacy Classic")},
 }};
 
 inline constexpr std::size_t uiSkinIndex(int value) {

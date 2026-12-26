@@ -31,6 +31,8 @@
 #include <array>
 #include <memory>
 
+#include <misc/Translation.h>
+
 #define _(msgid) pTextManager->getLocalized(msgid)
 
 // forward declarations

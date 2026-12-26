@@ -221,8 +221,8 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
 #endif
 
     // A persistent map-screen notice, clear of the population and view controls.
-    joinRequestButton.setText("Waiting for join requests");
-    joinRequestButton.setTooltipText("Waiting for the host. Click for request options.");
+    joinRequestButton.setText(_("Waiting for join requests"));
+    joinRequestButton.setTooltipText(_("Waiting for the host. Click for request options."));
     joinRequestButton.setTextColor(COLOR_RGB(255,255,255));
     joinRequestButton.setOnClick(std::bind(&Game::onJoinRequests, currentGame));
     joinRequestButton.setVisible(false);
@@ -337,7 +337,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     // the top bar, left-aligned, so the player sees their city growing
     // without having to open the Shift+C stats overlay.
     {
-        populationLabel.setText("Pop: 0");
+        populationLabel.setText(_("Pop: 0"));
         populationLabel.setTextFontSize(14);
         populationLabel.setTextColor(COLOR_WHITE, COLOR_BLACK);
         populationLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
@@ -378,7 +378,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         std::transform(modDisplayName.begin(), modDisplayName.end(), modDisplayName.begin(),
             [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
         modVersionLabel.setTextFontSize(10);
-        modVersionLabel.setText("MOD: " + modDisplayName);
+        modVersionLabel.setText(_("MOD: ") + modDisplayName);
         modVersionLabel.setTextColor(COLOR_WHITE, COLOR_BLACK);
         modVersionLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
 
@@ -618,7 +618,7 @@ void GameInterface::draw(Point position) {
         if (citySim && citySim->isInitialized()) {
             const int displayPop = citySim->getDisplayTotalPop();
             if (displayPop != lastShownPopulation) {
-                populationLabel.setText(fmt::sprintf("Pop: %d", displayPop));
+                populationLabel.setText(fmt::sprintf(_("Pop: %d"), displayPop));
                 lastShownPopulation = displayPop;
             }
             populationLabel.setVisible(true);
@@ -770,21 +770,21 @@ void GameInterface::updateJoinRequestButton() {
             if(count) {
                 const auto first = std::find_if(requests.begin(), requests.end(),
                     [](const auto& request) { return !request.spectator; });
-                text = first->name + " wants to play";
+                text = first->name + _(" wants to play");
                 if(count > 1) text += " (+" + std::to_string(count - 1) + ")";
-                tooltip = "Click to approve or reject:\n";
+                tooltip = _("Click to approve or reject:\n");
                 for(const auto& request : requests) if(!request.spectator) tooltip += request.name + "\n";
                 pending = true;
             }
         } else if(currentGame->isSpectating()) {
             const auto& state = direct->playRequestState();
             const auto& name = settings.general.playerName;
-            if(state == "pending") { text = name + ": waiting for host approval"; pending = true; }
-            else if(state == "approved") text = name + ": approved - joining";
-            else if(state == "declined") text = "Request declined - still spectating";
-            else if(state == "error") text = "Request failed - click to try again";
-            tooltip = pending ? "Waiting for the host. Click for request options."
-                              : "Click for request-to-play options.";
+            if(state == "pending") { text = name + _(": waiting for host approval"); pending = true; }
+            else if(state == "approved") text = name + _(": approved - joining");
+            else if(state == "declined") text = _("Request declined - still spectating");
+            else if(state == "error") text = _("Request failed - click to try again");
+            tooltip = pending ? _("Waiting for the host. Click for request options.")
+                              : _("Click for request-to-play options.");
         }
         if(text.empty()) {
             text = pNetworkManager->recentJoinNotice();
@@ -949,7 +949,7 @@ void GameInterface::drawCityStatsOverlay() {
         textY += barHeight + 4;
     };
 
-    drawText("=== CITY STATS ===", 12);
+    drawText(_("=== CITY STATS ==="), 12);
     textY += 4;
 
     int resPop = citySim->getDisplayResPop();
@@ -965,7 +965,7 @@ void GameInterface::drawCityStatsOverlay() {
     const char* comArrow = comValve > 100 ? " ↑" : (comValve < -100 ? " ↓" : "");
     const char* indArrow = indValve > 100 ? " ↑" : (indValve < -100 ? " ↓" : "");
 
-    drawText(fmt::sprintf("Population: %d", totalPop), 12);
+    drawText(fmt::sprintf(_("Population: %d"), totalPop), 12);
     drawText(fmt::sprintf("  R: %d%s  C: %d%s  I: %d%s", resPop, resArrow, comPop, comArrow, indPop, indArrow), 10);
     
     if (totalPop > 0) {
@@ -977,8 +977,8 @@ void GameInterface::drawCityStatsOverlay() {
     auto& budget = citySim->getCityBudget();
     int32_t lastRevenue = budget.getLastTaxRevenue();
     
-    drawText(fmt::sprintf("Treasury: %d", citySim->getTotalFunds()), 12);
-    drawText(fmt::sprintf("Tax Revenue: %d", lastRevenue), 10);
+    drawText(fmt::sprintf(_("Treasury: %d"), citySim->getTotalFunds()), 12);
+    drawText(fmt::sprintf(_("Tax Revenue: %d"), lastRevenue), 10);
 
     int totalTiles = citySim->getMapWidth() * citySim->getMapHeight();
     int poweredTiles = 0;
@@ -993,23 +993,23 @@ void GameInterface::drawCityStatsOverlay() {
     int powerPercent = totalTiles > 0 ? (poweredTiles * 100) / totalTiles : 0;
     const char* powerIcon = powerPercent >= 80 ? "✓" : (powerPercent >= 50 ? "!" : "✗");
     Uint32 powerColor = powerPercent >= 80 ? COLOR_GREEN : (powerPercent >= 50 ? COLOR_YELLOW : COLOR_RED);
-    drawText(fmt::sprintf("Power: %d%% %s", powerPercent, powerIcon), 12, powerColor);
+    drawText(fmt::sprintf(_("Power: %d%% %s"), powerPercent, powerIcon), 12, powerColor);
 
-    drawText(fmt::sprintf("Year: %d", citySim->getCityYear()), 12);
+    drawText(fmt::sprintf(_("Year: %d"), citySim->getCityYear()), 12);
 
     auto overlayMode = currentGame->getCityOverlayMode();
     if (overlayMode != DuneCity::CityOverlayMode::None) {
-        const char* overlayName = "Unknown";
+        const char* overlayName = N_("Unknown");
         switch (overlayMode) {
-            case DuneCity::CityOverlayMode::PowerGrid:      overlayName = "Power Grid"; break;
-            case DuneCity::CityOverlayMode::TrafficDensity: overlayName = "Traffic"; break;
-            case DuneCity::CityOverlayMode::Pollution:      overlayName = "Pollution"; break;
-            case DuneCity::CityOverlayMode::LandValue:      overlayName = "Land Value"; break;
-            case DuneCity::CityOverlayMode::CrimeRate:      overlayName = "Crime"; break;
-            case DuneCity::CityOverlayMode::Population:     overlayName = "Population"; break;
+            case DuneCity::CityOverlayMode::PowerGrid:      overlayName = N_("Power Grid"); break;
+            case DuneCity::CityOverlayMode::TrafficDensity: overlayName = N_("Traffic"); break;
+            case DuneCity::CityOverlayMode::Pollution:      overlayName = N_("Pollution"); break;
+            case DuneCity::CityOverlayMode::LandValue:      overlayName = N_("Land Value"); break;
+            case DuneCity::CityOverlayMode::CrimeRate:      overlayName = N_("Crime"); break;
+            case DuneCity::CityOverlayMode::Population:     overlayName = N_("Population"); break;
             default: break;
         }
-        drawText(fmt::sprintf("Overlay: %s", overlayName), 10);
+        drawText(fmt::sprintf(_("Overlay: %s"), _(overlayName)), 10);
 
         // Draw color legend bar for the active overlay
         const int legendBarWidth = overlayWidth - 2 * padding;
@@ -1023,27 +1023,27 @@ void GameInterface::drawCityStatsOverlay() {
         switch (overlayMode) {
             case DuneCity::CityOverlayMode::PowerGrid:
                 r1 = 200; g1 = 0;   b1 = 0;   r2 = 0;   g2 = 255; b2 = 0;
-                lowLabel = "Unpowered"; highLabel = "Powered";
+                lowLabel = N_("Unpowered"); highLabel = N_("Powered");
                 break;
             case DuneCity::CityOverlayMode::TrafficDensity:
                 r1 = 0;   g1 = 255; b1 = 0;   r2 = 255; g2 = 0;   b2 = 0;
-                lowLabel = "Low"; highLabel = "High";
+                lowLabel = N_("Low"); highLabel = N_("High");
                 break;
             case DuneCity::CityOverlayMode::Pollution:
                 r1 = 0;   g1 = 255; b1 = 0;   r2 = 150; g2 = 0;   b2 = 200;
-                lowLabel = "Clean"; highLabel = "Polluted";
+                lowLabel = N_("Clean"); highLabel = N_("Polluted");
                 break;
             case DuneCity::CityOverlayMode::LandValue:
                 r1 = 255; g1 = 0;   b1 = 0;   r2 = 0;   g2 = 255; b2 = 0;
-                lowLabel = "Low"; highLabel = "High";
+                lowLabel = N_("Low"); highLabel = N_("High");
                 break;
             case DuneCity::CityOverlayMode::CrimeRate:
                 r1 = 0;   g1 = 255; b1 = 0;   r2 = 255; g2 = 0;   b2 = 0;
-                lowLabel = "Safe"; highLabel = "Dangerous";
+                lowLabel = N_("Safe"); highLabel = N_("Dangerous");
                 break;
             case DuneCity::CityOverlayMode::Population:
                 r1 = 50;  g1 = 50;  b1 = 50;  r2 = 255; g2 = 255; b2 = 255;
-                lowLabel = "Sparse"; highLabel = "Dense";
+                lowLabel = N_("Sparse"); highLabel = N_("Dense");
                 break;
             default:
                 break;
@@ -1068,13 +1068,13 @@ void GameInterface::drawCityStatsOverlay() {
         textY += legendBarHeight + 2;
 
         // Draw low/high labels below the bar
-        sdl2::texture_ptr lowTex = pFontManager->createTextureWithText(lowLabel, COLOR_WHITE, 9);
+        sdl2::texture_ptr lowTex = pFontManager->createTextureWithText(*lowLabel ? _(lowLabel) : std::string(), COLOR_WHITE, 9);
         if (lowTex) {
             SDL_Rect d = { textX, textY, 0, 0 };
             SDL_QueryTexture(lowTex.get(), nullptr, nullptr, &d.w, &d.h);
             SDL_RenderCopy(renderer, lowTex.get(), nullptr, &d);
         }
-        sdl2::texture_ptr highTex = pFontManager->createTextureWithText(highLabel, COLOR_WHITE, 9);
+        sdl2::texture_ptr highTex = pFontManager->createTextureWithText(*highLabel ? _(highLabel) : std::string(), COLOR_WHITE, 9);
         if (highTex) {
             SDL_Rect d = { textX + legendBarWidth - 80, textY, 80, 0 };
             SDL_QueryTexture(highTex.get(), nullptr, nullptr, &d.w, &d.h);
@@ -1084,7 +1084,7 @@ void GameInterface::drawCityStatsOverlay() {
     }
 
     textY += 4;
-    drawText("Press C to toggle", 10);
+    drawText(_("Press C to toggle"), 10);
 }
 
 void GameInterface::addDisasterNotification(DisasterType type, const std::string& message, int durationSeconds, int affectedCount) {

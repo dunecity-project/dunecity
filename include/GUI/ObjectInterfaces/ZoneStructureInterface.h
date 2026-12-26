@@ -18,6 +18,7 @@
 #ifndef ZONESTRUCTUREINTERFACE_H
 #define ZONESTRUCTUREINTERFACE_H
 
+#include <globals.h>
 #include "DefaultStructureInterface.h"
 #include "CityStatsBox.h"
 

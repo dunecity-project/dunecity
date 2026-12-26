@@ -52,11 +52,11 @@ InGameSettingsMenu::InGameSettingsMenu() : Window(0,0,0,0) {
         bar.setColor(MenuTheme::accent);
         windowWidget.addWidget(&bar,Point(72,y+38),Point(296,16));
     };
-    addRow(gameSpeedLabel,gameSpeedMinus,gameSpeedBar,gameSpeedPlus,"Game speed",52,
+    addRow(gameSpeedLabel,gameSpeedMinus,gameSpeedBar,gameSpeedPlus,N_("Game speed"),52,
         std::bind(&InGameSettingsMenu::onGameSpeedMinus,this),std::bind(&InGameSettingsMenu::onGameSpeedPlus,this));
-    addRow(volumeLabel,volumeMinus,volumeBar,volumePlus,"Sound volume",122,
+    addRow(volumeLabel,volumeMinus,volumeBar,volumePlus,N_("Sound volume"),122,
         std::bind(&InGameSettingsMenu::onVolumeMinus,this),std::bind(&InGameSettingsMenu::onVolumePlus,this));
-    addRow(scrollSpeedLabel,scrollSpeedMinus,scrollSpeedBar,scrollSpeedPlus,"Scroll speed",192,
+    addRow(scrollSpeedLabel,scrollSpeedMinus,scrollSpeedBar,scrollSpeedPlus,N_("Scroll speed"),192,
         std::bind(&InGameSettingsMenu::onScrollSpeedMinus,this),std::bind(&InGameSettingsMenu::onScrollSpeedPlus,this));
     const bool twoSoundtracks=!FileManager::getActiveModDataDirectory("music_cd").empty();
     musicButton.setOnClick([this] { setMusic(!musicPlayer->isMusicOn(),settings.audio.cdSoundtrack); });

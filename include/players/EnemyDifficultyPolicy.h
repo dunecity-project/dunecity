@@ -18,6 +18,7 @@
 #ifndef ENEMYDIFFICULTYPOLICY_H
 #define ENEMYDIFFICULTYPOLICY_H
 
+#include <misc/Translation.h>
 #include <Definitions.h>
 #include <GameInitSettings.h>
 
@@ -60,12 +61,12 @@ inline int rank(const std::string& playerClass) {
 /// The name shown to the player.
 inline std::string label(const std::string& playerClass) {
     switch(rank(playerClass)) {
-        case 0: return "Campaign AI";
-        case 1: return "QuantBot Easiest";
-        case 2: return "QuantBot Easy";
-        case 3: return "QuantBot Medium";
-        case 4: return "QuantBot Hard";
-        case 5: return "QuantBot Brutal";
+        case 0: return N_("Campaign AI");
+        case 1: return N_("QuantBot Easiest");
+        case 2: return N_("QuantBot Easy");
+        case 3: return N_("QuantBot Medium");
+        case 4: return N_("QuantBot Hard");
+        case 5: return N_("QuantBot Brutal");
         default: return playerClass;
     }
 }

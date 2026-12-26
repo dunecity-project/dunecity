@@ -33,14 +33,14 @@ DisplayMenu::DisplayMenu()
     const int aspectSection = showAspect ? 76 : 0;
     const int left = (getSize().x - 440) / 2;
     const int top = (getSize().y - (354 + aspectSection)) / 2;
-    title.setText("DISPLAY");
+    title.setText(_("DISPLAY"));
     title.setTextFontSize(22);
     title.setAlignment(Alignment_HCenter);
     content.addWidget(&title, Point(left, top), Point(440, 34));
 
-    const char* layoutLabels[] = {"CLASSIC", "ENLARGED"};
+    const char* layoutLabels[] = {N_("CLASSIC"), N_("ENLARGED")};
     for(int i = 0; i < 2; ++i) {
-        layoutChoices[i].setText(layoutLabels[i]);
+        layoutChoices[i].setText(_(layoutLabels[i]));
         layoutChoices[i].setToggleButton(true);
         layoutChoices[i].setOnClick([this, i] { selectLayout(i); });
         content.addWidget(&layoutChoices[i], Point(left + i * 224, top + 42), Point(216, 44));
@@ -48,10 +48,10 @@ DisplayMenu::DisplayMenu()
     selectLayout(selectedLayout);
 
     if(showAspect) {
-        aspectTitle.setText("SCREEN SHAPE");
+        aspectTitle.setText(_("SCREEN SHAPE"));
         aspectTitle.setAlignment(Alignment_HCenter);
         content.addWidget(&aspectTitle, Point(left, top + 94), Point(440, 24));
-        const char* aspectLabels[] = {"STANDARD 4:3", "WIDESCREEN 16:9"};
+        const char* aspectLabels[] = {N_("STANDARD 4:3"), N_("WIDESCREEN 16:9")};
         for(int i = 0; i < 2; ++i) {
             aspectChoices[i].setText(aspectLabels[i]);
             aspectChoices[i].setToggleButton(true);
@@ -61,13 +61,13 @@ DisplayMenu::DisplayMenu()
         selectAspect(selectedWidescreen);
     }
 
-    sizeTitle.setText("INTERFACE SIZE");
+    sizeTitle.setText(_("INTERFACE SIZE"));
     sizeTitle.setAlignment(Alignment_HCenter);
     content.addWidget(&sizeTitle, Point(left, top + 94 + aspectSection), Point(440, 24));
-    const char* labels[] = {"LARGE", "MEDIUM", "SMALL", "AUTOMATIC", "NATIVE 1:1"};
+    const char* labels[] = {N_("LARGE"), N_("MEDIUM"), N_("SMALL"), N_("AUTOMATIC"), N_("NATIVE 1:1")};
     const int heights[] = {480, 600, 768, 0, INTERFACE_HEIGHT_NATIVE};
     for(int i = 0; i < 5; ++i) {
-        choices[i].setText(labels[i]);
+        choices[i].setText(_(labels[i]));
         choices[i].setToggleButton(true);
         choices[i].setOnClick([this, height = heights[i]] { select(height); });
         if(i < 3) {

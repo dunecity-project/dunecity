@@ -36,8 +36,34 @@
 #define MISSION_ADVICE          3
 
 
+/**
+    All texts of the selected language.
+
+    A language is one file, data/locale/<English name>.<code>.po. It is found by its name, and its header says
+    everything else about the language (see docs/translating.md):
+        X-Native-Name           the name shown in the language menus
+        X-Dune2-PAK-Files       the original Dune II archives this language needs, comma-separated
+        X-Dune2-Files           extension of the original Dune II files to use (ENG, FRE, GER)
+        X-Dune2-Voices          prefix of the original Dune II voices
+        X-Dune2-Map-Caption     row of the caption in MAPMACH.CPS
+        X-Intro-Voices          "yes" if the intro's narration is in this language
+        X-Recorded-Voices       name of a voice set in SOUNDS.INI of the Razor mod
+        X-Font                  font file for a script the game's own font lacks
+        X-House-Forms-<House>   declined forms of a house name
+        X-House-Head-Forms      declined forms of "the head of %s"
+*/
 class TextManager {
 public:
+    struct Language {
+        std::string code;       ///< e.g. "ru"; stored in the configuration file
+        std::string name;       ///< the language's own name for itself
+        std::string recordedVoices; ///< X-Recorded-Voices; empty if there are none
+        std::string filepath;
+    };
+
+    /// All languages in data/locale, sorted by file name.
+    static std::vector<Language> getAvailableLanguages();
+
     /**
         Default constructor
     */
@@ -86,7 +112,18 @@ public:
         }
     }
 
+    /// A field of the language file's header, or fallback if the language does not set it.
+    std::string getLanguageProperty(const std::string& name, const std::string& fallback = "") const;
 
+    /// Extension of the original Dune II files with text, artwork and videos in this language.
+    const std::string& getDuneFileExtension() const { return duneFileExtension; }
+
+    /// Puts other houses into a text about Harkonnen, Atreides, Ordos and Sardaukar/the Emperor.
+    /**
+        \param  original    the localized text
+        \param  houses      the English names of the houses that take over these four roles
+    */
+    std::string replaceHouseNames(const std::string& original, const std::array<std::string, 4>& houses) const;
 
 private:
     /**
@@ -126,6 +163,9 @@ private:
     std::map<int, campaign::CampaignPlan> campaignTextPlans;
 
     mutable std::map<std::string, std::string> localizedString;             ///< The mapping between English text and localized text
+    std::map<std::string, std::string> languageProperties;                  ///< The header of the language file
+    std::map<std::string, std::vector<std::string> > houseForms;            ///< X-House-Forms-*: English house name to its forms
+    std::string duneFileExtension;
 };
 
 #endif //TEXTMANAGER_H

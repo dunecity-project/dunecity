@@ -43,8 +43,8 @@ public:
     const MatchProgress& match() const { return active; }
     const std::string& error() const { return lastError; }
     std::string takeNotification();
-    std::string displayName(const Achievement& a, bool french) const;
-    std::string displayDescription(const Achievement& a, bool french) const;
+    std::string displayName(const Achievement& a) const;
+    std::string displayDescription(const Achievement& a) const;
     bool isActive() const { return running; }
 
 private:

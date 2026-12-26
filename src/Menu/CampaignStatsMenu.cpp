@@ -544,7 +544,7 @@ void CampaignStatsMenu::calculateScore(int level)
     }
 
     if(currentGame->areCheatsEnabled() == true) {
-        rank = "Cheater";
+        rank = _("Cheater");
     } else {
 
         if(totalScore >= 1400)       rank = _("@DUNE.ENG|282#Emperor");

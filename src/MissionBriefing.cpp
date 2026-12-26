@@ -4,6 +4,8 @@
 #include <MissionObjectives.h>
 
 #include <FileClasses/INIFile.h>
+#include <globals.h>
+#include <FileClasses/TextManager.h>
 #include <dunecity/CityEffects.h>
 #include <misc/RazorMissionRules.h>
 #include <misc/format.h>
@@ -25,29 +27,23 @@ constexpr KeySpec kKeys[] = {
     {Pollution, "MaxPollution", 0, 255},
 };
 
-/// Briefing lines are English, like the maps' own [BRIEFING] texts they are shown with; they are
-/// put together from parts, which a translation could not reorder anyway.
-std::string localized(const char* text) {
-    return text;
-}
-
 /// "1 minute", "8 minutes", "45 seconds".
 std::string duration(int seconds) {
     if(seconds >= 60 && seconds % 60 == 0) {
         const int minutes = seconds / 60;
-        return fmt::sprintf(minutes == 1 ? localized("%d minute") : localized("%d minutes"), minutes);
+        return fmt::sprintf(minutes == 1 ? _("%d minute") : _("%d minutes"), minutes);
     }
-    return fmt::sprintf(seconds == 1 ? localized("%d second") : localized("%d seconds"), seconds);
+    return fmt::sprintf(seconds == 1 ? _("%d second") : _("%d seconds"), seconds);
 }
 
 std::string briefingGoal(Goal goal, int target) {
     switch(goal) {
-        case Population: return fmt::sprintf(localized("%s people"), groupedNumber(target));
-        case Credits:    return fmt::sprintf(localized("%s credits in the treasury"), groupedNumber(target));
-        case Crime:      return fmt::sprintf(localized("crime at most %d (%s)"), target, DuneCity::crimeCategory(target));
-        case LandValue:  return fmt::sprintf(localized("land value at least %d (%s)"), target, DuneCity::landValueCategory(target));
-        case Pollution:  return fmt::sprintf(localized("pollution at most %d"), target);
-        default:         return localized("every enemy house destroyed");
+        case Population: return fmt::sprintf(_("%s people"), groupedNumber(target));
+        case Credits:    return fmt::sprintf(_("%s credits in the treasury"), groupedNumber(target));
+        case Crime:      return fmt::sprintf(_("crime at most %d (%s)"), target, _(DuneCity::crimeCategory(target)));
+        case LandValue:  return fmt::sprintf(_("land value at least %d (%s)"), target, _(DuneCity::landValueCategory(target)));
+        case Pollution:  return fmt::sprintf(_("pollution at most %d"), target);
+        default:         return _("every enemy house destroyed");
     }
 }
 
@@ -89,32 +85,32 @@ std::vector<std::string> MissionObjectivePolicy::briefingLines(const Briefing& b
     if(!goals.empty()) {
         std::string text;
         for(size_t i = 0; i < goals.size(); ++i) {
-            if(i > 0) text += (i + 1 == goals.size()) ? localized(" and ") : std::string(", ");
+            if(i > 0) text += (i + 1 == goals.size()) ? _(" and ") : std::string(", ");
             text += goals[i];
         }
         if(briefing.targets.holdSeconds > 0)
-            text += fmt::sprintf(localized(", held for %s"), duration(briefing.targets.holdSeconds));
+            text += fmt::sprintf(_(", held for %s"), duration(briefing.targets.holdSeconds));
         wins.push_back(text);
     }
     const bool deadline = briefing.deadlineSeconds > 0;
     if(deadline && briefing.deadlineWins)
-        wins.push_back(fmt::sprintf(localized("hold out for %s"), duration(briefing.deadlineSeconds)));
+        wins.push_back(fmt::sprintf(_("hold out for %s"), duration(briefing.deadlineSeconds)));
     if(briefing.conquestWins && !briefing.targets.used[DefeatEnemies])
-        wins.push_back(localized("destroy every enemy house"));
+        wins.push_back(_("destroy every enemy house"));
 
     std::vector<std::string> lines;
     for(size_t i = 0; i < wins.size(); ++i) {
         std::string line = wins[i];
-        if(i == 0) line = localized("Goal: ") + line;
-        else line = localized("Or ") + line;
+        if(i == 0) line = _("Goal: ") + line;
+        else line = _("Or ") + line;
         lines.push_back(line + ".");
     }
     if(deadline && !briefing.deadlineWins)
-        lines.push_back(fmt::sprintf(localized("Time limit: %s."), duration(briefing.deadlineSeconds)));
+        lines.push_back(fmt::sprintf(_("Time limit: %s."), duration(briefing.deadlineSeconds)));
     if(briefing.firstAttackSeconds > 0) {
         const int minute = (briefing.firstAttackSeconds + 30) / 60;
-        lines.push_back(minute < 1 ? localized("Enemy attacks can begin within the first minute.")
-                                   : fmt::sprintf(localized("Enemy attacks can begin at minute %d."), minute));
+        lines.push_back(minute < 1 ? _("Enemy attacks can begin within the first minute.")
+                                   : fmt::sprintf(_("Enemy attacks can begin at minute %d."), minute));
     }
     return lines;
 }

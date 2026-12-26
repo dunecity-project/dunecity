@@ -96,9 +96,9 @@ CityBudgetWindow::CityBudgetWindow()
         configureValueLabel(value,Alignment_HCenter);row.addWidget(&value,48);
         plus.setText("+");plus.setOnClick(increase);row.addWidget(&plus,28);
     };
-    allocation(taxHBox,taxLabel,taxMinus,taxValueLabel,taxPlus,"Tax rate",
+    allocation(taxHBox,taxLabel,taxMinus,taxValueLabel,taxPlus,N_("Tax rate"),
         std::bind(&CityBudgetWindow::onTaxDecrease,this),std::bind(&CityBudgetWindow::onTaxIncrease,this));
-    allocation(policeHBox,policeLabel,policeMinus,policeValueLabel,policePlus,"Police funding",
+    allocation(policeHBox,policeLabel,policeMinus,policeValueLabel,policePlus,N_("Police funding"),
         std::bind(&CityBudgetWindow::onPoliceDecrease,this),std::bind(&CityBudgetWindow::onPoliceIncrease,this));
     allocationPairHBox.addWidget(&taxHBox);allocationPairHBox.addWidget(HSpacer::create(16));allocationPairHBox.addWidget(&policeHBox);
     mainVBox.addWidget(&allocationPairHBox,36);mainVBox.addWidget(VSpacer::create(12));
@@ -250,8 +250,8 @@ void CityBudgetWindow::updateDisplay() {
     houseLabel.setText(fmt::sprintf("%s: %s%s", _("House"), ObservedHouse::name(house),
                                     isReadOnly() ? std::string(" (") + _("read only") + ")" : ""));
 
-    yearLabel.setText(fmt::sprintf("Year: %d", citySim->getCityYear()));
-    treasuryLabel.setText(fmt::sprintf("Treasury: %d credits", house ? house->getCredits() : 0));
+    yearLabel.setText(fmt::sprintf(_("Year: %d"), citySim->getCityYear()));
+    treasuryLabel.setText(fmt::sprintf(_("Treasury: %d credits"), house ? house->getCredits() : 0));
 
     // Projected annual revenue using the pending tax slider and this house's own
     // tax base and land value.
@@ -259,7 +259,7 @@ void CityBudgetWindow::updateDisplay() {
     const int taxRate   = pendingTaxRate;
     const int avgLV     = houseState.avgLandValue;
     const int projected = DuneCity::computeAnnualTaxRevenue(taxBaseEighths, taxRate, avgLV);
-    incomeLabel.setText(fmt::sprintf("Projected Tax: +%d/yr", projected));
+    incomeLabel.setText(fmt::sprintf(_("Projected Tax: +%d/yr"), projected));
 
     // Police: nominal cost is full-funded; actual paid is scaled by the
     // selected funding percentage, including pending slider changes.
@@ -270,28 +270,28 @@ void CityBudgetWindow::updateDisplay() {
     const FixPoint rocketPaying = DuneCity::getPoliceAnnualCost(Structure_RocketTurret) * rocketCount * pendingPolicePercent / 100;
     const FixPoint gunPaying = DuneCity::getPoliceAnnualCost(Structure_GunTurret) * gunCount * pendingPolicePercent / 100;
     const FixPoint paying = stationPaying + rocketPaying + gunPaying;
-    roadCostLabel.setText("Roads: no upkeep");
+    roadCostLabel.setText(_("Roads: no upkeep"));
     auto credits = [](FixPoint amount) {
         std::string text = fmt::sprintf("%.3f", amount.toDouble());
         while (!text.empty() && text.back() == '0') text.pop_back();
         if (!text.empty() && text.back() == '.') text.pop_back();
         return text;
     };
-    policeStationCostLabel.setText(fmt::sprintf("Police stations: %d | -%s/yr", stationCount, credits(stationPaying)));
-    rocketTurretCostLabel.setText(fmt::sprintf("Rocket turrets: %d | -%s/yr", rocketCount, credits(rocketPaying)));
-    gunTurretCostLabel.setText(fmt::sprintf("Gun turrets: %d | -%s/yr", gunCount, credits(gunPaying)));
-    policeCostLabel.setText("Services: -" + credits(paying) + "/yr");
+    policeStationCostLabel.setText(fmt::sprintf(_("Police stations: %d | -%s/yr"), stationCount, credits(stationPaying)));
+    rocketTurretCostLabel.setText(fmt::sprintf(_("Rocket turrets: %d | -%s/yr"), rocketCount, credits(rocketPaying)));
+    gunTurretCostLabel.setText(fmt::sprintf(_("Gun turrets: %d | -%s/yr"), gunCount, credits(gunPaying)));
+    policeCostLabel.setText(_("Services: -") + credits(paying) + _("/yr"));
     const FixPoint netAnnual = FixPoint(projected) - paying;
-    netLabel.setText(fmt::sprintf("Net Annual: %+.1f/yr", netAnnual.toDouble()));
+    netLabel.setText(fmt::sprintf(_("Net Annual: %+.1f/yr"), netAnnual.toDouble()));
     const int yearSeconds = static_cast<int>(DuneCity::cyclesPerCityYear() * 60 / DuneCity::kCyclesPerMinute);
     // Taxes share the refinery/silo store with spice (House::acceptEarnedCredits):
     // without room the projected income is destroyed, and the readout says so.
     const int capacity = house ? house->getCapacity() : 0;
-    storageLabel.setText(fmt::sprintf("Storage: %d/%d", house ? house->getEarnedCredits().lround() : 0, capacity));
-    std::string cashFlow = fmt::sprintf("Cash Flow: %+.1f/sec", (netAnnual / yearSeconds).toDouble());
+    storageLabel.setText(fmt::sprintf(_("Storage: %d/%d"), house ? house->getEarnedCredits().lround() : 0, capacity));
+    std::string cashFlow = fmt::sprintf(_("Cash Flow: %+.1f/sec"), (netAnnual / yearSeconds).toDouble());
     const bool incomeLost = house && netAnnual > 0 && house->getEarnedCreditRoom() <= 0;
     if (incomeLost) {
-        cashFlow += capacity <= 0 ? "\n(lost: no Refinery/Silo)" : "\n(lost: storage full)";
+        cashFlow += capacity <= 0 ? _("\n(lost: no Refinery/Silo)") : _("\n(lost: storage full)");
     }
     perSecondLabel.setText(cashFlow);
     perSecondLabel.setTextColor(incomeLost ? COLOR_RGB(255,80,80) : COLOR_WHITE);
@@ -302,31 +302,31 @@ void CityBudgetWindow::updateDisplay() {
     updateAllocationLabels();
 
     constexpr int popScale = DuneCity::CitySimulation::kPopDisplayMultiplier;
-    resPopLabel.setText(fmt::sprintf("Residential: %d", houseState.resPop * popScale));
-    comPopLabel.setText(fmt::sprintf("Commercial: %d", houseState.comPop * popScale));
-    indPopLabel.setText(fmt::sprintf("Industrial: %d", houseState.indPop * popScale));
-    totalPopLabel.setText(fmt::sprintf("Population: %d", houseState.getTotalPop() * popScale));
+    resPopLabel.setText(fmt::sprintf(_("Residential: %d"), houseState.resPop * popScale));
+    comPopLabel.setText(fmt::sprintf(_("Commercial: %d"), houseState.comPop * popScale));
+    indPopLabel.setText(fmt::sprintf(_("Industrial: %d"), houseState.indPop * popScale));
+    totalPopLabel.setText(fmt::sprintf(_("Population: %d"), houseState.getTotalPop() * popScale));
 
     // Unemployment
     const int unemp = houseState.unemploymentRate;
-    unemploymentLabel.setText(fmt::sprintf("Unemployment: %d%%", unemp));
+    unemploymentLabel.setText(fmt::sprintf(_("Unemployment: %d%%"), unemp));
     unemploymentLabel.setTextColor(unemp > 20 ? COLOR_RGB(255,80,80) : COLOR_WHITE);
 
     // Hospital/church count (auto-created by game on residential zones)
-    servicesLabel.setText(fmt::sprintf("Hospitals: %d\nChurches: %d",
+    servicesLabel.setText(fmt::sprintf(_("Hospitals: %d\nChurches: %d"),
                                        houseState.hospitalCount, houseState.churchCount));
 
     const auto& environment = citySim->getEnvironmentStatus(selectedHouseID);
     if (environment.sampledStructures == 0) {
-        environmentLabel.setText("Land Value: —\nPollution: —");
-        crimeTrafficLabel.setText("Crime: —\nTraffic: —");
+        environmentLabel.setText(_("Land Value: —\nPollution: —"));
+        crimeTrafficLabel.setText(_("Crime: —\nTraffic: —"));
     } else {
-        environmentLabel.setText(std::string("Land Value: ")
-            + DuneCity::landValueCategory(environment.averageLandValue)
-            + "\nPollution: " + DuneCity::pollutionCategory(environment.averagePollution));
-        crimeTrafficLabel.setText(std::string("Crime: ")
-            + DuneCity::crimeCategory(environment.averageCrime)
-            + "\nTraffic: "
-            + (environment.averageTraffic < 64 ? "Light" : environment.averageTraffic < 128 ? "Moderate" : "Heavy"));
+        environmentLabel.setText(_("Land Value: ")
+            + _(DuneCity::landValueCategory(environment.averageLandValue))
+            + _("\nPollution: ") + _(DuneCity::pollutionCategory(environment.averagePollution)));
+        crimeTrafficLabel.setText(_("Crime: ")
+            + _(DuneCity::crimeCategory(environment.averageCrime))
+            + _("\nTraffic: ")
+            + (environment.averageTraffic < 64 ? _("Light") : environment.averageTraffic < 128 ? _("Moderate") : _("Heavy")));
     }
 }

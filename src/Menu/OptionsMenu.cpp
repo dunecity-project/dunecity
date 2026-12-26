@@ -57,19 +57,11 @@
 
 int OptionsMenu::lastPage = 1;
 
-namespace {
-constexpr const char* kRussianVoices = "Russian"; // [Voices Russian] in Razor's SOUNDS.INI
-}
-
 OptionsMenu::OptionsMenu() : MenuBase()
 {
     determineAvailableScreenResolutions();
 
-    std::list<std::string> languagesList = getFileNamesList(getDuneLegacyDataDir() + "/locale", "po", true, FileListOrder_Name_Asc);
-    if(languagesList.empty()) {
-        languagesList = getFileNamesList(getDuneLegacyDataDir() + "/data/locale", "po", true, FileListOrder_Name_Asc);
-    }
-    availLanguages = std::vector<std::string>(languagesList.begin(), languagesList.end());
+    availLanguages = TextManager::getAvailableLanguages();
 
     currentGameOptions = effectiveGameOptions;  // Use mod-aware effective options
 
@@ -85,7 +77,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     title.setTextFontSize(22);
     title.setAlignment(Alignment_HCenter);
     windowWidget.addWidget(&title, Point(left, 18), Point(540, 30));
-    const char* tabNames[] = {"General", "Graphics", "Audio", "Controls", "Advanced", "Hotkeys"};
+    const char* tabNames[] = {N_("General"), N_("Graphics"), N_("Audio"), N_("Controls"), N_("Advanced"), N_("Hotkeys")};
     constexpr int tabCount = 6;
     // Desert skins draw the original background's house crests (53x54, 11 px in) in the top
     // corners: on a narrow screen the tab row narrows to stay between them.
@@ -134,15 +126,20 @@ OptionsMenu::OptionsMenu() : MenuBase()
     languageHBox.addWidget(optionLabel(_("Language")), 190);
 
     for(size_t i = 0; i < availLanguages.size(); i++) {
-        languageDropDownBox.addEntry(availLanguages[i].substr(0, availLanguages[i].size()-6), i);
-        if(availLanguages[i].substr(availLanguages[i].size()-5,2) == settings.general.language) {
+        languageDropDownBox.addEntry(availLanguages[i].name, i);
+        if(availLanguages[i].code == settings.general.language) {
             languageDropDownBox.setSelectedItem(i);
         }
     }
 
-    languageDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
-    languageHBox.addWidget(&languageDropDownBox, 100);
-    languageHBox.addWidget(Spacer::create(), 190);
+    languageDropDownBox.setOnSelectionChange([this](bool bInteractive) {
+        const int index = languageDropDownBox.getSelectedEntryIntData();
+        // The recorded voices follow the language; they can still be chosen on the Audio page.
+        if(bInteractive && index >= 0) selectVoices(availLanguages[index].recordedVoices);
+        onChangeOption(bInteractive);
+    });
+    languageHBox.addWidget(&languageDropDownBox, 160);
+    languageHBox.addWidget(Spacer::create(), 130);
     languageHBox.addWidget(Spacer::create(), 0.5);
 
     pages[0].addWidget(&languageHBox, 32);
@@ -164,7 +161,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
             continue;
         }
         const std::string& playerClass = playerData->getPlayerClass();
-        aiDropDownBox.addEntry(playerData->getName(), i);
+        aiDropDownBox.addEntry(_(playerData->getName()), i);
         if(playerClass == settings.ai.campaignAI) {
             selectedVisibleIndex = visibleIndex;
         }
@@ -234,9 +231,9 @@ OptionsMenu::OptionsMenu() : MenuBase()
     resolutionDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
     resolutionHBox.addWidget(&resolutionDropDownBox, 130);
     resolutionHBox.addWidget(Spacer::create(), 5);
-    zoomlevelDropDownBox.addEntry("Zoom 1x", 0);
-    zoomlevelDropDownBox.addEntry("Zoom 2x", 1);
-    zoomlevelDropDownBox.addEntry("Zoom 3x", 2);
+    zoomlevelDropDownBox.addEntry(_("Zoom 1x"), 0);
+    zoomlevelDropDownBox.addEntry(_("Zoom 2x"), 1);
+    zoomlevelDropDownBox.addEntry(_("Zoom 3x"), 2);
     zoomlevelDropDownBox.setSelectedItem(settings.video.preferredZoomLevel);
     zoomlevelDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
     resolutionHBox.addWidget(&zoomlevelDropDownBox, 72);
@@ -387,7 +384,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
 #ifndef DUNECITY_MOBILE
     interfaceHBox.addWidget(Spacer::create(), 0.5);
     interfaceHBox.addWidget(optionLabel(_("Interface Size")), 190);
-    const char* sizes[] = {"Large", "Medium", "Small", "Automatic", "Native (1:1)"};
+    const char* sizes[] = {N_("Large"), N_("Medium"), N_("Small"), N_("Automatic"), N_("Native (1:1)")};
     const int heights[] = {480, 600, 768, 0, INTERFACE_HEIGHT_NATIVE};
     for(int size = 0; size < 5; ++size) {
         interfaceSizeDropDownBox.addEntry(_(sizes[size]), heights[size]);
@@ -436,13 +433,13 @@ OptionsMenu::OptionsMenu() : MenuBase()
         row.addWidget(&box,480); row.addWidget(Spacer::create(),0.5);
         pages[3].addWidget(VSpacer::create(6)); pages[3].addWidget(&row,32);
     };
-    addControl(cameraKeysHBox,wasdCameraCheckbox,"WASD camera (W/A/S/D hotkeys then need Shift)",settings.general.wasdCamera);
+    addControl(cameraKeysHBox,wasdCameraCheckbox,N_("WASD camera (W/A/S/D hotkeys then need Shift)"),settings.general.wasdCamera);
     wasdCameraCheckbox.setTooltipText(_("Off: W, A, S and D are command keys (A Attack Move, S Stop, D Carryall drop). On: they scroll the map and a command on one of them needs Shift; the Hotkeys tab and the tooltips show the keys in effect."));
-    addControl(mouseOrdersHBox,leftClickOrdersCheckbox,"Left-click orders (drag to select, right-click cancels)",settings.general.leftClickOrders);
-    addControl(rightDragPanHBox,invertRightDragPanCheckbox,"Invert right-drag pan",settings.general.invertRightDragPan);
+    addControl(mouseOrdersHBox,leftClickOrdersCheckbox,N_("Left-click orders (drag to select, right-click cancels)"),settings.general.leftClickOrders);
+    addControl(rightDragPanHBox,invertRightDragPanCheckbox,N_("Invert right-drag pan"),settings.general.invertRightDragPan);
     invertRightDragPanCheckbox.setTooltipText(_("With nothing selected, hold right mouse and drag the map. Off: grab the map, moving it with the cursor. On: scroll the view in the cursor's direction."));
-    addControl(movementPathsHBox,movementPathsCheckbox,"Show movement paths for selected units",settings.general.showMovementPaths);
-    addControl(formationMovesHBox,formationMovesCheckbox,"Move groups in formation",settings.general.formationMoves);
+    addControl(movementPathsHBox,movementPathsCheckbox,N_("Show movement paths for selected units"),settings.general.showMovementPaths);
+    addControl(formationMovesHBox,formationMovesCheckbox,N_("Move groups in formation"),settings.general.formationMoves);
     formationMovesCheckbox.setTooltipText(fmt::sprintf(_("Two or more ground units ordered to one spot spread out in the chosen shape (Box, Combined arms, Line or Column) and keep the slowest one's pace; attack-move and patrol hunt in formation until they meet the enemy. %s switches it in game, %s picks the shape, and the unit panel shows both; picking a shape forms the selected units up in it where they stand."),
         UnitCommandTooltips::hotkeyText(Hotkeys::Action::ToggleFormationMoves),
         UnitCommandTooltips::hotkeyText(Hotkeys::Action::NextFormationShape)));
@@ -525,10 +522,22 @@ OptionsMenu::OptionsMenu() : MenuBase()
     // Razor brings its hack's English and Russian voices, and its Mega Drive and CD soundtracks. The
     // browser version leaves the CD out, so there is nothing to choose.
     razorVoicesHBox.addWidget(Spacer::create(), 0.5);
-    razorVoicesHBox.addWidget(optionLabel(_("Razor voices")), 190);
-    razorVoicesDropDownBox.addEntry(_("English"), 0);
-    razorVoicesDropDownBox.addEntry(_("Russian"), 1);
-    razorVoicesDropDownBox.setSelectedItem(settings.audio.modVoices == kRussianVoices ? 1 : 0);
+    razorVoicesHBox.addWidget(optionLabel(pTextManager->getLanguageProperty("X-Recorded-Voices").empty()
+                                          ? _("Razor voices") : _("Voices")), 190);
+    // One entry for each [Voices ...] set that a language names; the first is Razor's English.
+    for(const auto& language : availLanguages) {
+        if(language.code == "en") {
+            razorVoicesDropDownBox.addEntry(language.name, voiceSets.size());
+            voiceSets.push_back("");
+        }
+    }
+    for(const auto& language : availLanguages) {
+        if(!language.recordedVoices.empty()) {
+            razorVoicesDropDownBox.addEntry(language.name, voiceSets.size());
+            voiceSets.push_back(language.recordedVoices);
+        }
+    }
+    selectVoices(settings.audio.modVoices);
     razorVoicesDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
     razorVoicesHBox.addWidget(&razorVoicesDropDownBox, 290);
     razorVoicesHBox.addWidget(Spacer::create(), 0.5);
@@ -654,14 +663,23 @@ void OptionsMenu::updateGraphicsStylePreview() {
         110, 28, graphicsStyleDropDownBox.getSelectedEntryIntData()));
 }
 
+void OptionsMenu::selectVoices(const std::string& voiceSet) {
+    const auto found = std::find(voiceSets.begin(), voiceSets.end(), voiceSet);
+    razorVoicesDropDownBox.setSelectedItem(found != voiceSets.end() ? static_cast<int>(found - voiceSets.begin()) : 0);
+}
+
+std::string OptionsMenu::getSelectedVoices() const {
+    const int index = razorVoicesDropDownBox.getSelectedEntryIntData();
+    return (index >= 0 && index < static_cast<int>(voiceSets.size())) ? voiceSets[index] : "";
+}
+
 void OptionsMenu::onChangeOption(bool bInteractive) {
     bool bChanged = false;
 
     bChanged |= (settings.general.playerName != nameTextBox.getText());
     int languageIndex = languageDropDownBox.getSelectedEntryIntData();
     if(languageIndex >= 0) {
-        std::string languageFilename = availLanguages[languageIndex];
-        bChanged |= (settings.general.language != languageFilename.substr(languageFilename.size()-5,2));
+        bChanged |= (settings.general.language != availLanguages[languageIndex].code);
     }
     const PlayerFactory::PlayerData* pPlayerData = PlayerFactory::getByIndex(aiDropDownBox.getSelectedEntryIntData());
     bChanged |= ((pPlayerData == nullptr) || (settings.ai.campaignAI != pPlayerData->getPlayerClass()));
@@ -711,7 +729,7 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= (settings.audio.playMusic != playMusicCheckbox.isChecked());
     bChanged |= (settings.audio.playCreditsSFX != playCreditsSFXCheckbox.isChecked());
     bChanged |= (settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked());
-    bChanged |= ((settings.audio.modVoices == kRussianVoices) != (razorVoicesDropDownBox.getSelectedEntryIntData() == 1));
+    bChanged |= (settings.audio.modVoices != getSelectedVoices());
     bChanged |= (settings.audio.cdSoundtrack != (razorMusicDropDownBox.getSelectedEntryIntData() == 1));
 
     bChanged |= (settings.gameOptions != currentGameOptions);
@@ -759,8 +777,8 @@ void OptionsMenu::onOptionsOK() {
     settings.general.aiDecisionLog=aiDecisionLogCheckbox.isChecked();
     settings.hotkeys = pendingHotkeys;
     settings.general.playerName = playername;
-    std::string languageFilename = (languageDropDownBox.getSelectedEntryIntData() < 0) ? "English.en.po" : availLanguages[languageDropDownBox.getSelectedEntryIntData()];
-    settings.general.language = languageFilename.substr(languageFilename.size()-5,2);
+    const int languageIndex = languageDropDownBox.getSelectedEntryIntData();
+    settings.general.language = (languageIndex < 0) ? "en" : availLanguages[languageIndex].code;
     settings.general.playIntro = introCheckbox.isChecked();
     settings.general.showTutorialHints = showTutorialHintsCheckbox.isChecked();
     settings.general.duneCityCampaignSkin =
@@ -830,7 +848,7 @@ void OptionsMenu::onOptionsOK() {
     settings.video.graphicsStyle = validatedGraphicsStyle(graphicsStyleDropDownBox.getSelectedEntryIntData());
     settings.video.startMenuMode = validatedStartMenuMode(startMenuModeDropDownBox.getSelectedEntryIntData());
 
-    const std::string modVoices = razorVoicesDropDownBox.getSelectedEntryIntData() == 1 ? kRussianVoices : "";
+    const std::string modVoices = getSelectedVoices();
     const bool voicesChanged = settings.audio.modVoices != modVoices;
     settings.audio.modVoices = modVoices;
     const bool cdSoundtrack = razorMusicDropDownBox.getSelectedEntryIntData() == 1;
@@ -890,18 +908,18 @@ void OptionsMenu::onRestoreDefaults() {
         effectiveGameOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
         currentGameOptions = effectiveGameOptions;
 
-        std::string successMessage = 
+        std::string successMessage = _(
             "Config files restored successfully!\n\n"
             "ObjectData.ini, QuantBot Config.ini and the game\n"
             "option defaults have been reset.\n\n"
             "IMPORTANT: Changes will take effect on next game start.\n"
-            "Please restart the game.";
+            "Please restart the game.");
         MsgBox* pMsgBox = MsgBox::create(successMessage);
         openWindow(pMsgBox);
     } else {
-        std::string errorMessage = 
+        std::string errorMessage = _(
             "ERROR: Failed to restore config files!\n\n"
-            "Check the log file for details.";
+            "Check the log file for details.");
         MsgBox* pMsgBox = MsgBox::create(errorMessage);
         pMsgBox->setTextColor(COLOR_RED);
         openWindow(pMsgBox);

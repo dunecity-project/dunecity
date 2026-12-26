@@ -77,7 +77,7 @@ private:
     MenuAction campaignButton, razorMissionsCampaignButton, duneCityCampaignButton;
     MenuAction modesButton, editorsButton, optionsButton, quitButton;
     TextButton dune2rEditorButton, displayButton, howToPlayButton, aboutButton;
-    TextButton skinButton;
+    TextButton skinButton, languageButton;
 
 
     Label           activeModLabel;  ///< Prominent active mod banner above the menu buttons.

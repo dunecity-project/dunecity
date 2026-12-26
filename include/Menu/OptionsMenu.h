@@ -18,6 +18,7 @@
 #ifndef OPTIONSMENU_H
 #define OPTIONSMENU_H
 
+#include <FileClasses/TextManager.h>
 #include "MenuBase.h"
 #include <GUI/StaticContainer.h>
 #include <GUI/HBox.h>
@@ -81,7 +82,11 @@ private:
 
     std::vector<Coord> availScreenRes;
 
-    std::vector<std::string> availLanguages;
+    void selectVoices(const std::string& voiceSet);
+    std::string getSelectedVoices() const;
+
+    std::vector<TextManager::Language> availLanguages;
+    std::vector<std::string> voiceSets;     ///< the choices of razorVoicesDropDownBox, as stored in settings.audio.modVoices
 
     SettingsClass::GameOptionsClass currentGameOptions;
 

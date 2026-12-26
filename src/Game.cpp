@@ -1420,7 +1420,7 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                     << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(gameInitSettings.getFilename()));
         } else if (razor) {
             payload << ",\"name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::kSets[RazorMissionsCampaign::setOf(gameInitSettings.getFilename())].name)
-                    << ",\"mission_name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::missionName(gameInitSettings.getFilename()));
+                    << ",\"mission_name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::missionName(gameInitSettings.getFilename(), false));
         }
         payload << '}';
     }
@@ -3250,7 +3250,7 @@ void Game::drawScreen()
 
     // draw chat message currently typed
     if(chatMode) {
-        sdl2::texture_ptr pChatTexture = pFontManager->createTextureWithText("Chat: " + typingChatMessage + (((SDL_GetTicks() / 150) % 2 == 0) ? "_" : ""), COLOR_WHITE, 14);
+        sdl2::texture_ptr pChatTexture = pFontManager->createTextureWithText(_("Chat: ") + typingChatMessage + (((SDL_GetTicks() / 150) % 2 == 0) ? "_" : ""), COLOR_WHITE, 14);
         SDL_Rect drawLocation = calcDrawingRect(pChatTexture.get(), 20, getRendererHeight() - 40);
         SDL_RenderCopy(renderer, pChatTexture.get(), nullptr, &drawLocation);
     }
@@ -3320,7 +3320,7 @@ void Game::drawScreen()
     }
 
     if(isObserving()) {
-        if(!spectatorLabel) spectatorLabel=pFontManager->createTextureWithText("Spectating",COLOR_WHITE,18);
+        if(!spectatorLabel) spectatorLabel=pFontManager->createTextureWithText(_("Spectating"),COLOR_WHITE,18);
         SDL_Rect rect=calcDrawingRect(spectatorLabel.get(),sideBarPos.x/2,topBarPos.h+8,HAlign::Center,VAlign::Top);
         SDL_RenderCopy(renderer,spectatorLabel.get(),nullptr,&rect);
     }
@@ -6403,7 +6403,7 @@ bool Game::saveGame(const std::string& filename)
 
     if(fs.open(filename) == false) {
         SDL_Log("Game::saveGame(): %s", strerror(errno));
-        currentGame->addToNewsTicker(std::string("Game NOT saved: Cannot open \"") + filename + "\".");
+        currentGame->addToNewsTicker(_("Game NOT saved: Cannot open \"") + filename + "\".");
         return false;
     }
 
@@ -6735,7 +6735,7 @@ void Game::onReceiveSelectionList(const std::string& name, const std::set<Uint32
 }
 
 void Game::onPeerDisconnected(const std::string& name, bool bHost, int cause) {
-    pInterface->getChatManager().addInfoMessage(name + " disconnected!");
+    pInterface->getChatManager().addInfoMessage(name + _(" disconnected!"));
     
     // If host disconnected, the game cannot continue - end it
     if(bHost) {
@@ -6758,7 +6758,7 @@ void Game::onPeerDisconnected(const std::string& name, bool bHost, int cause) {
             return;
         }
         SDL_Log("Host '%s' disconnected - ending game", name.c_str());
-        pInterface->getChatManager().addInfoMessage("Host disconnected! Game ending...");
+        pInterface->getChatManager().addInfoMessage(_("Host disconnected! Game ending..."));
         
         // Set game as lost/quit so we return to menu
         bQuitGame = true;
@@ -6799,9 +6799,9 @@ void Game::endObservationWithoutHost() {
     // All of the host's game was received and played, and nobody had won: the host quit.
     // Otherwise cycles are missing: the connection was lost.
     pNetworkManager->failObserver(hostEnd != 0 && gameCycleCount >= hostEnd
-        ? "The host left before the game was decided."
-        : "The connection to the host was interrupted.\nPlease try joining again.");
-    pInterface->getChatManager().addInfoMessage("Host disconnected! Game ending...");
+        ? _("The host left before the game was decided.")
+        : _("The connection to the host was interrupted.\nPlease try joining again."));
+    pInterface->getChatManager().addInfoMessage(_("Host disconnected! Game ending..."));
     bQuitGame = true;
 }
 
@@ -6911,7 +6911,7 @@ void Game::setWatchedGameOver(int winningTeam, bool timeUp) {
 
 std::string Game::watchedResultText() const {
     if(localObserver && (gameType == GameType::Campaign || gameType == GameType::Skirmish) && finished) {
-        const std::string name = getHouseNameByNumber(gameInitSettings.getHouseID());
+        const std::string name = getLocalizedHouseName(gameInitSettings.getHouseID());
         return fmt::sprintf(missionSkipped ? _("House %s skipped its mission")
             : won ? _("House %s completed its mission") : _("House %s failed its mission"), name);
     }
@@ -6923,11 +6923,11 @@ std::string Game::watchedResultText() const {
             if(house[h] && house[h]->getTeamID() == watchedWinnerTeam && (pass == 1 || !house[h]->getPlayerList().empty()))
                 members.push_back(h);
     if(members.size() == 1)
-        return fmt::sprintf(_("House %s has won"), getHouseNameByNumber(static_cast<HOUSETYPE>(members.front())));
+        return fmt::sprintf(_("House %s has won"), getLocalizedHouseName(static_cast<HOUSETYPE>(members.front())));
     std::string names;
     for(size_t i = 0; i < members.size(); ++i) {
         if(i > 0) names += (i + 1 == members.size()) ? _(" and ") : std::string(", ");
-        names += getHouseNameByNumber(static_cast<HOUSETYPE>(members[i]));
+        names += getLocalizedHouseName(static_cast<HOUSETYPE>(members[i]));
     }
     return fmt::sprintf(_("Team %d has won: %s"), watchedWinnerTeam, names);
 }
@@ -7039,31 +7039,31 @@ void Game::handleChatInput(SDL_KeyboardEvent& keyboardEvent) {
             if((bCheatsEnabled == false) && (md5string == "0xB8766C8EC7A61036B69893FC17AAF21E")) {
                 bCheatsEnabled = true;
                 achievements::AchievementManager::instance().suspend();
-                pInterface->getChatManager().addInfoMessage("Cheat mode enabled");
+                pInterface->getChatManager().addInfoMessage(_("Cheat mode enabled"));
             } else if((bCheatsEnabled == true) && (md5string == "0xB8766C8EC7A61036B69893FC17AAF21E")) {
-                pInterface->getChatManager().addInfoMessage("Cheat mode already enabled");
+                pInterface->getChatManager().addInfoMessage(_("Cheat mode already enabled"));
             } else if((bCheatsEnabled == true) && (md5string == "0x57583291CB37F8167EDB0611D8D19E58")) {
                 if (!isNetworkGameType(gameType)) {
-                    pInterface->getChatManager().addInfoMessage("You win this game");
+                    pInterface->getChatManager().addInfoMessage(_("You win this game"));
                     setGameWon();
                 }
             } else if((bCheatsEnabled == true) && (md5string == "0x1A12BE3DBE54C5A504CAA6EE9782C1C8")) {
                 if(debug == true) {
-                    pInterface->getChatManager().addInfoMessage("You are already in debug mode");
+                    pInterface->getChatManager().addInfoMessage(_("You are already in debug mode"));
                 } else if (!isNetworkGameType(gameType)) {
-                    pInterface->getChatManager().addInfoMessage("Debug mode enabled");
+                    pInterface->getChatManager().addInfoMessage(_("Debug mode enabled"));
                     debug = true;
                 }
             } else if((bCheatsEnabled == true) && (md5string == "0x54F68155FC64A5BC66DCD50C1E925C0B")) {
                 if(debug == false) {
-                    pInterface->getChatManager().addInfoMessage("You are not in debug mode");
+                    pInterface->getChatManager().addInfoMessage(_("You are not in debug mode"));
                 } else if (!isNetworkGameType(gameType)) {
-                    pInterface->getChatManager().addInfoMessage("Debug mode disabled");
+                    pInterface->getChatManager().addInfoMessage(_("Debug mode disabled"));
                     debug = false;
                 }
             } else if((bCheatsEnabled == true) && (md5string == "0xCEF1D26CE4B145DE985503CA35232ED8")) {
                 if (!isNetworkGameType(gameType)) {
-                    pInterface->getChatManager().addInfoMessage("You got some credits");
+                    pInterface->getChatManager().addInfoMessage(_("You got some credits"));
                     pLocalHouse->returnCredits(10000);
                 }
             } else if(md5string == "0x05362BF626E467A93FFE6FF0D8A899E3") {
@@ -7072,9 +7072,9 @@ void Game::handleChatInput(SDL_KeyboardEvent& keyboardEvent) {
                     bool currentState = gameInitSettings.getGameOptions().immortalHumanPlayer;
                     gameInitSettings.setImmortalHumanPlayer(!currentState);
                     if(!currentState) {
-                        pInterface->getChatManager().addInfoMessage("God mode: Immortality enabled");
+                        pInterface->getChatManager().addInfoMessage(_("God mode: Immortality enabled"));
                     } else {
-                        pInterface->getChatManager().addInfoMessage("God mode: Immortality disabled");
+                        pInterface->getChatManager().addInfoMessage(_("God mode: Immortality disabled"));
                     }
                 }
             } else {
@@ -8666,8 +8666,8 @@ void Game::drawCityPlacementHint() {
     }
 
     const std::string roadKey = Hotkeys::displayName(settings.hotkeys.effective(Hotkeys::Action::CityRoadTool, settings.general.wasdCamera));
-    const std::string hint = std::string(DuneCity::getRoadPlacementModeLabel())
-        + (roadKey.empty() ? std::string("\n") : "\n" + roadKey + " toggle · ") + "Click to place · Esc cancels";
+    const std::string hint = _(DuneCity::getRoadPlacementModeLabel())
+        + (roadKey.empty() ? std::string("\n") : "\n" + roadKey + _(" toggle · ")) + _("Click to place · Esc cancels");
     sdl2::texture_ptr hintTexture = pFontManager->createTextureWithMultilineText(hint, COLOR_WHITE, 12, true);
     if (!hintTexture) {
         return;
@@ -8705,19 +8705,19 @@ void Game::takeScreenshot() const {
 
 void Game::triggerFireDisaster() {
     if(pInterface != nullptr) {
-        pInterface->addDisasterNotification(DisasterType::Fire, "Fire! Extinguish immediately!", 8, 3);
+        pInterface->addDisasterNotification(DisasterType::Fire, _("Fire! Extinguish immediately!"), 8, 3);
     }
 }
 
 void Game::triggerSandstormDisaster() {
     if(pInterface != nullptr) {
-        pInterface->addDisasterNotification(DisasterType::Sandstorm, "Sandstorm approaching!", 12, 5);
+        pInterface->addDisasterNotification(DisasterType::Sandstorm, _("Sandstorm approaching!"), 12, 5);
     }
 }
 
 void Game::triggerSandwormDisaster() {
     if(pInterface != nullptr) {
-        pInterface->addDisasterNotification(DisasterType::Sandworm, "Sandworm spotted!", 6, 2);
+        pInterface->addDisasterNotification(DisasterType::Sandworm, _("Sandworm spotted!"), 6, 2);
     }
 }
 
@@ -8891,10 +8891,10 @@ bool Game::handleNetworkUpdates() {
         const auto& state=direct->playRequestState();
         if(state!=lastPlayRequestState) {
             lastPlayRequestState=state;
-            if(state=="pending") addToNewsTicker("Request sent. You can keep spectating while the host chooses.");
-            else if(state=="declined") addToNewsTicker("The host declined your request. You can keep spectating.");
-            else if(state=="cancelled") addToNewsTicker("Request to play cancelled. You are still spectating.");
-            else if(state=="error") addToNewsTicker("Could not send the request to play. Please try again.");
+            if(state == "pending") addToNewsTicker(_("Request sent. You can keep spectating while the host chooses."));
+            else if(state == "declined") addToNewsTicker(_("The host declined your request. You can keep spectating."));
+            else if(state == "cancelled") addToNewsTicker(_("Request to play cancelled. You are still spectating."));
+            else if(state == "error") addToNewsTicker(_("Could not send the request to play. Please try again."));
         }
     }
     if(!pNetworkManager->lateJoinStatus().empty() && lastJoinStatus!=pNetworkManager->lateJoinStatus()) {
@@ -8967,8 +8967,8 @@ bool Game::handleNetworkUpdates() {
             for(const auto& h : house) if(h) SDL_Log("Spectator house state: house=%d credits=%d structures=%d units=%d",
                 h->getHouseID(),h->getCredits(),h->getNumStructures(),h->getNumUnits());
             if(pNetworkManager->requestObserverResync(gameCycleCount)) return true;
-            pNetworkManager->failObserver("Joining stopped because the game state did not match the host.\n"
-                "The host's game can continue. Please try joining again.");
+            pNetworkManager->failObserver(_("Joining stopped because the game state did not match the host.\n"
+                "The host's game can continue. Please try joining again."));
             quitGame(); return true;
         }
     }
@@ -9496,11 +9496,11 @@ std::vector<Game::JoinSlot> Game::availableJoinSlots() const {
         const auto& controllers=target->getPlayerList();
         if(controllers.empty()) continue;
         if(shared && controllers.size()<2)
-            result.push_back({h,static_cast<int>(controllers.size()),"Share with "+controllers.front()->getPlayername()+" (keep existing player)"});
+            result.push_back({h,static_cast<int>(controllers.size()),_("Share with ")+controllers.front()->getPlayername()+_(" (keep existing player)")});
         int index=0;
         for(const auto& p : controllers) {
             if(dynamic_cast<HumanPlayer*>(p.get())==nullptr)
-                result.push_back({h,index,"Replace "+p->getPlayername()+" (remove AI)"});
+                result.push_back({h,index,_("Replace ")+p->getPlayername()+_(" (remove AI)")});
             ++index;
         }
     }
@@ -9534,7 +9534,7 @@ bool Game::acceptJoinRequest(const std::string& request, const std::string& name
             snapshot.addHouseInfo(info);
         }
         return pNetworkManager->beginLateJoin(request,name,snapshot,spectator);
-    } catch(const std::exception& e) { addToNewsTicker(std::string("Could not prepare the join: ")+e.what()); return false; }
+    } catch(const std::exception& e) { addToNewsTicker(_("Could not prepare the join: ")+e.what()); return false; }
 }
 
 GameInitSettings Game::spectatorSnapshot() {
