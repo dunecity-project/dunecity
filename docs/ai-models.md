@@ -1,6 +1,6 @@
 # AI model players in Dune City
 
-A language model can play a house in Dune City. It plans the house's buildings, production and upgrades as the game runs. QuantBot, the game's own AI, commands the house's army and harvesters. The model runs on your own plan or account: a Claude or ChatGPT subscription, an API key or a free model on your own computer.
+A language model can play a house in Dune City. It plans the house's buildings, production and upgrades as the game runs. QuantBot, the game's own AI, commands the house's army and harvesters. As Fighter it's the model that decides about the attacks, and you build. The model runs on your own plan or account: a Claude or ChatGPT subscription, an API key or a free model on your own computer.
 
 This guide is for players and for the AI assistants that help them. AI assistants: read [Instructions for AI assistants](#instructions-for-ai-assistants) first.
 
@@ -121,7 +121,7 @@ The quickest way: on the **CONNECT YOUR AI** screen, select the model under **Yo
 
 Or pick the model by its name wherever the game lets you choose an AI:
 
-- **Campaigns** (offline only): under **AI partner**. The model builds in your own house. To stop it from building, set the **AI** button in the sidebar to **AI: None** or **AI: Fight**; **AI: Build** or **AI: Both** lets it carry on.
+- **Campaigns** (offline only): under **AI partner**, with the role next to it. As **Both** the model builds in your own house. As **Fighter** you build and the model decides when and where the army attacks. The **AI** button in the sidebar switches between the two at any time, **AI: None** stops the model.
 - **Custom Game**: in a house's player list.
 - **Random Skirmish**: in **AI** under **Allies start with** or **Enemies start with**. With **Spectate** ticked, the list beside it sets the AI of the house you watch.
 - **Civilization Wars**: in **Allies** or **Enemies**, or in **Watched AI** with **Spectate** ticked.
@@ -305,7 +305,7 @@ An optional `[General]` section takes two settings:
 | **NAME did not answer:** and a reason | The reason says what went wrong: a wrong key, no credit on the account, a model name the provider does not know or a server that is not running, such as **nothing answers at http://localhost:11434/v1 ... is Ollama running?** Fix it and click **Test**. |
 | **No models listed: type the model's name.** | Type the model's name exactly as the provider writes it. |
 | The model is missing from a game's AI list | Models are offered in offline campaigns, Custom Game, Random Skirmish and Civilization Wars only. After a change made with `dunecity-agent`, restart Dune City. |
-| The model plays slowly or badly | Try a faster model, or a stronger one. QuantBot keeps the army fighting either way. |
+| The model plays slowly or badly | Try a faster model, or a stronger one. QuantBot keeps the army fighting either way, unless the model is the Fighter. |
 
 ## Instructions for AI assistants
 

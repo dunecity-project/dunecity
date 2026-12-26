@@ -30,6 +30,7 @@
 #include <units/HarvesterHelpers.h>
 #include <units/Carryall.h>
 #include <units/MCV.h>
+#include <players/CombatPowerPolicy.h>
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
 #include <players/QuantBotBuildPass.h>
@@ -255,6 +256,7 @@ struct QuantBotSummary {
 };
 struct SeatAudit {
     bool agentBuild=false;
+    const Player* fighter=nullptr;  // The seat's player while the model orders the attacks (AI role Fighter).
     bool realtimeSeat=false;  // A builder seat in real time: a player's agent or its harness stand-in.
     unsigned blockedBuildOrders=0, quantbotBuildOrders=0;
     Json damageAlerts=Json::array(), reportEvents=Json::array();
@@ -571,6 +573,14 @@ bool blockBuild(const Player* player) {
     }
     return false;
 }
+bool ordersAttacks(const Player* player) {
+    const auto* audit=player ? auditFor(player->getHouse()) : nullptr;
+    if(!audit || audit->fighter!=player) return false;
+    // Once the enemy has no building left, QuantBot hunts down the rest.
+    for(const auto* s:structureList)
+        if(s->getOwner()->getTeamID()!=player->getHouse()->getTeamID() && s->getItemID()!=Structure_Wall) return true;
+    return false;
+}
 // Called by the seat's own QuantBot right after its army posture pass and before attack(),
 // so an agent directive runs through QuantBot's real launch and recall code under its issuer.
 void commandArmy(QuantBot* bot) { Access::commandArmy(bot); }
@@ -830,6 +840,47 @@ class Access::Session : private SeatAudit {
     bool visible(const ObjectBase* object) const {
         if(scriptedRusher) return scriptVisible(object);
         return !game.getGameInitSettings().getGameOptions().fogOfWar || object->isVisible(house.getTeamID());
+    }
+    // The player can switch the AI role at any time.
+    void syncRole() {
+        if(!seatOptions.hosted) return;
+        fighter=partner->fighterOnly() ? partner : nullptr; agentBuild=!fighter;
+    }
+    // What an object is worth in a fight: its price at its current health, twice that for a turret.
+    int strength(const ObjectBase* object) const {
+        const int price=game.objectData.data[object->getItemID()][object->getProductionHouseID()].price;
+        return int(CombatPowerPolicy::unitValue(price,object->getHealth().lround(),object->getMaxHealth()))*(object->isAStructure() ? 2 : 1);
+    }
+    // The enemy's turrets at a place and all of his units that are close enough to join in.
+    int defenders(Coord at) const {
+        int sum=0;
+        const auto add=[&](const ObjectBase* foe, int reach) {
+            if(foe->getOwner() && foe->getOwner()->getTeamID()!=house.getTeamID() && !foe->getOwner()->isNatives() && foe->isActive()
+               && foe->canAttack() && visible(foe) && blockDistance(foe->getLocation(),at)<=reach) sum+=strength(foe);
+        };
+        for(const auto* unit:unitList) if(militaryItem(unit->getItemID())) add(unit,22);
+        for(const auto* turret:structureList) if(turret->getItemID()!=Structure_Palace) add(turret,10);
+        return sum;
+    }
+    // Everybody who isn't following the player's own order, on the way to repair or busy with an attack. An attack is
+    // over for a unit that stands still and has nothing to shoot at.
+    std::map<Uint32,Uint32> sent;  // the units on an attack, and since which cycle
+    std::vector<const UnitBase*> freeArmy() const {
+        std::vector<const UnitBase*> units;
+        for(const auto* unit:unitList) {
+            if(unit->getOwner()!=&house || !unit->isActive() || !unit->isRespondable() || !militaryItem(unit->getItemID()) || !unit->canAttack()
+               || unit->getItemID()==Unit_Saboteur || partner->unitRole(unit,{QuantBot::UnitRole::Repair})!=QuantBot::UnitRole::Free) continue;
+            const auto attack=sent.find(unit->getObjectID());
+            const auto order=partner->manualUnitOrders.find(unit->getObjectID());
+            const bool done=attack!=sent.end() && order!=partner->manualUnitOrders.end() && attack->second==order->second
+                && !unit->isMoving() && !(unit->getTarget() && unit->isInWeaponRange(unit->getTarget()));
+            if(done || !partner->humanControls(unit)) units.push_back(unit);
+        }
+        return units;
+    }
+    int strength(const std::vector<const UnitBase*>& units) const {
+        int sum=0; for(const auto* unit:units) sum+=strength(unit);
+        return sum;
     }
     Json row(const ObjectBase* object) const {
         Json r=Json::object(); r["id"]=object->getObjectID(); r["item"]=object->getItemID();
@@ -1289,6 +1340,7 @@ class Access::Session : private SeatAudit {
         return "native_placement_wait";
     }
     void observe(bool initial=false) {
+        syncRole();
         DuneCityAudit::observeFleet(game);
         ownedBuilding=ownedBuilding || ownBuildings()>0;
         std::set<std::pair<Uint32,Uint32>> blockedPlans;
@@ -1597,6 +1649,7 @@ class Access::Session : private SeatAudit {
                 if(b->getOwner() && b->getOwner()->getTeamID()!=house.getTeamID() && visible(b)) {
                     Json enemy=row(b);
                     if(informed) enemy["house"]=getHouseNameByNumber(static_cast<HOUSETYPE>(b->getOwner()->getHouseID()));
+                    if(fighter) enemy["defenders"]=defenders(b->getLocation());
                     enemies.push(std::move(enemy));
                 }
                 continue;
@@ -1711,6 +1764,10 @@ class Access::Session : private SeatAudit {
         if(!enemyMcvs.items().empty()) s["enemy_mcvs"]=std::move(enemyMcvs);
         s["buildings"]=buildings; s["builders"]=builders; s["enemy_buildings"]=enemies;
         if(informed) s["enemy_units"]=std::move(enemyUnits);
+        if(fighter) {
+            const auto units=freeArmy(); Json free=Json::object();
+            free["units"]=int(units.size()); free["strength"]=strength(units); s["free_army"]=std::move(free);
+        }
         s["harvesters"]=harvesters; s["refineries"]=refineries; s["army"]=ownArmy; s["enemy_army"]=enemyArmy;
         s["production_lanes"]=productionLanes(); s["unit_stats"]=unitStats(); s["fleet"]=fleetState();
         if(informedRevision>1) s["unit_results"]=unitResults();
@@ -2023,14 +2080,33 @@ class Access::Session : private SeatAudit {
             scriptedCohortOrigin.x,scriptedCohortOrigin.y);
     }
 
+    // A Fighter's only order: all free units attack a place. For QuantBot that's the same as an order from the player,
+    // it leaves them alone until they're done.
+    Json attackOrder(const Json& o) {
+        if(o.at("op").text()!="attack_move") throw std::runtime_error("a Fighter only orders attack_move, the player builds");
+        const Coord at=coordinate(o.at("at"));
+        if(!currentGameMap->tileExists(at.x,at.y)) throw std::runtime_error("attack_move target is outside the map");
+        const auto units=freeArmy(); const int ours=strength(units), theirs=defenders(at);
+        if(units.empty()) throw std::runtime_error("no unit is free right now");
+        if(ours<2*theirs) throw std::runtime_error("too weak: "+std::to_string(ours)+" against "+std::to_string(theirs)
+            +", that attack needs "+std::to_string(2*theirs));
+        for(const auto* unit:units) {
+            Command(issuerID(),CMD_UNIT_ATTACKMOVE,unit->getObjectID(),Uint32(at.x),Uint32(at.y),0u).executeCommand();
+            partner->onHumanUnitOrder(unit->getObjectID());
+            sent[unit->getObjectID()]=game.getGameCycleCount();
+        }
+        Json r=Json::object(); r["ok"]=true; r["units"]=int(units.size());
+        return r;
+    }
     Json order(const Json& o) {
         Json r=Json::object(); r["ok"]=false;
         try {
             if(hasEnded()) throw std::runtime_error("game has ended");
+            syncRole();
+            if(fighter) return attackOrder(o);
             if(!agentBuild && !scriptedCohortUnits) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
             // The player took over building with the AI button.
-            if(seatOptions.hosted && (partner->fighterOnly() || partner->switchedOff()))
-                throw std::runtime_error("the player builds for now: the AI role is "+std::string(aiRoleName(partner->getRole())));
+            if(seatOptions.hosted && partner->switchedOff()) throw std::runtime_error("the player builds for now: the AI role is Off");
             auto op=o.at("op").text();
             if(scriptedCohortUnits && op!="test_cohort" && op!="move" && op!="attack" && op!="hold")
                 throw std::runtime_error("fixed pressure delegates all economic commands to its native controller");
@@ -2495,7 +2571,7 @@ public:
         }
         // A game seat's partner is its own llmAgent QuantBot.
         for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get()))
-            if(!options.hosted || isAgentClass(bot->getPlayerclass())) partner=bot;
+            if(!options.hosted || (!partner && isAgentClass(bot->getPlayerclass()))) partner=bot;
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
         agentBuild=preset=="builder" || (scriptedRusher && !scriptedCohortUnits);
         informedRevision=options.informed; informed=informedRevision>0;
@@ -2855,7 +2931,8 @@ void reloadProfiles() { storedConfig()=readConfig(); }
 static const Profile* profileOf(const Player& player) {
     const std::string playerclass=player.getPlayerclass();
     if(!isAgentClass(playerclass)) return nullptr;
-    for(const auto& profile:profiles()) if(playerClass(profile.id)==playerclass) return &profile;
+    for(const auto& profile:profiles())
+        if(playerClass(profile.id)==playerclass || playerClass(profile.id,AIRole::Fighter)==playerclass) return &profile;
     return nullptr;
 }
 bool hostsAgents(const Game& game) {
