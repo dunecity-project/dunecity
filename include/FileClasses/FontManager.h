@@ -69,10 +69,18 @@ private:
     Font* getDisplayFont(const std::string& text, unsigned int fontSize);
     Font* getRetroFont(const std::string& text, unsigned int fontSize);
 
+    // The primary face has no Hangul (or other non-Latin) glyphs; when it cannot
+    // render a string, the optional fallback face renders the whole string.
+    Font* getFontForText(const std::string& text, unsigned int fontSize);
+    Font* getFallbackFont(unsigned int fontSize);
+    bool isFallbackFont(const Font* pFont, unsigned int fontSize) const;
+
     std::map<unsigned int, std::unique_ptr<Font>> fonts;
     std::map<unsigned int, std::unique_ptr<Font>> displayFonts;
     std::map<unsigned int, std::unique_ptr<Font>> retroFonts;
+    std::map<unsigned int, std::unique_ptr<Font>> fallbackFonts;
     bool displayFontUnavailable = false;
+    bool fallbackFontUnavailable = false;
 
 };
 

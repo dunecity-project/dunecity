@@ -37,11 +37,11 @@ FontManager::FontManager() = default;
 FontManager::~FontManager() = default;
 
 void FontManager::drawTextOnSurface(SDL_Surface* pSurface, const std::string& text, Uint32 color, unsigned int fontSize) {
-    return getFont(fontSize)->drawTextOnSurface(pSurface,text,color);
+    return getFontForText(text, fontSize)->drawTextOnSurface(pSurface,text,color);
 }
 
 int FontManager::getTextWidth(const std::string& text, unsigned int fontSize) {
-    return getFont(fontSize)->getTextWidth(text);
+    return getFontForText(text, fontSize)->getTextWidth(text);
 }
 
 int FontManager::getTextHeight(unsigned int fontSize) {
@@ -49,7 +49,7 @@ int FontManager::getTextHeight(unsigned int fontSize) {
 }
 
 sdl2::surface_ptr FontManager::createSurfaceWithText(const std::string& text, Uint32 color, unsigned int fontSize) {
-    Font* pFont = getFont(fontSize);
+    Font* pFont = getFontForText(text, fontSize);
 
     int width = pFont->getTextWidth(text);
     int height = pFont->getTextHeight();
@@ -88,7 +88,11 @@ sdl2::surface_ptr FontManager::createSurfaceWithMultilineText(const std::string&
     Font* pFont = getFont(fontSize);
 
     int lineHeight = pFont->getTextHeight();
-    int width = pFont->getTextWidth(text);
+    int width = 0;
+    for(const std::string& textLine : textLines) {
+        // A line with non-Latin glyphs is drawn with the fallback face; measure it with that face.
+        width = std::max(width, getFontForText(textLine, fontSize)->getTextWidth(textLine));
+    }
     int height = lineHeight * textLines.size() + (lineHeight * (textLines.size()-1))/2;
 
     // create new picture surface
@@ -128,6 +132,86 @@ std::unique_ptr<Font> FontManager::loadFont(unsigned int fontSize) {
     return std::make_unique<TTFFont>( pFileManager->openFile("Philosopher-Bold.ttf"), fontSize );
 }
 
+namespace {
+// Line breaks and other ASCII control characters have no glyph in any face; they only
+// separate lines. Drop them when asking a face whether it can draw the visible text.
+std::string textWithoutControlChars(const std::string& text) {
+    std::string result;
+    result.reserve(text.size());
+    for(char c : text) {
+        if((static_cast<unsigned char>(c) >= 32) && (c != 127)) {
+            result += c;
+        }
+    }
+    return result;
+}
+}
+
+Font* FontManager::getFontForText(const std::string& text, unsigned int fontSize) {
+    Font* pFont = getFont(fontSize);
+    if(pFont->canRenderText(text)) {
+        return pFont;
+    }
+    Font* pFallbackFont = getFallbackFont(fontSize);
+    if(pFallbackFont == nullptr) {
+        return pFont;
+    }
+    if(pFallbackFont->canRenderText(text)) {
+        return pFallbackFont;
+    }
+    // A string with a line break fails canRenderText() on the newline itself, so check the
+    // visible text again: the primary face wins if it can draw it, otherwise the fallback.
+    const std::string printableText = textWithoutControlChars(text);
+    if(!printableText.empty()) {
+        if(pFont->canRenderText(printableText)) {
+            return pFont;
+        }
+        if(pFallbackFont->canRenderText(printableText)) {
+            return pFallbackFont;
+        }
+    }
+    return pFont;
+}
+
+Font* FontManager::getFallbackFont(unsigned int fontSize) {
+    if(fallbackFontUnavailable) {
+        return nullptr;
+    }
+    auto iter = fallbackFonts.find(fontSize);
+    if(iter == fallbackFonts.end()) {
+        try {
+            // Pretendard's default line height is about 10% taller than Philosopher-Bold's
+            // (1.193 em vs 1.084 em), so open it at the size that gives the same line height
+            // as the primary face (14 px -> 13 px). Existing button and label heights stay
+            // unchanged and the two faces share one baseline layout.
+            auto probe = std::make_unique<TTFFont>(pFileManager->openFile("Pretendard-Regular.ttf"), fontSize);
+            const int baseHeight = getFont(fontSize)->getTextHeight();
+            const int probeHeight = probe->getTextHeight();
+            unsigned int fallbackSize = fontSize;
+            if(baseHeight > 0 && probeHeight > 0 && baseHeight != probeHeight) {
+                const int targetSize = static_cast<int>((fontSize * baseHeight + probeHeight / 2) / probeHeight);
+                fallbackSize = static_cast<unsigned int>(std::clamp(targetSize, 1, 4096));
+            }
+            auto font = (fallbackSize == fontSize)
+                ? std::move(probe)
+                : std::make_unique<TTFFont>(pFileManager->openFile("Pretendard-Regular.ttf"), fallbackSize);
+            iter = fallbackFonts.emplace(fontSize, std::move(font)).first;
+        } catch(const std::exception& error) {
+            // The Korean face is optional: installations without it keep working as before.
+            fallbackFontUnavailable = true;
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                "Fallback font unavailable; text the primary font cannot render stays blank: %s", error.what());
+            return nullptr;
+        }
+    }
+    return iter->second.get();
+}
+
+bool FontManager::isFallbackFont(const Font* pFont, unsigned int fontSize) const {
+    auto iter = fallbackFonts.find(fontSize);
+    return iter != fallbackFonts.end() && iter->second.get() == pFont;
+}
+
 Font* FontManager::getDisplayFont(const std::string& text, unsigned int fontSize) {
     if(!displayFontUnavailable) {
         auto iter = displayFonts.find(fontSize);
@@ -147,7 +231,7 @@ Font* FontManager::getDisplayFont(const std::string& text, unsigned int fontSize
             return iter->second.get();
         }
     }
-    return getFont(fontSize);
+    return getFontForText(text, fontSize);
 }
 
 int FontManager::getDisplayTextWidth(const std::string& text, unsigned int fontSize) {
@@ -161,7 +245,7 @@ int FontManager::getDisplayTextHeight(const std::string& text, unsigned int font
 sdl2::surface_ptr FontManager::createDisplaySurfaceWithText(const std::string& text, Uint32 color, unsigned int fontSize) {
     Font* pFont = getDisplayFont(text, fontSize);
     const auto regularFont = fonts.find(fontSize);
-    if(regularFont != fonts.end() && pFont == regularFont->second.get()) {
+    if((regularFont != fonts.end() && pFont == regularFont->second.get()) || isFallbackFont(pFont, fontSize)) {
         // Fallback is the exact existing font surface, including its key,
         // blend mode and pixels; do not introduce display-only compositing.
         return createSurfaceWithText(text, color, fontSize);
@@ -184,7 +268,7 @@ Font* FontManager::getRetroFont(const std::string& text, unsigned int fontSize) 
     if(iter == retroFonts.end()) {
         iter = retroFonts.emplace(fontSize, std::make_unique<RetroPixelFont>(fontSize)).first;
     }
-    return iter->second->canRenderText(text) ? iter->second.get() : getFont(fontSize);
+    return iter->second->canRenderText(text) ? iter->second.get() : getFontForText(text, fontSize);
 }
 
 int FontManager::getRetroTextWidth(const std::string& text, unsigned int fontSize) {
@@ -198,7 +282,7 @@ int FontManager::getRetroTextHeight(const std::string& text, unsigned int fontSi
 sdl2::surface_ptr FontManager::createRetroSurfaceWithText(const std::string& text, Uint32 color, unsigned int fontSize) {
     Font* font = getRetroFont(text, fontSize);
     const auto regularFont = fonts.find(fontSize);
-    if(regularFont != fonts.end() && font == regularFont->second.get()) {
+    if((regularFont != fonts.end() && font == regularFont->second.get()) || isFallbackFont(font, fontSize)) {
         // Preserve the existing font's pixels, metrics and key/blend behavior,
         // including its handling of invalid UTF-8. Never substitute '?' masks.
         return createSurfaceWithText(text, color, fontSize);

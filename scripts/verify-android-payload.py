@@ -64,7 +64,8 @@ def main():
             count += 1
         require(count > 0, "Empty Android payload")
         require(sum(name.startswith(prefix) for name in names) == count, "Unexpected APK payload entries")
-        for relative in ("data/Arrakis.png", "data/michroma.ttf", "data/michroma-OFL.txt"):
+        for relative in ("data/Arrakis.png", "data/michroma.ttf", "data/michroma-OFL.txt",
+                         "data/Pretendard-Regular.ttf", "data/pretendard-OFL.txt"):
             require(prefix + relative in names, f"Missing interface asset: {relative}")
         require(re.search(rb"UI Skin\s*=\s*0\b", archive.read(prefix + "config/Dune City.ini")),
                 "Modern default missing")
