@@ -220,6 +220,16 @@ public:
         int antiAirFloorBps = 0;
         /// Aggregate infantry admission quota, separate from the unit-mix slots.
         int infantryQuotaBps = 0;
+        /// The unit types behind the slots, in slot order: one each in Dune II, several where a mod's units
+        /// share a slot (kMixVariants). Not saved: empty from a load until the next production pass.
+        struct Type {
+            Uint32 itemID = 0;
+            size_t slot = 0;
+            int64_t score = 0;       ///< The type's own performance score.
+            int shareBps = 0;        ///< Its part of the slot's share; the types of a slot add up to 10000.
+            bool allocated = false;  ///< Producible in that pass.
+        };
+        std::vector<Type> types;
     };
     const AllocationSnapshot& getAllocationSnapshot() const { return allocationSnapshot; }
     /// The score a city airplane must reach to be bought, from the last build pass (0: no pass
@@ -3079,7 +3089,11 @@ private:
     MixChoice mixItem(const BuildPass& pass, size_t slot, const BuilderBase* builder) const;
     /// Divides \a items by combat reward per value lost, exactly as the mix divides the slots, and returns
     /// the \a offered type furthest below its share.
-    MixChoice measuredChoice(const BuildPass& pass, const std::vector<Uint32>& items, const std::vector<bool>& offered) const;
+    /// \param shares, measured  if given, receive each item's part of 10000 and its score
+    MixChoice measuredChoice(const BuildPass& pass, const std::vector<Uint32>& items, const std::vector<bool>& offered,
+                             UnitMixPolicy::Mix* shares = nullptr, UnitMixPolicy::Weights* measured = nullptr) const;
+    /// Records the types behind the allocation snapshot's slots for the Stats window.
+    void recordAllocatedTypes(const BuildPass& pass);
     bool compositionAdmits(BuildPass& pass, Uint32 item);
     /// Scores every producer's candidate purchases.
     void planCapitalCandidates(BuildPass& pass);

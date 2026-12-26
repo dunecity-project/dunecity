@@ -1,0 +1,117 @@
+// The Stats window and the in-game music switch in the Razor mod (Stefan's save m8, 27.12.2026: his 78 Rocket
+// Troopers stood on page two behind rows of zeros, and Razor's own units had no share of their own).
+#include <FileClasses/FileManager.h>
+#include <FileClasses/INIFile.h>
+#include <FileClasses/LoadSavePNG.h>
+#include <FileClasses/music/AlternativeMusicPlayer.h>
+#include <GUI/dune/HouseStatsWindow.h>
+#include <GUI/dune/InGameSettingsMenu.h>
+#include <main.h>
+#include <misc/draw_util.h>
+#include <players/QuantBot.h>
+
+namespace RazorStatsProbe {
+
+using RazorCombatProbe::require;
+
+inline void capture(Window& window, const std::string& name) {
+    const char* out = std::getenv("SCENARIO_OUT");
+    if(out == nullptr) return;
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    window.draw(Point(0, 0));
+    auto image = renderReadSurface(renderer);
+    require(image && SavePNG(image.get(), (std::string(out) + "/" + name + ".png").c_str()) == 0, name + " capture failed");
+}
+
+/// Reads the window as a player does: every share under the name the mod uses, 100% in all, no empty rows.
+inline void checkStats(const std::vector<int>& fielded, const std::string& picture) {
+    HouseStatsWindow window;
+    int total = 0;
+    std::vector<std::string> shares, units;
+    for(const auto& row : window.allocationRows) {
+        if(row->name.getText().empty()) continue;
+        shares.push_back(row->name.getText());
+        SDL_Log("RAZOR_SHARE: unit=%s performance=%s goal=%s", row->name.getText().c_str(), row->performance.getText().c_str(), row->goal.getText().c_str());
+        if(row->goal.getText() != "-") total += std::lround(std::stod(row->goal.getText())*100);
+    }
+    require(total == 10000, "The army shares add up to " + std::to_string(total) + " of 10000");
+    for(const auto& row : window.rows) {
+        if(row->name.getText().empty()) continue;
+        units.push_back(row->name.getText());
+        SDL_Log("RAZOR_UNIT_ROW: unit=%s active=%s kills=%s deaths=%s damage=%s", row->name.getText().c_str(), row->active.getText().c_str(),
+                row->kills.getText().c_str(), row->deaths.getText().c_str(), row->damage.getText().c_str());
+        require(row->active.getText() != "0" || row->kills.getText() != "0" || row->deaths.getText() != "0" || row->damage.getText() != "0",
+                row->name.getText() + " is listed without anything to show");
+    }
+    const auto has = [](const std::vector<std::string>& names, int item) {
+        return std::find(names.begin(), names.end(), resolveItemName(item)) != names.end();
+    };
+    for(const int item : fielded) {
+        require(has(units, item), resolveItemName(item) + " is not on the first page of the unit table");
+        require(has(shares, item), resolveItemName(item) + " has no share of its own in the army allocation");
+    }
+    capture(window, picture);
+}
+
+/// The music buttons are heard at once, and Cancel takes everything back.
+inline void checkMusic(const std::string& picture) {
+    const bool playMusic = settings.audio.playMusic, cd = settings.audio.cdSoundtrack;
+    settings.audio.playMusic = settings.audio.cdSoundtrack = false;
+    updateMusicPlayerForActiveMod();
+    musicPlayer->setMusic(false);
+    {
+        InGameSettingsMenu menu;
+        require(menu.musicButton.getText() == "Music off", "The menu does not say that the music is off");
+        menu.musicButton.pOnClick();
+        require(musicPlayer->isMusicPlaying() && menu.musicButton.getText() == "Music on", "The menu did not start the music");
+        const std::string songs = musicPlayer->getModSoundtrack();
+        menu.soundtrackButton.pOnClick();
+        require(musicPlayer->isMusicPlaying() && musicPlayer->getModSoundtrack() == FileManager::getActiveModDataDirectory("music_cd")
+                && musicPlayer->getModSoundtrack() != songs, "The menu did not change to the CD soundtrack");
+        capture(menu, picture);
+        menu.onCancel();
+        require(!musicPlayer->isMusicPlaying() && !settings.audio.playMusic && !settings.audio.cdSoundtrack
+                && musicPlayer->getModSoundtrack() == songs, "Cancel did not take the music back");
+        menu.musicButton.pOnClick();
+        menu.soundtrackButton.pOnClick();
+        menu.onOK();
+    }
+    INIFile config(getConfigFilepath());
+    require(config.getBoolValue("Audio", "Play Music", false) && config.getBoolValue("Audio", "CD Soundtrack", false),
+            "The music switched on in the game is not remembered");
+    settings.audio.playMusic = playMusic;
+    settings.audio.cdSoundtrack = cd;
+    updateMusicPlayerForActiveMod();
+    musicPlayer->setMusic(playMusic, MUSIC_MENU);
+}
+
+inline void check() {
+    auto game = RazorCombatProbe::field("qBotHard");
+    House* house = game->getHouse(HOUSE_ATREIDES);
+    int x = 8;
+    for(const int item : {Structure_ConstructionYard, Structure_Refinery, Structure_WindTrap, Structure_WindTrap, Structure_WindTrap,
+                          Structure_Radar, Structure_HighTechFactory, Structure_LightFactory, Structure_HeavyFactory, Structure_WOR}) {
+        require(house->placeStructure(NONE_ID, item, x % 32 + 4, 8 + x/32*5, true, true) != nullptr, "Could not place " + resolveItemName(item));
+        x += 4;
+    }
+    const std::vector<int> fielded{Unit_Trooper, Unit_FlameTank, Unit_RocketTrike, Unit_Tank};
+    x = 8;
+    for(const int item : fielded) RazorCombatProbe::place(*game, HOUSE_ATREIDES, item, Coord(x += 2, 30));
+    const QuantBot* bot = nullptr;
+    for(const auto& player : house->getPlayerList()) if(const auto* found = dynamic_cast<const QuantBot*>(player.get())) bot = found;
+    require(bot != nullptr, "No QuantBot on the player's house");
+    for(int cycle = 0; cycle < 6000 && !bot->getAllocationSnapshot().ready; ++cycle) game->updateGameState();
+    require(bot->getAllocationSnapshot().ready, "QuantBot planned no army");
+    checkStats(fielded, "stats-razor");
+    checkMusic("ingame-settings-razor");
+    SDL_Log("RAZOR_STATS: passed");
+
+    game.reset();
+    currentGame = nullptr;
+    pLocalHouse = nullptr;
+    pLocalPlayer = nullptr;
+    resetHouseVisualHouseMapping();
+}
+
+} // namespace RazorStatsProbe

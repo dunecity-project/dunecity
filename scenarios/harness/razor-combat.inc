@@ -26,8 +26,8 @@ inline void require(bool ok, const std::string& why) {
     }
 }
 
-/// A 64x64 rock field without any player who gives orders.
-inline std::unique_ptr<Game> field() {
+/// A 64x64 rock field without any player who gives orders, or with an AI \a partner on the player's house.
+inline std::unique_ptr<Game> field(const char* partner = nullptr) {
     std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTimeOut=0\nTechLevel=9\n[MAP]\nSizeX=64\nSizeY=64\n";
     for(int row = 0; row < 64; ++row) map += fmt::sprintf("%03d=", row) + std::string(64, '%') + "\n";
     map += "[Player1]\nCredits=5000\nQuota=0\n[Player2]\nCredits=5000\nQuota=0\n[UNITS]\n"
@@ -39,6 +39,7 @@ inline std::unique_ptr<Game> field() {
     init.randomSeed = 4242;
     GameInitSettings::HouseInfo human(HOUSE_ATREIDES, 1), enemy(HOUSE_HARKONNEN, 2);
     human.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+    if(partner != nullptr) human.addPlayerInfo({"Partner", partner});
     enemy.addPlayerInfo({"Enemy", HUMANPLAYERCLASS});
     init.addHouseInfo(human);
     init.addHouseInfo(enemy);

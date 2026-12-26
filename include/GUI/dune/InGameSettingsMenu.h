@@ -67,6 +67,10 @@ private:
     void onScrollSpeedPlus();
     void onScrollSpeedMinus();
 
+    /// Switches the music on or off, or between the active mod's own two soundtracks, so that it is heard at once.
+    void setMusic(bool on, bool cdSoundtrack);
+    void updateMusicButtons();
+
     StaticContainer windowWidget;
     Label title, gameSpeedLabel, volumeLabel, scrollSpeedLabel;
 
@@ -85,10 +89,15 @@ private:
     TextButton      scrollSpeedMinus;
     TextProgressBar scrollSpeedBar;
 
+    TextButton      musicButton;
+    TextButton      soundtrackButton;   ///< Only for a mod with two soundtracks (Razor).
     Checkbox        playCreditsSFXCheckbox;
 
     int     newGamespeed;
     int     previousVolume;
+    bool    previousMusic;
+    bool    previousPlayMusic;
+    bool    previousCdSoundtrack;
     int     volume;
     int     scrollSpeed;
 

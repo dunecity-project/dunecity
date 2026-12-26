@@ -741,6 +741,7 @@ void QuantBot::loadObserverRuntime(InputStream& s, bool hasKnowledgeProvenance) 
     for(Uint32 n=count(); n; --n) { const auto id=s.readUint32(); aircraftTargetAuthority[id]=s.readUint32(); }
     assetAttackerContacts.clear();
     for(Uint32 n=count(); n; --n) { const auto id=s.readUint32(); AssetContact e; e.cycle=s.readUint32(); e.base=s.readBool(); assetAttackerContacts[id]=e; }
+    allocationSnapshot.types.clear();
     allocationSnapshot.ready=s.readBool();
     allocationSnapshot.cycle=s.readUint32();
     allocationSnapshot.learning=s.readBool();

@@ -507,8 +507,7 @@ std::string getItemNameByID(Uint32 itemID) {
 }
 
 
-/// The names Razor Missions gives units and buildings, or nullptr where it keeps Dune II's.
-static const char* razorItemName(int itemID) {
+const char* razorItemName(int itemID) {
     switch(itemID) {
         case Structure_LightFactory:    return "Moto-Factory";
         case Structure_HeavyFactory:    return "War Factory";

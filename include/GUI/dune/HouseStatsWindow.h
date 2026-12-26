@@ -123,12 +123,10 @@ private:
     Label allocationStateLabel;
     HBox allocationHeader;
     Label allocationNameHeader, allocationPerformanceHeader, allocationGoalHeader;
-    /// The ten unit-mix slots, then two types the mix does not allocate but the house still
-    /// spends on: the Trooper (the infantry lane, under its own cap) and the City Airplane
-    /// (bought on its score). Stefan, 2026-11-23: "i can't see the % for troopers or airplanes".
-    static constexpr size_t kTrooperRow = UnitMixPolicy::kSlots;
-    static constexpr size_t kPlaneRow = UnitMixPolicy::kSlots + 1;
-    std::array<AllocationRow, UnitMixPolicy::kSlots + 2> allocationRows;
+    /// The unit types of the mix, then two types it does not allocate but the house still spends on: the
+    /// Trooper (the infantry lane, under its own cap) and the City Airplane (bought on its score).
+    /// Stefan, 2026-11-23: "i can't see the % for troopers or airplanes".
+    std::vector<std::unique_ptr<AllocationRow>> allocationRows;
     Label allocationNoteLabel;
 
     Label tableHeadingLabel;

@@ -3672,6 +3672,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     allocationSnapshot.learning = pass.learningUnitMix;
     allocationSnapshot.militaryValue = pass.militaryValue;
     allocationSnapshot.antiAirFloorBps = launcherFloorAuthorised ? launcherFloorBps : 0;
+    recordAllocatedTypes(pass);
     // The infantry share of the army's value (Stefan, 2026-11-26: "i want it on - i never wanted a 10%
     // rule for troopers"; the fixed 18/15/12/10% difficulty quota is gone). Infantry is one more slot
     // of the mix (UnitMixPolicy::measuredInfantryBps): once the mix is learning, its measured score
@@ -5396,7 +5397,34 @@ QuantBot::MixChoice QuantBot::mixItem(const BuildPass& pass, size_t slot, const 
     return choice;
 }
 
-QuantBot::MixChoice QuantBot::measuredChoice(const BuildPass& pass, const std::vector<Uint32>& items, const std::vector<bool>& offered) const {
+void QuantBot::recordAllocatedTypes(const BuildPass& pass) {
+    allocationSnapshot.types.clear();
+    for (size_t slot = 0; slot < allocationSnapshot.slots.size(); ++slot) {
+        const auto& whole = allocationSnapshot.slots[slot];
+        const auto items = mixSlotItems(slot);
+        std::vector<bool> offered;
+        for (const Uint32 item : items) offered.push_back(pass.mixProducible.test(item));
+        // The slot is one type's when a factory offers just that one, and the slot's own unit's when none is
+        // offered (a lost factory's share).
+        const auto choices = std::count(offered.begin(), offered.end(), true);
+        if (choices <= 1 || !whole.allocated) {
+            const Uint32 only = choices == 1 ? items[std::find(offered.begin(), offered.end(), true) - offered.begin()] : whole.itemID;
+            for (const Uint32 item : items) {
+                const bool own = item == only;
+                allocationSnapshot.types.push_back({item, slot, own ? whole.score : 0, own ? 10000 : 0, own && whole.allocated});
+            }
+            continue;
+        }
+        UnitMixPolicy::Mix shares{};
+        UnitMixPolicy::Weights measured{};
+        measuredChoice(pass, items, offered, &shares, &measured);
+        for (size_t i = 0; i < items.size(); ++i)
+            allocationSnapshot.types.push_back({items[i], slot, measured[i], shares[i], offered[i]});
+    }
+}
+
+QuantBot::MixChoice QuantBot::measuredChoice(const BuildPass& pass, const std::vector<Uint32>& items, const std::vector<bool>& offered,
+                                             UnitMixPolicy::Mix* shares, UnitMixPolicy::Weights* measured) const {
     const int houseID = getHouse()->getHouseID();
     const auto& data = currentGame->objectData.data;
     UnitMixPolicy::Weights reward{}, loss{}, prices{}, value{}, scores{}, equal{};
@@ -5421,6 +5449,8 @@ QuantBot::MixChoice QuantBot::measuredChoice(const BuildPass& pass, const std::v
     for (size_t i = 0; i < count; ++i) evidencePrices[i] = prices[i] * 1000;
     if (pass.learningUnitMix) scores = UnitMixPolicy::exploredScores(scores, reward, loss, evidencePrices, available);
     const auto mix = UnitMixPolicy::allocate(scores, equal, pass.learningUnitMix, true, lostValue, fieldedValue);
+    if (shares) *shares = mix;
+    if (measured) *measured = scores;
     size_t choice = UnitMixPolicy::nextExistingSlot(mix, value, prices, available);
     if (choice >= count) choice = std::max_element(mix.begin(), mix.begin() + count) - mix.begin();
     return {items[choice], mix[choice], value[choice]};

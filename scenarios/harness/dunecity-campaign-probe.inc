@@ -33,6 +33,7 @@
 #include <FileClasses/music/AlternativeMusicPlayer.h>
 
 #include "razor-combat.inc"
+#include "razor-stats.inc"
 
 #include <algorithm>
 #include <array>
@@ -1035,6 +1036,7 @@ int runDuneCityCampaignProbe() {
             finish(reloaded);
         }
         RazorCombatProbe::check();
+        RazorStatsProbe::check();
         require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod) && usualSounds(),
                 "The hack's sounds or music stayed after leaving the Razor mod");
     }

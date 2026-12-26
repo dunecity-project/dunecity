@@ -29,6 +29,7 @@
 #include <FileClasses/TextManager.h>
 #include <misc/format.h>
 #include <misc/MenuPalette.h>
+#include <mod/ModManager.h>
 
 #include <algorithm>
 
@@ -36,6 +37,10 @@ namespace {
 
 constexpr int kStatsWindowWidth = 620;
 constexpr int kStatsWindowHeight = 460;
+/// Razor and the Tornie family have more unit types, so their window is taller where the screen allows it.
+constexpr int kExtendedStatsWindowHeight = 492;
+/// Allocation rows of the 460-line window; a taller one has more.
+constexpr int kAllocationRows = 12;
 constexpr int kRowHeight = 18;
 /// The allocation table's header and its twelve rows are set in 11 point and take 16 lines each,
 /// so that the two rows added below the ten slots fit the 460-line window at 640x480.
@@ -68,8 +73,14 @@ constexpr int kHiddenUnitTypes[] = {
 
 /// True for a type the unit table never lists, whatever its counters say.
 bool isHiddenFromUnitTable(int itemID) {
+    // In Razor these two are the Pitbull and the Hurricane, which its houses build.
+    if((itemID == Unit_RocketTrike || itemID == Unit_EliteLauncher) && ModManager::instance().isRazorContentActive()) return false;
     return std::find(std::begin(kHiddenUnitTypes), std::end(kHiddenUnitTypes), itemID)
            != std::end(kHiddenUnitTypes);
+}
+
+int statsWindowHeight() {
+    return ModManager::instance().usesExtendedUnits() ? kExtendedStatsWindowHeight : kStatsWindowHeight;
 }
 
 Uint32 centeredCoordinate(int available, int extent) {
@@ -102,9 +113,9 @@ const QuantBot* houseQuantBot(const House* house) {
 
 HouseStatsWindow::HouseStatsWindow()
  : Window(centeredCoordinate(getRendererWidth(), std::min(kStatsWindowWidth, getRendererWidth() - 8)),
-          centeredCoordinate(getRendererHeight(), std::min(kStatsWindowHeight, getRendererHeight() - 8)),
+          centeredCoordinate(getRendererHeight(), std::min(statsWindowHeight(), getRendererHeight() - 8)),
           std::min(kStatsWindowWidth, getRendererWidth() - 8),
-          std::min(kStatsWindowHeight, getRendererHeight() - 8)) {
+          std::min(statsWindowHeight(), getRendererHeight() - 8)) {
 
     // Non-modal like the budget window: a read-only readout must never take the
     // map away from the player or the observer.
@@ -161,7 +172,9 @@ HouseStatsWindow::HouseStatsWindow()
     allocationHeader.addWidget(&allocationPerformanceHeader, kAllocationPerformanceWidth);
     allocationHeader.addWidget(&allocationGoalHeader, kAllocationGoalWidth);
     leftVBox.addWidget(&allocationHeader, kAllocationRowHeight);
-    for(auto& row : allocationRows) {
+    const int extraRows = std::max(0, getSize().y - kStatsWindowHeight) / kAllocationRowHeight;
+    for(int i = 0; i < kAllocationRows + extraRows; ++i) {
+        auto& row = *allocationRows.emplace_back(std::make_unique<AllocationRow>());
         configureValueLabel(row.name, Alignment_Left, 11);
         configureValueLabel(row.performance, Alignment_Right, 11);
         configureValueLabel(row.goal, Alignment_Right, 11);
@@ -382,7 +395,7 @@ void HouseStatsWindow::refreshSummary(const House* house) {
 void HouseStatsWindow::refreshAllocation(const House* house) {
     auto clearRows = [&]() {
         for(auto& row : allocationRows) {
-            row.name.setText(""); row.performance.setText(""); row.goal.setText("");
+            row->name.setText(""); row->performance.setText(""); row->goal.setText("");
         }
         for(auto* label : {&allocationNameHeader, &allocationPerformanceHeader, &allocationGoalHeader})
             label->setVisible(false);
@@ -424,37 +437,57 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
 
     for(auto* label : {&allocationNameHeader, &allocationPerformanceHeader, &allocationGoalHeader})
         label->setVisible(true);
-    for(size_t slot = 0; slot < snapshot.slots.size(); ++slot) {
-        const auto& entry = snapshot.slots[slot];
-        const std::string name = getItemNameByID(entry.itemID);
-        auto& row = allocationRows[slot];
-        row.name.setText(fitText(name, kAllocationNameWidth - 4, 11));
-        if(!entry.allocated) {
-            // Not producible in that pass, so this house has no intended share
-            // for it. Showing a goal here would be inventing one.
-            row.performance.setText("-");
-            row.goal.setText("-");
-        } else {
-            const int goalBps = displayShares.slots[slot];
-            row.performance.setText(fmt::sprintf("x%.1f", static_cast<double>(entry.score) / 1000000.0));
-            row.goal.setText(fmt::sprintf("%d.%02d", goalBps / 100, goalBps % 100));
+    // One line for each unit type, also where a mod's types share a slot of the mix. What the house can
+    // neither build nor ever had is left out.
+    struct Line { std::string name; int64_t score; int goalBps; bool allocated; };
+    std::vector<Line> lines;
+    auto types = snapshot.types;
+    if(types.empty()) // Not saved: the slots alone until the next production pass.
+        for(size_t slot = 0; slot < snapshot.slots.size(); ++slot)
+            types.push_back({snapshot.slots[slot].itemID, slot, snapshot.slots[slot].score, 10000, snapshot.slots[slot].allocated});
+    for(size_t first = 0; first < types.size();) {
+        const size_t slot = types[first].slot;
+        const size_t linesBefore = lines.size();
+        int left = displayShares.slots[slot];
+        for(; first < types.size() && types[first].slot == slot; ++first) {
+            const auto& type = types[first];
+            const int item = static_cast<int>(type.itemID);
+            const bool had = house->getNumItems(item) > 0 || house->getNumLostItems(item) > 0 || house->getCombatReward(item).total() > 0;
+            if(!type.allocated && !had) continue;
+            const int goalBps = type.allocated ? displayShares.slots[slot] * type.shareBps / 10000 : 0;
+            left -= goalBps;
+            lines.push_back({unitName(item), type.score, goalBps, type.allocated});
         }
+        // The rounding goes to the slot's largest type, so that the column still adds up to 100%.
+        Line* largest = nullptr;
+        for(size_t i = linesBefore; i < lines.size(); ++i)
+            if(lines[i].allocated && (largest == nullptr || lines[i].goalBps > largest->goalBps)) largest = &lines[i];
+        if(largest != nullptr) largest->goalBps += left;
     }
-
     // Troopers are budgeted alongside vehicles as part of the 100% army value share above.
-    {
-        auto& row = allocationRows[kTrooperRow];
-        row.name.setText(fitText(unitName(Unit_Trooper), kAllocationNameWidth - 4, 11));
-        if(!showTrooper) {
-            row.performance.setText("-");
-            row.goal.setText("-");
-        } else {
-            const int64_t score = UnitMixPolicy::performanceScore(
-                house->getCombatReward(Unit_Trooper).total(),
-                int64_t(house->getNumLostItems(Unit_Trooper)) * trooper.price * 1000, trooper.price * 1000);
-            row.performance.setText(fmt::sprintf("x%.1f", static_cast<double>(score) / 1000000.0));
-            row.goal.setText(fmt::sprintf("%d.%02d", displayShares.trooperBps / 100, displayShares.trooperBps % 100));
+    if(showTrooper) {
+        const int64_t score = UnitMixPolicy::performanceScore(
+            house->getCombatReward(Unit_Trooper).total(),
+            int64_t(house->getNumLostItems(Unit_Trooper)) * trooper.price * 1000, trooper.price * 1000);
+        lines.push_back({unitName(Unit_Trooper), score, displayShares.trooperBps, true});
+    }
+    // On a low screen the smallest shares go first; the note says so.
+    const size_t room = allocationRows.size() - 1;
+    size_t leftOut = 0;
+    for(; lines.size() > room; ++leftOut)
+        lines.erase(std::min_element(lines.begin(), lines.end(),
+            [](const Line& a, const Line& b) { return a.goalBps < b.goalBps; }));
+    for(size_t i = 0; i < allocationRows.size(); ++i) {
+        auto& row = *allocationRows[i];
+        if(i >= lines.size()) {
+            row.name.setText(""); row.performance.setText(""); row.goal.setText("");
+            continue;
         }
+        const auto& line = lines[i];
+        row.name.setText(fitText(line.name, kAllocationNameWidth - 4, 11));
+        // Not producible in that pass: the house has no intended share for it.
+        row.performance.setText(line.allocated ? fmt::sprintf("x%.1f", static_cast<double>(line.score) / 1000000.0) : "-");
+        row.goal.setText(line.allocated ? fmt::sprintf("%d.%02d", line.goalBps / 100, line.goalBps % 100) : "-");
     }
     // The city airplane is scored the same way (the value its bombs and crashes destroyed per
     // credit of planes flown; "include planes in the performance scores so we know how cost
@@ -466,10 +499,8 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
         && (flights > 0 || house->getNumItems(Structure_Airport) > 0 || house->getNumItems(Unit_AmbientAirplane) > 0);
     const int64_t buyScore = bot->getCityPlaneBuyScore();
     {
-        auto& row = allocationRows[kPlaneRow];
-        if(!planes) {
-            row.name.setText(""); row.performance.setText(""); row.goal.setText("");
-        } else {
+        if(planes) {
+            auto& row = *allocationRows[lines.size()];
             const int64_t score = DuneCity::CityAircraft::planePerformanceScore(
                 house->getCombatReward(Unit_AmbientAirplane).total(), flights, DuneCity::CityAircraft::planePrice());
             row.name.setText(fitText(unitName(Unit_AmbientAirplane), kAllocationNameWidth - 4, 11));
@@ -488,7 +519,8 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
     if(snapshot.antiAirFloorBps > 0)
         note += fmt::sprintf("%s %d.%02d%%", _("Anti-air floor:"),
                              snapshot.antiAirFloorBps / 100, snapshot.antiAirFloorBps % 100);
-    else note += _("- = not allocated.");
+    else note += _("- = can't be built now.");
+    if(leftOut > 0) note += " " + fmt::sprintf(_("%d smaller ones not shown."), static_cast<int>(leftOut));
     if(planes && buyScore > 0)
         note += "\n" + fmt::sprintf(_("City Airplane %%: of its buy score x%.1f; buys at 100."),
                                     static_cast<double>(buyScore) / 1000000.0);
@@ -498,13 +530,15 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
 }
 
 std::string HouseStatsWindow::unitName(int itemID) {
-    return itemID == Unit_AmbientAirplane ? std::string(_("City Airplane")) : getItemNameByID(itemID);
+    if(itemID == Unit_AmbientAirplane) return _("City Airplane");
+    if(ModManager::instance().isRazorContentActive())
+        if(const char* name = razorItemName(itemID)) return name;
+    return getItemNameByID(itemID);
 }
 
 void HouseStatsWindow::refreshLedger(const House* house) {
     ledger.clear();
     if(house == nullptr || currentGame == nullptr) return;
-    const int houseID = house->getHouseID();
     for(int item = 0; item < Num_ItemID; ++item) {
         if(!isUnit(item)) continue;
         // Excluded before any counter is read: these types stay out of the table
@@ -520,10 +554,8 @@ void HouseStatsWindow::refreshLedger(const House* house) {
         // removed, and the units of this type this house lost. getNumKilledItems()
         // counts victims of that type and is deliberately not used here.
         const int64_t damageHp = reward.hpRemovedMilli / 1000;
-        // A type with registered units stays listed even where production of
-        // it is disabled.
-        const bool anyData = active > 0 || reward.kills > 0 || deaths > 0 || damageHp > 0;
-        if(!anyData && !currentGame->objectData.data[item][houseID].enabled) continue;
+        // Only what the house has or had: rows of zeros pushed the Troopers of a Razor house to page two.
+        if(active <= 0 && reward.kills == 0 && deaths <= 0 && damageHp <= 0) continue;
         ledger.push_back({static_cast<Uint32>(item), unitName(item),
                           active, reward.kills, deaths, damageHp});
     }
@@ -549,7 +581,7 @@ void HouseStatsWindow::refreshTable() {
         row.damage.setText(std::to_string(entry.damageHp));
     }
     emptyStateLabel.setText(ledger.empty() ? _("No unit records yet") : "");
-    pageLabel.setText(fmt::sprintf("%d / %d", page + 1, pages));
+    pageLabel.setText(pages > 1 ? fmt::sprintf("%d / %d", page + 1, pages) : "");
     previousPageButton.setEnabled(page > 0);
     nextPageButton.setEnabled(page + 1 < pages);
     previousPageButton.setVisible(pages > 1);
