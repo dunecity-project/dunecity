@@ -1,6 +1,7 @@
 #ifndef DUNECITY_WORKSHOP_GAME_CONTENT_H
 #define DUNECITY_WORKSHOP_GAME_CONTENT_H
 #include <GameInitSettings.h>
+#include <config.h>
 #include <Network/OnlineModPolicy.h>
 #include <mod/ModManager.h>
 #include <mod/Workshop.h>
@@ -24,8 +25,10 @@ inline void resolveMod(GameInitSettings& init, bool allowDownload = true) {
             const auto installed = Workshop::saveMod(init.getModName());
             // Older releases/profiles used different metadata stamps/layouts. Reconstruct the
             // full pinned revision from these payload bytes before running as the shipped mod.
+            const std::string stampVersion = init.getSavedGameVersion().empty()
+                ? std::string(VERSION) : init.getSavedGameVersion();
             const bool restamped = installed.hash != init.getModRevisionHash()
-                && Workshop::bundledModMatchesRevisionAtGameVersion(init.getModName(), init.getSavedGameVersion(),
+                && Workshop::bundledModMatchesRevisionAtGameVersion(init.getModName(), stampVersion,
                                                                     init.getModRevisionHash());
             if(installed.hash == init.getModRevisionHash() || restamped) {
                 if(mods.getActiveModName() != init.getModName() && !mods.setActiveMod(init.getModName()))

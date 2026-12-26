@@ -161,6 +161,13 @@ int resolveSelectedColorSlot(int selectedColor, int selectedHouse) {
 
     return HOUSE_INVALID;
 }
+
+std::string lobbyModLabel(const std::string& modName, const GameInitSettings& init) {
+    const ModInfo info = ModManager::instance().getModInfo(modName);
+    if(!info.officialVersion.empty()) return info.displayName + " " + info.officialVersion;
+    if(OnlineModPolicy::approved(modName)) return info.displayName;
+    return info.displayName + (init.getModRevisionVersion() ? " v" + std::to_string(init.getModRevisionVersion()) : "");
+}
 }
 
 
@@ -439,8 +446,9 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
     mapPropertyNamesVBox.addWidget(Label::create(_("License") + ":"));
     mapPropertyValuesVBox.addWidget(&mapPropertyLicense);
     mapPropertyNamesVBox.addWidget(Label::create(_("Mod") + ":"));
-    ModInfo activeModInfo = ModManager::instance().getModInfo(ModManager::instance().getActiveModName());
-    mapPropertyMod.setText(activeModInfo.displayName + (gameInitSettings.getModRevisionVersion() ? " v" + std::to_string(gameInitSettings.getModRevisionVersion()) : ""));
+    const std::string activeModName = ModManager::instance().getActiveModName();
+    ModInfo activeModInfo = ModManager::instance().getModInfo(activeModName);
+    mapPropertyMod.setText(lobbyModLabel(activeModName, gameInitSettings));
     mapPropertyCity.setText(activeModInfo.enablesCityMode ? _("On") : _("Off"));
     mapPropertyValuesVBox.addWidget(&mapPropertyMod);
 #ifdef __EMSCRIPTEN__
@@ -1657,8 +1665,7 @@ void CustomGamePlayers::onReceiveModInfo(const std::string& modName, const std::
     
     if(modName == localModName && modChecksum == localChecksum) {
         SDL_Log("CLIENT: Mod checksums match!");
-        addInfoMessage(_("Mod verified: ") + ModManager::instance().getModInfo(modName).displayName
-            + (gameInitSettings.getModRevisionVersion() ? " v" + std::to_string(gameInitSettings.getModRevisionVersion()) : ""));
+        addInfoMessage(_("Mod verified: ") + lobbyModLabel(modName, gameInitSettings));
         
         // Send ACK to host - checksums match, ready to start
         if(pNetworkManager != nullptr) {
@@ -1685,7 +1692,7 @@ void CustomGamePlayers::onReceiveModInfo(const std::string& modName, const std::
             
             // Update the mod label on screen
             ModInfo activeModInfo = ModManager::instance().getModInfo(modName);
-            mapPropertyMod.setText(activeModInfo.displayName);
+            mapPropertyMod.setText(lobbyModLabel(modName, gameInitSettings));
             mapPropertyCity.setText(activeModInfo.enablesCityMode ? _("On") : _("Off"));
             
             // Reload effective game options for the new mod
@@ -1803,7 +1810,7 @@ void CustomGamePlayers::onModDownloadComplete(bool success, const std::string& d
             
             // Update the mod label on screen to show the new mod
             ModInfo activeModInfo = ModManager::instance().getModInfo(hostModName);
-            mapPropertyMod.setText(activeModInfo.displayName);
+            mapPropertyMod.setText(lobbyModLabel(hostModName, gameInitSettings));
             mapPropertyCity.setText(activeModInfo.enablesCityMode ? _("On") : _("Off"));
             
             SDL_Log("CLIENT: Switched to mod '%s', new checksum: %s", hostModName.c_str(), newChecksum.c_str());

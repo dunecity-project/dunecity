@@ -4,7 +4,9 @@
 #include <Campaign/CoopCampaignRuntime.h>
 #include <Network/GameInitSettingsPolicy.h>
 #include <Map.h>
+#include <Menu/CustomGamePlayers.h>
 #include <Menu/RandomSkirmishMenu.h>
+#include <mod/WorkshopDuplicates.h>
 #include <FileClasses/FileManager.h>
 #include <FileClasses/INIFile.h>
 #include <FileClasses/LoadSavePNG.h>
@@ -179,6 +181,27 @@ int runNativePeerProbe() {
             init.addHouseInfo(second);
         }
         WorkshopGameContent::pin(init);
+        if(modName == "vanilla") {
+            const auto info = mods.getModInfo("vanilla");
+            require(info.selectionLabel() == "Vanilla",
+                    "vanilla selectionLabel showed spurious revision: " + info.selectionLabel());
+            auto lobbyPreview = std::make_unique<CustomGamePlayers>(init, true, false);
+            require(lobbyPreview->mapPropertyMod.getText() == "Vanilla",
+                    "online Vanilla lobby displayed wrong mod label: " + lobbyPreview->mapPropertyMod.getText());
+            lobbyPreview.reset();
+            // Also verify joining an unpatched host that pinned the legacy mod.ini layout at VERSION
+            // without a savedGameVersion header (live multiplayer GameInitSettings).
+            const Workshop::ShippedMod shipped{"vanilla", info.displayName, mods.getContentBase("vanilla"), mods.getModPath("vanilla")};
+            const std::string legacyHash = Workshop::legacyBundledModHash(shipped, VERSION);
+            require(!legacyHash.empty() && legacyHash != init.getModRevisionHash(),
+                    "legacy Vanilla mod.ini hash was not distinct from canonical");
+            GameInitSettings legacyInit = init;
+            legacyInit.setModRevision(legacyHash, 1);
+            legacyInit.setSavedGameVersion("");
+            WorkshopGameContent::resolveMod(legacyInit, false);
+            require(legacyInit.getModName() == "vanilla" && legacyInit.getModRevisionHash() == init.getModRevisionHash(),
+                    "live multiplayer resolveMod did not map legacy Vanilla pin to shipped vanilla");
+        }
     }
 
     AdmissionRequest request;
@@ -216,6 +239,7 @@ int runNativePeerProbe() {
     network.setOnReceiveGameInfo([&](const GameInitSettings& received, const ChangeEventList&) {
         require(!host && !gotSettings, "unexpected lobby settings delivery");
         init = received;
+        WorkshopGameContent::resolveMod(init, false);
         gotSettings = true;
     });
     network.setOnReceiveChatMessage([&](const std::string& name, const std::string& message) {

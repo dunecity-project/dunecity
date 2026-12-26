@@ -331,7 +331,7 @@ bool existsFile(const std::string& path) {
 }
 
 std::string readCompleteFile(const std::string& filename) {
-    auto RWopsFile = sdl2::RWops_ptr{ SDL_RWFromFile(filename.c_str(),"r") };
+    auto RWopsFile = sdl2::RWops_ptr{ SDL_RWFromFile(filename.c_str(),"rb") };
 
     if(!RWopsFile) {
         return "";

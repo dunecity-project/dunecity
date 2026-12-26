@@ -30,6 +30,7 @@
 #include <FileClasses/TextManager.h>
 #include <misc/fnkdat.h>
 #include <misc/FileSystem.h>
+#include <misc/SDL2pp.h>
 #include <misc/exceptions.h>
 #include <misc/Dune2RPresentation.h>
 #include <misc/MegaDriveGraphics.h>
@@ -78,6 +79,48 @@ static constexpr const char* TORNIE_FAMILY_MOD_NAMES[] = {
 static const char* OBJECT_DATA_DEFAULT = "ObjectData.ini.default";
 static const char* DUNECITY_OBJECT_DATA_DEFAULT = "ObjectData.dunecity.default";
 static const char* QUANTBOT_CONFIG_DEFAULT = "QuantBot Config.ini.default";
+static const char* WORKSHOP_REVISION_FILE = "workshop-revision.ini";
+
+namespace {
+std::string canonicalShippedModIni(bool city) {
+    INIFile ini(false, std::string("Mod metadata"));
+    ini.setStringValue("Mod", "Display Name", city ? "Dune City" : "Vanilla");
+    ini.setStringValue("Mod", "Author", city ? "Stefan" : "Dune City");
+    ini.setStringValue("Mod", "Description", city
+        ? "Hybrid RTS + city-builder mode (zones, overlays, city sim)." : "Default game settings");
+    ini.setStringValue("Mod", "Version", city ? DUNECITY_MOD_VERSION : "");
+    ini.setStringValue("Mod", "Game Version", VERSION);
+    ini.setStringValue("Mod", "Base Mod", "");
+    ini.setBoolValue("Mod", "Enables City Mode", city);
+    std::string bytes(512, '\0');
+    auto rw = sdl2::RWops_ptr{SDL_RWFromMem(bytes.data(), static_cast<int>(bytes.size()))};
+    if(!rw || !ini.saveChangesTo(rw.get(), false)) return {};
+    const auto size = SDL_RWtell(rw.get());
+    if(size < 0) return {};
+    bytes.resize(static_cast<size_t>(size));
+    return bytes;
+}
+
+bool writeCanonicalShippedModIni(const std::string& modPath, bool city) {
+    const std::string bytes = canonicalShippedModIni(city);
+    if(bytes.empty()) return false;
+    const auto path = std::filesystem::path(modPath) / MOD_INI_FILE;
+    const auto temp = path.parent_path() / ".mod-metadata-writing";
+    try {
+        if(!BundledGameOptions::write(temp, bytes))
+            throw std::runtime_error("Cannot finish writing canonical mod metadata");
+        Workshop::replaceFile(temp, path);
+        std::error_code ignored;
+        std::filesystem::remove(path.parent_path() / WORKSHOP_REVISION_FILE, ignored);
+        return true;
+    } catch(const std::exception& e) {
+        SDL_Log("ModManager: Cannot save canonical metadata: %s", e.what());
+        std::error_code ignored;
+        std::filesystem::remove(temp, ignored);
+        return false;
+    }
+}
+}
 static const char* CUSTOM_HOUSE_CONFIG = "CustomHouse.ini";
 
 namespace {
@@ -1367,8 +1410,12 @@ const char* ModManager::seededRulesDrift(const std::string& modName) const {
         if(existsFile(defaults + shipped) && readCompleteFile(installed + file) != readCompleteFile(defaults + shipped))
             return file;
     }
-    const std::string options = modName == DUNECITY_MOD_NAME ? BundledGameOptions::city() : BundledGameOptions::vanilla();
+    const bool city = modName == DUNECITY_MOD_NAME;
+    const std::string options = city ? BundledGameOptions::city() : BundledGameOptions::vanilla();
     if(readCompleteFile(installed + GAME_OPTIONS_FILE) != options) return GAME_OPTIONS_FILE;
+    const std::string canonicalIni = canonicalShippedModIni(city);
+    if(!canonicalIni.empty() && readCompleteFile(installed + MOD_INI_FILE) != canonicalIni) return MOD_INI_FILE;
+    if(existsFile(installed + WORKSHOP_REVISION_FILE)) return WORKSHOP_REVISION_FILE;
     return nullptr;
 }
 
@@ -1830,15 +1877,8 @@ void ModManager::seedVanillaFromDefaults() {
         SDL_Log("ModManager: Created %s", GAME_OPTIONS_FILE);
     }
     
-    // Create mod.json
-    ModInfo info;
-    info.name = VANILLA_MOD_NAME;
-    info.displayName = "Vanilla";
-    info.author = "Dune City";
-    info.description = "Default game settings";
-    info.gameVersion = VERSION;
-    info.enablesCityMode = false;
-    writeModInfo(vanillaPath, info);
+    // Write canonical LF-only mod.ini so every install produces the same Workshop revision hash.
+    writeCanonicalShippedModIni(vanillaPath, false);
 
     SDL_Log("ModManager: Vanilla mod seeded successfully");
 }
@@ -1879,15 +1919,7 @@ void ModManager::seedDunecityFromDefaults() {
         SDL_Log("ModManager: Created %s (dunecity)", GAME_OPTIONS_FILE);
     }
 
-    ModInfo info;
-    info.name = DUNECITY_MOD_NAME;
-    info.displayName = "Dune City";
-    info.author = "Stefan";
-    info.version = DUNECITY_MOD_VERSION;
-    info.description = "Hybrid RTS + city-builder mode (zones, overlays, city sim).";
-    info.gameVersion = VERSION;
-    info.enablesCityMode = true;
-    writeModInfo(dunecityPath, info);
+    writeCanonicalShippedModIni(dunecityPath, true);
 
     // Install bundled graphics-only skins without deleting locally mounted
     // authored assets. The normal config files above remain authoritative;

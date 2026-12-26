@@ -1,6 +1,7 @@
 """Two native players and a late public viewer on the real local signaling service."""
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -9,6 +10,46 @@ import time
 
 from native_probe import ROOT, build_probe, profile_env
 from probe_profile import discard_profile_assets
+
+
+def seed_legacy_vanilla_profile(profile: Path):
+    """Simulate an upgraded profile whose mods/vanilla/mod.ini still has the legacy layout
+    and a stale workshop-revision.ini, at the current game version."""
+    cmake_text = (ROOT / 'CMakeLists.txt').read_text()
+    version_match = re.search(r'project\(DuneCity VERSION ([^\s)]+)', cmake_text)
+    if not version_match:
+        raise RuntimeError('Could not read project VERSION from CMakeLists.txt')
+    version = version_match.group(1)
+
+    options_header = (ROOT / 'include/mod/BundledGameOptions.h').read_text()
+    vanilla_block = re.search(r'inline std::string vanilla\(\)\s*\{\s*return\s+(.*?);\s*\}', options_header, re.S)
+    if not vanilla_block:
+        raise RuntimeError('Could not read BundledGameOptions::vanilla()')
+    vanilla_options = ''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', vanilla_block.group(1))).encode().decode('unicode_escape')
+
+    vanilla_dir = profile / 'mods' / 'vanilla'
+    vanilla_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'config/ObjectData.ini.default', vanilla_dir / 'ObjectData.ini')
+    shutil.copyfile(ROOT / 'config/QuantBot Config.ini.default', vanilla_dir / 'QuantBot Config.ini')
+    (vanilla_dir / 'GameOptions.ini').write_bytes(vanilla_options.encode('utf-8'))
+    (vanilla_dir / 'mod.ini').write_bytes((
+        '[Mod]\n'
+        'Display Name = Vanilla\n'
+        'Author = "Dune City"\n'
+        'Description = "Default game settings"\n'
+        'Version = \n'
+        f'Game Version = {version}\n'
+        'Enables City Mode = false\n'
+        'Version = ""\n'
+        'Base Mod = ""\n'
+    ).encode('utf-8'))
+    (vanilla_dir / 'workshop-revision.ini').write_bytes((
+        '[Workshop]\n'
+        'Version = 1\n'
+        'Name = Vanilla\n'
+        'Base = vanilla\n'
+        'Immutable = false\n'
+    ).encode('utf-8'))
 
 
 def php_literal(value):
@@ -81,6 +122,8 @@ def run(build, out):
             directory = out / role
             directory.mkdir()
             env = profile_env(directory, size=(1060, 600) if role == 'Viewer' else (640, 480))
+            if role == 'Host':
+                seed_legacy_vanilla_profile(directory / 'profile')
             env.update(JOIN_ROLE=role, JOIN_OUT=str(out), JOIN_ENDPOINT=f'http://127.0.0.1:{port}',
                        JOIN_PEER_CASE='skirmish', JOIN_PEER_MOD='vanilla', JOIN_PEER_TIMEOUT_MS='150000')
             log = (out / (role + '.log')).open('w')
