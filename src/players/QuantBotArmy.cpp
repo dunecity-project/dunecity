@@ -2072,6 +2072,7 @@ void QuantBot::attack(int militaryValue) {
 		attackTimer = std::numeric_limits<Sint32>::max();
 		return;
 	}
+    if (AgentSeat::ordersAttacks(this)) return;
     if (isCampaignEnemy() && !campaignCanLaunch()) return;
     // QuantBot Easiest: no attack leaves its custom-game base in the first minutes. Base defence
     // is a separate path and is not held.

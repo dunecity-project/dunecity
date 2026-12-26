@@ -626,6 +626,8 @@ def hosted_seat(build, out):
     score = json.loads(reports[0].read_text())
     if score['activation']['placed_buildings'] <= 0:
         raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
+    if '"reason":"too weak' not in (results / 'live-turns.jsonl').read_text():
+        raise AssertionError('No attack was refused as too weak')
     if (profile / 'replay' / 'auto.rpl').exists():
         raise AssertionError('A game with an agent seat recorded a replay')
     discard_profile_assets(profile)

@@ -556,11 +556,39 @@ def engine_command(args, system, prompt, directory, command_input):
     return command, None, engine
 
 
+FIGHTER_STATE = ('schema', 'game_id', 'turn_id', 'seconds', 'house', 'match', 'map', 'fog', 'done', 'army', 'enemy_army', 'free_army',
+                 'enemy_buildings')
+FIGHTER_INSTRUCTIONS = """You decide when and where the army of this Dune City house attacks. The player builds. QuantBot drives the
+harvesters, defends the base, sends damaged units to repair and gathers the idle ones at home.
+Win as match.objective says. The game never waits for you: your order lands seconds after the state you read, at high
+game speed about a game minute later.
+
+Your only order is {"op":"attack_move","at":[x,y]}. All free units meet up on the way there and attack together.
+free_army.strength is what they are worth, price at current health. defenders in a row of enemy_buildings is the same
+for the enemy units that would join the fight there and for the turrets beside it, which count double.
+- An attack needs twice the defenders. A weaker one is refused.
+- As soon as you have that for a building, attack the one with the fewest defenders. The enemy grows as well.
+- "orders":[] is right while you are too weak. Units on an attack are not free until they are done: do not repeat an
+  order for them, but send the next free units when they are strong enough on their own.
+- Once your army is clearly stronger than everything the enemy has left, all units hunt on their own and none is free.
+  Then nothing is left for you to order.
+
+Reply ONLY a JSON object, no markdown or prose:
+{"game_id":"COPY_EXACTLY","turn_id":COPY_EXACTLY,"orders":[],"notes":"short next-step plan"}
+turn_id may jump after coalesced wakes: copy it, never guess. Optional notes (ideally under 300 characters) replace your
+per-game notes file, which returns next turn. Be brief: a late answer is a worse one.
+"""
+
+
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
     informed = getattr(args, 'informed', False)
     fix = getattr(args, 'order_fix', None) if informed else None
     raw_state = dict(planning_view(state, args))
     raw_state.pop('management', None)  # Native audit events are never an unbounded model history.
+    fighter = 'free_army' in raw_state
+    if fighter:
+        raw_state = {key: raw_state[key] for key in FIGHTER_STATE if key in raw_state}
+        raw_state['enemy_buildings'] = [row for row in raw_state['enemy_buildings'] if row['name'] != 'Wall']
     if informed:
         for key in ('enemy_buildings', 'enemy_units', 'spice_cells'):
             raw_state.pop(key, None)  # INTELLIGENCE and the brief summarise them exactly.
@@ -569,7 +597,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                    standing_plans=getattr(args, 'standing_context', None),
                    plan_revision_due=getattr(args, 'plan_revision_due', False))
     raw_prompt = '\nPER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + raw_payload
-    report = getattr(args, 'current_report', '') if getattr(args, 'management_report', True) else ''
+    report = getattr(args, 'current_report', '') if getattr(args, 'management_report', True) and not fighter else ''
     visible_state = compact_state(raw_state) if report and (informed or not args.command) else raw_state
     if informed and visible_state is not raw_state:
         # The brief refers to the army directive, QuantBot's readiness and each producer's speed.
@@ -594,7 +622,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     if key in getattr(args, 'aircraft', ())]
         if aircraft:
             lead = 'ENEMY AIRCRAFT IN SIGHT: ' + ', '.join(aircraft) + '.\n'
-        lead += getattr(args, 'economy_check', '')
+        lead += getattr(args, 'economy_check', '') if not fighter else ''
     prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
         'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS
@@ -610,6 +638,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         instructions += ('\nOwned mcvs are mobile constructors, not production buildings. '
                          'When can_deploy is true, issue a direct {"op":"deploy","unit":id} order to create a native Construction Yard. '
                          'QuantBot retains MCV movement; deployment belongs to you. Never use enemy_mcvs ids.')
+    if fighter:
+        instructions = FIGHTER_INSTRUCTIONS
     instructions += ('\nrecent_rejections contains exact failed orders and native reasons. Do not repeat '
                      'an unchanged failed order: inspect current ownership, funds, health, repairing status '
                      'and prerequisites. Wait for a meaningful change or the next timer; [] is valid. '

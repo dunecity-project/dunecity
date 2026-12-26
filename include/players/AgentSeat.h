@@ -1,5 +1,6 @@
 // The agent seat: a model plays one house's construction, production and research through a
 // line-delimited JSON protocol while the house's QuantBot keeps its army, harvesters and defence.
+// With "llmAgentFighter:<profile>" the player builds and the model decides when and where to attack.
 // The game hosts a seat for each AI player whose class is "llmAgent:<profile>"; the profiles are
 // the [Agent <id>] sections of "Dune City Agents.ini" in the user directory, written by the AI
 // Models screen in Options or by the `dunecity-agent` command. The scenario harness drives a seat
@@ -7,6 +8,7 @@
 // only: elsewhere every hook is an inline no-op and no profile exists, so no agent entry is offered.
 #pragma once
 #include <DataTypes.h>
+#include <players/AIRole.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -34,10 +36,15 @@ struct Profile {
     std::string id, label;
 };
 
-/// The player class of a profile's AI entry. Saves keep it; where the profile is missing the
-/// house loads as QuantBot Hard (PlayerFactory::getByPlayerClass).
-inline std::string playerClass(const std::string& id) { return "llmAgent:" + id; }
-inline bool isAgentClass(const std::string& playerClass) { return playerClass.compare(0, 9, "llmAgent:") == 0; }
+/// The player classes of a profile's two AI entries, Both and Fighter. Saves keep them; where the
+/// profile is missing the house loads as QuantBot Hard with the same role (PlayerFactory::getByPlayerClass).
+inline std::string playerClass(const std::string& id, AIRole role = AIRole::Both) {
+    return (role == AIRole::Fighter ? "llmAgentFighter:" : "llmAgent:") + id;
+}
+inline bool isAgentFighter(const std::string& playerClass) { return playerClass.compare(0, 16, "llmAgentFighter:") == 0; }
+inline bool isAgentClass(const std::string& playerClass) {
+    return playerClass.compare(0, 9, "llmAgent:") == 0 || isAgentFighter(playerClass);
+}
 
 #ifdef DUNECITY_AGENT_SEAT
 // Simulation hooks. Each returns at once while no seat is registered.
@@ -45,6 +52,8 @@ bool ownsBuild(const Player* player);
 /// ownsBuild, and the seat plays in real time: a player's agent or its harness stand-in.
 bool realtimeBuilder(const Player* player);
 bool blockBuild(const Player* player);
+/// As Fighter the model decides about the attacks, QuantBot does everything else with the army.
+bool ordersAttacks(const Player* player);
 void damage(const Player* player, const ObjectBase* object, int amount);
 void productionPaid(const BuilderBase* builder, double credits);
 void buildingPaid(const BuilderBase* builder, double credits);
@@ -134,6 +143,7 @@ extern std::uint64_t (*digestProbe)(Game& game);
 inline bool ownsBuild(const Player*) { return false; }
 inline bool realtimeBuilder(const Player*) { return false; }
 inline bool blockBuild(const Player*) { return false; }
+inline bool ordersAttacks(const Player*) { return false; }
 inline void damage(const Player*, const ObjectBase*, int) {}
 inline void productionPaid(const BuilderBase*, double) {}
 inline void buildingPaid(const BuilderBase*, double) {}
