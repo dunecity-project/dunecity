@@ -20,7 +20,7 @@
 #include <globals.h>
 
 #include <FileClasses/GFXManager.h>
-#include <GasDeviationPolicy.h>
+#include <misc/RazorMissionRules.h>
 #include <House.h>
 #include <Game.h>
 #include <Map.h>
@@ -134,11 +134,11 @@ void Deviator::destroy() {
 bool Deviator::canAttack(const ObjectBase* object) const
 {
     // Gas converts crews, so aircraft with a crew are valid targets too:
-    // Ornithopters and Carryalls both convert on impact. The eligibility list is
+    // Ornithopters and Carryalls both convert on impact. The rule is
     // shared with the gas impact in Map::damage, so the weapon never selects a
     // target the gas cannot actually convert.
     if ((object != nullptr) && !object->isAStructure()
-        && GasDeviationPolicy::eligibleTarget(object->getItemID())
+        && RazorMissionRules::gasCanConvert(*static_cast<const UnitBase*>(object))
         && (object->getOwner()->getTeamID() != owner->getTeamID())
         && object->isVisible(getOwner()->getTeamID()))
         return true;

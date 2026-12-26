@@ -1914,7 +1914,7 @@ bool QuantBot::yardBuildBacklog() const {
     const auto buildCycles = [&](Uint32 item) -> int64_t {
         if (!isStructure(item) && !isUnit(item)) return 0;
         const int configured = data[item][houseID].buildtime;
-        return int64_t(std::max(1, city ? DuneCity::getCityBuildTime(int(item), configured) : configured)) * 15;
+        return currentGame->productionCycles(std::max(1, city ? DuneCity::getCityBuildTime(int(item), configured) : configured));
     };
     std::vector<int64_t> remaining;
     for (const auto* structure : getStructureList()) {

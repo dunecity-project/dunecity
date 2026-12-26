@@ -24,6 +24,7 @@
 #include <sand.h>
 #include <dunecity/CityAircraftPolicy.h>
 #include <Achievements/AchievementEvents.h>
+#include <misc/RazorMissionRules.h>
 #include <mod/ModManager.h>
 
 #include <globals.h>
@@ -41,6 +42,12 @@
 
 #include <algorithm>
 
+
+namespace {
+DynastyProjectile::Parameters flight(int bulletID) {
+    return DynastyProjectile::parameters(bulletID, currentGame->usesRazorUnitRules());
+}
+}
 
 Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestination, Uint32 bulletID, int damage, bool air, const ObjectBase* pTarget)
 {
@@ -78,7 +85,7 @@ Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestinati
         detonationTimer = 0;
     }
 
-    if(DynastyProjectile::parameters(bulletID).step) {
+    if(flight(bulletID).step) {
         if(pTarget && pTarget->isAFlyingUnit()) detonationTimer *= 2;
     } else if(bulletID == Bullet_Flame && detonationTimer > 0
               && pTarget && pTarget->isAFlyingUnit()) {
@@ -87,7 +94,10 @@ Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestinati
 
     destination = *newRealDestination;
 
-    if(bulletID == Bullet_Sonic || bulletID == Bullet_SonicTrike) {
+    if(razorWave()) {
+        // Starts half a tile in front of the tank, at the target's middle; see updateRazorWave().
+        detonationTimer = kRazorWaveSteps;
+    } else if(bulletID == Bullet_Sonic || bulletID == Bullet_SonicTrike) {
         int diffX = destination.x - newRealLocation->x;
         int diffY = destination.y - newRealLocation->y;
 
@@ -103,7 +113,8 @@ Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestinati
         FixPoint ratio = (weaponrange*TILESIZE)/square_root;
         destination.x = newRealLocation->x + floor(diffX*ratio);
         destination.y = newRealLocation->y + floor(diffY*ratio);
-    } else if(bulletID == Bullet_Rocket || bulletID == Bullet_DRocket) {
+    } else if((bulletID == Bullet_Rocket || bulletID == Bullet_DRocket) && !currentGame->usesRazorUnitRules()) {
+        // (The Razor hack's rockets are aimed at the target's middle and never stray.)
         const int tiles = DynastyProjectile::distance(*newRealLocation, *newRealDestination) / TILESIZE;
         const int limit = currentGame->randomGen.rand(0, 15) != 0
             ? tiles + 8 : currentGame->randomGen.rand(0, 255) + 8;
@@ -142,13 +153,21 @@ Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestinati
 
     xSpeed = speed * FixPoint::cos(angleRad);
     ySpeed = speed * -FixPoint::sin(angleRad);
-    if(DynastyProjectile::parameters(bulletID).step) {
+    if(flight(bulletID).step) {
         projectileHeading = DynastyProjectile::direction(*newRealLocation * 4, *newRealDestination * 4) & 255;
         projectileAim = projectileHeading;
         projectileTargetPosition = pTarget ? pTarget->getCenterPoint()*4 : *newRealDestination*4;
         projectileClock = (currentGame->getGameCycleCount()*48ULL) % 600;
         angle = (64-projectileHeading+256)&255;
         drawnAngle = lround(numFrames*angle/256) % numFrames;
+    }
+    if(razorWave()) {
+        projectileHeading = DynastyProjectile::direction(*newRealLocation * 4, *newRealDestination * 4) & 255;
+        projectileClock = (currentGame->getGameCycleCount()*48ULL) % 600;
+        const Coord start = DynastyProjectile::move(*newRealLocation * 4, projectileHeading, 128);
+        realX = FixPoint(start.x)/4;
+        realY = FixPoint(start.y)/4;
+        xSpeed = ySpeed = 0;
     }
 }
 
@@ -205,7 +224,7 @@ Bullet::Bullet(InputStream& stream)
         if(projectileClock >= 600 || projectileDistance < 0) THROW(std::runtime_error, "Invalid projectile state");
     } else {
         detonationTimer = stream.readSint8();
-        if(DynastyProjectile::parameters(bulletID).step) {
+        if(flight(bulletID).step) {
             // Old saves count 16ms cycles, new missiles count 50ms movement updates.
             detonationTimer = std::max(0, (detonationTimer*16+49)/50);
             projectileHeading = (64-lround(angle)+256)&255;
@@ -345,7 +364,9 @@ case Bullet_LargeRocket: {
             THROW(std::domain_error, "Unknown Bullet type %d!", bulletID);
         } break;
     }
-    if(const auto p = DynastyProjectile::parameters(bulletID); p.step) {
+    // The hack's shells take a quarter of a tile in one frame of 60 a second.
+    if(speed == 20 && explodesAtGroundObjects && currentGame->usesRazorUnitRules()) speed = 15.36_fix;
+    if(const auto p = flight(bulletID); p.step) {
         speed = FixPoint(p.step)*0.08_fix; // quarter-world units/step, 20Hz -> 62.5Hz
         detonationTimer = p.delay;
         damageRadius = bulletID == Bullet_LargeRocket ? deathHandBlastRadius
@@ -466,7 +487,7 @@ void Bullet::blitToScreen() const
 // independent of rendering and game-speed preferences, like the unit clocks.
 void Bullet::updateDynastyProjectile()
 {
-    const auto parameters = DynastyProjectile::parameters(bulletID);
+    const auto parameters = flight(bulletID);
     bool trooperAntiAir = false;
     if(bulletID == Bullet_SmallRocket && airAttack && Trooper::antiAirRuleActive()) {
         // Firing-time attribution survives shooter death and ownership changes.
@@ -561,7 +582,8 @@ void Bullet::updateDynastyProjectile()
                 && liveTarget->getItemID() == Unit_AmbientAirplane;
             if((bulletID == Bullet_TurretRocket || bulletID == Bullet_DRocket || tracksTrooperTarget || launcherAtPlane)
                && liveTarget && liveTarget->getHealth() > 0
-               && liveTarget->isAFlyingUnit()) {
+               && liveTarget->isAFlyingUnit()
+               && !currentGame->usesRazorUnitRules()) {    // the hack's rockets have no proximity fuse
                 const Coord targetNow = liveTarget->getCenterPoint()*4;
                 // A narrow physical intercept compensates for 20Hz missiles crossing
                 // 62.5Hz aircraft between samples. Work in relative motion, so crossing
@@ -629,9 +651,52 @@ void Bullet::updateDynastyProjectile()
     drawnAngle = lround(numFrames*angle/256)%numFrames;
 }
 
+bool Bullet::razorWave() const {
+    return bulletID == Bullet_Sonic && currentGame->usesRazorUnitRules();
+}
+
+/// The Razor hack's sonic wave (ROM 0x1C41E): ten steps of three quarters of a tile, 20 a second. At the target it slows
+/// down to a sixteenth of a tile and gains speed again. Each step hurts whatever stands on the wave's own tile, friend or
+/// foe, with a quarter of the weapon's damage, less one for every step before it. It passes over walls.
+void Bullet::updateRazorWave()
+{
+    for(int elapsed = 0; elapsed < 48; ++elapsed) {
+        const bool stepNow = projectileClock % 150 == 0;
+        projectileClock = (projectileClock+1) % 600;
+        if(!stepNow) continue;
+        const Coord previous(lround(realX*4), lround(realY*4));
+        const int step = std::min(192, DynastyProjectile::distance(previous, destination*4)+16);
+        const Coord position = DynastyProjectile::move(previous, projectileHeading, step);
+        realX = FixPoint(position.x)/4;
+        realY = FixPoint(position.y)/4;
+        location = Coord(floor(realX/TILESIZE), floor(realY/TILESIZE));
+        if(!currentGameMap->tileExists(location)) {
+            destroy();
+            return;
+        }
+        const int strength = (damage - (kRazorWaveSteps - detonationTimer))/4 + 1;
+        Tile* tile = currentGameMap->getTile(location);
+        ObjectBase* hit = tile->hasAGroundObject() ? tile->getGroundObject() : nullptr;
+        if(hit != nullptr && hit->isAUnit()) {
+            hit->handleDamage(RazorMissionRules::scaleUnitDamage(strength, bulletID, Unit_SonicTank, *static_cast<UnitBase*>(hit)),
+                              shooterID, owner, provenance);
+        } else if(hit != nullptr && hit->getItemID() != Structure_Wall) {
+            hit->handleDamage(strength, shooterID, owner, provenance);
+        }
+        if(--detonationTimer <= 0) {
+            destroy();
+            return;
+        }
+    }
+}
+
 void Bullet::update()
 {
-    if(DynastyProjectile::parameters(bulletID).step) {
+    if(razorWave()) {
+        updateRazorWave();
+        return;
+    }
+    if(flight(bulletID).step) {
         updateDynastyProjectile();
         return;
     }

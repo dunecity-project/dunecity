@@ -91,7 +91,7 @@ FormationPlanner::Plan planGroup(const std::vector<const UnitBase*>& units, cons
     const PlannerInput input = plannerInput(units);
     if(currentGameMap == nullptr || !currentGameMap->tileExists(target)) return FormationPlanner::Plan();
     return FormationPlanner::plan(input.members, target, currentGameMap->getSizeX(), currentGameMap->getSizeY(),
-                                  input.query(), NUM_INFANTRY_PER_TILE, shape);
+                                  input.query(), currentGame->infantryPerTile(), shape);
 }
 
 FormationPlanner::Plan planInPlace(const std::vector<const UnitBase*>& units, const Coord& forward,
@@ -99,7 +99,7 @@ FormationPlanner::Plan planInPlace(const std::vector<const UnitBase*>& units, co
     const PlannerInput input = plannerInput(units);
     if(currentGameMap == nullptr) return FormationPlanner::Plan();
     return FormationPlanner::planInPlace(input.members, forward, currentGameMap->getSizeX(), currentGameMap->getSizeY(),
-                                         input.query(), NUM_INFANTRY_PER_TILE, shape);
+                                         input.query(), currentGame->infantryPerTile(), shape);
 }
 
 Coord revalidatedSlot(const UnitBase* unit, const Coord& slot) {
@@ -215,7 +215,7 @@ void planFormUp(const std::vector<UnitBase*>& joined) {
         return canStand(byID.at(member.objectID), tile);
     };
     const auto tiles = FormationPlanner::formUpTiles(members, slots, forward, currentGameMap->getSizeX(),
-                                                     currentGameMap->getSizeY(), query, NUM_INFANTRY_PER_TILE);
+                                                     currentGameMap->getSizeY(), query, currentGame->infantryPerTile());
     for(size_t i = 0; i < tiles.size(); ++i) joined[i]->startFormUp(tiles[i]);
 }
 

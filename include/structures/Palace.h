@@ -89,7 +89,7 @@ public:
     /// True when the house has a worm out for every Palace it owns (PalaceWorm::kWormsPerPalace), so
     /// a charged Palace must wait; both the summon and the Palace panel read this.
     static bool palaceWormsAllOut(const House* house);
-    static int wormsPerPalace();
+    static int wormsPerPalace(const House* house);
     static int getSpecialWeaponCooldownForHouse(int houseID);
     int getMaxSpecialWeaponTimer() const {
         return getSpecialWeaponCooldownForHouse(getTechnologyHouseID());
@@ -97,6 +97,7 @@ public:
 
 protected:
     bool callFremen();
+    bool callRazorSquads();
     bool callLightVehicles();
     bool callOrnithopterStrike();
     bool spawnSaboteur();

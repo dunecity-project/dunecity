@@ -62,7 +62,9 @@ void Saboteur::init()
     numImagesX = 4;
     numImagesY = 3;
 
-    numWeapons = 0;
+    // The hack's Saboteur also carries a gun for enemy units; buildings it still blows up.
+    numWeapons = currentGame->usesRazorUnitRules() ? 1 : 0;
+    bulletType = Bullet_ShellSmall;
 }
 
 Saboteur::~Saboteur() = default;
@@ -233,7 +235,8 @@ bool Saboteur::update() {
         // as soon as it is in reach.
         if(!moving || keepsOwnHunt()) {
             //check to see if close enough to blow up target
-            if(getOwner()->getTeamID() != target.getObjPointer()->getOwner()->getTeamID()) {
+            if(getOwner()->getTeamID() != target.getObjPointer()->getOwner()->getTeamID()
+               && (numWeapons == 0 || target.getObjPointer()->isAStructure())) {
                 if(blockDistance(location, closestPoint) <= 1.5_fix) {
                     if(isVisible(getOwner()->getTeamID())) {
                         screenborder->shakeScreen(18);
@@ -317,7 +320,7 @@ void Saboteur::deploy(const Coord& newLocation) {
 
 bool Saboteur::canAttack(const ObjectBase* object) const {
     if(object != nullptr && allowsMissionTarget(*object)){
-        if((object->isAStructure() || (object->isAGroundUnit() && !object->isInfantry() && object->getItemID() != Unit_Sandworm)) /* allow attack tanks*/
+        if((object->isAStructure() || (object->isAGroundUnit() && (!object->isInfantry() || numWeapons > 0) && object->getItemID() != Unit_Sandworm)) /* allow attack tanks*/
             && (object->getOwner()->getTeamID() != owner->getTeamID())
             && object->isVisible(getOwner()->getTeamID())
             && !(ownSearch && !missionTargetSearchScoped() && passesOver(object))){
@@ -342,6 +345,8 @@ const ObjectBase* Saboteur::findTargetForTeam(int team) const {
     // pick is remembered so that only it, never a target the owner ordered, is replaced on the
     // way (takeNearerTargetWhenSeen).
     const ObjectBase* pick = searchOwn(team);
+    // On guard one with a gun (Razor mod) fires at enemy units nearby, but does not spend itself on a building unasked.
+    if(pick != nullptr && numWeapons > 0 && attackMode == GUARD && pick->isAStructure()) pick = nullptr;
     ownPick = pick != nullptr ? pick->getObjectID() : NONE_ID;
     return pick;
 }

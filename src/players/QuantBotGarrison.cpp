@@ -1155,7 +1155,7 @@ void QuantBot::updateZoneGarrisons() {
             if (structure->getOwner() != house || structure->getItemID() != Structure_WOR) continue;
             for (const auto& item : static_cast<const BuilderBase*>(structure)->getProductionQueue())
                 if (item.itemID == Unit_Trooper || item.itemID == Unit_Troopers)
-                    queuedTroopers += DuneCity::InfantrySquad::orderSize(item.itemID);
+                    queuedTroopers += currentGame->menPerOrder(item.itemID);
         }
         const int captureDeficit = std::max(0, captureTarget - captureTroopers);
         int deficit = std::max(0, frontVacancies + captureDeficit - availableTroopers - queuedTroopers);
@@ -1172,7 +1172,7 @@ void QuantBot::updateZoneGarrisons() {
             const int before = wor->getProductionQueueSize();
             doProduceItem(wor, item);
             if (wor->getProductionQueueSize() <= before) continue;
-            const int men = DuneCity::InfantrySquad::orderSize(item);
+            const int men = currentGame->menPerOrder(item);
             SDL_Log("ZONE_GARRISON: event=front_train house=%d wor=%u item=%u men=%d deficit=%d"
                     " capture_need=%d price=%d credits=%d cycle=%u",
                 houseID, wor->getObjectID(), item, men, deficit, captureDeficit, price, house->getCredits(), now);
@@ -1378,7 +1378,7 @@ void QuantBot::updateZoneGarrisons() {
             const int price = purchasePrice(barracks, item);
             if (house->getCredits() < price + kLevyCashReserve || !infantryCapAdmits(barracks, item)) continue;
             doProduceItem(barracks, item);
-            const int men = DuneCity::InfantrySquad::orderSize(item);
+            const int men = currentGame->menPerOrder(item);
             levy += men;
             SDL_Log("ZONE_GARRISON: event=levy_train house=%d barracks=%u soldiers=%d price=%d item=%u men=%d credits=%d cycle=%u",
                     houseID, barracks->getObjectID(), levy, price, item, men, house->getCredits(), now);

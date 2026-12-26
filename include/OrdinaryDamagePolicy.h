@@ -23,6 +23,7 @@
 #include <DynastyProjectile.h>
 #include <data.h>
 
+#include <algorithm>
 #include <cstdint>
 
 /**
@@ -73,6 +74,8 @@ enum class Mode {
         weapons are unchanged, and only ordinary ground damage moves.
     */
     Original,
+    /// The Razor mod: the whole payload up to 13/16 of a tile from the impact (Game::usesRazorUnitRules).
+    Razor,
 };
 
 inline Mode modeOf(bool originalUnitDamage) {
@@ -154,7 +157,7 @@ inline int groundPayload(Mode mode, Uint32 bulletID, Uint32 sourceItemID, int no
 
 /// How far the ground payload is halved at the centre of the blast: the band shift's offset.
 inline int centreShift(Mode mode, Uint32 bulletID, Uint32 sourceItemID) {
-    if(mode == Mode::Original) return 0;  // classic: the centre takes everything
+    if(mode != Mode::CityBalance) return 0;  // classic: the centre takes everything
     return lightPayload(bulletID, sourceItemID) ? 0 : 1;
 }
 
@@ -165,6 +168,10 @@ inline int distance(const Coord& a, const Coord& b) {
 
 /// Quarter-tile band of a blast distance; 0 at the centre, 3 at the outer band.
 inline int band(int distance) { return distance/kBandSize; }
+
+/// How often the hack halves the damage at this distance: never up to 13/16 of a tile, then once more for each
+/// sixteenth (ROM 0x25BFA).
+inline int razorBand(int distance) { return std::max(0, distance*16/TILESIZE - 12); }
 
 inline bool withinBlast(int distance) { return distance >= 0 && distance < kBlastRadius; }
 
@@ -178,7 +185,8 @@ inline int damageAt(Mode mode, Uint32 bulletID, Uint32 sourceItemID, int nominal
     if(!withinBlast(distance)) return 0;
     const int payload = groundPayload(mode, bulletID, sourceItemID, nominalDamage);
     if(payload <= 0) return 0;
-    return payload >> (centreShift(mode, bulletID, sourceItemID) + band(distance));
+    return payload >> (centreShift(mode, bulletID, sourceItemID)
+                       + (mode == Mode::Razor ? razorBand(distance) : band(distance)));
 }
 
 /// Effective centre damage, i.e. what the accepted per-weapon table lists.

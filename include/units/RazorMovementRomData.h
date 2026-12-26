@@ -8,32 +8,33 @@
 
 namespace RazorMovementRomData {
 
-struct Unit { int item; int speed; int column; };
+struct Unit { int item; int speed; int column; bool firesTwice; };
 
-// ROM 0x82494: movement speed and throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover).
+// ROM 0x82494: movement speed, throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover) and whether
+// the unit fires a second shot right after the first (flag 0x400).
 inline constexpr Unit kUnits[] = {
-    { Unit_Infantry, 25, 0 },
-    { Unit_Soldier, 25, 0 },
-    { Unit_Troopers, 25, 0 },
-    { Unit_Trooper, 25, 0 },
-    { Unit_GasInfantry, 50, 0 },
-    { Unit_EliteSiegeTank, 20, 1 },
-    { Unit_Saboteur, 50, 0 },
-    { Unit_Launcher, 20, 1 },
-    { Unit_Deviator, 40, 1 },
-    { Unit_Tank, 40, 1 },
-    { Unit_SiegeTank, 20, 1 },
-    { Unit_Devastator, 20, 1 },
-    { Unit_SonicTank, 25, 1 },
-    { Unit_Trike, 40, 3 },
-    { Unit_FlameTank, 20, 1 },
-    { Unit_Quad, 40, 3 },
-    { Unit_Harvester, 25, 2 },
-    { Unit_MCV, 100, 3 },
-    { Unit_EliteLauncher, 20, 1 },
-    { Unit_RocketTrike, 40, 3 },
-    { Unit_ChemicalSiegeTank, 20, 1 },
-    { Unit_SonicTrike, 40, 4 },
+    { Unit_Infantry, 25, 0, false },
+    { Unit_Soldier, 25, 0, false },
+    { Unit_Troopers, 25, 0, true },
+    { Unit_Trooper, 25, 0, true },
+    { Unit_GasInfantry, 50, 0, false },
+    { Unit_EliteSiegeTank, 20, 1, true },
+    { Unit_Saboteur, 50, 0, true },
+    { Unit_Launcher, 20, 1, true },
+    { Unit_Deviator, 40, 1, false },
+    { Unit_Tank, 40, 1, false },
+    { Unit_SiegeTank, 20, 1, true },
+    { Unit_Devastator, 20, 1, true },
+    { Unit_SonicTank, 25, 1, true },
+    { Unit_Trike, 40, 3, false },
+    { Unit_FlameTank, 20, 1, false },
+    { Unit_Quad, 40, 3, true },
+    { Unit_Harvester, 25, 2, false },
+    { Unit_MCV, 100, 3, false },
+    { Unit_EliteLauncher, 20, 1, true },
+    { Unit_RocketTrike, 40, 3, true },
+    { Unit_ChemicalSiegeTank, 20, 1, false },
+    { Unit_SonicTrike, 40, 4, true },
 };
 
 enum Landscape { Sand, Dunes, Rock, Slab, Mountain, Spice, Bloom };

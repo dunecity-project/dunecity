@@ -203,6 +203,8 @@ public:
             setHealth(healed > maximum ? maximum : healed);
         }
     }
+    /// Gives the object times its full hit points (Razor's Palace squads). Damage takes them off as usual.
+    inline void multiplyHealth(int times) { health = FixPoint(getMaxHealth())*times; badlyDamaged = false; }
     inline void setActive(bool status) { active = status; }
     inline void setForced(bool status) { forced = status; }
     inline void setRespondable(bool status) { respondable = status; }
@@ -239,6 +241,11 @@ public:
     int getViewRange() const;
     int getAreaGuardRange() const;
     int getWeaponRange() const;
+    /// The range at which this object fires at \a object. The hack's units reach three times as far against aircraft,
+    /// and its Saboteur, who shoots at units, has to touch a building.
+    int getWeaponRangeAgainst(const ObjectBase* object) const;
+    /// How far this object looks for aircraft; 0 when that is no farther than it looks for anything else.
+    int antiAircraftRange() const;
     int getWeaponReloadTime() const;
     int getInfSpawnProp() const;
 

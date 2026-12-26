@@ -600,14 +600,13 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
             const size_t groundSlot = compositionSlot(itemID);
             if (isInfantryUnit(itemID) || (groundSlot < UnitMixPolicy::kSlots
                 && groundSlot != UnitMixPolicy::kOrnithopterSlot && !isSandwormUnit(itemID))) {
-                pass.committedGroundUnits += itemID == Unit_Infantry || itemID == Unit_Troopers ? 3
-                    : itemID == Unit_Infantry5 || itemID == Unit_Troopers5 ? 5 : 1;
+                pass.committedGroundUnits += std::max(1, currentGame->menPerOrder(itemID));
                 pass.committedGroundValue += data[itemID][houseID].price;
             }
         }
         if (itemID != requestedItem) ++pass.itemCount[itemID];
         if (supportTroop) {
-            const int people = QuantBotBuildPolicy::rocketInfantrySize(itemID);
+            const int people = rocketMen(itemID);
             pass.trooperCount += people;
             pass.trooperReserveValue = int(std::max<int64_t>(0,
                 int64_t(pass.trooperReserveValue) - int64_t(people) * data[Unit_Trooper][houseID].price));
@@ -1673,7 +1672,7 @@ Uint32 QuantBot::supportTrooperOrder(BuildPass& pass, const BuilderBase* builder
     Uint32 item = NONE_ID;
     int bestPrice = 0, bestSize = 0;
     for (const Uint32 candidate : {Unit_Trooper, Unit_Troopers}) {
-        const int size = QuantBotBuildPolicy::rocketInfantrySize(candidate);
+        const int size = rocketMen(candidate);
         if (pass.trooperCount + size > target || !campaignAvailableToBuild(builder, candidate)
             || squadOrderRefusal(pass, builder, candidate)
             || !trooperOrderAdmitted(pass, candidate, data[candidate][houseID].price)) continue;
@@ -1743,7 +1742,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
                 turn.pBuilder->getObjectID(), itemID, worReason, currentGame->getGameCycleCount());
             pass.itemCount[itemID]++;
             pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
-                ? 1 : std::max(1, DuneCity::InfantrySquad::orderSize(itemID));
+                ? 1 : std::max(1, currentGame->menPerOrder(itemID));
             pass.infantryValue += data[itemID][houseID].price;
             pass.militaryValue += data[itemID][houseID].price;
             if (turn.capitalSupplier
@@ -1771,7 +1770,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
             SDL_Log("INFANTRY_BUY: house=%d builder=%u item=%u reason=%s cycle=%u", getHouse()->getHouseID(),
                 turn.pBuilder->getObjectID(), item, supportReason, currentGame->getGameCycleCount());
             ++pass.itemCount[item];
-            pass.infantryCount += QuantBotBuildPolicy::rocketInfantrySize(item);
+            pass.infantryCount += rocketMen(item);
             pass.infantryValue += data[item][houseID].price;
             pass.militaryValue += data[item][houseID].price;
             if (floorSupplier) pass.capitalConsumed = true;
@@ -1830,7 +1829,7 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
                 turn.pBuilder->getObjectID(), itemID, barracksReason, currentGame->getGameCycleCount());
             pass.itemCount[itemID]++;
             pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
-                ? 1 : std::max(1, DuneCity::InfantrySquad::orderSize(itemID));
+                ? 1 : std::max(1, currentGame->menPerOrder(itemID));
             pass.infantryValue += data[itemID][houseID].price;
             pass.militaryValue += data[itemID][houseID].price;
 
@@ -2534,7 +2533,7 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
             if (chosen.isInfantry) {
                 pass.infantryValue += chosen.value;
                 pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
-                    ? 1 : std::max(1, DuneCity::InfantrySquad::orderSize(chosen.unit));
+                    ? 1 : std::max(1, currentGame->menPerOrder(chosen.unit));
             } else {
                 slotCommitted[chosen.slot] += chosen.value;
                 if (chosen.slot >= UnitMixPolicy::kFirstLightSlot) {

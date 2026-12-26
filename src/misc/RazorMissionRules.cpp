@@ -4,6 +4,7 @@
 #include <FileClasses/INIFile.h>
 #include <FileClasses/TextManager.h>
 #include <Game.h>
+#include <GasDeviationPolicy.h>
 #include <House.h>
 #include <MissionObjectives.h>
 #include <ObjectData.h>
@@ -178,9 +179,10 @@ int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const Unit
 
     // Map projectile + shooter to the exact Razor Missions R82 V25 damage table row (ROM 0x25C3A):
     // 0=SmallArms (row 0), 1=LightRocket (row 2), 2=HeavyRocket (row 3),
-    // 3=CannonShell (row 16), 4=StingrayOrka (row 17), 5=SonicWave (row 20).
+    // 3=CannonShell (row 16), 4=StingrayOrka and Rocket Turret (row 17), 5=SonicWave (row 20).
     int weaponClass = -1;
-    if(sourceItemID == Unit_SonicTrike || sourceItemID == Unit_EliteOrnithopter) {
+    if(sourceItemID == Unit_SonicTrike || sourceItemID == Unit_EliteOrnithopter
+       || (bulletID == Bullet_TurretRocket && currentGame && currentGame->usesRazorUnitRules())) {    // the turret's rocket, too
         weaponClass = 4;
     } else {
         switch(bulletID) {
@@ -240,6 +242,26 @@ int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const Unit
     }
     if(mult == 256) return damage;
     return static_cast<int>((static_cast<long long>(damage) * mult) >> 8);
+}
+
+static bool humanHouse(const House& house) {
+    const auto& players = house.getPlayerList();
+    return std::any_of(players.begin(), players.end(), [](const auto& player) { return player && player->getPlayerclass() == HUMANPLAYERCLASS; });
+}
+
+bool gasCanConvert(const UnitBase& target) {
+    const Uint32 itemID = target.getItemID();
+    if(!GasDeviationPolicy::eligibleTarget(itemID)) return false;
+    if(!currentGame->usesRazorUnitRules()) return true;
+    if(target.wasDeviated() || itemID == Unit_Carryall || itemID == Unit_Deviator || itemID == Unit_ChemicalSiegeTank) return false;
+    // The squads an Atreides Palace calls are Fremen in the hack: the only Rocket Troopers that take no orders.
+    if(itemID == Unit_Trooper && !target.isRespondable()) return false;
+    return target.getOwner()->getHouseID() != HOUSE_FREMEN || (itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank);
+}
+
+FixPoint gasChance(const UnitBase& target) {
+    if(!currentGame->usesRazorUnitRules()) return GasDeviationPolicy::conversionChance();
+    return FixPoint(humanHouse(*target.getOwner()) ? 85 : 255)/256;
 }
 
 } // namespace RazorMissionRules

@@ -24,6 +24,7 @@
 #include <misc/InputStream.h>
 #include <misc/OutputStream.h>
 #include <ObjectData.h>
+#include <OrdinaryDamagePolicy.h>
 #include <mod/ChaosMode.h>
 #include <ObjectManager.h>
 #include <CommandManager.h>
@@ -415,6 +416,22 @@ public:
     inline GameInterface& getGameInterface() { return *pInterface; };
     DuneCity::CitySimulation* getCitySimulation() { return citySimulation_.get(); }
     bool isCitySimEnabled() const { return citySimEnabled_; }
+
+    /**
+        True when the units play by the Mega Drive hack's own rules: a squad is one unit, reloads and production take
+        the hack's time, shells and rockets do full damage and fly at its speed, and so on. All numbers were measured
+        in the running ROM (scenarios/harness/razor-combat.inc). A game saved before that carries a Soldier at a third
+        of the squad's price, and it plays on under the rules it was started with.
+    */
+    bool usesRazorUnitRules() const;
+    /// Game cycles a factory needs for an item with this BuildTime: 15 for each unit of it, half a second in the hack.
+    int productionCycles(int buildTime) const { return usesRazorUnitRules() ? buildTime*125/4 : buildTime*15; }
+    /// How many units one order of \a item puts on the map; 0 for anything but infantry.
+    int menPerOrder(Uint32 item) const;
+    /// How many foot units stand on one tile.
+    int infantryPerTile() const { return usesRazorUnitRules() ? 1 : NUM_INFANTRY_PER_TILE; }
+    /// What an ordinary shot does to the ground units around its impact in this match.
+    OrdinaryDamagePolicy::Mode ordinaryDamageMode() const;
     DuneCity::CityOverlayMode getCityOverlayMode() const { return currentCityOverlay_; }
     void setCityOverlayMode(DuneCity::CityOverlayMode mode) { currentCityOverlay_ = mode; }
     void queueTargetRequest(Uint32 objectId);

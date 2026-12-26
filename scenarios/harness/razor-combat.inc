@@ -4,17 +4,23 @@
 #include <GameInitSettings.h>
 #include <House.h>
 #include <Map.h>
+#include <misc/RazorMissionRules.h>
 #include <mod/ModManager.h>
 #include <units/GroundUnit.h>
+#include <units/Harvester.h>
 #include <units/RazorMovement.h>
 #include <units/TankBase.h>
 #include <sand.h>
+#include <structures/Palace.h>
+#include <units/Trooper.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace RazorCombatProbe {
@@ -79,7 +85,7 @@ inline void check() {
         // The whole field: units would drive around slow ground.
         for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x) currentGameMap->getTile(x, y)->setType(terrain);
         for(const auto& entry : RazorMovementRomData::kUnits) {
-            if(entry.item == Unit_Infantry || entry.item == Unit_Troopers) continue;    // squads; they walk as single men
+            if(entry.item == Unit_Infantry || entry.item == Unit_Troopers) continue;    // orders; a Soldier or Trooper walks out
             auto* unit = place(*game, HOUSE_ATREIDES, entry.item, Coord(4, 11));
             unit->doMove2Pos(Coord(20, 11), true);
             // The middle one of its times for a tile, as a detour around something takes slower diagonal steps.
@@ -172,6 +178,267 @@ inline void check() {
     SDL_Log("RAZOR_DRIVE: shot=%d at=%d,%d tracks=%u", shotOnTheWay, driver->getX(), driver->getY(), passed->tracksCreationTime[RIGHT]);
     require(shotOnTheWay, "A tank on its way does not shoot at what it passes");
     require(passed->tracksCreationTime[RIGHT] != 0, "A tank leaves no tracks in the sand");
+    // Damage in one minute (3600 frames) to a target that does not die, one tile inside the weapon's range, next to what
+    // the running ROM did (R82 V25; the heavy rockets with the multipliers of 19.03.2026).
+    clear();
+    for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Rock);
+    struct Fire { int item, tiles; std::array<int, 4> rom; };
+    constexpr std::array<int, 4> targets{Unit_Soldier, Unit_Tank, Unit_Trike, Unit_Harvester};
+    static constexpr Fire kFire[] = {
+        {Unit_Soldier, 3, {3360, 140, 560, 560}},                {Unit_Trooper, 6, {242, 1980, 990, 990}},
+        {Unit_GasInfantry, 5, {26700, 1068, 4450, 4450}},        {Unit_EliteSiegeTank, 6, {814, 2200, 3300, 2200}},
+        {Unit_Saboteur, 3, {8160, 340, 1360, 1360}},             {Unit_Launcher, 7, {1400, 1400, 1400, 2800}},
+        {Unit_EliteLauncher, 7, {1400, 1400, 1400, 2800}},       {Unit_Tank, 4, {390, 1040, 1560, 1040}},
+        {Unit_SiegeTank, 4, {924, 2520, 3780, 2520}},            {Unit_Devastator, 4, {1036, 2800, 4200, 2800}},
+        {Unit_SonicTank, 5, {1728, 3936, 2784, 3936}},           {Unit_Trike, 3, {3480, 145, 580, 580}},
+        {Unit_FlameTank, 4, {495, 1350, 2025, 1350}},            {Unit_Quad, 4, {5760, 240, 960, 960}},
+        {Unit_RocketTrike, 6, {308, 2520, 1260, 1215}},          {Unit_ChemicalSiegeTank, 6, {2250, 6000, 9000, 6000}},
+        {Unit_SonicTrike, 8, {4200, 4000, 4200, 4050}}};
+    {
+        constexpr int kTough = 30000;
+        std::array<int, 4> own{};
+        for(size_t t = 0; t < targets.size(); ++t)
+            own[t] = std::exchange(game->objectData.data[targets[t]][HOUSE_HARKONNEN].hitpoints, kTough);
+        struct Pair { Uint32 shooter, target; int volley; double damage = 0; int hits = 0; };
+        std::vector<Pair> pairs;
+        for(size_t row = 0; row < std::size(kFire); ++row)
+            for(size_t t = 0; t < targets.size(); ++t) {
+                const Coord at(3 + static_cast<int>(t)*16, 4 + static_cast<int>(row)*3);
+                auto* shooter = place(*game, HOUSE_ATREIDES, kFire[row].item, at);
+                auto* target = place(*game, HOUSE_HARKONNEN, targets[t], at + Coord(kFire[row].tiles, 0));
+                shooter->setAngle(RIGHT);
+                shooter->doAttackObject(target, true);
+                target->doSetAttackMode(STOP);
+                pairs.push_back({shooter->getObjectID(), target->getObjectID(), kFire[row].item == Unit_SonicTank ? 8 : shooter->firesTwice() ? 2 : 1});
+            }
+        for(int cycle = 0; cycle < 3750; ++cycle) {
+            step(1);
+            for(Pair& pair : pairs) {
+                auto* shooter = game->getObjectManager().getObject(pair.shooter);
+                auto* target = game->getObjectManager().getObject(pair.target);
+                const size_t at = static_cast<size_t>(&pair - pairs.data());
+                require(shooter != nullptr && target != nullptr, resolveItemName(kFire[at/targets.size()].item)
+                        + (shooter == nullptr ? " died firing at " : " wiped out ") + resolveItemName(targets[at%targets.size()]));
+                shooter->setHealth(shooter->getMaxHealth());    // targets fire back, and a badly hurt unit fires once
+                const FixPoint lost = FixPoint(kTough) - target->getHealth();
+                if(lost <= 0) continue;
+                pair.damage += lost.toDouble();
+                ++pair.hits;
+                target->setHealth(kTough);
+            }
+        }
+        int wrong = 0;
+        for(size_t row = 0; row < std::size(kFire); ++row)
+            for(size_t t = 0; t < targets.size(); ++t) {
+                const Pair& pair = pairs[row*targets.size() + t];
+                const double ratio = pair.damage/kFire[row].rom[t];
+                // Five per cent, and one volley more or less at the end of the minute: the slowest gun fires six.
+                const double romHits = pair.hits/ratio;
+                const bool ok = std::abs(pair.hits - romHits) <= 0.05*romHits + pair.volley;
+                wrong += !ok;
+                SDL_Log("RAZOR_FIRE: unit=%s target=%s hits=%d damage=%.0f rom=%d ratio=%.2f%s", resolveItemName(kFire[row].item).c_str(),
+                        resolveItemName(targets[t]).c_str(), pair.hits, pair.damage, kFire[row].rom[t], ratio, ok ? "" : " WRONG");
+            }
+        for(size_t t = 0; t < targets.size(); ++t) game->objectData.data[targets[t]][HOUSE_HARKONNEN].hitpoints = own[t];
+        require(wrong == 0, std::to_string(wrong) + " units do not hit as hard as in the hack");
+        clear();
+        step(200);
+    }
+
+    // Aircraft: how fast they fly and what a minute of attack runs does (ROM: a shot every 240 frames).
+    {
+        constexpr int kTough = 30000;
+        struct Raid { int item, target, rom; double speed; };
+        for(const Raid& raid : {Raid{Unit_Ornithopter, Unit_Tank, 4500, 0.057}, Raid{Unit_Ornithopter, Unit_Soldier, 555, 0.057},
+                                Raid{Unit_Ornithopter, Unit_Harvester, 2250, 0.057}, Raid{Unit_EliteOrnithopter, Unit_Tank, 2250, 0.0727},
+                                Raid{Unit_EliteOrnithopter, Unit_Soldier, 2250, 0.0727}}) {
+            const int own = std::exchange(game->objectData.data[raid.target][HOUSE_HARKONNEN].hitpoints, kTough);
+            auto* target = place(*game, HOUSE_HARKONNEN, raid.target, Coord(40, 32));
+            target->doSetAttackMode(STOP);
+            auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(raid.item, true);
+            plane->deploy(Coord(28, 32));
+            plane->doAttackObject(target, true);
+            double way = 0, damage = 0, mean = 0;
+            int hits = 0;
+            for(int cycle = 0; cycle < 3750; ++cycle) {
+                const double x = plane->realX.toDouble(), y = plane->realY.toDouble();
+                step(1);
+                way += std::hypot(plane->realX.toDouble() - x, plane->realY.toDouble() - y);
+                mean += std::hypot(plane->realX.toDouble() - target->realX.toDouble(), plane->realY.toDouble() - target->realY.toDouble());
+                const FixPoint lost = FixPoint(kTough) - target->getHealth();
+                if(lost > 0) { ++hits; damage += lost.toDouble(); target->setHealth(kTough); }
+            }
+            const double speed = way/3600/TILESIZE;
+            SDL_Log("RAZOR_RAID: unit=%s target=%s hits=%d damage=%.0f rom=%d tiles per frame=%.4f rom=%.4f mean distance=%.1f", resolveItemName(raid.item).c_str(),
+                    resolveItemName(raid.target).c_str(), hits, damage, raid.rom, speed, raid.speed, mean/3750/TILESIZE);
+            game->objectData.data[raid.target][HOUSE_HARKONNEN].hitpoints = own;
+            require(std::abs(damage/raid.rom - 1) <= 0.1 && std::abs(speed/raid.speed - 1) < 0.03,
+                    resolveItemName(raid.item) + " does not raid as in the hack");
+            clear();
+        }
+    }
+
+    // Defence against an aircraft on its attack runs (ROM: hits a minute of one defender that has nothing else to do).
+    {
+        constexpr int kTough = 30000;
+        struct Flak { int defender, plane, hits, damage; };
+        for(const Flak& flak : {Flak{Unit_Trooper, Unit_Ornithopter, 3, 360}, Flak{Unit_Trooper, Unit_EliteOrnithopter, 4, 900},
+                                Flak{Unit_EliteSiegeTank, Unit_Ornithopter, 0, 0}, Flak{Unit_RocketTrike, Unit_Ornithopter, 2, 450},
+                                Flak{Unit_SonicTrike, Unit_Ornithopter, 10, 627}, Flak{Unit_SonicTrike, Unit_EliteOrnithopter, 6, 374}}) {
+            auto& target = game->objectData.data[flak.defender][HOUSE_HARKONNEN];
+            auto& raider = game->objectData.data[flak.plane][HOUSE_ATREIDES];
+            const int ownTarget = std::exchange(target.hitpoints, kTough), ownRaider = std::exchange(raider.hitpoints, kTough);
+            auto* defender = place(*game, HOUSE_HARKONNEN, flak.defender, Coord(40, 32));
+            auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(flak.plane, true);
+            plane->deploy(Coord(28, 32));
+            plane->doAttackObject(defender, true);
+            defender->doAttackObject(plane, true);
+            int hits = 0, shots = 0;
+            double damage = 0;
+            for(int cycle = 0; cycle < 3750; ++cycle) {
+                const size_t before = std::distance(bulletList.begin(), bulletList.end());
+                step(1);
+                shots += std::distance(bulletList.begin(), bulletList.end()) > static_cast<long>(before);
+                defender->setHealth(kTough);
+                const FixPoint lost = FixPoint(kTough) - plane->getHealth();
+                if(lost > 0) { ++hits; damage += lost.toDouble(); plane->setHealth(kTough); }
+            }
+            SDL_Log("RAZOR_FLAK: unit=%s plane=%s shots (both)=%d hits=%d rom=%d damage=%.0f rom=%d", resolveItemName(flak.defender).c_str(),
+                    resolveItemName(flak.plane).c_str(), shots, hits, flak.hits, damage, flak.damage);
+            // A few hits a minute: where the paths happen to cross decides, so only a different kind of result counts.
+            require(std::abs(hits - flak.hits) <= 5, resolveItemName(flak.defender) + " does not hit aircraft as in the hack");
+            target.hitpoints = ownTarget;
+            raider.hitpoints = ownRaider;
+            clear();
+        }
+    }
+
+    // Both turrets: a minute of fire at a tank four tiles away and at one next to them (ROM: 174 and 232 frames a shot).
+    {
+        constexpr int kTough = 30000;
+        const int own = std::exchange(game->objectData.data[Unit_Tank][HOUSE_HARKONNEN].hitpoints, kTough);
+        for(int x = 4; x < 12; x += 2) game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_WindTrap, x, 50, true, true);
+        struct Post { int item, tiles, rom; };
+        for(const Post& post : {Post{Structure_GunTurret, 4, 2069}, Post{Structure_RocketTurret, 6, 2328}, Post{Structure_RocketTurret, 2, 2069}}) {
+            auto* turret = game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, post.item, 20, 30, true, true);
+            require(turret != nullptr, "No turret");
+            auto* target = place(*game, HOUSE_HARKONNEN, Unit_Tank, Coord(20 + post.tiles, 30));
+            target->doSetAttackMode(STOP);
+            double damage = 0;
+            for(int cycle = 0; cycle < 3750; ++cycle) {
+                step(1);
+                turret->setHealth(turret->getMaxHealth());
+                const FixPoint lost = FixPoint(kTough) - target->getHealth();
+                if(lost > 0) { damage += lost.toDouble(); target->setHealth(kTough); }
+            }
+            SDL_Log("RAZOR_POST: unit=%s tiles=%d damage=%.0f rom=%d", resolveItemName(post.item).c_str(), post.tiles, damage, post.rom);
+            require(std::abs(damage/post.rom - 1) < 0.08, resolveItemName(post.item) + " does not fire as in the hack");
+            turret->destroy();
+            clear();
+        }
+        game->objectData.data[Unit_Tank][HOUSE_HARKONNEN].hitpoints = own;
+    }
+
+    // Gas turns a computer's unit nearly every time and a player's one time in three; some units are immune (ROM 0x1D664).
+    {
+        const auto chance = [&](HOUSETYPE house, int item) {
+            auto* unit = dynamic_cast<UnitBase*>(game->getHouse(house)->createUnit(item, true));
+            unit->deploy(Coord(30, 30));
+            const double value = RazorMissionRules::gasCanConvert(*unit) ? RazorMissionRules::gasChance(*unit).toDouble() : 0;
+            clear();
+            return value;
+        };
+        require(std::abs(chance(HOUSE_HARKONNEN, Unit_Tank) - 85.0/256) < 0.001, "Gas turns a player's tank too often or too seldom");
+        for(const int item : {Unit_Carryall, Unit_Deviator, Unit_ChemicalSiegeTank})
+            require(chance(HOUSE_HARKONNEN, item) == 0, "Gas turns a " + resolveItemName(item));
+    }
+
+    // A squad is one unit of 300 hit points that has its tile for itself, and an MCV leaves one of Rocket Troopers.
+    const auto count = [&](HOUSETYPE house, int item) { return game->getHouse(house)->getNumItems(item); };
+    for(const auto& [order, item] : {std::pair{Unit_Infantry, Unit_Soldier}, std::pair{Unit_Troopers, Unit_Trooper}})
+        require(game->menPerOrder(order) == 1 && game->objectData.data[item][HOUSE_ATREIDES].hitpoints == 300,
+                resolveItemName(order) + " is not one unit of 300 hit points");
+    place(*game, HOUSE_ATREIDES, Unit_Soldier, Coord(30, 30));
+    auto* second = place(*game, HOUSE_ATREIDES, Unit_Soldier, Coord(33, 30));
+    second->doMove2Pos(Coord(30, 30), true);
+    step(1500);
+    SDL_Log("RAZOR_SQUAD: second squad at %d,%d", second->getX(), second->getY());
+    require(second->getLocation() != Coord(30, 30) && !currentGameMap->getTile(30, 30)->infantryNotFull(),
+            "Two squads share one tile");
+    clear();
+    // An Atreides Palace sends four Rocket Troopers squads with ten times their hit points; gas does nothing to them.
+    {
+        for(int y = 20; y < 40; ++y) for(int x = 20; x < 40; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+        House* atreides = game->getHouse(HOUSE_ATREIDES);
+        auto* palace = dynamic_cast<Palace*>(atreides->placeStructure(NONE_ID, Structure_Palace, 50, 50, true, true));
+        require(palace != nullptr, "No Palace");
+        for(int cycle = 0; cycle <= palace->getMaxSpecialWeaponTimer() && !palace->isSpecialWeaponReady() && count(HOUSE_ATREIDES, Unit_Trooper) == 0; ++cycle) step(1);
+        palace->doSpecialWeapon();
+        int squads = 0;
+        for(UnitBase* unit : unitList) {
+            if(unit->getItemID() != Unit_Trooper) continue;
+            ++squads;
+            require(unit->getHealth() == 3000 && !RazorMissionRules::gasCanConvert(*unit), "A Palace squad is not as in the hack");
+            unit->handleDamage(100, NONE_ID, nullptr);
+            require(unit->getHealth() == 2900, "A Palace squad does not lose hit points");
+        }
+        SDL_Log("RAZOR_PALACE: squads=%d ready=%d", squads, palace->isSpecialWeaponReady());
+        require(squads == 4 && !palace->isSpecialWeaponReady(), "The Palace does not send four squads");
+        for(const auto& [owned, worms] : {std::pair{0, 3}, std::pair{2, 2}, std::pair{4, 1}}) {
+            while(count(HOUSE_ATREIDES, Unit_TameSandworm) < owned) place(*game, HOUSE_ATREIDES, Unit_TameSandworm, Coord(22 + 3*count(HOUSE_ATREIDES, Unit_TameSandworm), 22));
+            require(Palace::wormsPerPalace(atreides) == worms, "The Palace sends the wrong number of worms");
+        }
+        palace->destroy();
+        clear();
+    }
+    for(const int item : {Unit_MCV, Unit_Tank, Unit_Quad, Unit_Harvester}) {
+        place(*game, HOUSE_HARKONNEN, item, Coord(30, 30))->destroy();
+        step(5);
+        const int men = count(HOUSE_HARKONNEN, Unit_Soldier), rockets = count(HOUSE_HARKONNEN, Unit_Trooper);
+        SDL_Log("RAZOR_CREW: unit=%s infantry=%d troopers=%d", resolveItemName(item).c_str(), men, rockets);
+        require(men == 0 && rockets == (item == Unit_MCV ? 1 : 0), resolveItemName(item) + " leaves the wrong survivors");
+        clear();
+    }
+
+    // Three times the range against aircraft: Rocket Troopers on guard open fire on an Ornithopter far out of a tank's reach, not on a tank.
+    {
+        auto* guard = place(*game, HOUSE_ATREIDES, Unit_Trooper, Coord(20, 30));
+        auto* tank = place(*game, HOUSE_HARKONNEN, Unit_Tank, Coord(32, 30));
+        guard->doSetAttackMode(GUARD);
+        step(400);
+        require(tank->getHealth() == tank->getMaxHealth(), "Rocket Troopers fire at a tank 12 tiles away");
+        auto* aircraft = game->getHouse(HOUSE_HARKONNEN)->createUnit(Unit_Ornithopter, true);
+        aircraft->deploy(Coord(32, 34));
+        const Uint32 aircraftID = aircraft->getObjectID(), guardID = guard->getObjectID();
+        int fired = -1;
+        for(int cycle = 0; cycle < 400 && fired < 0; ++cycle) {
+            step(1);
+            const auto* plane = game->getObjectManager().getObject(aircraftID);
+            if(plane == nullptr) break;
+            for(const Bullet* bullet : bulletList)
+                if(bullet->shooterID == guardID) fired = blockDistance(guard->getLocation(), plane->getLocation()).lround();
+        }
+        SDL_Log("RAZOR_AIR: opened fire at %d tiles", fired);
+        require(fired > 7, "Rocket Troopers wait until an aircraft is as near as a tank");
+        clear();
+    }
+
+    // A full Harvester brings 1000 credits; it takes on 5 every 25 frames. An item takes half a second per BuildTime.
+    {
+        for(int x = 28; x < 34; ++x) for(int y = 28; y < 34; ++y) {
+            currentGameMap->getTile(x, y)->setType(Terrain_Spice);
+            currentGameMap->getTile(x, y)->setSpice(5000);
+        }
+        auto* harvester = dynamic_cast<Harvester*>(place(*game, HOUSE_ATREIDES, Unit_Harvester, Coord(30, 30)));
+        harvester->doSetAttackMode(HARVEST);
+        step(200);
+        const double before = harvester->getAmountOfSpice().toDouble();
+        step(1000);
+        const double rate = (harvester->getAmountOfSpice().toDouble() - before)/1000;
+        SDL_Log("RAZOR_HARVEST: capacity=%d spice per cycle=%.3f build cycles of 10=%d", harvester->getSpiceCapacity(), rate, game->productionCycles(10));
+        require(harvester->getSpiceCapacity() == 1000 && std::abs(rate - 0.192) < 0.02 && game->productionCycles(10) == 312,
+                "Harvesting or production does not take the hack's time");
+    }
     SDL_Log("RAZOR_COMBAT: passed");
 
     game.reset();

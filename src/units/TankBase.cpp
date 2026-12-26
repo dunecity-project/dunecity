@@ -200,7 +200,7 @@ void TankBase::engageTarget() {
         return;
     }
 
-    if(target && (targetDistance <= getWeaponRange()) && !targetFriendly) {
+    if(target && (targetDistance <= getWeaponRangeAgainst(target.getObjPointer())) && !targetFriendly) {
         // we already have a (non-friendly) target in weapon range
         // => we need no close temporary target
         closeTarget.pointTo(NONE_ID);
@@ -211,7 +211,7 @@ void TankBase::engageTarget() {
         Coord targetLocation = closeTarget.getObjPointer()->getClosestPoint(location);
         FixPoint closeTargetDistance = blockDistance(location, targetLocation);
 
-        if(closeTargetDistance > getWeaponRange()) {
+        if(closeTargetDistance > getWeaponRangeAgainst(closeTarget.getObjPointer())) {
             // we are too far away
             closeTarget.pointTo(NONE_ID);
             return;

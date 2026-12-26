@@ -558,7 +558,7 @@ int runDuneCityCampaignProbe() {
                 }
                 for(const auto& key : map.getSection("UNITS")) {
                     const std::string value = key.getStringValue();
-                    expectedUnits += contains(value, ",Infantry,") || contains(value, ",Troopers,") ? 3 : 1;
+                    ++expectedUnits;
                 }
                 SDL_Log("RAZOR_MISSION: file=%s units=%d/%d structures=%d/%d", name.c_str(),
                         units, expectedUnits, structures, expectedStructures);
@@ -568,7 +568,7 @@ int runDuneCityCampaignProbe() {
                 // The War Factory comes with mission 3 in Razor Missions and with mission 1 in Missions 2.
                 require(game->objectData.data[Structure_HeavyFactory][chosen].techLevel == (set == 1 ? 1 : 3)
                         && game->objectData.data[Structure_LightFactory][chosen].techLevel == (set == 0 ? 2 : 1)
-                        && game->objectData.data[Unit_RocketTrike][chosen].weaponreloadtime == (set == 1 ? 150 : 120),
+                        && game->objectData.data[Unit_RocketTrike][chosen].weaponreloadtime == (set == 1 ? 318 : 255),
                         name + " does not have its hack's own unlock levels");
                 if(set == 1 && chosen == HOUSE_ATREIDES && mission == 9) {
                     // The next mission stays in the same hack, and the biggest maps survive a save.
@@ -989,6 +989,7 @@ int runDuneCityCampaignProbe() {
             game->initGame(init);
             game->bReplay = false;
             game->initializeGameLoop();
+            std::set<HOUSETYPE> grown;      // seen on the way: a rival may have flattened the base by the end
             for(int step = 0; step < 50000 && !game->hasFinished(); ++step) {
                 game->updateGameState();
                 if((step + 1) % 250 == 0) {
@@ -996,6 +997,11 @@ int runDuneCityCampaignProbe() {
                         const House* house = game->getHouse(h);
                         require(!(house->getNumItems(Structure_Silo) > 0 && house->getNumItems(Structure_Refinery) < 2),
                                 "Razor AI built a Spice Silo before Refinery #2");
+                        if(house->getNumItems(Structure_ConstructionYard) > 0
+                           && house->getNumItems(Structure_LightFactory) > 0
+                           && house->getNumItems(Structure_HeavyFactory) > 0
+                           && house->getNumItems(Structure_Refinery) >= 2
+                           && house->getNumBuiltUnits() >= 6) grown.insert(h);
                         if(step + 1 == 40000) {
                             const std::string counts = " (house " + std::to_string(h)
                                 + ": CY=" + std::to_string(house->getNumItems(Structure_ConstructionYard))
@@ -1005,11 +1011,7 @@ int runDuneCityCampaignProbe() {
                                 + " Harv=" + std::to_string(house->getNumItems(Unit_Harvester))
                                 + " Structs=" + std::to_string(house->getNumStructures())
                                 + " BuiltUnits=" + std::to_string(house->getNumBuiltUnits()) + ")";
-                            require(house->getNumItems(Structure_ConstructionYard) > 0
-                                    && house->getNumItems(Structure_LightFactory) > 0
-                                    && house->getNumItems(Structure_HeavyFactory) > 0
-                                    && house->getNumItems(Structure_Refinery) >= 2
-                                    && house->getNumBuiltUnits() >= 6,
+                            require(grown.count(h) > 0,
                                     "Razor AI Brutal house stalled instead of building a Heavy Factory economy" + counts);
                         }
                     }

@@ -430,6 +430,17 @@ void Tile::assignNonInfantryGroundObject(Uint32 newObjectID) {
     Map::noteObjectAssigned(*this);
 }
 
+bool Tile::infantryNotFull() const noexcept {
+    if(assignedInfantryList.empty()) return true;
+    const int most = currentGame->infantryPerTile();
+    auto it = assignedInfantryList.begin();
+    for(int count = 0; count < most; ++count) {
+        if(it == assignedInfantryList.end()) return true;
+        ++it;
+    }
+    return false;
+}
+
 int Tile::assignInfantry(Uint32 newObjectID, Sint8 currentPosition) {
     Sint8 newPosition = currentPosition;
 
@@ -448,7 +459,8 @@ int Tile::assignInfantry(Uint32 newObjectID, Sint8 currentPosition) {
             }
         }
 
-        for (newPosition = 0; newPosition < NUM_INFANTRY_PER_TILE; newPosition++) {
+        const int most = currentGame->infantryPerTile();
+        for (newPosition = 0; newPosition < most; newPosition++) {
             if (used[newPosition] == false) {
                 break;
             }
@@ -457,7 +469,7 @@ int Tile::assignInfantry(Uint32 newObjectID, Sint8 currentPosition) {
         // Every sub-position taken: a tile with five men still takes more, e.g. a second three-man
         // squad delivered to the same factory spot (BuilderBase::update), and the extra man shares
         // the last one. NUM_INFANTRY_PER_TILE itself indexed one past InfantryBase's offsets.
-        newPosition = std::max(static_cast<Sint8>(0), std::min(newPosition, static_cast<Sint8>(NUM_INFANTRY_PER_TILE - 1)));
+        newPosition = std::max(static_cast<Sint8>(0), std::min(newPosition, static_cast<Sint8>(most - 1)));
     }
 
     appendOccupant(assignedInfantryList, newObjectID);
@@ -1318,11 +1330,11 @@ int Tile::getInfantryTeam() const {
 }
 
 
-FixPoint Tile::harvestSpice() {
+FixPoint Tile::harvestSpice(FixPoint amount) {
     const auto oldSpice = spice;
 
-    if ((spice - HARVESTSPEED) >= 0) {
-        spice -= HARVESTSPEED;
+    if ((spice - amount) >= 0) {
+        spice -= amount;
     }
     else {
         spice = 0;

@@ -101,6 +101,7 @@ std::mutex Game::performanceLogMutex;
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
 #include <misc/RazorMissionRules.h>
+#include <dunecity/InfantrySquadPolicy.h>
 #include <misc/RazorMissionsCampaign.h>
 
 #include <House.h>
@@ -678,6 +679,20 @@ void Game::reconcileTransportContainment() {
 /**
     The destructor frees up all the used memory.
 */
+bool Game::usesRazorUnitRules() const {
+    return ModManager::instance().isRazorContentActive()
+        && objectData.data[Unit_Soldier][HOUSE_HARKONNEN].price == objectData.data[Unit_Infantry][HOUSE_HARKONNEN].price;
+}
+
+int Game::menPerOrder(Uint32 item) const {
+    return DuneCity::InfantrySquad::threeManSquad(item) && usesRazorUnitRules() ? 1 : DuneCity::InfantrySquad::orderSize(item);
+}
+
+OrdinaryDamagePolicy::Mode Game::ordinaryDamageMode() const {
+    return usesRazorUnitRules() ? OrdinaryDamagePolicy::Mode::Razor
+        : OrdinaryDamagePolicy::modeOf(gameInitSettings.getGameOptions().originalUnitDamage);
+}
+
 Game::~Game() {
     AgentSeat::stopSeats();
     MacTrackpad::setMapArea(nullptr);

@@ -765,7 +765,11 @@
 // 268: Razor mod: ground units take the hack's time per tile and turn, its shells fly over buildings (walls stop
 //      them), the Devastator's turret turns, the Wolverine fires mini-rockets beyond 6 tiles and Troopers' rockets
 //      do full damage. Other mods play as before. Save change (SAVEGAMEVERSION 9928).
-#define NETWORK_PROTOCOL_VERSION            268
+// 269: Razor mod: every unit fights as in the hack. A squad is one unit on its own tile, reloads, second shots, blast,
+//      rocket and shell speed, reach against aircraft, production and harvesting take the hack's measured numbers, only
+//      an MCV leaves survivors and the Saboteur has a gun. Other mods play as before. No save change: a game saved
+//      before carries the old numbers and keeps the old rules (Game::usesRazorUnitRules).
+#define NETWORK_PROTOCOL_VERSION            269
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

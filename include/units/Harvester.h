@@ -30,6 +30,10 @@ public:
     virtual ~Harvester();
 
     int getSpiceCapacity() const;
+    /// Load and pick-up speed (spice in one cycle) of the plain Harvester in this match. The hack's takes 1000
+    /// credits, 5 every 25 frames on average (ROM 0x1BCFC, 0x25344).
+    static int normalCapacity();
+    static FixPoint normalSpeed();
 
     void save(OutputStream& stream) const override;
     void saveObserverRuntime(OutputStream& stream) const override;

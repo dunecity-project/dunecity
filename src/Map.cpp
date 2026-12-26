@@ -18,7 +18,6 @@
 #include <dunecity/CityAircraftPolicy.h>
 #include <Map.h>
 #include <DynastyProjectile.h>
-#include <GasDeviationPolicy.h>
 #include <OrdinaryDamagePolicy.h>
 #include <misc/RazorMissionRules.h>
 #include <misc/format.h>
@@ -360,8 +359,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
     // Match-wide, from the settings the game was started with: every peer holds the same value
     // and the save carries it, so a shot already in the air lands under the rules it was fired
     // under. Only ordinary ground damage reads it.
-    const auto ordinaryDamageMode = OrdinaryDamagePolicy::modeOf(
-        currentGame->getGameInitSettings().getGameOptions().originalUnitDamage);
+    const auto ordinaryDamageMode = currentGame->ordinaryDamageMode();
     const auto location = Coord(realPos.x/TILESIZE, realPos.y/TILESIZE);
 
     std::set<Uint32>    affectedAirUnits;
@@ -426,13 +424,14 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                         // Gas converts crewed aircraft, Ornithopters and Carryalls
                         // included; it never removes hit points. One synchronized draw
                         // per eligible target keeps lockstep peers in step.
-                        if(GasDeviationPolicy::eligibleTarget(pAirUnit->getItemID())) {
-                            if(currentGame->randomGen.randFixPoint() < GasDeviationPolicy::conversionChance()) {
+                        if(RazorMissionRules::gasCanConvert(*pAirUnit)) {
+                            if(currentGame->randomGen.randFixPoint() < RazorMissionRules::gasChance(*pAirUnit)) {
                                 pAirUnit->deviate(damagerOwner, provenance.known() ? provenance.sourceObjectID : damagerID, captureOrigin);
                             }
                         }
                     } else {
-                        const int baseScaled = lround(damage) >> (distance/(TILESIZE/4));
+                        const int baseScaled = lround(damage) >> (ordinaryDamageMode == OrdinaryDamagePolicy::Mode::Razor
+                            ? OrdinaryDamagePolicy::razorBand(distance) : distance/(TILESIZE/4));
                         const int scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pAirUnit);
                         const auto healthBefore = pAirUnit->getHealth();
                         pAirUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
@@ -509,8 +508,8 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                         
                         if(bulletID == Bullet_DRocket) {
                             // Same shared eligibility list and chance as the air branch.
-                            if(GasDeviationPolicy::eligibleTarget(pUnit->getItemID())) {
-                                if(currentGame->randomGen.randFixPoint() < GasDeviationPolicy::conversionChance()) {
+                            if(RazorMissionRules::gasCanConvert(*pUnit)) {
+                                if(currentGame->randomGen.randFixPoint() < RazorMissionRules::gasChance(*pUnit)) {
                                     pUnit->deviate(damagerOwner, provenance.known() ? provenance.sourceObjectID : damagerID, captureOrigin);
                                 }
                             }

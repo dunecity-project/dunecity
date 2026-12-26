@@ -20,6 +20,7 @@
 #include <globals.h>
 
 #include <FileClasses/GFXManager.h>
+#include <Game.h>
 #include <House.h>
 #include <SoundPlayer.h>
 
@@ -40,11 +41,13 @@ void Soldier::init(int unitType) {
     numWeapons = 1;
     bulletType = Bullet_ShellSmall;
 
-    graphicID = itemID == Unit_GasInfantry ? ObjPic_GasInfantry : ObjPic_Soldier;
+    // In the Razor mod this is a whole squad.
+    const bool squad = itemID == Unit_Soldier && currentGame->usesRazorUnitRules();
+    graphicID = itemID == Unit_GasInfantry ? ObjPic_GasInfantry : squad ? ObjPic_Infantry : ObjPic_Soldier;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
 
     numImagesX = 4;
-    numImagesY = 3;
+    numImagesY = squad ? 4 : 3;
 }
 
 Soldier::~Soldier() = default;

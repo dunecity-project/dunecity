@@ -339,6 +339,22 @@ def tile_frames(rom: Rom, unit: int, landscape: int) -> int:
     return -(-3 * moves // 15) * 15 + (0 if unit in (6, 16, 17) else 5)
 
 
+def reload_cycles(delay: int) -> int:
+    """Game cycles (16 ms) from a unit's shot to its next one. The hack counts its delay down every third frame of 60
+    a second and doubles it; a shot itself takes 5 more. Measured on every unit, scenarios/harness/razor-combat.inc."""
+    return round((delay * 6 + 5) * 62.5 / 60)
+
+
+def turret_reload_cycles(delay: int) -> int:
+    """The same for the two turrets, whose script waits 53 frames of its own (174 and 232 frames measured)."""
+    return round((delay * 3 + 53) * 62.5 / 60)
+
+
+# Tiles an aircraft flies in a frame. The table's speeds (180, 100, 120) are scaled by each script's own throttle and cut
+# to whole sixteenths of a tile per step, so these are measured.
+AIR_TILES_PER_FRAME = {"Carryall": 0.133, "Ornithopter": 0.057, "Elite Ornithopter": 0.0727}
+
+
 def object_data(rom: Rom) -> str:
     """mods/Razor/ObjectData.ini: the hack's numbers in DuneCity's units."""
 
@@ -368,7 +384,7 @@ def object_data(rom: Rom) -> str:
         entry = {
             "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
             "Power": rom.s16(a + 0x3A), "ViewRange": rom.u16(a + 0x12), "Capacity": rom.u16(a + 0x38),
-            "BuildTime": rom.u16(a + 0x18), "InfSpawnProp": 0 if name in ("Wall", "Spice Silo") else 25,
+            "BuildTime": rom.u16(a + 0x18), "InfSpawnProp": 0,           # nobody walks out of a destroyed building
             "Builder": "Invalid" if yard else "Construction Yard", "TechLevel": max(1, rom.u16(a + 0x1A)),
             "Prerequisite": "Invalid" if yard else requires(rom.u32(a + 0x1C)),
         }
@@ -377,34 +393,29 @@ def object_data(rom: Rom) -> str:
         if name.startswith("Slab"):
             entry = {k: v for k, v in entry.items() if k not in ("HitPoints", "Capacity", "InfSpawnProp")}
         if name == "Gun-Turret":
-            entry |= {"WeaponDamage": guns[4], "WeaponRange": ranges[0], "WeaponReloadTime": guns[5] * 3, "TurnSpeed": 0.03}
+            entry |= {"WeaponDamage": guns[4], "WeaponRange": ranges[0], "WeaponReloadTime": turret_reload_cycles(guns[5]), "TurnSpeed": 0.03}
         if name == "Rocket-Turret":
-            entry |= {"WeaponDamage": guns[0], "WeaponRange": ranges[1], "WeaponReloadTime": guns[1] * 3, "TurnSpeed": 0.05}
+            entry |= {"WeaponDamage": guns[0], "WeaponRange": ranges[1], "WeaponReloadTime": turret_reload_cycles(guns[1]), "TurnSpeed": 0.05}
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
 
     squads = {"Infantry": "Soldier", "Troopers": "Trooper"}
-    fires_twice = {"Trike", "Quad", "Siege Tank", "Devastator", "Launcher"}      # DuneCity classes with two barrels
     for i, name in sorted(UNITS.items()):
         a = rom.u32(UNIT_INFO + 4 * i)
         air = rom.u16(a + 0x3E) == 4
         ground = i in GROUND_UNITS
-        twice = bool(rom.u16(a + 0x38) & 0x400)
-        damage = rom.u16(a + 0x54)
-        if name in fires_twice and not twice:
-            damage //= 2
         built = i in factory
         entry = {
             "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
-            "ViewRange": max(rom.u16(a + 0x12), 5 if air else 1), "WeaponDamage": damage,
-            "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": rom.u16(a + 0x50) * 3,
+            "ViewRange": max(rom.u16(a + 0x12), 5 if air else 1), "WeaponDamage": rom.u16(a + 0x54),
+            "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": reload_cycles(rom.u16(a + 0x50)),
             # Ground units: the speed on rock (RazorMovement.h does the rest); 61.44 = 64 units per tile, 16 ms per
-            # cycle, 60 frames a second. Air units are linear.
-            "MaxSpeed": round(61.44 / tile_frames(rom, i, 1) if ground else rom.u16(a + 0x42) * 0.0768, 4),
+            # cycle, 60 frames a second. Aircraft: their mean way over all directions on a running ROM.
+            "MaxSpeed": round(61.44 / tile_frames(rom, i, 1) if ground else 61.44 * AIR_TILES_PER_FRAME.get(name, 0.1), 4),
             # Every second frame a unit turns by its turn speed * 4 of 256; on foot and on tracks it also
             # turns with each movement tick, every third frame.
             "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
             "BuildTime": rom.u16(a + 0x18),
-            "InfSpawnProp": 25 if rom.u16(a + 0x3E) in (1, 2, 3) else 0,
+            "InfSpawnProp": 100 if name == "MCV" else 0,      # its crew: one squad of Rocket Troopers
             "Builder": factory.get(i, "Invalid"), "TechLevel": max(1, rom.u16(a + 0x1A)),
             "Prerequisite": requires(rom.u32(a + 0x1C)),
         }
@@ -414,17 +425,14 @@ def object_data(rom: Rom) -> str:
             entry |= {"WeaponDamage": 5000, "WeaponRange": 0, "WeaponReloadTime": 60, "MaxSpeed": WORM_SPEED}
         if name == "Frigate":
             entry |= {"HitPoints": 10000, "Price": 0, "MaxSpeed": 10.24, "TurnSpeed": 0.06}
-        if name == "Saboteur":
-            entry |= {"WeaponRange": 0}
         if built:
             houses = rom.u8(a + 0x32)
             entry |= {f"Builder({LETTERS[h]})": "Invalid" for h in range(5) if not houses >> h & 1}
         if name in squads:
-            # The hack's squads are one unit of three men; DuneCity delivers the three men.
-            man = dict(entry, HitPoints=entry["HitPoints"] // 3, Price=entry["Price"] // 3, Builder="Invalid",
-                       WeaponDamage=round(damage * (2 if twice else 1) / 3))
-            out += [f"[{squads[name]}]", *(f"{k} = {v}" for k, v in man.items()), ""]
-            entry |= {"HitPoints": man["HitPoints"], "WeaponDamage": man["WeaponDamage"]}
+            # The hack's squad is one unit. The factories sell "Infantry"; what walks out is DuneCity's Soldier with
+            # the whole squad's numbers. The equal price tells the engine so (Game::usesRazorUnitRules).
+            squad = dict(entry, Builder="Invalid")
+            out += [f"[{squads[name]}]", *(f"{k} = {v}" for k, v in squad.items()), ""]
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
     out += ["[Sandworm]", "Enabled = true", "HitPoints = 3000", "ViewRange = 2", "WeaponDamage = 5000",
             "WeaponReloadTime = 60", f"MaxSpeed = {WORM_SPEED}", "TurnSpeed = 0.06", ""]
@@ -472,7 +480,8 @@ TURRETED = {"tank": 111, "rhino": 116, "siegetank": 121, "wolverine": 126, "deva
 VEHICLES = {"sonictank_gun": 141, "launcher_gun": 146, "stingray": 367, "deviator": 391, "hurricane": 394,
             "harvester": 248, "mcv": 253, "frigate": 298}
 WHEELED = {"quad": 238, "trike": 243, "pitbull": 378}
-FOOT = {"soldier": 311, "trooper": 320, "fedaykin": 311, "saboteur": 301}      # the squads' single men
+FOOT = {"infantry": 329, "troopers": 341, "soldier": 311, "trooper": 320, "fedaykin": 311, "saboteur": 301}
+SQUADS = ("infantry", "troopers")            # whole squads; soldier and trooper are single men, for saves from before
 UNIT_ICON_NAMES = {                                                         # ROM unit -> icon_<name>.png
     0: "carryall", 1: "ornithopter", 2: "infantry", 3: "troopers", 4: "fedaykin", 5: "wolverine", 6: "saboteur",
     7: "launcher", 8: "deviator", 9: "tank", 10: "siegetank", 11: "devastator", 12: "sonictank", 13: "trike", 14: "rhino",
@@ -606,7 +615,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
     sheet("orka", [facing(372)] * 3)
     for name, sid in FOOT.items():                           # columns E, N, W, S; rows are the walk frames
         sheet(name, [[pixels(*load(sid + 3 * v + frame), fx) for v, fx in ((1, 0), (0, 0), (1, 1), (2, 0))]
-                     for frame in range(3)], 20)
+                     for frame in ((0, 1, 2, 1) if name in SQUADS else (0, 1, 2))], 20)      # DuneCity's squads have 4
     worm = [222, 221, 218, 219, 220, 219, 218, 221, 222]
     sheet("sandworm", [[pixels(*load(sid), house=False)] for sid in worm], 48)
 
@@ -677,7 +686,8 @@ def export_movement_header(roms: list[Rom]) -> str:
     """include/units/RazorMovementRomData.h: speed, movement class and landscape throttles of the ground units."""
     rom = roms[0]
     speed = lambda r, unit: r.u16(r.u32(UNIT_INFO + 4 * unit) + 0x42)
-    data = lambda r: ([(speed(r, unit), movement_class(r, unit)) for unit in GROUND_UNITS],
+    twice = lambda r, unit: "true" if r.u16(r.u32(UNIT_INFO + 4 * unit) + 0x38) & 0x400 else "false"
+    data = lambda r: ([(speed(r, unit), movement_class(r, unit), twice(r, unit)) for unit in GROUND_UNITS],
                       [r.bytes(LANDSCAPES + 28 * landscape, 5) for _, landscape in MOVEMENT_LANDSCAPES])
     if any(data(r) != data(rom) for r in roms):
         raise SystemExit("the ROMs no longer share their movement tables")
@@ -687,10 +697,11 @@ def export_movement_header(roms: list[Rom]) -> str:
         "// Do not edit by hand.",
         "#ifndef RAZOR_MOVEMENT_ROM_DATA_H", "#define RAZOR_MOVEMENT_ROM_DATA_H", "",
         "#include <data.h>", "", "namespace RazorMovementRomData {", "",
-        "struct Unit { int item; int speed; int column; };", "",
-        "// ROM 0x82494: movement speed and throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover).",
+        "struct Unit { int item; int speed; int column; bool firesTwice; };", "",
+        "// ROM 0x82494: movement speed, throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover) and whether",
+        "// the unit fires a second shot right after the first (flag 0x400).",
         "inline constexpr Unit kUnits[] = {",
-        *(f"    {{ {item}, {speed(rom, unit)}, {movement_class(rom, unit)} }}," for unit, items in GROUND_UNITS.items() for item in items),
+        *(f"    {{ {item}, {speed(rom, unit)}, {movement_class(rom, unit)}, {twice(rom, unit)} }}," for unit, items in GROUND_UNITS.items() for item in items),
         "};", "",
         "enum Landscape { " + ", ".join(name for name, _ in MOVEMENT_LANDSCAPES) + " };", "",
         "// ROM 0x240A0: throttle of 256 per landscape and column. 0 is impassable.",

@@ -389,7 +389,7 @@ public:
     void setType(int newType);
     void squash(UnitBase* crusher = nullptr) const;
     int getInfantryTeam() const;
-    FixPoint harvestSpice();
+    FixPoint harvestSpice(FixPoint amount = HARVESTSPEED);
     void setSpice(FixPoint newSpice);
 
     /**
@@ -491,14 +491,7 @@ public:
     bool hasAnObject() const noexcept { return (hasAGroundObject() || hasAnAirUnit() || hasAnUndergroundUnit()); }
 
     bool hasSpice() const noexcept { return (spice > 0); }
-    bool infantryNotFull() const noexcept {
-        auto it = assignedInfantryList.begin();
-        for (int count = 0; count < NUM_INFANTRY_PER_TILE; ++count) {
-            if (it == assignedInfantryList.end()) return true;
-            ++it;
-        }
-        return false;
-    }
+    bool infantryNotFull() const noexcept;
     bool isConcrete() const noexcept { return (type == Terrain_Slab); }
     bool isExploredByHouse(int houseID) const { return houseID >= 0 && houseID < NUM_HOUSES && explored[houseID]; }
     /// The cycle this house last had the tile in sight (0: never, or only at the first cycle).

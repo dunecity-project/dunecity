@@ -3,6 +3,7 @@
 #define RAZORMISSIONRULES_H
 
 #include <SDL2/SDL_stdinc.h>
+#include <fixmath/FixPoint.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,6 +54,12 @@ std::vector<std::string> briefing(const INIFile& inifile);
 /// Razor Missions R82 V25 weapon-vs-unit-class damage multiplier (ROM table 0x25C3A,
 /// 8.8 fixed point, 256 = 100%). Strict no-op outside the Razor mod.
 int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target);
+
+/// Whether a Deviator's gas can turn \a target at all, and how likely one cloud does (ROM 0x1D664, table 0x252D6).
+/// The hack turns a computer's unit nearly always and a human's one time in three. Games without its unit rules
+/// use GasDeviationPolicy.
+bool gasCanConvert(const UnitBase& target);
+FixPoint gasChance(const UnitBase& target);
 
 } // namespace RazorMissionRules
 

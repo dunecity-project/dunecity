@@ -257,13 +257,18 @@ int Palace::countPalaceWorms(const House* house) {
     return out;
 }
 
-int Palace::wormsPerPalace() {
-    return ModManager::instance().isRazorContentActive() ? 3 : PalaceWorm::kWormsPerPalace;
+int Palace::wormsPerPalace(const House* house) {
+    if(!ModManager::instance().isRazorContentActive()) return PalaceWorm::kWormsPerPalace;
+    if(!currentGame->usesRazorUnitRules()) return 3;
+    // Fewer the more worms the house has already (ROM 0x252ED).
+    const int owned = house->getNumItems(Unit_TameSandworm);
+    return owned < 2 ? 3 : owned < 4 ? 2 : 1;
 }
 
 bool Palace::palaceWormsAllOut(const House* house) {
     if(house == nullptr) return true;
-    return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * wormsPerPalace();
+    if(currentGame->usesRazorUnitRules()) return house->isUnitLimitReached(Unit_TameSandworm);
+    return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * wormsPerPalace(house);
 }
 
 bool Palace::usesLightVehicleCall() const {
@@ -459,7 +464,70 @@ void Palace::updateStructureSpecificStuff() {
     }
 }
 
+/// A free sand tile at random over the whole map, or an invalid one: count them row by row, draw one ordinal
+/// from the match's random generator, then rescan to that tile. Two map passes once a charge, no heap.
+static Coord randomFreeSand() {
+    const auto freeSand = [](const Tile* tile) {
+        return !tile->isRock() && !tile->hasAnUndergroundUnit() && !tile->hasAGroundObject();
+    };
+    int candidates = 0;
+    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(freeSand(currentGameMap->getTile(x, y))) ++candidates;
+    if(candidates == 0) return Coord::Invalid();
+    int ordinal = currentGame->randomGen.rand(0, candidates - 1);
+    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(freeSand(currentGameMap->getTile(x, y)) && ordinal-- == 0) return Coord(x, y);
+    return Coord::Invalid();
+}
+
+/// Sends a summoned squad out against the enemy; it takes no orders.
+static void sendSummoned(const Palace* palace, Trooper* fighter, const QuantBot::PalaceGoal& valuedTarget) {
+    fighter->doSetAttackMode(HUNT);
+    fighter->setRespondable(false);
+
+    const StructureBase* closestStructure = fighter->findClosestTargetStructure();
+    if(closestStructure) {
+        Coord closestPoint = closestStructure->getClosestPoint(fighter->getLocation());
+        fighter->setGuardPoint(closestPoint);
+        fighter->setDestination(closestPoint);
+    } else {
+        const UnitBase* closestUnit = fighter->findClosestTargetUnit();
+        if(closestUnit) {
+            fighter->setGuardPoint(closestUnit->getLocation());
+            fighter->setDestination(closestUnit->getLocation());
+        }
+    }
+    directPalaceSummon(fighter, valuedTarget);
+    recordPalaceSpawn(palace, fighter, palaceSpawnTarget(fighter, valuedTarget));
+}
+
+/// Razor Missions (ROM 0x12A1C): four Rocket Troopers squads round a random sand tile, each with ten times its hit points.
+bool Palace::callRazorSquads() {
+    const Coord spot = randomFreeSand();
+    const auto valuedTarget = palaceControllerTarget(getOwner());
+    int spawned = 0;
+    for(int i = 0; i < 4 && spot.isValid() && !getOwner()->isUnitLimitReached(Unit_Trooper); ++i) {
+        auto* squad = static_cast<Trooper*>(getOwner()->createUnit(Unit_Trooper, false, getTechnologyHouseID()));
+        const Coord around(spot.x + currentGame->randomGen.rand(-1, 1), spot.y + currentGame->randomGen.rand(-1, 1));
+        const Coord place = currentGameMap->findDeploySpot(squad, around, currentGame->randomGen);
+        if(place.isInvalid() || !currentGameMap->tileExists(place)) {
+            squad->cancelDeployment();
+            break;
+        }
+        squad->deploy(place);
+        squad->multiplyHealth(10);
+        sendSummoned(this, squad, valuedTarget);
+        ++spawned;
+    }
+    if(spawned == 0 && getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("Unable to spawn Fremen"));
+    return spawned > 0;
+}
+
 bool Palace::callFremen() {
+    if(currentGame->usesRazorUnitRules()) return callRazorSquads();
+
     if(getOwner()->isUnitLimitReached(Unit_Trooper)) {
         if(getOwner() == pLocalHouse) {
             currentGame->addToNewsTicker(_("Unit limit reached"));
@@ -515,24 +583,8 @@ bool Palace::callFremen() {
             }
             pFremen->deploy(deployPos);
 
-            pFremen->doSetAttackMode(HUNT);
-            pFremen->setRespondable(false);
+            sendSummoned(this, pFremen, valuedTarget);
             ++spawned;
-
-            const StructureBase* closestStructure = pFremen->findClosestTargetStructure();
-            if(closestStructure) {
-                Coord closestPoint = closestStructure->getClosestPoint(pFremen->getLocation());
-                pFremen->setGuardPoint(closestPoint);
-                pFremen->setDestination(closestPoint);
-            } else {
-                const UnitBase* closestUnit = pFremen->findClosestTargetUnit();
-                if(closestUnit) {
-                    pFremen->setGuardPoint(closestUnit->getLocation());
-                    pFremen->setDestination(closestUnit->getLocation());
-                }
-            }
-            directPalaceSummon(pFremen, valuedTarget);
-            recordPalaceSpawn(this, pFremen, palaceSpawnTarget(pFremen, valuedTarget));
         }
 
         return spawned > 0;
@@ -558,25 +610,10 @@ bool Palace::summonPalaceWorm() {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("The worm is still out"));
         return false;
     }
-    // A free sand tile at random over the whole map: count them row by row, draw one ordinal from
-    // the match's random generator, then rescan to that tile. Two map passes once a charge, no heap.
-    const auto freeSand = [](const Tile* tile) {
-        return !tile->isRock() && !tile->hasAnUndergroundUnit() && !tile->hasAGroundObject();
-    };
     const bool razor = ModManager::instance().isRazorContentActive();
     const auto summonOne = [&]() -> Sandworm* {
-        int candidates = 0;
-        for(int y = 0; y < currentGameMap->getSizeY(); ++y)
-            for(int x = 0; x < currentGameMap->getSizeX(); ++x)
-                if(freeSand(currentGameMap->getTile(x, y))) ++candidates;
-        if(candidates == 0) {
-            return nullptr;
-        }
-        int ordinal = currentGame->randomGen.rand(0, candidates - 1);
-        Coord spot = Coord::Invalid();
-        for(int y = 0; y < currentGameMap->getSizeY() && spot.isInvalid(); ++y)
-            for(int x = 0; x < currentGameMap->getSizeX(); ++x)
-                if(freeSand(currentGameMap->getTile(x, y)) && ordinal-- == 0) { spot = Coord(x, y); break; }
+        const Coord spot = randomFreeSand();
+        if(spot.isInvalid()) return nullptr;
         Sandworm* worm = razor ? static_cast<Sandworm*>(getOwner()->createUnit(Unit_TameSandworm))
                                : Sandworm::createPalaceWorm(getOwner());
         worm->deploy(spot);
@@ -589,7 +626,8 @@ bool Palace::summonPalaceWorm() {
         return worm;
     };
     int summoned = 0;
-    for(int i = 0; i < wormsPerPalace() && !palaceWormsAllOut(getOwner()) && summonOne() != nullptr; ++i) ++summoned;
+    const int worms = wormsPerPalace(getOwner());
+    for(int i = 0; i < worms && !palaceWormsAllOut(getOwner()) && summonOne() != nullptr; ++i) ++summoned;
     if(summoned == 0) {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("No sand for the worm"));
         return false;

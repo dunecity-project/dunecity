@@ -106,9 +106,6 @@ inline int fundedArmyTarget(int committed, int limit, int spendable) {
 inline bool rocketInfantry(Uint32 item) {
     return item == Unit_Trooper || item == Unit_Troopers || item == Unit_Troopers5;
 }
-inline int rocketInfantrySize(Uint32 item) {
-    return item == Unit_Troopers5 ? 5 : item == Unit_Troopers ? 3 : item == Unit_Trooper ? 1 : 0;
-}
 // A paid standing squad must not depend on already owning a large vehicle army.
 // Extra anti-armour troops retain the infantry share; the bounded anti-air floor
 // can answer a visible wing even when that current-army share is already full.

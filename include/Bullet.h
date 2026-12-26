@@ -90,6 +90,9 @@ public:
 private:
     friend class QuantBotMissionAuthority;
     void updateDynastyProjectile();
+    bool razorWave() const;                     ///< A sonic wave of the Mega Drive hack in the Razor mod
+    void updateRazorWave();
+    static constexpr int kRazorWaveSteps = 10;
     // A 3000Hz rational clock: 16ms=48, Dynasty movement=150, rotation=200.
     Uint16 projectileClock = 0;
     Uint8 projectileHeading = 0; // Dynasty: north=0, clockwise positive

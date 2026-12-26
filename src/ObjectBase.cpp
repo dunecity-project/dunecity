@@ -453,7 +453,8 @@ void ObjectBase::setDestination(int newX, int newY) {
 }
 
 void ObjectBase::setHealth(FixPoint newHealth) {
-    if((newHealth >= 0) && (newHealth <= getMaxHealth())) {
+    // An object above its maximum (multiplyHealth) only ever goes down.
+    if((newHealth >= 0) && (newHealth <= getMaxHealth() || newHealth <= health)) {
         health = newHealth;
         badlyDamaged = health < BADLYDAMAGEDRATIO * getMaxHealth();
     }
@@ -856,6 +857,9 @@ const ObjectBase* findTargetViaGrid(const ObjectBase& seeker,
                                     const SpatialGrid& grid,
                                     int checkRange,
                                     bool huntMode, int explicitTeam, bool* terrainRejected = nullptr) {
+    // Units that reach farther against aircraft than checkRange look that far, and take only aircraft beyond it.
+    const int groundRange = checkRange;
+    checkRange = std::max(checkRange, seeker.antiAircraftRange());
     const Coord seekerLocation = seeker.getLocation();
     if(!seekerLocation.isValid()) {
         return nullptr;
@@ -940,7 +944,7 @@ const ObjectBase* findTargetViaGrid(const ObjectBase& seeker,
                 }
 
                 const FixPoint distance = blockDistance(seekerLocation, candidatePoint);
-                if(!huntMode && distance > FixPoint(checkRange)) {
+                if(!huntMode && distance > FixPoint(candidate->isAFlyingUnit() ? checkRange : groundRange)) {
                     continue;
                 }
 
@@ -1130,6 +1134,18 @@ int ObjectBase::getWeaponRange() const {
     const int base = currentGame->objectData.data[itemID][getProductionHouseID()].weaponrange;
     return base + (ModManager::instance().isTornieFamilyContentActive() && owner
         ? owner->radarWeaponRangeBonus(itemID, base) : 0);
+}
+
+int ObjectBase::getWeaponRangeAgainst(const ObjectBase* object) const {
+    const int range = getWeaponRange();
+    if(object == nullptr || !isAUnit() || !currentGame->usesRazorUnitRules()) return range;
+    if(object->isAFlyingUnit() && !isAFlyingUnit()) return 3*range;
+    return itemID == Unit_Saboteur && object->isAStructure() ? 0 : range;
+}
+
+int ObjectBase::antiAircraftRange() const {
+    if(itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank && itemID != Unit_RocketTrike && itemID != Unit_SonicTrike) return 0;
+    return currentGame->usesRazorUnitRules() ? 3*getWeaponRange() : 0;
 }
 
 int ObjectBase::getWeaponReloadTime() const {

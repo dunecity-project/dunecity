@@ -101,8 +101,12 @@ Harvester::~Harvester() = default;
 
 int Harvester::getSpiceCapacity() const {
     return itemID == Unit_CapacityHarvester
-        && ModManager::instance().isTornieFamilyContentActive() ? HARVESTERMAXSPICE * 3 / 2 : HARVESTERMAXSPICE;
+        && ModManager::instance().isTornieFamilyContentActive() ? HARVESTERMAXSPICE * 3 / 2 : normalCapacity();
 }
+
+int Harvester::normalCapacity() { return currentGame->usesRazorUnitRules() ? 1000 : HARVESTERMAXSPICE; }
+
+FixPoint Harvester::normalSpeed() { return currentGame->usesRazorUnitRules() ? 0.192_fix : HARVESTSPEED; }
 
 void Harvester::save(OutputStream& stream) const
 {
@@ -601,7 +605,7 @@ void Harvester::move()
                         AchievementEvents::spice(getOwner(), tile);
                         int beforeTileType = tile->getType();
                         const bool healingSpice = familyActive && tile->isPaleLilacSpice();
-                        const FixPoint harvested = tile->harvestSpice();
+                        const FixPoint harvested = tile->harvestSpice(normalSpeed());
                         spice += harvested;
                         if(healingSpice && harvested > 0
                            && spiceHealingTick(currentGame->getGameCycleCount(), getObjectID())) {

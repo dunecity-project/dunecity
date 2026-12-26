@@ -258,7 +258,7 @@ public:
         }
         if(cell.structure || cell.vehicle) return false;
         if(unit.isInfantry())
-            return cell.infantry < NUM_INFANTRY_PER_TILE
+            return cell.infantry < currentGame->infantryPerTile()
                 && (cell.infantry == 0 || cell.infantryTeam == unit.getOwner()->getTeamID());
         return cell.infantry == 0 && map_.getTile(x, y)->getType() != Terrain_Mountain;
     }

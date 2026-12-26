@@ -609,6 +609,9 @@ public:
     /// Does this unit fire Dynasty's launcher rocket pair instead of the legacy follow-up shot?
     bool usesLauncherRocketPair() const;
 
+    /// Does a second shot follow the first?
+    bool firesTwice() const;
+
     /// May the second weapon fire right now? Launchers need strictly more than half health.
     bool canFireSecondaryWeapon() const;
 

@@ -1390,8 +1390,7 @@ void QuantBot::planBuildInventory(BuildPass& pass) {
                             const size_t slot = compositionSlot(queued.itemID);
                             if (isInfantryUnit(queued.itemID) || (slot < UnitMixPolicy::kSlots
                                 && slot != UnitMixPolicy::kOrnithopterSlot && !isSandwormUnit(queued.itemID))) {
-                                const int people = queued.itemID == Unit_Infantry || queued.itemID == Unit_Troopers ? 3
-                                    : queued.itemID == Unit_Infantry5 || queued.itemID == Unit_Troopers5 ? 5 : 1;
+                                const int people = std::max(1, currentGame->menPerOrder(queued.itemID));
                                 pass.committedGroundUnits += queued.num * people;
                                 pass.committedGroundValue += queued.num * data[queued.itemID][houseID].price;
                             }
@@ -2390,7 +2389,7 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
                 ++pass.waitingHarvesters;
                 pass.fieldReturnersBlocked+=blockDistance(harvester->getLocation(),target->getClosestPoint(harvester->getLocation()))
                     >=MIN_CARRYALL_LIFT_DISTANCE;
-                pass.waitingCargo+=std::min(int(HARVESTERMAXSPICE),harvester->getAmountOfSpice().lround());
+                pass.waitingCargo+=std::min(Harvester::normalCapacity(),harvester->getAmountOfSpice().lround());
             }
         }
     }
@@ -2762,8 +2761,9 @@ void QuantBot::planCivicNeedAndTrips(BuildPass& pass) {
         if (structure->getOwner()==getHouse() && structure->acceptsHarvesterDropoff()) {
             forecastSpiceTrip(pass, structure->getLocation()); break;
         }
-    pass.fillCycles = (FixPoint(HARVESTERMAXSPICE)/HARVESTSPEED).lround();
-    pass.unloadCycles = HARVESTERMAXSPICE*8/5;
+    const int load = Harvester::normalCapacity();
+    pass.fillCycles = (FixPoint(load)/Harvester::normalSpeed()).lround();
+    pass.unloadCycles = load*8/5;
     pass.bayAnnualIncome = int(DuneCity::kCyclesPerMinute)*15/32;
     pass.citySpiceTransition = botConfig().force.citySpiceTransition && pass.citySimEnabled
         && gameMode == GameMode::Custom && !campaignPolicyApplies()
@@ -3043,7 +3043,7 @@ void QuantBot::forecastSpiceTrip(BuildPass& pass, Coord site) {
 }
 
 int QuantBot::workerAnnualIncome(BuildPass& pass) {
-    return HARVESTERMAXSPICE*int(DuneCity::kCyclesPerMinute)
+    return Harvester::normalCapacity()*int(DuneCity::kCyclesPerMinute)
         / std::max(1,pass.fillCycles+pass.unloadCycles+std::max(0,pass.refineryTripCycles));
 }
 
@@ -3113,7 +3113,7 @@ bool QuantBot::factoryPrefersHarvester(BuildPass& pass, const BuilderBase* facto
     if (QuantBotSpendingPolicy::marginalSpice(pass.spiceShare,
         std::min(workers*workerAnnualIncome(pass),refs*pass.bayAnnualIncome),
         std::min((workers+1)*workerAnnualIncome(pass),refs*pass.bayAnnualIncome),
-        data[Unit_Harvester][houseID].buildtime*15,CityEconomyInvestmentPolicy::horizonCycles,
+        currentGame->productionCycles(data[Unit_Harvester][houseID].buildtime),CityEconomyInvestmentPolicy::horizonCycles,
         DuneCity::kCyclesPerMinute)<=data[Unit_Harvester][houseID].price) return false;
     return CityEconomyInvestmentPolicy::preferFactoryHarvester(pass.itemCount[Unit_Harvester],
         pass.citySimEnabled ? pass.fundedHarvesterTarget : pass.spiceHarvesterTarget,pass.militaryValue,pass.militaryBudget,
@@ -3185,7 +3185,7 @@ Uint32 QuantBot::chooseCityEconomy(BuildPass& pass, const BuilderBase* builder, 
             residential.annualIncome += DuneCity::annualPerMinute(DuneCity::computeAnnualTaxRevenue(DuneCity::taxablePopulationEighths(
                 Structure_ZoneResidential,std::min(shortage,population*8),0),tax,land)/2);
         }
-        residential.delayCycles = DuneCity::getCityBuildTime(zone,data[zone][houseID].buildtime)*15
+        residential.delayCycles = currentGame->productionCycles(DuneCity::getCityBuildTime(zone,data[zone][houseID].buildtime))
             + DuneCity::cyclesPerCityYear(); // construction plus a city year of growth/foundation allowance
         residential.confidence = zoneConfidence(demand,zone==Structure_ZoneResidential ? 2000 : 1500,
             industry ? 0 : pollution,crime,unfinished);
@@ -3211,7 +3211,7 @@ Uint32 QuantBot::chooseCityEconomy(BuildPass& pass, const BuilderBase* builder, 
             const int power = std::max(0,data[Structure_Refinery][houseID].power);
             refinery = setupInvestment(Structure_Refinery,refinerySite,power);
             refinery.annualIncome = marginalSpiceIncome(workers,refs,freeWorker,workerIncome,bayIncome);
-            const int refineryBuildCycles = data[Structure_Refinery][houseID].buildtime*15;
+            const int refineryBuildCycles = currentGame->productionCycles(data[Structure_Refinery][houseID].buildtime);
             refinery.delayCycles = refineryBuildCycles + roundTrip;
             refinery.projectedProceeds = refineryProceeds(workers,refs,freeWorker,workerIncome,bayIncome,
                 refineryBuildCycles,roundTrip,pass.unloadCycles,HARVESTERMAXSPICE,refinery.annualUpkeep);
@@ -3764,7 +3764,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     }
     if (mixBps >= 0) logInfantryMix(pass, mixBps, pass.learningUnitMix, mixReward, mixLoss, mixScore, mixTroopers);
     updateInfantryLanes();
-    pass.trooperCount = pass.itemCount[Unit_Trooper] + 3 * pass.itemCount[Unit_Troopers]
+    pass.trooperCount = pass.itemCount[Unit_Trooper] + currentGame->menPerOrder(Unit_Troopers) * pass.itemCount[Unit_Troopers]
         + (ModManager::instance().isTornieFamilyContentActive() ? 5 * pass.itemCount[Unit_Troopers5] : 0);
     int hostileArmourValue = 0;
     if (pass.trooperSupport) {
@@ -4041,7 +4041,7 @@ UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const 
     }
 
     const bool originalDamage = getGameInitSettings().getGameOptions().originalUnitDamage;
-    const auto target = Counter::counterTarget(force, candidates, OrdinaryDamagePolicy::modeOf(originalDamage));
+    const auto target = Counter::counterTarget(force, candidates, currentGame->ordinaryDamageMode());
     const auto mix = Counter::blend(native, candidates, target, blendBps);
     if (pass.emitStatsLog && AITelemetry::log().enabled()) {
         AITelemetry::Record slots;
@@ -4103,10 +4103,14 @@ bool QuantBot::troopContentExists(BuildPass& pass, const BuilderBase* builder) {
     return false;
 }
 
+int QuantBot::rocketMen(Uint32 item) const {
+    return !QuantBotBuildPolicy::rocketInfantry(item) ? 0 : std::max(1, currentGame->menPerOrder(item));
+}
+
 bool QuantBot::trooperOrderAdmitted(BuildPass& pass, Uint32 item, int value) {
     const bool squad = botConfig().force.squadOrders
         && DuneCity::InfantrySquad::threeManSquad(item);
-    const int people = QuantBotBuildPolicy::rocketInfantrySize(item);
+    const int people = rocketMen(item);
     const bool wanted = squad ? pass.trooperCount < pass.trooperTarget
         : pass.trooperCount + people <= pass.trooperTarget;
     const bool supportFloor = squad ? pass.trooperCount < QuantBotBuildPolicy::trooperSupportFloor(pass.hostileAircraft)
@@ -4494,7 +4498,7 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
                 ? builder->getTechnologyHouseID() : builder->getOriginalHouseID()].buildtime;
             if (pass.citySimEnabled) buildtime=DuneCity::getCityBuildTime(item,buildtime);
             if (port || buildtime<=0) continue;
-            const int cost=(FixPoint(offer.price)*speed*CityEconomyInvestmentPolicy::horizonCycles/(buildtime*15)).lround();
+            const int cost=(FixPoint(offer.price)*speed*CityEconomyInvestmentPolicy::horizonCycles/currentGame->productionCycles(buildtime)).lround();
             if (item==builder->getCurrentProducedItem() && !builder->isOnHold()
                 && !builder->isUpgrading() && !builder->isWaitingToPlace()
                 && !getHouse()->isUnitLimitReached(item)) currentBurn=cost/QuantBotSpendingPolicy::horizonMinutes;
@@ -4796,7 +4800,7 @@ int QuantBot::cityBuildTicks(BuildPass& pass, Uint32 item) {
     int houseID = getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
     const int configured = data[item][houseID].buildtime;
-    return 15 * (pass.citySimEnabled ? DuneCity::getCityBuildTime(item,configured) : configured);
+    return currentGame->productionCycles(pass.citySimEnabled ? DuneCity::getCityBuildTime(item,configured) : configured);
 }
 
 bool QuantBot::cityBootstrapNeeded(BuildPass& pass) {
@@ -4858,7 +4862,7 @@ void QuantBot::planOpeningProduction(BuildPass& pass) {
             || info.upgradeLevel>0 || info.buildtime<=0 || item==Unit_MCV) continue;
         const int time=pass.citySimEnabled ? DuneCity::getCityBuildTime(item,info.buildtime) : info.buildtime;
         pass.firstFactoryProduction=std::max(pass.firstFactoryProduction,
-            int(int64_t(info.price)*CityEconomyInvestmentPolicy::horizonCycles/std::max(1,time*15)));
+            int(int64_t(info.price)*CityEconomyInvestmentPolicy::horizonCycles/std::max(1,currentGame->productionCycles(time))));
     }
     pass.fundedFactoryOpening = gameMode==GameMode::Custom && pass.itemCount[Structure_HeavyFactory]==0
         && firstFactoryLegal && pass.firstFactoryProduction>0 && pass.militaryValue<pass.militaryBudget
@@ -6078,7 +6082,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                         economy.item=generator;economy.site=site;
                         economy.cost=buildingCapitalCost(pass,generator);
                         economy.foundationCost=economy.cost-data[generator][houseID].price;
-                        economy.delay=data[generator][houseID].buildtime*15;
+                        economy.delay=currentGame->productionCycles(data[generator][houseID].buildtime);
                         economy.kind="city_growth_power";
                     }
                 }
@@ -6092,7 +6096,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 const int after=std::min((workers+int(freeWorker))*workerAnnualIncome(pass),(refs+1)*pass.bayAnnualIncome);
                 economy.item=Structure_Refinery;
                 economy.cost=buildingCapitalCost(pass, economy.item);
-                economy.delay=data[economy.item][houseID].buildtime*15;
+                economy.delay=currentGame->productionCycles(data[economy.item][houseID].buildtime);
                 economy.proceeds=QuantBotSpendingPolicy::marginalSpice(pass.spiceShare,before,after,
                     economy.delay,CityEconomyInvestmentPolicy::horizonCycles,DuneCity::kCyclesPerMinute);
                 if (pass.refineryFieldRisk>0) economy.proceeds/=2;
@@ -6376,7 +6380,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 const int actual=getHouse()->getNumItems(factory);
                 const int busy=factory==Structure_LightFactory ? pass.activeLightFactoryCount
                     : factory==Structure_HeavyFactory ? pass.activeHeavyFactoryCount : pass.activeHighTechFactoryCount;
-                capacity.delay=data[factory][houseID].buildtime*15;
+                capacity.delay=currentGame->productionCycles(data[factory][houseID].buildtime);
                 const int added=int(int64_t(pass.laneCapacity[factory])
                     * std::max(0,CityEconomyInvestmentPolicy::horizonCycles-capacity.delay)
                     / CityEconomyInvestmentPolicy::horizonCycles);
@@ -6428,7 +6432,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             worker.builder=builder->getObjectID();worker.item=Unit_Harvester;
             worker.price=purchasePrice(builder,Unit_Harvester);
             worker.cost=worker.price;
-            worker.delay=port ? MILLI2CYCLES(30000) : data[Unit_Harvester][houseID].buildtime*15;
+            worker.delay=port ? MILLI2CYCLES(30000) : currentGame->productionCycles(data[Unit_Harvester][houseID].buildtime);
             const int before=std::min(pass.itemCount[Unit_Harvester]*workerAnnualIncome(pass),pass.itemCount[Structure_Refinery]*pass.bayAnnualIncome);
             const int after=std::min((pass.itemCount[Unit_Harvester]+1)*workerAnnualIncome(pass),pass.itemCount[Structure_Refinery]*pass.bayAnnualIncome);
             worker.proceeds=QuantBotSpendingPolicy::marginalSpice(pass.spiceShare,before,after,
@@ -6469,7 +6473,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             transport.builder=builder->getObjectID();transport.item=Unit_Carryall;
             transport.kind="transport";
             transport.price=purchasePrice(builder,Unit_Carryall);transport.cost=transport.price;
-            transport.delay=port ? MILLI2CYCLES(30000) : data[Unit_Carryall][houseID].buildtime*15;
+            transport.delay=port ? MILLI2CYCLES(30000) : currentGame->productionCycles(data[Unit_Carryall][houseID].buildtime);
             if (pass.itemCount[Unit_Carryall]>=pass.transportTarget) transport.reason="transport_target_met";
             else if ((getAIHarvesterCount()==0 || getAIRefineryBays()==0)
                 && (pass.militaryValue==0 || pass.itemCount[Structure_RepairYard]==0))
@@ -6511,7 +6515,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             CapitalCandidate mcv;
             mcv.builder=builder->getObjectID();mcv.item=Unit_MCV;mcv.kind="construction";
             mcv.price=data[Unit_MCV][houseID].price;mcv.cost=mcv.price;
-            mcv.delay=data[Unit_MCV][houseID].buildtime*15+MILLI2CYCLES(60000);
+            mcv.delay=currentGame->productionCycles(data[Unit_MCV][houseID].buildtime)+MILLI2CYCLES(60000);
             const bool cityNeed=pass.citySimEnabled && pass.cityConstructionCapacity<pass.cityYardTarget
                 && (pass.rockExpansionNeeded || availableBaseRock>=48)
                 && (pass.rockExpansionNeeded || pass.ownResValve>0 || pass.ownComValve>0 || pass.ownIndValve>0);
@@ -6595,7 +6599,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             if (score>soldier.score || (score>0 && score==soldier.score && deficit>bestDeficit)) {
                 soldier.item=orderItem;soldier.price=purchasePrice(builder, orderItem);soldier.cost=soldier.price;soldier.score=score;
                 soldier.proceeds=data[orderItem][houseID].price;
-                soldier.delay=port ? MILLI2CYCLES(30000) : data[orderItem][houseID].buildtime*15;
+                soldier.delay=port ? MILLI2CYCLES(30000) : currentGame->productionCycles(data[orderItem][houseID].buildtime);
                 soldier.reason=pass.defendingEconomy ? "active_defence" : "military_shortfall";bestDeficit=deficit;
             }
         }
@@ -7474,7 +7478,7 @@ bool QuantBot::balanceRefineryReturn(const Harvester* harvester) {
     const FixPoint speed = currentGame->objectData.data[harvester->getItemID()][getHouse()->getHouseID()].maxspeed * 0.75_fix;
     if (speed <= 0) return false;
     const int cyclesPerTile = std::max(1, (FixPoint(TILESIZE) / speed).lround());
-    constexpr int unloadCycles = HARVESTERMAXSPICE * 8 / 5;
+    const int unloadCycles = Harvester::normalCapacity() * 8 / 5;
     auto expectedCycles = [&](const StructureBase* dropoff, Coord entry) -> int64_t {
         // Our current target's booking count includes us; other bookings are ahead
         // of us. Occupied unloading capacity contributes one more full unload.

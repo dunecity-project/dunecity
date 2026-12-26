@@ -589,7 +589,8 @@ bool House::isGroundUnitLimitReached() const {
     int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
         - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
     if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
-    return ground + (numItem[Unit_Soldier] + 2) / 3 + (numItem[Unit_Trooper] + 2) / 3 >= limit;
+    const int squad = currentGame->menPerOrder(Unit_Infantry);
+    return ground + (numItem[Unit_Soldier] + squad - 1) / squad + (numItem[Unit_Trooper] + squad - 1) / squad >= limit;
 }
 
 bool House::isInfantryUnitLimitReached() const {
@@ -598,7 +599,8 @@ bool House::isInfantryUnitLimitReached() const {
     int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
         - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
     if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
-    return ground + numItem[Unit_Soldier] / 3 + numItem[Unit_Trooper] / 3 >= limit;
+    const int squad = currentGame->menPerOrder(Unit_Infantry);
+    return ground + numItem[Unit_Soldier] / squad + numItem[Unit_Trooper] / squad >= limit;
 }
 
 bool House::isAirUnitLimitReached() const {

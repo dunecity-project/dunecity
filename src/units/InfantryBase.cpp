@@ -257,7 +257,7 @@ void InfantryBase::blitToScreen() {
         temp = 0;
     }
 
-    SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], temp, numImagesX, (walkFrame/10 == 3) ? 1 : walkFrame/10, numImagesY);
+    SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], temp, numImagesX, (walkFrame/10 == 3 && numImagesY < 4) ? 1 : walkFrame/10, numImagesY);
 
     const bool enhancedInfantry = getItemID() == Unit_Soldier
         && owner->getHouseID() == HOUSE_HARKONNEN

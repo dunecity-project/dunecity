@@ -3186,6 +3186,7 @@ private:
     bool infantryQuotaAdmits(BuildPass& pass, int value);
     bool cityInfantryItem(BuildPass& pass, Uint32 item);
     bool troopContentExists(BuildPass& pass, const BuilderBase* builder);
+    int rocketMen(Uint32 item) const;    // Rocket Troopers that walk out of an order for this item
     bool trooperOrderAdmitted(BuildPass& pass, Uint32 item, int value);
     Uint32 supportTrooperOrder(BuildPass& pass, const BuilderBase* builder, int money, int target);
     Uint32 trooperInfrastructureItem(BuildPass& pass, const BuilderBase* yard, bool requireCash);

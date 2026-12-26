@@ -469,7 +469,7 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     // A partial load can continue harvesting elsewhere. Only unload a full load,
     // finish a real return trip, or salvage cargo when no safe field exists.
     if (TacticalSafetyPolicy::needsRefineryRefuge(harvester->isReturning(),
-            harvester->getAmountOfSpice()>=HARVESTERMAXSPICE,
+            harvester->getAmountOfSpice()>=harvesterGetSpiceCapacity(harvester),
             harvester->getAmountOfSpice()>0,foundSpice)) {
         const StructureBase* refuge = nullptr;
         int bestRefineryScore = std::numeric_limits<int>::max();

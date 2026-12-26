@@ -1657,7 +1657,7 @@ class Access::Session : private SeatAudit {
                 Json o=Json::object(); o["item"]=item.itemID; o["name"]=getItemNameByID(item.itemID); o["cost"]=item.price;
                 const auto& data=game.objectData.data[item.itemID][builder->getTechnologyHouseID()];
                 int time=data.buildtime; if(game.getCitySimulation()) time=DuneCity::getCityBuildTime(item.itemID,time);
-                o["base_seconds"]=time*15*GAMESPEED_DEFAULT/1000.0; o["at_unit_cap"]=builder->isUnitLimitReached(item.itemID);
+                o["base_seconds"]=game.productionCycles(time)*GAMESPEED_DEFAULT/1000.0; o["at_unit_cap"]=builder->isUnitLimitReached(item.itemID);
                 o["supports_repeat"]=builder->supportsRepeat(item.itemID); o["repeating"]=builder->isRepeating(item.itemID);
                 Json requires=Json::array(); for(size_t i=0;i<data.prerequisiteStructuresSet.size();++i) if(data.prerequisiteStructuresSet[i]) requires.push(int(i));
                 o["prerequisites"]=requires;
@@ -1831,7 +1831,7 @@ class Access::Session : private SeatAudit {
                 if(d.weapondamage>0) { r["damage"]=int(d.weapondamage); r["range"]=int(d.weaponrange); r["reload_cycles"]=int(d.weaponreloadtime); }
                 if(!isStructure(item)) { r["speed"]=d.maxspeed.toDouble(); r["turn_speed"]=d.turnspeed.toDouble(); }
                 int time=d.buildtime; if(game.getCitySimulation()) time=DuneCity::getCityBuildTime(item,time);
-                r["build_seconds"]=time*15*GAMESPEED_DEFAULT/1000.0;
+                r["build_seconds"]=game.productionCycles(time)*GAMESPEED_DEFAULT/1000.0;
                 r["builder"]=d.builder>ItemID_Invalid && d.builder<Num_ItemID ? Json(getItemNameByID(d.builder)) : Json();
                 Json requires=Json::array();
                 for(size_t i=0;i<d.prerequisiteStructuresSet.size();++i) if(d.prerequisiteStructuresSet[i]) requires.push(getItemNameByID(int(i)));

@@ -497,7 +497,7 @@ void BuilderBase::updateProductionProgress() {
                 if (currentGame->isCitySimEnabled()) {
                     buildTime = DuneCity::getCityBuildTime(currentProducedItem, buildTime);
                 }
-                FixPoint totalBuildGameTicks = buildTime * 15;
+                FixPoint totalBuildGameTicks = currentGame->productionCycles(buildTime);
                 FixPoint buildCosts = totalBuildCosts / totalBuildGameTicks;
 
                 const auto payment = owner->payCredits(buildCosts*buildSpeed);
@@ -967,13 +967,11 @@ bool BuilderBase::update() {
             int num2Place = 1;
 
             if(finishedItemID == Unit_Infantry) {
-                // make three
                 finishedItemID = Unit_Soldier;
-                num2Place = 3;
+                num2Place = currentGame->menPerOrder(Unit_Infantry);
             } else if(finishedItemID == Unit_Troopers) {
-                // make three
                 finishedItemID = Unit_Trooper;
-                num2Place = 3;
+                num2Place = currentGame->menPerOrder(Unit_Troopers);
             } else if(finishedItemID == Unit_Infantry5) {
                 finishedItemID = Unit_Soldier;
                 num2Place = 5;
@@ -1042,7 +1040,7 @@ bool BuilderBase::update() {
                             .set("object", newUnit->getObjectID()).set("x", spot.x).set("y", spot.y));
                 }
             }
-            if(DuneCity::InfantrySquad::orderSize(builtItemID) > 0) {
+            if(currentGame->menPerOrder(builtItemID) > 0) {
                 // Actual factory output only: soldiers escaping destroyed buildings never reach this path.
                 SDL_Log("INFANTRY_DELIVERY: house=%d builder=%u item=%u price=%d men=%d expected=%d cycle=%u",
                     owner->getHouseID(), getObjectID(), builtItemID, builtPrice, placed, num2Place,
@@ -1237,7 +1235,7 @@ void BuilderBase::doProduceItem(Uint32 itemID, bool multipleMode) {
                 buildItem.num++;
                 currentProductionQueue.emplace_back(itemID, buildItem.price );
                 noteProductionOrder();
-                if(const int men = DuneCity::InfantrySquad::orderSize(itemID); men > 0) {
+                if(const int men = currentGame->menPerOrder(itemID); men > 0) {
                     // docs/infantry-squads.md: every foot-soldier order, the price paid and whether this
                     // builder offered the three-man squad at the time (the SquadOrders assertions read it).
                     const Uint32 squad = DuneCity::InfantrySquad::squadOf(itemID);

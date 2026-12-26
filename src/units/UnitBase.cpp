@@ -385,7 +385,15 @@ void UnitBase::loadObserverRuntime(InputStream& s) {
 }
 
 bool UnitBase::usesLauncherRocketPair() const {
-    return itemID == Unit_Launcher || itemID == Unit_EliteLauncher;
+    // In the Razor mod every unit that fires twice does it like the launchers (ROM 0x25DC8).
+    return itemID == Unit_Launcher || itemID == Unit_EliteLauncher || currentGame->usesRazorUnitRules();
+}
+
+bool UnitBase::firesTwice() const {
+    if(numWeapons > 0 && currentGame->usesRazorUnitRules()) {
+        if(const auto* rom = RazorMovement::unit(itemID)) return rom->firesTwice;
+    }
+    return numWeapons == 2;
 }
 
 bool UnitBase::canFireSecondaryWeapon() const {
@@ -413,7 +421,7 @@ int razorBulletByDistance(int itemID, FixPoint distance) {
 bool UnitBase::attack() {
 
     if(numWeapons) {
-        if((primaryWeaponTimer == 0) || ((numWeapons == 2) && (secondaryWeaponTimer == 0) && canFireSecondaryWeapon())) {
+        if((primaryWeaponTimer == 0) || (firesTwice() && (secondaryWeaponTimer == 0) && canFireSecondaryWeapon())) {
 
             Coord targetCenterPoint;
             Coord centerPoint = getCenterPoint();
@@ -495,7 +503,7 @@ bool UnitBase::attack() {
                 }
             }
 
-            if((numWeapons == 2) && (secondaryWeaponTimer == 0) && canFireSecondaryWeapon()) {
+            if(firesTwice() && (secondaryWeaponTimer == 0) && canFireSecondaryWeapon()) {
                 // MULTIPLAYER-SAFE: Track launcher unit secondary weapon firing at ornithopters
                 if((getItemID() == Unit_Launcher || getItemID() == Unit_Deviator) && 
                    pObject && isOrnithopterUnit(pObject->getItemID())) {
@@ -774,9 +782,11 @@ void UnitBase::destroy() {
         }
     } else if(isVisible()) {
         if(currentGame->randomGen.rand(1,100) <= getInfSpawnProp()) {
+            // The hack's MCV leaves its crew, a whole squad of Rocket Troopers; nothing else leaves anybody.
+            const bool crew = currentGame->usesRazorUnitRules();
             UnitBase* pNewUnit = currentGame->getHouse(originalHouseID)->createUnit(
-                Unit_Soldier, false, getProductionHouseID());
-            pNewUnit->setHealth(pNewUnit->getMaxHealth()/2);
+                crew ? Unit_Trooper : Unit_Soldier, false, getProductionHouseID());
+            if(!crew) pNewUnit->setHealth(pNewUnit->getMaxHealth()/2);
             pNewUnit->deploy(location);
 
             if(owner->getHouseID() != originalHouseID) {
@@ -889,7 +899,7 @@ void UnitBase::drawSelectionBox() {
     int x = dest.x;
     int y = dest.y;
     for(int i=1;i<=currentZoomlevel+1;i++) {
-        renderDrawHLine(renderer, x+1, y-i, x+1 + (lround((getHealth()/getMaxHealth())*(dest.w-3))), getHealthColor());
+        renderDrawHLine(renderer, x+1, y-i, x+1 + (lround(std::min(FixPoint(1), getHealth()/getMaxHealth())*(dest.w-3))), getHealthColor());
     }
 }
 
@@ -1029,7 +1039,7 @@ void UnitBase::engageTarget() {
             return;
         }
 
-        if(targetDistance > getWeaponRange()) {
+        if(targetDistance > getWeaponRangeAgainst(target.getObjPointer())) {
             // we are not in attack range: nobody follows an air unit, and a holding unit
             // follows nothing
             if(UnitOrderPolicy::outOfRangeResponse(attackMode, target.getObjPointer()->isAFlyingUnit())
@@ -1071,8 +1081,9 @@ void UnitBase::engageTarget() {
             // A soldier walks into an empty zone or reinforces its own house's garrison;
             // it never shoots as part of Capture. Ordinary Attack uses the firing path.
             if(captureZone != nullptr) return;
-        } else if(isTracked() && target.getObjPointer()->isInfantry() && !targetFriendly && currentGameMap->tileExists(targetLocation) && !currentGameMap->getTile(targetLocation)->isMountain() && forced) {
-            // we squash the infantry unit because we are forced to
+        } else if(isTracked() && target.getObjPointer()->isInfantry() && !targetFriendly && currentGameMap->tileExists(targetLocation) && !currentGameMap->getTile(targetLocation)->isMountain() && forced
+                  && !currentGame->usesRazorUnitRules()) {
+            // we squash the infantry unit because we are forced to (a tank of the Razor hack stops and fires)
             setDestination(targetLocation);
             targetAngle = INVALID;
         } else if(!isAFlyingUnit()) {
@@ -2288,6 +2299,8 @@ bool UnitBase::isInGuardRange(const ObjectBase* pObject) const  {
         checkRange = getViewRange();
     }
 
+    if(pObject->isAFlyingUnit()) checkRange = std::max(checkRange, antiAircraftRange());
+
     return blockDistance(checkFrom, pObject->getClosestCenterPoint(checkFrom / TILESIZE)) <= checkRange*TILESIZE;
 }
 
@@ -2338,6 +2351,8 @@ bool UnitBase::isInAttackRange(const ObjectBase* pObject) const {
         checkRange = getViewRange() + 1;
     }
 
+    if(pObject->isAFlyingUnit()) checkRange = std::max(checkRange, antiAircraftRange());
+
     return blockDistance(checkFrom, pObject->getClosestCenterPoint(checkFrom / TILESIZE)) <= checkRange*TILESIZE;
 }
 
@@ -2348,7 +2363,7 @@ bool UnitBase::isInWeaponRange(const ObjectBase* object) const {
 
     Coord targetLocation = object->getClosestPoint(location);
 
-    return (blockDistance(location, targetLocation) <= getWeaponRange());
+    return (blockDistance(location, targetLocation) <= getWeaponRangeAgainst(object));
 }
 
 
@@ -2930,7 +2945,7 @@ void UnitBase::targeting() {
                 if(pNewTarget != nullptr
                    && UnitOrderPolicy::attackMoveEngages(
                         blockDistance(location, pNewTarget->getClosestPoint(location)).lround(),
-                        getWeaponRange(), getViewRange())) {
+                        getWeaponRangeAgainst(pNewTarget), getViewRange())) {
                     attackMoveBreakOff = location;
                     doAutoAttackObject(pNewTarget, false);
                 }

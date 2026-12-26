@@ -371,10 +371,10 @@ void StarPort::deployOrderedItem(Uint32 orderedItemID) {
 
     if(unitItemID == Unit_Infantry) {
         unitItemID = Unit_Soldier;
-        count = 3;
+        count = currentGame->menPerOrder(Unit_Infantry);
     } else if(unitItemID == Unit_Troopers) {
         unitItemID = Unit_Trooper;
-        count = 3;
+        count = currentGame->menPerOrder(Unit_Troopers);
     } else if(ModManager::instance().isTornieFamilyContentActive()) {
         if(unitItemID == Unit_Infantry5) {
             unitItemID = Unit_Soldier;
