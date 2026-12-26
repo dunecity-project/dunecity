@@ -112,7 +112,12 @@ bool Frigate::update() {
         dist = distanceFrom(realX, realY, destination.x*TILESIZE + TILESIZE/2, destination.y*TILESIZE + TILESIZE/2);
     }
 
-    if(dist >= 0) {
+    if(currentGame->usesRazorUnitRules()) {
+        // The hack's Frigate brakes from nine tiles out, in proportion to what is left, and leaves a little slower
+        // than it came (ROM, measured: 0.135 tiles a frame in, 0.0147 of the distance a frame when braking, 0.124 out).
+        if(dist >= 0) currentMaxSpeed = std::min(dist, std::clamp(dist*maxSpeed/(TILESIZE*9), 0.5_fix, maxSpeed));
+        else currentMaxSpeed = std::min(currentMaxSpeed + 0.2_fix, maxSpeed*0.92_fix);
+    } else if(dist >= 0) {
         static const FixPoint minSpeed = FixPoint32(TILESIZE/32);
         if(dist < TILESIZE/2) {
             currentMaxSpeed = std::min(dist, minSpeed);

@@ -504,12 +504,16 @@ static void sendSummoned(const Palace* palace, Trooper* fighter, const QuantBot:
 }
 
 /// Razor Missions (ROM 0x12A1C): four Rocket Troopers squads round a random sand tile, each with ten times its hit points.
+/// They belong to the Atreides' Fremen allies and no unit limit holds them back; on a map without those, to the owner.
 bool Palace::callRazorSquads() {
     const Coord spot = randomFreeSand();
     const auto valuedTarget = palaceControllerTarget(getOwner());
+    House* fremen = currentGame->getHouse(HOUSE_FREMEN);
+    if(fremen != nullptr && (fremen == getOwner() || fremen->getTeamID() != getOwner()->getTeamID())) fremen = nullptr;
     int spawned = 0;
-    for(int i = 0; i < 4 && spot.isValid() && !getOwner()->isUnitLimitReached(Unit_Trooper); ++i) {
-        auto* squad = static_cast<Trooper*>(getOwner()->createUnit(Unit_Trooper, false, getTechnologyHouseID()));
+    for(int i = 0; i < 4 && spot.isValid() && (fremen != nullptr || !getOwner()->isUnitLimitReached(Unit_Trooper)); ++i) {
+        auto* squad = static_cast<Trooper*>(fremen != nullptr ? fremen->createUnit(Unit_Trooper)
+                                                              : getOwner()->createUnit(Unit_Trooper, false, getTechnologyHouseID()));
         const Coord around(spot.x + currentGame->randomGen.rand(-1, 1), spot.y + currentGame->randomGen.rand(-1, 1));
         const Coord place = currentGameMap->findDeploySpot(squad, around, currentGame->randomGen);
         if(place.isInvalid() || !currentGameMap->tileExists(place)) {

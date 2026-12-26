@@ -99,7 +99,8 @@ private:
     Uint8 projectileAim = 0;
     Sint8 projectileTurn = 0;
     Coord projectileTargetPosition{0, 0}; // Last movement sample, in 256/tile coordinates.
-    Sint32 projectileDistance = 32767; // Previous movement's distance, not this frame's.
+    static constexpr Sint32 kNotLaunched = 32767;
+    Sint32 projectileDistance = kNotLaunched; // Previous movement's distance, not this frame's.
 
     // constants for each bullet type
     int      damageRadius;               ///< The radius of the bullet

@@ -6,12 +6,14 @@
 #include <Map.h>
 #include <misc/RazorMissionRules.h>
 #include <mod/ModManager.h>
+#include <units/Frigate.h>
 #include <units/GroundUnit.h>
 #include <units/Harvester.h>
 #include <units/RazorMovement.h>
 #include <units/TankBase.h>
 #include <sand.h>
 #include <structures/Palace.h>
+#include <structures/StarPort.h>
 #include <units/Trooper.h>
 
 #include <algorithm>
@@ -32,12 +34,19 @@ inline void require(bool ok, const std::string& why) {
     }
 }
 
-/// A 64x64 rock field without any player who gives orders, or with an AI \a partner on the player's house.
-inline std::unique_ptr<Game> field(const char* partner = nullptr) {
+/// A 64x64 rock field without any player who gives orders, or with an AI \a partner on the player's house, or with
+/// \a fremen on the player's side.
+inline std::unique_ptr<Game> field(const char* partner = nullptr, bool fremen = false) {
     std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTimeOut=0\nTechLevel=9\n[MAP]\nSizeX=64\nSizeY=64\n";
     for(int row = 0; row < 64; ++row) map += fmt::sprintf("%03d=", row) + std::string(64, '%') + "\n";
-    map += "[Player1]\nCredits=5000\nQuota=0\n[Player2]\nCredits=5000\nQuota=0\n[UNITS]\n"
+    map += "[Player1]\nCredits=5000\nQuota=0\n[Player2]\nCredits=5000\nQuota=0\n";
+    map += "[UNITS]\n"
            "ID001=Player1,MCV,256,0,64,Area Guard\nID002=Player2,MCV,256,4095,64,Area Guard\n";
+    if(fremen) {    // named houses: the numbered sections go to the houses in any order
+        for(const auto& [section, house] : {std::pair<std::string, std::string>{"Player1", "Atreides"}, {"Player2", "Harkonnen"}})
+            for(size_t at; (at = map.find(section)) != std::string::npos;) map.replace(at, section.size(), house);
+        map += "[Fremen]\nCredits=0\nQuota=0\nMaxUnit=0\n";
+    }
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     options.fogOfWar = false;
     options.startWithExploredMap = true;
@@ -49,6 +58,11 @@ inline std::unique_ptr<Game> field(const char* partner = nullptr) {
     enemy.addPlayerInfo({"Enemy", HUMANPLAYERCLASS});
     init.addHouseInfo(human);
     init.addHouseInfo(enemy);
+    if(fremen) {
+        GameInitSettings::HouseInfo ally(HOUSE_FREMEN, 1);
+        ally.addPlayerInfo({"Fremen", HUMANPLAYERCLASS});
+        init.addHouseInfo(ally);
+    }
     auto game = std::make_unique<Game>();
     currentGame = game.get();
     game->bReplay = true;
@@ -278,38 +292,40 @@ inline void check() {
         }
     }
 
-    // Defence against an aircraft on its attack runs (ROM: hits a minute of one defender that has nothing else to do).
+    // Defence against an aircraft on its attack runs: a minute each from twelve starting points, summed. The paths decide
+    // which rocket meets the plane, so single minutes differ widely (ROM: the mean of 48 starting points, in twelve minutes).
     {
         constexpr int kTough = 30000;
-        struct Flak { int defender, plane, hits, damage; };
-        for(const Flak& flak : {Flak{Unit_Trooper, Unit_Ornithopter, 3, 360}, Flak{Unit_Trooper, Unit_EliteOrnithopter, 4, 900},
-                                Flak{Unit_EliteSiegeTank, Unit_Ornithopter, 0, 0}, Flak{Unit_RocketTrike, Unit_Ornithopter, 2, 450},
-                                Flak{Unit_SonicTrike, Unit_Ornithopter, 10, 627}, Flak{Unit_SonicTrike, Unit_EliteOrnithopter, 6, 374}}) {
+        static constexpr double starts[][2] = {{10.98, 3.39}, {12.36, 6.19}, {6.23, -0.48}, {13.55, 2.09}, {9.75, -3.55}, {8.24, 5.83},
+                                               {12.13, -4.77}, {7.68, -3.98}, {13.86, 5.21}, {8.41, 1.44}, {11.64, -6.20}, {6.63, -4.92}};
+        struct Flak { int defender, plane, hits, spread; };
+        for(const Flak& flak : {Flak{Unit_Trooper, Unit_Ornithopter, 22, 15}, Flak{Unit_EliteSiegeTank, Unit_Ornithopter, 3, 5},
+                                Flak{Unit_RocketTrike, Unit_Ornithopter, 23, 15}, Flak{Unit_SonicTrike, Unit_Ornithopter, 119, 45},
+                                Flak{Unit_SonicTrike, Unit_EliteOrnithopter, 113, 45}}) {
             auto& target = game->objectData.data[flak.defender][HOUSE_HARKONNEN];
             auto& raider = game->objectData.data[flak.plane][HOUSE_ATREIDES];
             const int ownTarget = std::exchange(target.hitpoints, kTough), ownRaider = std::exchange(raider.hitpoints, kTough);
-            auto* defender = place(*game, HOUSE_HARKONNEN, flak.defender, Coord(40, 32));
-            auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(flak.plane, true);
-            plane->deploy(Coord(28, 32));
-            plane->doAttackObject(defender, true);
-            defender->doAttackObject(plane, true);
-            int hits = 0, shots = 0;
+            int hits = 0;
             double damage = 0;
-            for(int cycle = 0; cycle < 3750; ++cycle) {
-                const size_t before = std::distance(bulletList.begin(), bulletList.end());
-                step(1);
-                shots += std::distance(bulletList.begin(), bulletList.end()) > static_cast<long>(before);
-                defender->setHealth(kTough);
-                const FixPoint lost = FixPoint(kTough) - plane->getHealth();
-                if(lost > 0) { ++hits; damage += lost.toDouble(); plane->setHealth(kTough); }
+            for(const auto& start : starts) {
+                auto* defender = place(*game, HOUSE_HARKONNEN, flak.defender, Coord(42, 34));
+                auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(flak.plane, true);
+                plane->deploy(Coord(int(42.5 - start[0]), int(34.5 + start[1])));
+                plane->doAttackObject(defender, true);
+                defender->doSetAttackMode(GUARD);
+                for(int cycle = 0; cycle < 3750; ++cycle) {
+                    step(1);
+                    defender->setHealth(kTough);
+                    const FixPoint lost = FixPoint(kTough) - plane->getHealth();
+                    if(lost > 0) { ++hits; damage += lost.toDouble(); plane->setHealth(kTough); }
+                }
+                clear();
             }
-            SDL_Log("RAZOR_FLAK: unit=%s plane=%s shots (both)=%d hits=%d rom=%d damage=%.0f rom=%d", resolveItemName(flak.defender).c_str(),
-                    resolveItemName(flak.plane).c_str(), shots, hits, flak.hits, damage, flak.damage);
-            // A few hits a minute: where the paths happen to cross decides, so only a different kind of result counts.
-            require(std::abs(hits - flak.hits) <= 5, resolveItemName(flak.defender) + " does not hit aircraft as in the hack");
+            SDL_Log("RAZOR_FLAK: unit=%s plane=%s hits=%d rom=%d damage=%.0f", resolveItemName(flak.defender).c_str(),
+                    resolveItemName(flak.plane).c_str(), hits, flak.hits, damage);
+            require(std::abs(hits - flak.hits) <= flak.spread, resolveItemName(flak.defender) + " does not hit aircraft as in the hack");
             target.hitpoints = ownTarget;
             raider.hitpoints = ownRaider;
-            clear();
         }
     }
 
@@ -367,22 +383,23 @@ inline void check() {
             "Two squads share one tile");
     clear();
     // An Atreides Palace sends four Rocket Troopers squads with ten times their hit points; gas does nothing to them.
-    {
+    // They belong to the Fremen on its side, whatever the unit limit of those, and else to the Atreides.
+    const auto callSquads = [&](HOUSETYPE caller) {
         for(int y = 20; y < 40; ++y) for(int x = 20; x < 40; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
         House* atreides = game->getHouse(HOUSE_ATREIDES);
         auto* palace = dynamic_cast<Palace*>(atreides->placeStructure(NONE_ID, Structure_Palace, 50, 50, true, true));
         require(palace != nullptr, "No Palace");
-        for(int cycle = 0; cycle <= palace->getMaxSpecialWeaponTimer() && !palace->isSpecialWeaponReady() && count(HOUSE_ATREIDES, Unit_Trooper) == 0; ++cycle) step(1);
+        for(int cycle = 0; cycle <= palace->getMaxSpecialWeaponTimer() && !palace->isSpecialWeaponReady() && count(caller, Unit_Trooper) == 0; ++cycle) step(1);
         palace->doSpecialWeapon();
         int squads = 0;
         for(UnitBase* unit : unitList) {
             if(unit->getItemID() != Unit_Trooper) continue;
-            ++squads;
+            squads += unit->getOwner()->getHouseID() == caller;
             require(unit->getHealth() == 3000 && !RazorMissionRules::gasCanConvert(*unit), "A Palace squad is not as in the hack");
             unit->handleDamage(100, NONE_ID, nullptr);
             require(unit->getHealth() == 2900, "A Palace squad does not lose hit points");
         }
-        SDL_Log("RAZOR_PALACE: squads=%d ready=%d", squads, palace->isSpecialWeaponReady());
+        SDL_Log("RAZOR_PALACE: owner=%d squads=%d ready=%d", int(caller), squads, palace->isSpecialWeaponReady());
         require(squads == 4 && !palace->isSpecialWeaponReady(), "The Palace does not send four squads");
         for(const auto& [owned, worms] : {std::pair{0, 3}, std::pair{2, 2}, std::pair{4, 1}}) {
             while(count(HOUSE_ATREIDES, Unit_TameSandworm) < owned) place(*game, HOUSE_ATREIDES, Unit_TameSandworm, Coord(22 + 3*count(HOUSE_ATREIDES, Unit_TameSandworm), 22));
@@ -390,7 +407,8 @@ inline void check() {
         }
         palace->destroy();
         clear();
-    }
+    };
+    callSquads(HOUSE_ATREIDES);
     for(const int item : {Unit_MCV, Unit_Tank, Unit_Quad, Unit_Harvester}) {
         place(*game, HOUSE_HARKONNEN, item, Coord(30, 30))->destroy();
         step(5);
@@ -439,6 +457,36 @@ inline void check() {
         require(harvester->getSpiceCapacity() == 1000 && std::abs(rate - 0.192) < 0.02 && game->productionCycles(10) == 312,
                 "Harvesting or production does not take the hack's time");
     }
+
+    // The Frigate brakes towards the Starport and leaves a little slower than it came (ROM: 28 tiles in 405 frames).
+    {
+        auto* port = dynamic_cast<StarPort*>(game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_StarPort, 25, 30, true, true));
+        require(port != nullptr, "No Starport");
+        auto* frigate = dynamic_cast<Frigate*>(game->getHouse(HOUSE_ATREIDES)->createUnit(Unit_Frigate));
+        frigate->deploy(Coord(27 + 28, 31));
+        frigate->setTarget(port);
+        frigate->setDestination(port->getClosestPoint(frigate->getLocation()));
+        frigate->setAngle(LEFT);
+        const Uint32 id = frigate->getObjectID();
+        int landing = 0;
+        while(landing < 1500 && !frigate->droppedOffCargo) { step(1); ++landing; }
+        step(100);
+        require(game->getObjectManager().getObject(id) != nullptr, "The Frigate is gone at once");
+        const double x = frigate->realX.toDouble(), y = frigate->realY.toDouble();
+        step(50);
+        const double speed = std::hypot(frigate->realX.toDouble() - x, frigate->realY.toDouble() - y)/48/TILESIZE;
+        SDL_Log("RAZOR_FRIGATE: landing frames=%.0f rom=405 leaving tiles per frame=%.4f rom=0.1240", landing*0.96, speed);
+        require(std::abs(landing*0.96/405 - 1) < 0.08 && std::abs(speed/0.124 - 1) < 0.05, "The Frigate does not fly as in the hack");
+        step(1000);
+        port->destroy();
+        clear();
+    }
+
+    // The same Palace with Fremen on its side, who have nothing else on the map: the match goes on when their squads are gone.
+    game.reset();
+    game = field(nullptr, true);
+    callSquads(HOUSE_FREMEN);
+    require(count(HOUSE_FREMEN, Unit_Trooper) == 0 && !game->finished, "The match ends with the Palace squads");
     SDL_Log("RAZOR_COMBAT: passed");
 
     game.reset();

@@ -352,7 +352,7 @@ def turret_reload_cycles(delay: int) -> int:
 
 # Tiles an aircraft flies in a frame. The table's speeds (180, 100, 120) are scaled by each script's own throttle and cut
 # to whole sixteenths of a tile per step, so these are measured.
-AIR_TILES_PER_FRAME = {"Carryall": 0.133, "Ornithopter": 0.057, "Elite Ornithopter": 0.0727}
+AIR_TILES_PER_FRAME = {"Carryall": 0.133, "Ornithopter": 0.057, "Elite Ornithopter": 0.0727, "Frigate": 0.135}
 
 
 def object_data(rom: Rom) -> str:
@@ -424,7 +424,7 @@ def object_data(rom: Rom) -> str:
         if name == "Tame Sandworm":
             entry |= {"WeaponDamage": 5000, "WeaponRange": 0, "WeaponReloadTime": 60, "MaxSpeed": WORM_SPEED}
         if name == "Frigate":
-            entry |= {"HitPoints": 10000, "Price": 0, "MaxSpeed": 10.24, "TurnSpeed": 0.06}
+            entry |= {"HitPoints": 10000, "Price": 0}
         if built:
             houses = rom.u8(a + 0x32)
             entry |= {f"Builder({LETTERS[h]})": "Invalid" for h in range(5) if not houses >> h & 1}

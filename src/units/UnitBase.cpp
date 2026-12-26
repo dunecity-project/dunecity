@@ -17,6 +17,7 @@
  */
 
 #include <units/UnitBase.h>
+#include <DynastyProjectile.h>
 #include <dunecity/HospitalCare.h>
 #include <units/Trooper.h>
 #include <structures/ZoneStructure.h>
@@ -490,6 +491,9 @@ bool UnitBase::attack() {
 
                 secondaryWeaponTimer = usesLauncherRocketPair() ? launcherBurstGapCycles
                                                                 : defaultSecondaryWeaponCycles;
+                // The hack's second shot follows 15 to 30 frames after the first, never at a fixed beat.
+                if(firesTwice() && currentGame->usesRazorUnitRules())
+                    secondaryWeaponTimer = currentGame->randomGen.rand(16, 31);
 
                 if(attackPos && getItemID() != Unit_SonicTank && currentGameMap->getTile(attackPos)->isSpiceBloom()) {
                     setDestination(location);
@@ -1037,6 +1041,12 @@ void UnitBase::engageTarget() {
             // we are following someone
             setDestination(targetLocation);
             return;
+        }
+
+        if(isAFlyingUnit() && currentGame->usesRazorUnitRules()) {
+            // The hack's planes fire from 5.8 tiles (ROM: 5.4 to 6.2), measured between the two units and not between tiles.
+            const Coord aim = target.getObjPointer()->getClosestCenterPoint(location);
+            targetDistance = FixPoint(DynastyProjectile::distance(getCenterPoint()*4, aim*4))/(TILESIZE*4) - 0.8_fix;
         }
 
         if(targetDistance > getWeaponRangeAgainst(target.getObjPointer())) {

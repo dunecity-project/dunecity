@@ -1192,8 +1192,9 @@ void House::decrementUnits(int itemID, bool lost) {
             lossValue += currentGame->objectData.data[itemID][houseID].price;
     }
 
+    // The hack's Fremen without a base come and go with the Atreides Palace: nobody defeated them.
     if (!isAlive())
-        lose();
+        lose(houseID == HOUSE_FREMEN && numBuiltStructures == 0 && currentGame->usesRazorUnitRules());
 
 
 }

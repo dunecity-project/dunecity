@@ -507,8 +507,14 @@ void Bullet::updateDynastyProjectile()
     const bool tracksCityPlane = (bulletID == Bullet_TurretRocket
                                   || (bulletID == Bullet_Rocket && AmbientAirplane::rocketsHitPlanes()))
         && currentGame->getGameInitSettings().getGameOptions().cityPlaneDefence;
+    const bool razor = currentGame->usesRazorUnitRules();
     for(int elapsed=0; elapsed<48; ++elapsed) {
-        if(projectileClock % 150 == 0) {
+        // The hack's rocket stays on the launcher for one step, which counts towards its steering time.
+        const bool launching = projectileDistance == kNotLaunched && razor;
+        if(launching && projectileClock % 150 == 0) {
+            projectileDistance = kNotLaunched - 1;
+            if(detonationTimer > 0) --detonationTimer;
+        } else if(projectileClock % 150 == 0) {
             const Coord previous(lround(realX*4), lround(realY*4));
             const auto* liveTarget = trooperAntiAir ? target.getObjPointer() : nullptr;
             const bool tracksTrooperTarget = liveTarget
@@ -583,7 +589,7 @@ void Bullet::updateDynastyProjectile()
             if((bulletID == Bullet_TurretRocket || bulletID == Bullet_DRocket || tracksTrooperTarget || launcherAtPlane)
                && liveTarget && liveTarget->getHealth() > 0
                && liveTarget->isAFlyingUnit()
-               && !currentGame->usesRazorUnitRules()) {    // the hack's rockets have no proximity fuse
+               && !razor) {    // the hack's rockets have no proximity fuse
                 const Coord targetNow = liveTarget->getCenterPoint()*4;
                 // A narrow physical intercept compensates for 20Hz missiles crossing
                 // 62.5Hz aircraft between samples. Work in relative motion, so crossing
@@ -634,7 +640,8 @@ void Bullet::updateDynastyProjectile()
                 if(detonationTimer > 0) --detonationTimer;
             }
         }
-        if(projectileClock % 200 == 0 && projectileTurn != 0) {
+        // The hack's rockets turn 30 times a second (ROM: every second frame), Dynasty's 15 times.
+        if(projectileClock % (razor ? 100 : 200) == 0 && projectileTurn != 0) {
             int difference = int(projectileAim)-int(projectileHeading);
             if(difference > 128) difference -= 256;
             if(difference < -128) difference += 256;

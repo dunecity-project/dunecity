@@ -769,7 +769,10 @@
 //      rocket and shell speed, reach against aircraft, production and harvesting take the hack's measured numbers, only
 //      an MCV leaves survivors and the Saboteur has a gun. Other mods play as before. No save change: a game saved
 //      before carries the old numbers and keeps the old rules (Game::usesRazorUnitRules).
-#define NETWORK_PROTOCOL_VERSION            269
+// 270: Razor mod: aircraft fire from the hack's distance, rockets leave and turn as in the hack, the second shot comes
+//      after its varying pause, the Frigate flies at the hack's speed and an Atreides Palace's squads are the Fremen
+//      ally's. Other mods play as before. No save change.
+#define NETWORK_PROTOCOL_VERSION            270
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

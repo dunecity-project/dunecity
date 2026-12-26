@@ -200,7 +200,7 @@ bool Ornithopter::canPass(int xPos, int yPos) const {
 
 FixPoint Ornithopter::getDestinationAngle() const {
     if(timeLastShot > 0 && (currentGame->getGameCycleCount() - timeLastShot)
-           < (currentGame->usesRazorUnitRules() ? MILLI2CYCLES(1920) : MILLI2CYCLES(1000))) {    // an attack every 240 frames in the hack
+           < (currentGame->usesRazorUnitRules() ? MILLI2CYCLES(2000) : MILLI2CYCLES(1000))) {    // an attack every 240 frames in the hack
         // we already shot at target and now want to fly in the opposite direction
         return destinationAngleRad(destination.x*TILESIZE + TILESIZE/2, destination.y*TILESIZE + TILESIZE/2, realX, realY)*8 / (FixPt_PI << 1);
     } else {
