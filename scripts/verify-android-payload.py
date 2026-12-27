@@ -64,7 +64,8 @@ def main():
             count += 1
         require(count > 0, "Empty Android payload")
         require(sum(name.startswith(prefix) for name in names) == count, "Unexpected APK payload entries")
-        for relative in ("data/Arrakis.png", "data/michroma.ttf", "data/michroma-OFL.txt"):
+        for relative in ("data/Arrakis.png", "data/michroma.ttf", "data/michroma-OFL.txt",
+                         "data/Pretendard-Regular.ttf", "data/pretendard-OFL.txt"):
             require(prefix + relative in names, f"Missing interface asset: {relative}")
         require(re.search(rb"UI Skin\s*=\s*0\b", archive.read(prefix + "config/Dune City.ini")),
                 "Modern default missing")
@@ -76,6 +77,8 @@ def main():
             require(digest(binary) == digest(staged.read_bytes()), f"Native staging mismatch: {name}")
         require(not any(name.startswith(prefix + "mods/Dune2R/graphics_hd/units/") for name in names),
                 "Optional HD unit downloads were embedded")
+        require(not any(name.startswith(prefix + "mods/Razor/data/music_cd/") for name in names),
+                "Razor CD soundtrack was embedded in Android APK")
     print(f"APK {version['versionName']} / {version['versionCode']}: {count} payload files match staging, source and canonical Git blobs")
     print("ZIP CRC, application ID, ARM64 libraries, Modern default, font/license and optional-asset exclusion passed")
     print(f"APK bytes: {apk.stat().st_size}; SHA-256: {digest(apk.read_bytes())}")

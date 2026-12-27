@@ -361,13 +361,19 @@ OptionsMenu::OptionsMenu() : MenuBase()
     pages[1].addWidget(&uiSkinHBox, 28);
     pages[1].addWidget(VSpacer::create(4));
 
+    dune2rBetaCheckbox.setText(_("Enable Dune 2R graphics (Beta)"));
+    dune2rBetaCheckbox.setChecked(settings.video.dune2rBeta);
+    dune2rBetaCheckbox.setTooltipText(_("Show Dune 2R HD graphics in the Graphics Style picker and in-game Graphics toggle."));
+    dune2rBetaCheckbox.setOnClick([this]() {
+        rebuildGraphicsStyleChoices(graphicsStyleDropDownBox.getSelectedEntryIntData());
+        updateGraphicsStylePreview();
+        onChangeOption(true);
+    });
+
     graphicsStyleHBox.addWidget(Spacer::create(), 0.5);
     graphicsStyleHBox.addWidget(optionLabel(_("Graphics Style")), 140);
-    graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
-    graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
-    graphicsStyleDropDownBox.addEntry(_("Dune 2R"), GRAPHICS_STYLE_DUNE2R);
-    graphicsStyleDropDownBox.setSelectedItem(validatedGraphicsStyle(settings.video.graphicsStyle));
-    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. Dune 2R: HD remastered graphics."));
+    rebuildGraphicsStyleChoices(validatedGraphicsStyle(settings.video.graphicsStyle, settings.video.dune2rBeta));
+    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. Enable Dune 2R Beta below to include Dune 2R HD graphics."));
     graphicsStyleDropDownBox.setOnSelectionChange([this](bool interactive) {
         updateGraphicsStylePreview();
         onChangeOption(interactive);
@@ -379,6 +385,12 @@ OptionsMenu::OptionsMenu() : MenuBase()
     graphicsStyleHBox.addWidget(Spacer::create(), 0.5);
     updateGraphicsStylePreview();
     pages[1].addWidget(&graphicsStyleHBox, 28);
+    pages[1].addWidget(VSpacer::create(4));
+
+    dune2rBetaHBox.addWidget(Spacer::create(), 0.5);
+    dune2rBetaHBox.addWidget(&dune2rBetaCheckbox, 480);
+    dune2rBetaHBox.addWidget(Spacer::create(), 0.5);
+    pages[1].addWidget(&dune2rBetaHBox, 28);
     pages[1].addWidget(VSpacer::create(4));
 
 #ifndef DUNECITY_MOBILE
@@ -658,6 +670,18 @@ void OptionsMenu::updatePalettePreview() {
         _("Dune City"), false, false));
 }
 
+void OptionsMenu::rebuildGraphicsStyleChoices(int preferredStyle) {
+    const bool allowDune2R = dune2rBetaCheckbox.isChecked();
+    const int targetStyle = validatedGraphicsStyle(preferredStyle, allowDune2R);
+    graphicsStyleDropDownBox.clearAllEntries();
+    graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
+    graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
+    if(allowDune2R) {
+        graphicsStyleDropDownBox.addEntry(_("Dune 2R"), GRAPHICS_STYLE_DUNE2R);
+    }
+    graphicsStyleDropDownBox.setSelectedItem(targetStyle);
+}
+
 void OptionsMenu::updateGraphicsStylePreview() {
     graphicsStylePreview.setSurface(MegaDriveGraphics::createPreviewSwatchSurface(
         110, 28, graphicsStyleDropDownBox.getSelectedEntryIntData()));
@@ -723,6 +747,7 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= (settings.video.menuPalette != paletteDropDownBox.getSelectedEntryIntData());
     bChanged |= (settings.video.uiSkin != uiSkinDropDownBox.getSelectedEntryIntData());
     bChanged |= (settings.video.graphicsStyle != graphicsStyleDropDownBox.getSelectedEntryIntData());
+    bChanged |= (settings.video.dune2rBeta != dune2rBetaCheckbox.isChecked());
     bChanged |= (settings.video.startMenuMode != startMenuModeDropDownBox.getSelectedEntryIntData());
 
     bChanged |= (settings.audio.playSFX != playSFXCheckbox.isChecked());
@@ -845,7 +870,12 @@ void OptionsMenu::onOptionsOK() {
     settings.video.cursorScale = cursorScaleDropDownBox.getSelectedEntryIntData();
     settings.video.menuPalette = validatedMenuPalette(paletteDropDownBox.getSelectedEntryIntData());
     settings.video.uiSkin = validatedUISkin(uiSkinDropDownBox.getSelectedEntryIntData());
-    settings.video.graphicsStyle = validatedGraphicsStyle(graphicsStyleDropDownBox.getSelectedEntryIntData());
+    settings.video.dune2rBeta = dune2rBetaCheckbox.isChecked();
+    settings.video.graphicsStyle = validatedGraphicsStyle(
+        graphicsStyleDropDownBox.getSelectedEntryIntData(), settings.video.dune2rBeta);
+    if(!settings.video.dune2rBeta && pGFXManager != nullptr) {
+        pGFXManager->setDune2RVisualsEnabled(false, true);
+    }
     settings.video.startMenuMode = validatedStartMenuMode(startMenuModeDropDownBox.getSelectedEntryIntData());
 
     const std::string modVoices = getSelectedVoices();
@@ -980,6 +1010,7 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setIntValue("Video","Menu Palette",settings.video.menuPalette);
     myINIFile.setIntValue("Video","UI Skin",settings.video.uiSkin);
     myINIFile.setIntValue("Video","Graphics Style",settings.video.graphicsStyle);
+    myINIFile.setBoolValue("Video","Dune 2R Beta",settings.video.dune2rBeta);
     myINIFile.setIntValue("Video","Start Menu Mode",settings.video.startMenuMode);
 
     myINIFile.setStringValue("General","Player Name",settings.general.playerName);

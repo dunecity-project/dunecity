@@ -187,7 +187,9 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         return GFXManager::activeGraphicsStyle();
     };
     graphicsStyleButton.setText(_(graphicsStyleName(activeGraphicsStyle())));
-    graphicsStyleButton.setTooltipText(_("Cycle graphics style: Classic, Mega Drive, Dune 2R"));
+    graphicsStyleButton.setTooltipText(settings.video.dune2rBeta
+        ? _("Cycle graphics style: Classic, Mega Drive, Dune 2R")
+        : _("Cycle graphics style: Classic, Mega Drive"));
     graphicsStyleButton.setOnClick(std::bind(&Game::cycleGraphicsStyle, currentGame));
     // Keep the graphics toggle clear of the top bar and reserve the widest
     // mode label ("Mega Drive") so cycling styles never resizes or shifts it.

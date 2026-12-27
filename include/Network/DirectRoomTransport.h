@@ -182,6 +182,9 @@ public:
     /// Round trip on the direct channel to one peer, or 0 before the first sample.
     Uint32 peerRoundTripTimeMs(std::uint32_t peerId) const;
 
+    /// Queued outbound bytes on one peer's direct data channel, or 0 if not connected.
+    std::size_t peerBufferedAmount(std::uint32_t peerId) const;
+
     /// True once the signaling service has stopped answering. Not fatal to a running match.
     bool signalingLost() const { return signalingLost_; }
 

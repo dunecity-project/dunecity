@@ -86,7 +86,24 @@ std::vector<std::string> getActiveModDataPaths() {
     if(activeMod.empty() || strToUpper(activeMod) == "VANILLA") {
         return {};
     }
-    return getModDataPaths(activeMod);
+    auto paths = getModDataPaths(activeMod);
+    const auto appendPaths = [&](const std::string& mod) {
+        for(auto& candidate : getModDataPaths(mod)) {
+            if(std::find(paths.begin(), paths.end(), candidate) == paths.end()) {
+                paths.push_back(std::move(candidate));
+            }
+        }
+    };
+    const std::string contentBase = ModManager::instance().getContentBase(activeMod);
+    if(!contentBase.empty() && contentBase != activeMod && strToUpper(contentBase) != "VANILLA") {
+        appendPaths(contentBase);
+    }
+    // Jericho and ArcaKev share base sprites, mentats, audio and Tornie.PAK with Tornie.
+    if(ModManager::instance().isTornieFamilyContent(activeMod)
+       && activeMod != "Tornie" && contentBase != "Tornie") {
+        appendPaths("Tornie");
+    }
+    return paths;
 }
 
 // Where the active mod's own files are looked for: its data folders, and then those of Razor for the other Mega Drive

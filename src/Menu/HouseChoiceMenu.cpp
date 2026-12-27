@@ -160,22 +160,19 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         });
         windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
     } else if(razorOnly) {
-        // The hack on the left; a hack with several sets of campaigns shows them on the right.
-        const auto& sets = RazorMissionsCampaign::kSets;
-        for(size_t set = 0; set < sets.size(); ++set) {
-            if(set > 0 && std::string(sets[set].mod) == sets[set - 1].mod) continue;
-            segaHackDropDown.addEntry(_(sets[set].menuName), static_cast<int>(set));
-            if(std::string(sets[set].mod) == sets[s_razorSet].mod) segaHackDropDown.setSelectedItem(segaHackDropDown.getNumEntries() - 1);
+        // Six visible pack tabs across the top so all 17 Razor campaigns and the 5 Full Version campaigns are one click away.
+        s_razorSet = std::clamp(s_razorSet, 0, static_cast<int>(RazorMissionsCampaign::kSets.size()) - 1);
+        constexpr std::array<int, 6> kTabWidths{116, 88, 70, 72, 64, 114};
+        int tabX = 48;
+        for(size_t set = 0; set < RazorMissionsCampaign::kSets.size(); ++set) {
+            auto& button = razorSetButtons[set];
+            button.setText(_(RazorMissionsCampaign::kSets[set].menuName));
+            button.setToggleButton(true);
+            button.setToggleState(static_cast<int>(set) == s_razorSet);
+            button.setOnClick([this, set]() { selectSegaSet(static_cast<int>(set)); });
+            windowWidget.addWidget(&button, Point(tabX, 28), Point(kTabWidths[set], 22));
+            tabX += kTabWidths[set] + 4;
         }
-        segaHackDropDown.setOnSelectionChange([this](bool interactive) {
-            if(interactive) selectSegaSet(segaHackDropDown.getSelectedEntryIntData());
-        });
-        windowWidget.addWidget(&segaHackDropDown, Point(48,30), Point(174,24));
-        populateSegaSets();
-        campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
-            if(interactive) selectSegaSet(campaignMapsDropDown.getSelectedEntryIntData());
-        });
-        windowWidget.addWidget(&campaignMapsDropDown, Point(416,30), Point(176,24));
     } else {
         windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
     }
@@ -183,7 +180,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     journeyDropDown.addEntry(_("Single mission"), 1);
     journeyDropDown.setSelectedItem(s_singleMission ? 1 : 0);
     journeyDropDown.setOnSelectionChange([this](bool interactive) { if(interactive) { s_singleMission = journeyDropDown.getSelectedIndex() == 1; populateLevels(); updateConnection(); } });
-    windowWidget.addWidget(&journeyDropDown, Point(232,30), Point(174,24));
+    if(!razorOnly) windowWidget.addWidget(&journeyDropDown, Point(232,30), Point(174,24));
     visibilityDropDown.addEntry(_("Private - invite code"), 0);
     visibilityDropDown.addEntry(_("Public - anyone"), 1);
     visibilityDropDown.setSelectedItem(s_publicGame ? 1 : 0);
@@ -192,31 +189,41 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     selectedHouseLabel.setTextColor(COLOR_WHITE);
     selectedHouseLabel.setTextFontSize(12);
     selectedHouseLabel.setAlignment(Alignment_HCenter);
-    windowWidget.addWidget(&selectedHouseLabel, Point(duneCityOnly ? 48 : 232,250), Point(176,40));
+    if(!duneCityOnly) windowWidget.addWidget(&selectedHouseLabel, Point(232, 154), Point(176, 36));
+    else windowWidget.addWidget(&selectedHouseLabel, Point(48, 250), Point(176, 40));
 
-    // set up buttons
-    house1Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 0));
-    windowWidget.addWidget(&house1Button, Point(40,60),    Point(168,182));
+    // set up house buttons: Classic and Razor arrange all houses in a circle with none hidden.
+    if(!duneCityOnly) {
+        for(size_t i = 0; i < houseCircleButtons.size(); ++i) {
+            houseCircleButtons[i].setOnClick([this, i]() { onHouseButton(static_cast<int>(i)); });
+            windowWidget.addWidget(&houseCircleButtons[i], Point(279, 56), Point(83, 91));
+        }
+        houseLeftButton.setVisible(false);
+        houseRightButton.setVisible(false);
+    } else {
+        house1Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 0));
+        windowWidget.addWidget(&house1Button, Point(40,60),    Point(168,182));
 
-    house2Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 1));
-    windowWidget.addWidget(&house2Button, Point(duneCityOnly ? 51 : 235,60), Point(168,182));
+        house2Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 1));
+        windowWidget.addWidget(&house2Button, Point(duneCityOnly ? 51 : 235,60), Point(168,182));
 
-    house3Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 2));
-    windowWidget.addWidget(&house3Button, Point(430,60),   Point(168,182));
+        house3Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 2));
+        windowWidget.addWidget(&house3Button, Point(430,60),   Point(168,182));
 
-    SDL_Texture *pArrowLeft = pGFXManager->getUIGraphic(UI_Herald_ArrowLeftLarge);
-    SDL_Texture *pArrowLeftHighlight = pGFXManager->getUIGraphic(UI_Herald_ArrowLeftHighlightLarge);
-    houseLeftButton.setTextures(pArrowLeftHighlight, pArrowLeftHighlight, pArrowLeftHighlight);
-    houseLeftButton.setOnClick(std::bind(&HouseChoiceMenu::onHouseLeft, this));
-    houseLeftButton.setVisible(true);
-    windowWidget.addWidget( &houseLeftButton, Point(320 - getWidth(pArrowLeft) - 85, 250), getTextureSize(pArrowLeft));
+        SDL_Texture *pArrowLeft = pGFXManager->getUIGraphic(UI_Herald_ArrowLeftLarge);
+        SDL_Texture *pArrowLeftHighlight = pGFXManager->getUIGraphic(UI_Herald_ArrowLeftHighlightLarge);
+        houseLeftButton.setTextures(pArrowLeftHighlight, pArrowLeftHighlight, pArrowLeftHighlight);
+        houseLeftButton.setOnClick(std::bind(&HouseChoiceMenu::onHouseLeft, this));
+        houseLeftButton.setVisible(true);
+        windowWidget.addWidget( &houseLeftButton, Point(320 - getWidth(pArrowLeft) - 85, 250), getTextureSize(pArrowLeft));
 
-    SDL_Texture *pArrowRight = pGFXManager->getUIGraphic(UI_Herald_ArrowRightLarge);
-    SDL_Texture *pArrowRightHighlight = pGFXManager->getUIGraphic(UI_Herald_ArrowRightHighlightLarge);
-    houseRightButton.setTextures(pArrowRightHighlight, pArrowRightHighlight, pArrowRightHighlight);
-    houseRightButton.setOnClick(std::bind(&HouseChoiceMenu::onHouseRight, this));
-    houseRightButton.setVisible(true);
-    windowWidget.addWidget( &houseRightButton, Point(320 + 85, 250), getTextureSize(pArrowRight));
+        SDL_Texture *pArrowRight = pGFXManager->getUIGraphic(UI_Herald_ArrowRightLarge);
+        SDL_Texture *pArrowRightHighlight = pGFXManager->getUIGraphic(UI_Herald_ArrowRightHighlightLarge);
+        houseRightButton.setTextures(pArrowRightHighlight, pArrowRightHighlight, pArrowRightHighlight);
+        houseRightButton.setOnClick(std::bind(&HouseChoiceMenu::onHouseRight, this));
+        houseRightButton.setVisible(true);
+        windowWidget.addWidget( &houseRightButton, Point(320 + 85, 250), getTextureSize(pArrowRight));
+    }
 
     auto label = [this](const char* text, int x, int y) {
         auto* item = Label::create(_(text));
@@ -231,7 +238,15 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         s_startLevel = startLevelDropDown.getSelectedEntryIntData();
         updateMissionDescription();
     });
-    windowWidget.addWidget(&startLevelDropDown, Point(48, 315), Point(razorOnly ? 256 : 124, 22));
+    windowWidget.addWidget(&startLevelDropDown, Point(48, 315), Point(124, 22));
+    if(razorOnly) {
+        auto* modeLabel = Label::create(_("Campaign"));
+        modeLabel->setTextFontSize(12);
+        modeLabel->setTextColor(COLOR_WHITE);
+        modeLabel->setAlignment(Alignment_Left);
+        windowWidget.addWidget(modeLabel, Point(180, 294), Point(124, 18));
+        windowWidget.addWidget(&journeyDropDown, Point(180, 315), Point(124, 22));
+    }
     // Reworked maps: the RWRK_ missions, played like the campaign (same AI, briefings and map choice).
     if(!duneCityOnly && !razorOnly) {
         auto* mapsLabel = Label::create(_("Maps"));
@@ -388,27 +403,17 @@ bool HouseChoiceMenu::razorMissionsCampaignAllowed() const {
     return ModManager::instance().getActiveModName() == RazorMissionsCampaign::kSets[s_razorSet].mod && RazorMissionsCampaign::available(s_razorSet);
 }
 
-void HouseChoiceMenu::populateSegaSets() {
-    const auto& sets = RazorMissionsCampaign::kSets;
-    campaignMapsDropDown.clearAllEntries();
-    for(size_t set = 0; set < sets.size(); ++set) {
-        if(std::string(sets[set].mod) != sets[s_razorSet].mod) continue;
-        campaignMapsDropDown.addEntry(_(sets[set].menuName), static_cast<int>(set));
-        if(static_cast<int>(set) == s_razorSet) campaignMapsDropDown.setSelectedItem(campaignMapsDropDown.getNumEntries() - 1);
-    }
-    campaignMapsDropDown.setVisible(campaignMapsDropDown.getNumEntries() > 1);
-    campaignMapsDropDown.setEnabled(campaignMapsDropDown.getNumEntries() > 1);
-}
-
 void HouseChoiceMenu::selectSegaSet(int set) {
+    if(set < 0 || set >= static_cast<int>(RazorMissionsCampaign::kSets.size())) return;
     const std::string mod = RazorMissionsCampaign::kSets[set].mod;
     s_razorSet = set;
+    for(size_t i = 0; i < razorSetButtons.size(); ++i)
+        razorSetButtons[i].setToggleState(static_cast<int>(i) == s_razorSet);
     s_startLevel = 1;
     currentHouseChoiceScrollPos = 0;
     // Each hack has its own units and rules. A mod that is missing leaves the start button off.
     if(ModManager::instance().getActiveModName() != mod && RandomSkirmish::activateMod(mod))
         s_currentGameOptions = effectiveGameOptions;
-    populateSegaSets();
     refreshHouseChoices();      // each set has its own houses
     populateLevels();
     updateConnection();
@@ -505,7 +510,7 @@ void HouseChoiceMenu::onEnemyChanged(bool /*interactive*/) {
 
 void HouseChoiceMenu::onHouseButton(int button) {
     // A single house (the DuneCity campaign's Atreides) sits on the middle button.
-    const int index = currentHouseChoiceScrollPos + button - (houseChoices.count == 1 ? 1 : 0);
+    const int index = !duneCityOnly ? button : (currentHouseChoiceScrollPos + button - (houseChoices.count == 1 ? 1 : 0));
     if(index < 0 || index >= houseChoices.count) return;
     const int selectedHouse = houseChoices[index];
 
@@ -643,16 +648,85 @@ void HouseChoiceMenu::updateHouseChoice() {
     if(razorOnly) updateMissionDescription();       // every house has its own missions
     selectedHouseLabel.setText(_("Selected:") + std::string("\n") + getLocalizedHouseName(static_cast<HOUSETYPE>(s_house)));
 
-    PictureButton* buttons[] = {&house1Button, &house2Button, &house3Button};
-    const int offset = houseChoices.count == 1 ? 1 : 0;
-    for(int i = 0; i < kVisibleHouseButtons; ++i) {
-        const int index = currentHouseChoiceScrollPos + i - offset;
-        const bool shown = index >= 0 && index < houseChoices.count;
-        buttons[i]->setVisible(shown);
-        if(shown) buttons[i]->setTextures(pGFXManager->getUIGraphic(UI_Herald_ColoredLarge, houseChoices[index]));
+    if(!duneCityOnly) {
+        // Place every playable house in a circle/oval around the centre label, with none hidden.
+        const int n = std::min(houseChoices.count, static_cast<int>(houseCircleButtons.size()));
+        std::array<Point, NUM_PLAYER_HOUSES> positions{};
+        switch(n) {
+            case 12:
+                positions = {Point(16, 66), Point(121, 60), Point(226, 56), Point(331, 56), Point(436, 60), Point(541, 66),
+                             Point(541, 188), Point(436, 194), Point(331, 198), Point(226, 198), Point(121, 194), Point(16, 188)};
+                break;
+            case 11:
+                positions = {Point(279, 56), Point(384, 58), Point(489, 64), Point(541, 188), Point(436, 194), Point(331, 198),
+                             Point(226, 198), Point(121, 194), Point(16, 188), Point(68, 64), Point(173, 58), Point(0, 0)};
+                break;
+            case 10:
+                positions = {Point(226, 56), Point(331, 56), Point(436, 62), Point(541, 127), Point(436, 192), Point(331, 198),
+                             Point(226, 198), Point(121, 192), Point(16, 127), Point(121, 62), Point(0, 0), Point(0, 0)};
+                break;
+            case 9:
+                positions = {Point(226, 56), Point(331, 56), Point(436, 62), Point(541, 127), Point(414, 192), Point(279, 198),
+                             Point(143, 192), Point(16, 127), Point(121, 62), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 8:
+                positions = {Point(279, 56), Point(414, 66), Point(525, 127), Point(414, 188), Point(279, 198), Point(143, 188),
+                             Point(32, 127), Point(143, 66), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 7:
+                positions = {Point(279, 56), Point(430, 66), Point(515, 162), Point(366, 196), Point(191, 196), Point(42, 162),
+                             Point(127, 66), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 6:
+                positions = {Point(279, 56), Point(452, 74), Point(452, 180), Point(279, 198), Point(106, 180), Point(106, 74),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 5:
+                positions = {Point(279, 56), Point(484, 96), Point(396, 195), Point(161, 195), Point(73, 96),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 4:
+                positions = {Point(148, 68), Point(409, 68), Point(409, 184), Point(148, 184),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 3:
+                positions = {Point(279, 60), Point(430, 168), Point(127, 168),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 2:
+                positions = {Point(144, 126), Point(413, 126),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            default:
+                positions = {Point(279, 56),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+        }
+        for(size_t i = 0; i < houseCircleButtons.size(); ++i) {
+            const bool shown = static_cast<int>(i) < n;
+            houseCircleButtons[i].setVisible(shown);
+            if(!shown) continue;
+            const int house = houseChoices[static_cast<int>(i)];
+            const bool selected = (house == s_house);
+            SDL_Texture* colored = pGFXManager->getUIGraphic(UI_Herald_Colored, house);
+            SDL_Texture* grey = pGFXManager->getUIGraphic(UI_Herald_Grey, house);
+            houseCircleButtons[i].setTextures(selected ? colored : grey, colored, colored);
+            windowWidget.setWidgetGeometry(&houseCircleButtons[i], positions[i], Point(83, 91));
+        }
+        houseLeftButton.setVisible(false);
+        houseRightButton.setVisible(false);
+    } else {
+        PictureButton* buttons[] = {&house1Button, &house2Button, &house3Button};
+        const int offset = houseChoices.count == 1 ? 1 : 0;
+        for(int i = 0; i < kVisibleHouseButtons; ++i) {
+            const int index = currentHouseChoiceScrollPos + i - offset;
+            const bool shown = index >= 0 && index < houseChoices.count;
+            buttons[i]->setVisible(shown);
+            if(shown) buttons[i]->setTextures(pGFXManager->getUIGraphic(UI_Herald_ColoredLarge, houseChoices[index]));
+        }
+        houseLeftButton.setVisible(currentHouseChoiceScrollPos > 0);
+        houseRightButton.setVisible(currentHouseChoiceScrollPos + kVisibleHouseButtons < houseChoices.count);
     }
-    houseLeftButton.setVisible(currentHouseChoiceScrollPos > 0);
-    houseRightButton.setVisible(currentHouseChoiceScrollPos + kVisibleHouseButtons < houseChoices.count);
     hostCoopButton.setEnabled(houseChoices.count > 0
         && (!duneCityOnly || duneCityCampaignAllowed())
         && (!razorOnly || razorMissionsCampaignAllowed()));

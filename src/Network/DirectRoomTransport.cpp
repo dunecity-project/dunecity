@@ -825,7 +825,9 @@ void DirectRoomTransport::pumpConnections(std::uint32_t nowMs) {
             link->connected  = true;
             SDL_Log("Direct data channel opened: local_spectator=%d remote_spectator=%d elapsed_ms=%u",
                 localSpectator_, isSpectatorPeer(peerId), static_cast<unsigned>(nowMs-link->startedMs));
-            readinessDirty_  = true;
+            if(!isSpectatorPeer(peerId)) {
+                readinessDirty_ = true;
+            }
             if(!link->announced) {
                 link->announced = true;
                 const Peer* peer = findPeer(peerId);
@@ -1118,6 +1120,15 @@ Uint32 DirectRoomTransport::peerRoundTripTimeMs(std::uint32_t peerId) const {
     return 0;
 }
 
+std::size_t DirectRoomTransport::peerBufferedAmount(std::uint32_t peerId) const {
+    for(const auto& link : links_) {
+        if(link->peerId == peerId) {
+            return (link->connected && link->connection) ? link->connection->bufferedAmount() : 0;
+        }
+    }
+    return 0;
+}
+
 bool DirectRoomTransport::sendEnvelopeTo(Link& link, const std::string& envelope) {
     if(!link.connection || !link.connected) {
         return false;
@@ -1167,8 +1178,13 @@ bool DirectRoomTransport::sendGamePayload(const std::uint8_t* payload, std::size
         }
     }
 
+    bool anyPlayerFailed = false;
     for(const std::uint32_t peerId : failed) {
         const Peer* peer = findPeer(peerId);
+        const bool spectatorPeer = peer != nullptr && peer->spectator;
+        if(!spectatorPeer) {
+            anyPlayerFailed = true;
+        }
         const std::string name = peer != nullptr && !peer->name.empty()
                                      ? peer->name : _("another player");
         // A refused send ends the match, and the sentence below reads the same for every
@@ -1196,13 +1212,15 @@ bool DirectRoomTransport::sendGamePayload(const std::uint8_t* payload, std::size
                 dropped->connected ? 1 : 0,
                 dropped->connection ? dropped->connection->bufferedAmount() : std::size_t{0},
                 envelope.size(), channel, recipient != 0 ? 1 : 0, matchStarted_ ? 1 : 0,
-                localSpectator_ ? 1 : 0, peer != nullptr && peer->spectator ? 1 : 0,
+                localSpectator_ ? 1 : 0, spectatorPeer ? 1 : 0,
                 static_cast<unsigned>(dropped->refusals), category);
         }
         dropLink(peerId, fmt::sprintf(_("The direct connection to %s could not take any more of the game's messages."), name));
     }
     if(!failed.empty()) {
-        statusMessage_ = _("A direct connection could not keep up with the match.");
+        if(anyPlayerFailed) {
+            statusMessage_ = _("A direct connection could not keep up with the match.");
+        }
         return false;
     }
     return anyTarget;

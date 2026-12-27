@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <globals.h>
 #include <FormationPlanner.h>
 
@@ -422,6 +423,28 @@ void toogleFullscreen()
     SDL_Delay(100);
 }
 
+// Portable mode keeps everything beside the game. Say so plainly when that folder is read-only,
+// as under Program Files, instead of failing later on the log or a save.
+static void checkPortableFolder()
+{
+    const char* folder = fnkdatPortableDir();
+    if(folder == nullptr) return;
+
+    char path[FILENAME_MAX];
+    bool writable = fnkdat("write-test.tmp", path, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT) >= 0;
+    if(writable) {
+        SDL_RWops* file = SDL_RWFromFile(path, "wb");
+        writable = file != nullptr;
+        if(file != nullptr) SDL_RWclose(file);
+        std::error_code ignored;
+        std::filesystem::remove(std::filesystem::u8path(path), ignored);
+    }
+    if(!writable) {
+        THROW(std::runtime_error, "Portable mode is on (portable.txt), but DuneCity cannot write to '%s'. "
+              "Move the game to a folder you can write to, or delete portable.txt.", folder);
+    }
+}
+
 std::string getConfigFilepath()
 {
     // User config file is stored in user directory (AppData on Windows, ~/.config on Linux, etc.)
@@ -728,7 +751,8 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "Start Menu Mode = 0        # 0 = classic; 1 = enlarged TV/tablet/accessibility layout\n"
                                 "Menu Palette = 0           # 0 = standard skin text; 1 = high contrast\n"
                                 "UI Skin = 0                # 0 = Modern (default); 3 = Classic; 2 = Dune Legacy Classic\n"
-                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive 16-bit palette\n"
+                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive 16-bit palette; 2 = Dune 2R (Beta)\n"
+                                "Dune 2R Beta = false       # Enable Dune 2R graphics (Beta) in the Graphics Style picker and toggle\n"
                                 "Fullscreen = true\n"
                                 "FrameLimit = true           # Enable VSync for smooth, tear-free rendering.\n"
                                 "Preferred Zoom Level = 1    # 0 = no zooming, 1 = 2x, 2 = 3x\n"
@@ -1141,6 +1165,7 @@ int main(int argc, char *argv[]) {
         if(fnkdat(nullptr, nullptr, 0, FNKDAT_INIT) < 0) {
             THROW(std::runtime_error, "Cannot initialize fnkdat!");
         }
+        checkPortableFolder();
 
         bool bShowDebugLog = false;
         for(int i=1; i < argc; i++) {
@@ -1255,6 +1280,9 @@ int main(int argc, char *argv[]) {
 #endif
 
         SDL_Log("Starting DuneCity %s on %s", getDisplayVersion().c_str(), SDL_GetPlatform());
+        if(fnkdatPortableDir() != nullptr) {
+            SDL_Log("Portable mode: user files are in '%s'", fnkdatPortableDir());
+        }
 
         // First check for missing files
         std::vector<std::string> missingFiles = FileManager::getMissingFiles();
@@ -1391,7 +1419,10 @@ int main(int argc, char *argv[]) {
             settings.video.cursorVisibility = myINIFile.getIntValue("Video","Cursor Visibility",0);
             settings.video.menuPalette = validatedMenuPalette(myINIFile.getIntValue("Video", "Menu Palette", 0));
             settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", uiSkins.front().id));
-            settings.video.graphicsStyle = validatedGraphicsStyle(myINIFile.getIntValue("Video", "Graphics Style", GRAPHICS_STYLE_CLASSIC));
+            settings.video.dune2rBeta = myINIFile.getBoolValue("Video", "Dune 2R Beta", false);
+            settings.video.graphicsStyle = validatedGraphicsStyle(
+                myINIFile.getIntValue("Video", "Graphics Style", GRAPHICS_STYLE_CLASSIC),
+                settings.video.dune2rBeta);
             // Set appearance before asynchronous GFX loading caches any UI.
             MenuTheme::setUISkin(settings.video.uiSkin);
             settings.video.startMenuMode = validatedStartMenuMode(myINIFile.getIntValue("Video", "Start Menu Mode", 0));

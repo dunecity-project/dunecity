@@ -12,14 +12,16 @@ namespace OnlineModPolicy {
 // inherit approval from Base Mod; they must synchronize in a pregame lobby.
 inline const std::array<std::string, 13>& approvedMods() {
     // Keep existing token indices stable; each approved mod owns one hexadecimal slot.
+    // Slots 4, 6, 8 (formerly TornieLite, JerichoLite, ArcaKevLite) are retired.
     static const std::array<std::string, 13> names{{
         "vanilla", "dunecity", "Tornie", "Dune2R",
-        "TornieLite", "Jericho", "JerichoLite", "ArcaKev", "ArcaKevLite", "CivWars",
+        "", "Jericho", "", "ArcaKev", "", "CivWars",
         "Razor", "FullVersion", "TournamentEdition"
     }};
     return names;
 }
 inline bool approved(const std::string& name) {
+    if(name.empty()) return false;
     for(const auto& candidate : approvedMods()) if(name == candidate) return !ModManager::instance().installerContentHash(name).empty();
     return false;
 }

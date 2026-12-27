@@ -168,6 +168,42 @@ def saves(build, out):
         for future in [pool.submit(run_one, source) for source in sources]:
             future.result()
 
+
+def portable_mode(build, out):
+    """portable.txt beside the game keeps every user file in UserData there, and nothing in the profile."""
+    import shutil
+    folder, home = out / 'portable', out / 'home'
+    home.mkdir()
+    app = build / 'bin/dunecity.app'
+    if app.is_dir():
+        shutil.copytree(app, folder / app.name, copy_function=os.link, symlinks=True)
+        binary = folder / app.name / 'Contents/MacOS/dunecity'
+    else:
+        shutil.copytree(build / 'bin', folder, copy_function=os.link, symlinks=True)
+        binary = folder / 'dunecity'
+    (folder / 'portable.txt').touch()
+    env = {key: value for key, value in os.environ.items() if key not in ('DUNECITY_USERDIR', 'APPIMAGE')}
+    # Both profile roots point into the results, so a broken build cannot touch the real profile.
+    env.update(CFFIXED_USER_HOME=str(home), XDG_CONFIG_HOME=str(home), SDL_VIDEODRIVER='dummy',
+               SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software')
+    user = folder / 'UserData'
+    game = subprocess.Popen([str(binary), '--window', '--non-interactive'], cwd=out, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 60
+        while not ((user / 'Dune City.ini').is_file() and (user / 'mods').is_dir()):
+            if game.poll() is not None or time.monotonic() > deadline:
+                raise AssertionError(f'Portable mode did not fill {user}')
+            time.sleep(0.2)
+    finally:
+        game.kill()
+        game.wait()
+    stray = [path for path in home.rglob('*') if path.is_file()]
+    if stray:
+        raise AssertionError(f'Portable mode wrote to the user profile: {stray[:5]}')
+    shutil.rmtree(folder)
+
+
 def builder(build, out):
     from agent_seat import Game
     from builder_policy import scripted_orders
@@ -970,6 +1006,7 @@ def main():
         deterministic(build, out)
     elif args.scenario == 'save_roundtrip':
         saves(build, out)
+        portable_mode(build, out)
     elif args.scenario == 'multiplayer_two_player':
         import multiplayer
         multiplayer.run(build, out)

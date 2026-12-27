@@ -224,6 +224,7 @@ public:
         int         menuPalette = 0; ///< 0=standard skin text; 1=high-contrast skin text.
         int         uiSkin = 0; ///< 0=Modern (default); 3=Classic; 2=Dune Legacy Classic. Presentation only.
         int         graphicsStyle = 0; ///< 0=Classic PC (default); 1=Sega Mega Drive 16-bit; 2=Dune 2R HD. Presentation only.
+        bool        dune2rBeta = false; ///< Opt-in beta flag to expose Dune 2R in the Graphics Style picker and toggle.
         int         startMenuMode = 0; ///< 0=classic; 1=enlarged TV/tablet/accessibility layout.
         bool        frameLimit;
         int         preferredZoomLevel;

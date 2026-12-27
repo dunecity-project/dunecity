@@ -264,6 +264,7 @@ Everything is in your user folder:
 - Windows: `%APPDATA%\dunecity\`
 - macOS: `~/Library/Application Support/Dune City/`
 - Linux: `~/.config/DuneCity/`, or `$XDG_CONFIG_HOME/DuneCity/` where that is set
+- In [portable mode](../HOWTOPLAY.md#keep-everything-in-one-folder): `UserData` beside the game
 
 | File | What it holds |
 |---|---|

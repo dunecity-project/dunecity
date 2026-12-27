@@ -84,6 +84,7 @@ private:
 
     void selectVoices(const std::string& voiceSet);
     std::string getSelectedVoices() const;
+    void rebuildGraphicsStyleChoices(int preferredStyle);
 
     std::vector<TextManager::Language> availLanguages;
     std::vector<std::string> voiceSets;     ///< the choices of razorVoicesDropDownBox, as stored in settings.audio.modVoices
@@ -152,6 +153,8 @@ private:
     HBox        graphicsStyleHBox;
     DropDownBox graphicsStyleDropDownBox;
     PictureLabel graphicsStylePreview;
+    HBox        dune2rBetaHBox;
+    Checkbox    dune2rBetaCheckbox;
 
     HBox        audioHBox;
     Checkbox    playSFXCheckbox;

@@ -3,6 +3,7 @@
 #include "peer-common.inc"
 #include <Campaign/CoopCampaignRuntime.h>
 #include <Network/GameInitSettingsPolicy.h>
+#include <Network/ObserverStreamPolicy.h>
 #include <Map.h>
 #include <Menu/CustomGamePlayers.h>
 #include <Menu/RandomSkirmishMenu.h>
@@ -105,12 +106,54 @@ int runNativePeerProbe() {
                 && settings.general.playerName == "Host", "viewer took a seat or changed the saved name");
         const auto start = view->getGameCycleCount();
         wait([&] {
-            if(!view->handleNetworkUpdates()) view->updateGameState();
-            return view->getGameCycleCount() > start;
+            for(int i = 0; i < 10; ++i) {
+                if(view->handleNetworkUpdates()) break;
+                view->updateGameState();
+            }
+            return !pNetworkManager->observerCatchingUp() && view->getGameCycleCount() > start;
+        });
+        // Simulate a high-RTT/stalled spectator: stop consuming ticks while the host keeps
+        // running. The negotiated replay window (>64) must keep streaming without dropping
+        // the viewer or stalling the players' match.
+        const Uint32 target = ObserverStreamPolicy::targetBufferCycles(view->getGameSpeed());
+        const Uint32 burstTarget = std::max<Uint32>(ObserverStreamPolicy::legacyReplayWindow + 16, target * 6 + 10);
+        const Uint32 burstDeadline = SDL_GetTicks() + 20000;
+        wait([&] {
+            pNetworkManager->update();
+            require(!SDL_TICKS_PASSED(SDL_GetTicks(), burstDeadline),
+                    "spectator replay window stalled at " + std::to_string(pNetworkManager->observerBufferedCycles()) + " cycles");
+            return pNetworkManager->observerBufferedCycles() >= burstTarget;
+        });
+        // After a large burst, catch-up stops with a jitter cushion instead of draining to 0.
+        require(!view->handleNetworkUpdates(), "viewer had buffered burst but waited for network");
+        const Uint32 burstSkip = view->skipToGameCycle;
+        const Uint32 burstFrontier = pNetworkManager->observerFrontier();
+        require(burstSkip > 0 && burstSkip <= burstFrontier - target,
+                "spectator fast catch-up drained past jitter cushion");
+        view->updateGameState();
+        // Drain into the steady-state window and verify smooth pacing (skipToGameCycle == 0)
+        // instead of lurching straight to observerFrontier() on every tick.
+        bool sawSteadyPacing = false;
+        wait([&] {
+            for(int i = 0; i < 10; ++i) {
+                if(view->handleNetworkUpdates()) break;
+                const Uint32 queued = pNetworkManager->observerBufferedCycles();
+                if(queued >= 4 && queued <= target * 6) {
+                    require(view->skipToGameCycle == 0,
+                            "steady-state spectator jumped to frontier instead of pacing smoothly");
+                    sawSteadyPacing = true;
+                }
+                view->updateGameState();
+                if(sawSteadyPacing) return true;
+            }
+            return sawSteadyPacing;
         });
         joinWrite(out + "/Viewer-live", std::to_string(view->getGameCycleCount()));
         wait([&] {
-            if(!view->handleNetworkUpdates()) view->updateGameState();
+            for(int i = 0; i < 4; ++i) {
+                if(view->handleNetworkUpdates()) break;
+                view->updateGameState();
+            }
             return std::filesystem::exists(out + "/done");
         });
         view.reset();
@@ -384,6 +427,7 @@ int runNativePeerProbe() {
     SDL_Log("Public game content: %s", request.contentHash.c_str());
     std::array<unsigned, 2> executedMoves{};
     std::array<bool, 2> moved{};
+    const std::string initialHostStatus = network.getDirectTransport()->statusMessage();
     Uint32 lastIssued = ~Uint32(0), lastTraced = ~Uint32(0);
     while(!SDL_TICKS_PASSED(SDL_GetTicks(), deadline)) {
         const Uint32 cycle = game->getGameCycleCount();
@@ -392,6 +436,8 @@ int runNativePeerProbe() {
         const bool waiting = game->handleNetworkUpdates();
         require(network.isDirectSession() && network.getDirectTransport()->isJoined()
                 && network.isMeshReady() && network.getConnectedPeers().size() == 1, "direct connection lost");
+        require(network.getDirectTransport()->statusMessage() == initialHostStatus,
+                "spectator activity polluted host transport status: " + network.getDirectTransport()->statusMessage());
         if(cycle % 300 == 0 && cycle != lastTraced) {
             lastTraced = cycle;
             trace << GameStateDigest::describe(game->computeStateDigest()) << '\n';

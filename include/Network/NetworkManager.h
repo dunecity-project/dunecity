@@ -322,6 +322,7 @@ public:
     std::string takeObserverRuntime() { auto bytes=std::move(observerRuntime); observerRuntime.clear(); return bytes; }
     void observerLoaded(Uint32 cycle);
     Uint32 observerFrontier() const { return observerNextCycle; }
+    Uint32 observerBufferedCycles() const { return static_cast<Uint32>(observerIncoming.size()); }
     // The end of a match's spectator streams. The host calls endObserverStreams() once its game
     // has run its last cycle; every spectator then receives all the cycles it does not have yet
     // (past the replay window) and an end marker, which it acknowledges. A spectator that is behind
@@ -610,7 +611,7 @@ private:
     void forwardObserverChat(const std::string& sender, const std::string& message);
     struct ObserverTransfer {
         SnapshotTransfer::Sender checkpoint;
-        Uint32 epoch=0, offset=0, sent=0, nextCycle=0, ackCycle=0, deadline=0;
+        Uint32 epoch=0, offset=0, sent=0, nextCycle=0, ackCycle=0, deadline=0, window=64;
         bool began=false, ready=false, endSent=false, endAcked=false;
         Uint32 progressAt=0;
     };

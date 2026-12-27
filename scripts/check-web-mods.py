@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify all six Tornie-family mods and DuneCity content in the browser archive."""
+"""Verify bundled Tornie-family mods and DuneCity content in the browser archive."""
 import argparse
 from decimal import Decimal
 import hashlib
@@ -8,7 +8,9 @@ from pathlib import Path, PurePosixPath
 import re
 
 
-FAMILY_MODS = ('Tornie', 'TornieLite', 'Jericho', 'JerichoLite', 'ArcaKev', 'ArcaKevLite')
+FAMILY_MODS = ('Tornie', 'Jericho', 'ArcaKev')
+RETIRED_MODS = ('TornieLite', 'JerichoLite', 'ArcaKevLite',
+                'community-93d3ab43ccc64ade', 'community-c8baed9d35d53315')
 REQUIRED = tuple(
     f'/mods/{mod}/{relative}'
     for mod in FAMILY_MODS
@@ -61,6 +63,9 @@ def check_payload(javascript, data, skin_payload=None, frame_payload=None):
             raise ValueError('Optional Dune2R art must download separately: ' + name)
         if name.startswith('/mods/Razor/data/music_cd/'):
             raise ValueError('Razor\'s CD soundtrack is too large for the browser: ' + name)
+        for retired in RETIRED_MODS:
+            if name.startswith(f'/mods/{retired}/'):
+                raise ValueError('Retired mod must not be bundled: ' + name)
 
     verified_family_files = {}
     for mod in FAMILY_MODS:

@@ -31,7 +31,9 @@
 #include <GUI/TextView.h>
 #include <mod/ModInfo.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <Network/CustomGamePlayerPolicy.h>
+#include <array>
 
 class HouseChoiceMenu : public MenuBase {
 public:
@@ -83,7 +85,6 @@ private:
     bool reworkedMapsAllowed() const;
     bool duneCityCampaignAllowed() const;
     bool razorMissionsCampaignAllowed() const;
-    void populateSegaSets();
     void selectSegaSet(int set);
     /// DuneCity and Sega Campaigns screens: the start mission's name and goals for the enemy AI chosen.
     void updateMissionDescription();
@@ -108,6 +109,8 @@ private:
     PictureButton   house1Button;
     PictureButton   house2Button;
     PictureButton   house3Button;
+    std::array<PictureButton, NUM_PLAYER_HOUSES> houseCircleButtons;
+    std::array<TextButton, RazorMissionsCampaign::kSets.size()> razorSetButtons;
 
     PictureButton   houseLeftButton;
     PictureButton   houseRightButton;
@@ -115,7 +118,6 @@ private:
     DropDownBox     startLevelDropDown;
     DropDownBox     campaignSkinDropDown;
     DropDownBox     campaignMapsDropDown;
-    DropDownBox     segaHackDropDown;   ///< Sega Campaigns: which ROM hack
     DropDownBox     modDropDown;
     TextView        modDescription;
     Label           missionLabel;

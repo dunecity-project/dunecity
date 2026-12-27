@@ -871,6 +871,8 @@ function(add_copy_mods DEST_DIR)
         add_custom_command(
             TARGET dunecity
             POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${DEST_DIR}/mods"
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${MODS_DIR}"
                 "${DEST_DIR}/mods"
@@ -1121,9 +1123,10 @@ if(WIN32)
         DESTINATION data
     )
 
-    # Cinematic menu artwork and display type are loose files, not PAK entries.
+    # Cinematic menu artwork, display type and the Korean fallback face are loose files, not PAK entries.
     install(
         FILES "${DATA_DIR}/Arrakis.png" "${DATA_DIR}/michroma.ttf" "${DATA_DIR}/michroma-OFL.txt"
+              "${DATA_DIR}/Pretendard-Regular.ttf" "${DATA_DIR}/pretendard-OFL.txt"
         DESTINATION data
     )
     # The data dir is the installation folder: the bridge and its Python go to agent/.
