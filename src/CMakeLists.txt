@@ -898,6 +898,10 @@ set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${DUNECITY_BUNDLED_MAP
 file(GLOB DUNECITY_FACTION_FRAME_FILES CONFIGURE_DEPENDS "${DATA_DIR}/frames/*.png")
 set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${DUNECITY_FACTION_FRAME_FILES})
 
+# Sprite-only commits too: without this the app kept the previous city art.
+file(GLOB_RECURSE DUNECITY_IMPORTED_SPRITE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/imported_sprites/*.png")
+set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${DUNECITY_IMPORTED_SPRITE_FILES})
+
 if(APPLE)
     # For macOS bundle, copy data files directly to Resources/ (not Resources/data/)
     # This matches the Xcode project structure where .PAK files are in Resources root.
