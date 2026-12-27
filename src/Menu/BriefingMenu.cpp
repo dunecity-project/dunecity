@@ -91,9 +91,9 @@ BriefingMenu::BriefingMenu(int newHouse,int mission,int type,const std::string& 
             auto file = pFileManager->openCampaignFile(scenarioFilename);
             INIFile ini(file.get());
             const char* key = type == DEBRIEFING_WIN ? "Win" : type == DEBRIEFING_LOST ? "Lose" : "Text";
-            const std::string authored = ini.getStringValue("BRIEFING", key, "");
-            if(!authored.empty()) text = _(authored);
-            missionName = _(ini.getStringValue("BRIEFING", "Name", ""));
+            const std::string authored = pTextManager->getMapText(ini, "BRIEFING", key);
+            if(!authored.empty()) text = authored;
+            missionName = pTextManager->getMapText(ini, "BRIEFING", "Name");
             if(isRazor) briefingGoals = MissionObjectivePolicy::briefingFromINI(ini, {});
         } catch(const std::exception& e) {
             SDL_Log("BriefingMenu: no briefing for '%s': %s", scenarioFilename.c_str(), e.what());

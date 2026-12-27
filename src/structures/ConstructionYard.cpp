@@ -57,7 +57,8 @@ bool footprintInsideMap(int x, int y, const Coord& size) {
 
 /// One tile a slab may go on, units ignored.
 bool slabTileOk(const Tile* tile) {
-    return tile->isRock() && !tile->isMountain() && !tile->hasAStructure() && !tile->hasCityZone();
+    return currentGameMap->isBuildableRock(tile->getLocation().x, tile->getLocation().y)
+        && !tile->isMountain() && !tile->hasAStructure() && !tile->hasCityZone();
 }
 
 /**

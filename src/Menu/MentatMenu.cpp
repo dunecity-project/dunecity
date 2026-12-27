@@ -26,7 +26,7 @@
 #include <misc/MenuPalette.h>
 
 #include <algorithm>
-#include <regex>
+#include <misc/string_util.h>
 
 MentatMenu::MentatMenu(int newHouse)
  : MenuBase(), currentMentatTextIndex(-1), nextMentatTextSwitch(0)
@@ -40,9 +40,11 @@ MentatMenu::MentatMenu(int newHouse)
     const int mentatAssetHouse = newHouse >= HOUSE_WILDSPADE && newHouse <= HOUSE_THARPIQUE
         ? HOUSE_NEUTRAL + (newHouse - HOUSE_WILDSPADE)
         : newHouse;
+    const bool razor = GFXManager::usesRazorUI()
+        && mentatAssetHouse >= HOUSE_HARKONNEN && mentatAssetHouse <= HOUSE_SARDAUKAR;
     mentatPresentationHouse = mentatAssetHouse == HOUSE_INVALID
         ? HOUSE_INVALID
-        : ModManager::instance().getEffectiveMentatIdentity(mentatAssetHouse);
+        : razor ? mentatAssetHouse : ModManager::instance().getEffectiveMentatIdentity(mentatAssetHouse);
 
     // set up window
     SDL_Texture *pBackground;
@@ -70,7 +72,6 @@ MentatMenu::MentatMenu(int newHouse)
         ModManager& modManager = ModManager::instance();
         const ModMentatInfo& info = modManager.getActiveMentatInfo(mentatAssetHouse);
         const int identity = modManager.getEffectiveMentatIdentity(mentatAssetHouse);
-
         Point eyesPosition;
         Point mouthPosition;
         switch(identity) {
@@ -89,7 +90,13 @@ MentatMenu::MentatMenu(int newHouse)
                 mouthPosition = Point(80,192);
                 break;
         }
-        if(info.enabled) {
+        if(razor) {
+            // ROM 0x15098, 0x2B1BC and 0x2B1D0; the 224-line portrait moves up 24 native pixels.
+            const Point eyes[] = {{48,208}, {64,176}, {16,176}, {96,176}, {64,176}};
+            const Point mouth[] = {{32,256}, {48,224}, {16,224}, {80,224}, {48,224}};
+            eyesPosition = eyes[mentatAssetHouse];
+            mouthPosition = mouth[mentatAssetHouse];
+        } else if(info.enabled) {
             if(info.eyesX >= 0) eyesPosition.x = info.eyesX;
             if(info.eyesY >= 0) eyesPosition.y = info.eyesY;
             if(info.mouthX >= 0) mouthPosition.x = info.mouthX;
@@ -101,7 +108,7 @@ MentatMenu::MentatMenu(int newHouse)
         mouthAnim.setAnimation(pGFXManager->getMentatMouthAnimation(mentatAssetHouse));
         windowWidget.addWidget(&mouthAnim, mouthPosition, mouthAnim.getMinimumSize());
 
-        const bool useBaseExtras = !info.enabled || info.useBaseExtras;
+        const bool useBaseExtras = !razor && (!info.enabled || info.useBaseExtras);
         if(useBaseExtras) {
             switch(identity) {
                 case HOUSE_HARKONNEN:
@@ -147,19 +154,39 @@ MentatMenu::MentatMenu(int newHouse)
 MentatMenu::~MentatMenu() = default;
 
 void MentatMenu::setText(const std::string& text) {
-    std::regex rgx("[^\\.\\!\\?]*[\\.\\!\\?]\\s?");
-    mentatTexts = std::vector<std::string>(std::sregex_token_iterator(text.begin(), text.end(), rgx), std::sregex_token_iterator());
-    if(mentatTexts.empty()) {
-        mentatTexts.push_back(text);
+    mentatTexts.clear();
+    const int font = textLabel.getTextFontSize();
+    const auto measure = [font](const std::string& line) {
+        return GUIStyle::getInstance().getMinimumLabelSize(line, font).x - 4;
+    };
+    const size_t linesPerPage = std::max(1, 234 / (GUIStyle::getInstance().getMinimumLabelSize("", font).y - 2));
+    for(size_t start = text.find_first_not_of(" \t\r\n"); start != std::string::npos;) {
+        size_t end = start;
+        for(;;) {
+            const size_t punctuation = text.find_first_of(".!?", end);
+            if(punctuation == std::string::npos) { end = text.size(); break; }
+            end = text.find_first_not_of(".!?", punctuation);
+            if(end == std::string::npos) { end = text.size(); break; }
+            if(text.find_first_not_of(" \t\r\n", end) != end) break;
+        }
+        const auto lines = greedyWordWrap(text.substr(start, end - start), 620, measure);
+        for(size_t line = 0; line < lines.size();) {
+            std::string page = lines[line++];
+            for(size_t count = 1; count < linesPerPage && line < lines.size(); ++count)
+                page += "\n" + lines[line++];
+            mentatTexts.push_back(std::move(page));
+        }
+        start = text.find_first_not_of(" \t\r\n", end);
     }
+    if(mentatTexts.empty()) mentatTexts.emplace_back();
 
-    mouthAnim.getAnimation()->setNumLoops(mentatTexts[0].empty() ? 0 : mentatTexts[0].length()/25 + 1);
+    mouthAnim.getAnimation()->setNumLoops(mentatTexts[0].empty() ? 0 : utf8Length(mentatTexts[0])/25 + 1);
     textLabel.setText(mentatTexts[0]);
     textLabel.setVisible(true);
     textLabel.resize(620,240);
 
     currentMentatTextIndex = 0;
-    nextMentatTextSwitch = SDL_GetTicks() + mentatTexts[0].length() * 75 + 1000;
+    nextMentatTextSwitch = SDL_GetTicks() + utf8Length(mentatTexts[0]) * 75 + 1000;
 }
 
 void MentatMenu::update() {
@@ -181,11 +208,11 @@ void MentatMenu::update() {
                 nextMentatTextSwitch = 0xFFFFFFFF;
                 currentMentatTextIndex = mentatTexts.size();
             } else {
-                nextMentatTextSwitch = SDL_GetTicks() + text.length() * 75 + 1000;
+                nextMentatTextSwitch = SDL_GetTicks() + utf8Length(text) * 75 + 1000;
             }
         }
 
-        mouthAnim.getAnimation()->setNumLoops(text.empty() ? 0 : text.length()/25 + 1);
+        mouthAnim.getAnimation()->setNumLoops(text.empty() ? 0 : utf8Length(text)/25 + 1);
 
         // The final text is read, not spoken: the mouth stays closed.
         textLabel.setText(currentMentatTextIndex >= (int) mentatTexts.size() ? finalText : text);

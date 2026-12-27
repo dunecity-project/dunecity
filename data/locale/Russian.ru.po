@@ -1448,9 +1448,8 @@ msgid ""
 "Five campaigns by M3tro, with new units\n"
 "such as the Annihilator and the SU-33."
 msgstr ""
-"Пять кампаний от M3tro с новыми юнитами,
-"
-"такими как Аннигилятор и СУ-33."
+"Пять кампаний от M3tro с новыми юнитами,\n"
+"такими как Аннигилятор и Флэнкер-д."
 
 #: include/misc/RazorMissionsCampaign.h:40
 msgid "Full Version"
@@ -14122,3 +14121,15 @@ msgstr "ИИ кампании"
 #. computer players
 msgid "SmartBot"
 msgstr "SmartBot"
+
+msgid "Objectives: shown"
+msgstr "Цели: показаны"
+
+msgid "Objectives: hidden"
+msgstr "Цели: скрыты"
+
+msgid "Override player unit limit"
+msgstr "Изменить лимит войск игрока"
+
+msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
+msgstr "Кампании Sega: меняет лимит войск только для игрока-человека. 0 — без ограничений; без галочки действует лимит миссии."

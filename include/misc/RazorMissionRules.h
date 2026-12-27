@@ -43,7 +43,7 @@ enum LoseBit : Uint32 {
 /// True when the running mission uses these rules.
 bool active(const Game& game);
 
-/// Ends the mission when a condition holds. Deterministic; looks four times a second.
+/// Grows the imported mission's random spice and ends it when a condition holds. Deterministic; goals are checked four times a second.
 void update(Game& game);
 
 /// The mission's goals for the objectives panel, with whether each holds now.

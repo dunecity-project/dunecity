@@ -122,6 +122,9 @@ public:
     std::pair<int, int> chooseGeneratedSpiceTerrain(int thinSpiceTerrain = Terrain_Spice, int thickSpiceTerrain = Terrain_ThickSpice) const;
     void createSpiceField(Coord location, int radius, bool centerIsThickSpice = false, int thinSpiceTerrain = Terrain_Spice, int thickSpiceTerrain = Terrain_ThickSpice) const;
 
+    /// Substrate only; occupied tiles and authored buildings keep their own placement rules.
+    bool isBuildableRock(int x, int y) const;
+
     /// Reads [MEGADRIVE_TILES] of a Mega Drive map: after its terrain is laid out, and again after a save
     /// is loaded. Each tile's authored terrain comes from [MAP], not from the tile, because a loaded game
     /// has harvested spice and laid slabs since; those keep the normal bitmask rendering.
@@ -130,8 +133,8 @@ public:
     /// Which sheet the metatile IDs index: 0 is razor/metatiles.png, 1 the Dynasty hack's own tileset.
     int getMegaDriveMetatileSheet() const noexcept { return megaDriveMetatileSheet; }
 
-    /// Presentation-only raw Mega Drive ROM metatile ID (0..255) per tile for authored
-    /// Mega Drive maps (e.g. Razor Missions [MEGADRIVE_TILES]). Derived; never serialized.
+    /// Raw Mega Drive ROM metatile ID (0..255) for authored maps, used by terrain art and
+    /// buildability. Restored from the saved scenario's [MEGADRIVE_TILES], not serialized here.
     void setMegaDriveMetatile(int xPos, int yPos, Uint8 metatileId, int initialTerrain) {
         if (!tileExists(xPos, yPos)) return;
         const size_t total = static_cast<size_t>(sizeX) * static_cast<size_t>(sizeY);

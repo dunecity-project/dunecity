@@ -14112,3 +14112,15 @@ msgstr "CampaignAIPlayer"
 #. computer players
 msgid "SmartBot"
 msgstr "SmartBot"
+
+msgid "Objectives: shown"
+msgstr "목표: 표시"
+
+msgid "Objectives: hidden"
+msgstr "목표: 숨김"
+
+msgid "Override player unit limit"
+msgstr "플레이어 유닛 제한 변경"
+
+msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
+msgstr "Sega 캠페인: 인간 플레이어의 유닛 제한만 변경합니다. 0 = 무제한. 선택하지 않으면 임무의 제한을 사용합니다."

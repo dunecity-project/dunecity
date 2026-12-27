@@ -1143,6 +1143,16 @@ int ObjectBase::getWeaponRangeAgainst(const ObjectBase* object) const {
     return itemID == Unit_Saboteur && object->isAStructure() ? 0 : range;
 }
 
+FixPoint ObjectBase::getWeaponDistanceTo(const ObjectBase& object) const {
+    if(currentGame->usesRazorUnitRules()) {
+        // ROM 0x9DA, used by the firing gate at 0x1AF42: positions, not rounded tile locations,
+        // and max(dx,dy) + min(dx,dy)/2, not the engine's octile/Euclidean distances.
+        return FixPoint(DynastyProjectile::distance(getCenterPoint()*4, object.getClosestCenterPoint(location)*4))
+            / (TILESIZE*4);
+    }
+    return blockDistance(location, object.getClosestPoint(location));
+}
+
 int ObjectBase::antiAircraftRange() const {
     if(!currentGame->usesRazorUnitRules() || !hackUnitHitsAircraft(ModManager::instance().getMegaDriveHack(), itemID)) return 0;
     return 3*getWeaponRange();
@@ -1437,8 +1447,5 @@ bool ObjectBase::targetInWeaponRange() const {
                && currentGame->getGameInitSettings().getGameOptions().cityPlaneDefence)))
         return DynastyProjectile::distance(getCenterPoint()*4, object->getCenterPoint()*4)
             <= getWeaponRange()*(object->getItemID() == Unit_AmbientAirplane ? AmbientAirplane::turretReachFactor() : 3)*TILESIZE*4;
-    Coord coord = (target.getObjPointer())->getClosestPoint(location);
-    FixPoint dist = blockDistance(location,coord);
-
-    return dist <= getWeaponRange();
+    return getWeaponDistanceTo(*object) <= getWeaponRangeAgainst(object);
 }

@@ -1129,6 +1129,10 @@ void House::incrementUnits(int itemID, bool addMilitaryValue) {
 
 
 int House::getMaxUnits() const {
+    if(currentGame && currentGame->getGameInitSettings().isRazorMissionsCampaign()) {
+        const int override = currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride;
+        return !isAI() && override >= 0 ? override : maxUnits;
+    }
     // Derive from the saved controllers; keep the authored cap intact for
     // Easy/Medium and for houses whose high-difficulty partner is removed.
     for (const auto& player : getPlayerList())
@@ -1698,6 +1702,12 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         }
     }
 
+    if(!byScenario && ModManager::instance().isMegaDriveContentActive() && itemID != Structure_Slab4) {
+        for(int dy = 0; dy < requestedStructureSize.y; ++dy)
+            for(int dx = 0; dx < requestedStructureSize.x; ++dx)
+                if(!currentGameMap->isBuildableRock(xPos + dx, yPos + dy)) return nullptr;
+    }
+
     if (!byScenario && !refineryKeepsCityFrontage(itemID, xPos, yPos)) return nullptr;
 
     BuilderBase* pBuilder = (builderID == NONE_ID) ? nullptr : dynamic_cast<BuilderBase*>(currentGame->getObjectManager().getObject(builderID));
@@ -1769,7 +1779,8 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
             // Slabs are no normal buildings
             currentGameMap->for_each(xPos, yPos, xPos + 2, yPos + 2,
                 [=](Tile& t) {
-                    if (t.hasAGroundObject() || !t.isRock() || t.isMountain())
+                    if (t.hasAGroundObject() || !t.isRock() || t.isMountain()
+                        || (!byScenario && !currentGameMap->isBuildableRock(t.getLocation().x, t.getLocation().y)))
                         return;
 
                     t.setType(Terrain_Slab);

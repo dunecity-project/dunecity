@@ -3125,7 +3125,7 @@ void Game::drawScreen()
                                         && !pTile->hasCityZone()
                                         && !occupied;
                                 } else {
-                                    tileValid = pTile->isRock() && !pTile->isMountain() && !occupied
+                                    tileValid = currentGameMap->isBuildableRock(i, j) && !pTile->isMountain() && !occupied
                                         && !(((placeItem == Structure_Slab1) || (placeItem == Structure_Slab4)) && pTile->isConcrete());
                                 }
                             }
@@ -3547,6 +3547,17 @@ void Game::doInput()
 
                 case SDL_MOUSEBUTTONDOWN: {
                     SDL_MouseButtonEvent* mouse = &event.button;
+                    const SDL_Point point{mouse->x, mouse->y};
+                    if(mouse->button == SDL_BUTTON_LEFT && SDL_PointInRect(&point, &objectivePanelBounds)) {
+                        objectivePanelPressed = true;
+                        selectionMode = bulldozeDragging = false;
+                        settings.general.showObjectives = !settings.general.showObjectives;
+                        INIFile config(getConfigFilepath());
+                        config.setBoolValue("General", "Show Objectives", settings.general.showObjectives);
+                        config.saveChangesTo(getConfigFilepath());
+                        WebRuntime::syncPersistentFiles();
+                        break;
+                    }
 
                     bool interfaceHandled = false;
                     switch(mouse->button) {
@@ -3718,6 +3729,10 @@ case CursorMode_Heal: {
 
                 case SDL_MOUSEBUTTONUP: {
                     SDL_MouseButtonEvent* mouse = &event.button;
+                    if(mouse->button == SDL_BUTTON_LEFT && objectivePanelPressed) {
+                        objectivePanelPressed = false;
+                        break;
+                    }
 
                     bool interfaceHandled = false;
                     switch(mouse->button) {
@@ -9889,11 +9904,13 @@ void Game::loadObserverRuntime(const std::string& bytes) {
 
 
 void Game::drawObjectivesPanel() {
+    objectivePanelBounds = SDL_Rect{0, 0, 0, 0};
     if(finished) return;
     auto lines = missionObjectives.describe(*this);
     if(lines.empty()) lines = RazorMissionRules::describe(*this);
     if(lines.empty()) return;
     lines.insert(lines.begin(), {std::string(_("Objectives")), true});
+    if(!settings.general.showObjectives) lines.resize(1);
     if(lines != objectivePanelLines || objectivePanelTextures.size() != lines.size()) {
         objectivePanelLines = lines;
         objectivePanelTextures.clear();
@@ -9914,6 +9931,7 @@ void Game::drawObjectivesPanel() {
     // zone is being placed.
     const int left = std::max(8, sideBarPos.x - 14 - width), top = topBarPos.h + 6 + 44 + 10;
     SDL_Rect plate{left - 6, top - 4, width + 12, height + 6};
+    objectivePanelBounds = plate;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     renderFillRect(renderer, &plate, COLOR_RGBA(0, 0, 0, 150));
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);

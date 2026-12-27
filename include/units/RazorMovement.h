@@ -62,6 +62,13 @@ inline Data::Landscape landscape(TERRAINTYPE terrain) {
     }
 }
 
+/// Path admission uses the same throttle as movement, including each hack's closed bloom classes.
+inline bool canEnter(int item, TERRAINTYPE terrain) {
+    if(!ModManager::instance().isMegaDriveContentActive()) return true;
+    const Data::Unit* data = unit(item);
+    return data == nullptr || throttleOf(landscape(terrain), data->column) != 0;
+}
+
 /// Frames from the start of one tile to the start of the next; 0 if the item is not one of the ROM's ground units.
 inline int tileFrames(int item, TERRAINTYPE terrain, bool diagonal, bool damaged) {
     const Data::Unit* data = unit(item);

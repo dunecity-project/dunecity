@@ -50,8 +50,13 @@ HouseChoiceInfoMenu::HouseChoiceInfoMenu(int newHouse) : MentatMenu(HOUSE_INVALI
         } break;
     }
 
-    if((newHouse == HOUSE_CUSTOM || displayHouse == HOUSE_NEUTRAL || displayHouse == HOUSE_REBELS)
-       && anim != nullptr) {
+    if(GFXManager::usesRazorUI() && newHouse >= HOUSE_HARKONNEN && newHouse <= HOUSE_SARDAUKAR) {
+        customPlanetAnimation = std::make_unique<Animation>();
+        auto herald = copySurface(pGFXManager->getUIGraphicSurface(UI_Herald_ColoredLarge, newHouse));
+        customPlanetAnimation->addFrame(std::move(herald), false, false);
+        anim = customPlanetAnimation.get();
+    } else if((newHouse == HOUSE_CUSTOM || displayHouse == HOUSE_NEUTRAL || displayHouse == HOUSE_REBELS)
+              && anim != nullptr) {
         SDL_Surface* registeredHerald = pGFXManager->getUIGraphicSurface(UI_Herald_ColoredLarge, static_cast<HOUSETYPE>(newHouse));
         auto opaqueHerald = copySurface(registeredHerald);
         if(opaqueHerald != nullptr) {

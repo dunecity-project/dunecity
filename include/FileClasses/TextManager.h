@@ -52,6 +52,8 @@
         X-House-Forms-<House>   declined forms of a house name
         X-House-Head-Forms      declined forms of "the head of %s"
 */
+class INIFile;
+
 class TextManager {
 public:
     struct Language {
@@ -88,6 +90,9 @@ public:
     */
     std::string getBriefingText(unsigned int mission, unsigned int texttype, int house) const;
 
+    /// Map-authored text in [section.<language>], falling back to the normal localized section.
+    std::string getMapText(const INIFile& ini, const std::string& section, const std::string& key) const;
+
     /**
         This method returns all mentat entries for a specific house and up to the specified tech level.
         \param  house       the house to get the text from (only HOUSE_ATREIDES, HOUSE_ORDOS and HOUSE_HARKONNEN)
@@ -112,6 +117,12 @@ public:
         }
     }
 
+    /// Translate a mod-authored name only when that mod supplies a catalogue in this language.
+    const std::string& getModLocalized(const std::string& original) const {
+        const auto found = modLocalizedString.find(original);
+        return found != modLocalizedString.end() && !found->second.empty() ? found->second : original;
+    }
+
     /// A field of the language file's header, or fallback if the language does not set it.
     std::string getLanguageProperty(const std::string& name, const std::string& fallback = "") const;
 
@@ -132,6 +143,13 @@ private:
         \return the localized version of unlocalizedString
     */
     const std::string& getLocalizedRaw(const std::string& unlocalizedString) const {
+        auto mod = modLocalizedString.find(unlocalizedString);
+        if(mod == modLocalizedString.end() && !modLocalizedString.empty()
+           && !unlocalizedString.empty() && unlocalizedString[0] == '@') {
+            const size_t comment = unlocalizedString.find('#');
+            if(comment != std::string::npos) mod = modLocalizedString.find(unlocalizedString.substr(0, comment));
+        }
+        if(mod != modLocalizedString.end() && !mod->second.empty()) return mod->second;
         auto iter = localizedString.find(unlocalizedString);
         if((iter != localizedString.end()) && !iter->second.empty()) {
             return iter->second;
@@ -163,6 +181,7 @@ private:
     std::map<int, campaign::CampaignPlan> campaignTextPlans;
 
     mutable std::map<std::string, std::string> localizedString;             ///< The mapping between English text and localized text
+    std::map<std::string, std::string> modLocalizedString;                  ///< Optional active content-base catalogue
     std::map<std::string, std::string> languageProperties;                  ///< The header of the language file
     std::map<std::string, std::vector<std::string> > houseForms;            ///< X-House-Forms-*: English house name to its forms
     std::string duneFileExtension;

@@ -29,6 +29,7 @@
 #include <SoundPlayer.h>
 
 #include <misc/draw_util.h>
+#include <misc/MegaDriveGraphics.h>
 
 #include <units/InfantryBase.h>
 #include <structures/StructureBase.h>
@@ -361,14 +362,22 @@ void Sandworm::deploy(const Coord& newLocation) {
     }
 }
 
+bool Sandworm::isBuriedForDisplay() const {
+    return itemID == Unit_TameSandworm && !isEating() && ModManager::instance().isMegaDriveContentActive()
+        && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
+}
+
 void Sandworm::blitJawsToScreen() const {
-    if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+    if(drawnFrame != INVALID || (itemID == Unit_TameSandworm && !isBuriedForDisplay())) {
+        const bool megaDrive = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
+        const int rows = megaDrive ? 10 : numImagesY;
+        const int frame = drawnFrame == INVALID ? (megaDrive ? 9 : 5) : drawnFrame;
         SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],
                                                 screenborder->world2screenX(realX),
                                                 screenborder->world2screenY(realY),
-                                                numImagesX, numImagesY,
+                                                numImagesX, rows,
                                                 HAlign::Center, VAlign::Center);
-        SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], 0, numImagesX, drawnFrame == INVALID ? 5 : drawnFrame, numImagesY);
+        SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], 0, numImagesX, frame, rows);
         SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
     }
 }
@@ -390,7 +399,7 @@ void Sandworm::blitToScreen() {
                 source.x += shimmerOffset[(shimmerOffsetIndex + i) % 8] * 2;
                 currentGame->queueShimmer(shimmerMaskTex, source, dest);
             }
-            if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+            if(drawnFrame != INVALID || (itemID == Unit_TameSandworm && !isBuriedForDisplay())) {
                 currentGame->queueDeferredSandwormJaws(this);
             }
             return;

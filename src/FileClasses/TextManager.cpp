@@ -151,6 +151,17 @@ std::string TextManager::replaceHouseNames(const std::string& original, const st
 TextManager::~TextManager() = default;
 
 void TextManager::loadData() {
+    modLocalizedString.clear();
+    const auto& mods = ModManager::instance();
+    const std::string content = mods.getContentBase(mods.getActiveModName());
+    if(!content.empty()) {
+        const std::string path = mods.getModPath(content) + "/data/Text." + settings.general.language + ".po";
+        auto file = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "r") };
+        if(file) {
+            modLocalizedString = loadPOFile(file.get(), path);
+            modLocalizedString.erase("");
+        }
+    }
     campaignTextPlans.clear();
     if(ModManager::instance().isTornieFamilyContentActive()) {
         INIFile ini(pFileManager->openCampaignFile("CampaignPlan.ini").get());
@@ -177,7 +188,16 @@ void TextManager::loadData() {
     mentatStrings[HOUSE_ORDOS] = std::make_unique<MentatTextFile>(pFileManager->openFile("MENTATO." + getDuneFileExtension()).get());
 }
 
+std::string TextManager::getMapText(const INIFile& ini, const std::string& section, const std::string& key) const {
+    const std::string authored = ini.getStringValue(section + "." + settings.general.language, key, "");
+    return authored.empty() ? getLocalized(ini.getStringValue(section, key, "")) : authored;
+}
+
 std::string TextManager::getBriefingText(unsigned int mission, unsigned int texttype, int house) const {
+    if(mission == 0 && texttype == MISSION_DESCRIPTION) {
+        const auto description = modLocalizedString.find("HouseDescription." + getHouseNameByNumber(static_cast<HOUSETYPE>(house)));
+        if(description != modLocalizedString.end()) return description->second;
+    }
     if(ModManager::instance().isTornieFamilyContentActive()) {
         const std::string houseName = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
         const std::string& name = _(houseName);
@@ -740,6 +760,13 @@ std::vector<MentatTextFile::MentatEntry> TextManager::getAllMentatEntries(int ho
         entry.title = getLocalized(entry.title);
         entry.name = getLocalized(entry.name);
         entry.content = getLocalized(entry.content);
+        const std::string filename = strToLower(entry.filename);
+        const auto name = modLocalizedString.find("MentatName." + filename);
+        if(name != modLocalizedString.end()) entry.title = entry.name = name->second;
+        if(modLocalizedString.count("MentatHouse." + filename)) {
+            entry.content = getBriefingText(0, MISSION_DESCRIPTION, house);
+            entry.title = entry.name = getLocalized(getHouseNameByNumber(static_cast<HOUSETYPE>(house)));
+        }
     }
 
     return mentatEntries;

@@ -412,9 +412,12 @@ namespace {
 /// 2 tiles and 6 tiles. Distance alone decides, for aircraft as well (ROM 0x1B00A, table 0x25DD8). In the other hacks
 /// the Troopers have them, squad and single man; Full Version's Fremen carry a cannon and the anti-aircraft rocket.
 /// \return the projectile, or -1 for every other unit and mod
-int razorBulletByDistance(int itemID, int houseID, FixPoint distance) {
+int razorBulletByDistance(int itemID, int houseID, const Coord& from, const Coord& to) {
     const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
     if(hack == MegaDriveHack::None) return -1;
+    // The same position-distance as the ROM's firing gate (0x9DA), also used for the
+    // weapon switch at 0x1B04A. Euclidean distance kept the weak gun out past two tiles on diagonals.
+    const FixPoint distance = FixPoint(DynastyProjectile::distance(from*4, to*4))/4;
     const bool trooper = itemID == Unit_Trooper;
     if(hack != MegaDriveHack::Razor) {
         if(!trooper && itemID != Unit_Troopers) return -1;
@@ -457,7 +460,7 @@ bool UnitBase::attack() {
                 currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
             }
 
-            if(const int razorBullet = razorBulletByDistance(itemID, getProductionHouseID(), distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
+            if(const int razorBullet = razorBulletByDistance(itemID, getProductionHouseID(), centerPoint, targetCenterPoint); razorBullet >= 0) {
                 currentBulletType = razorBullet;
             } else if(getItemID() == Unit_Trooper && !bAirBullet
                && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {
@@ -1042,7 +1045,7 @@ void UnitBase::engageTarget() {
             }
         }
 
-        targetDistance = blockDistance(location, targetLocation);
+        targetDistance = getWeaponDistanceTo(*target.getObjPointer());
 
         Sint8 newTargetAngle = destinationDrawnAngle(location, targetLocation);
 
@@ -2380,9 +2383,7 @@ bool UnitBase::isInWeaponRange(const ObjectBase* object) const {
         return false;
     }
 
-    Coord targetLocation = object->getClosestPoint(location);
-
-    return (blockDistance(location, targetLocation) <= getWeaponRangeAgainst(object));
+    return getWeaponDistanceTo(*object) <= getWeaponRangeAgainst(object);
 }
 
 
@@ -2569,7 +2570,7 @@ bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, 
         currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
     }
     // As attack(): a Trooper uses its gun up close and loses a quarter of its rocket's damage further out.
-    if(const int razorBullet = razorBulletByDistance(itemID, getProductionHouseID(), distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
+    if(const int razorBullet = razorBulletByDistance(itemID, getProductionHouseID(), centerPoint, targetCenterPoint); razorBullet >= 0) {
         currentBulletType = razorBullet;
     } else if(getItemID() == Unit_Trooper && !bAirBullet
        && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {
@@ -3775,9 +3776,11 @@ bool UnitBase::marchesWith(const UnitBase* other) const {
 bool UnitBase::canPathThrough(int xPos, int yPos) const {
     if(canPass(xPos, yPos)) return true;
     if(formationGroup == 0 || !currentGameMap->tileExists(xPos, yPos)) return false;
-    // A marching formation plans its routes through its own marching members.
+    // A marching formation plans its routes through its own marching members, not closed terrain.
     Tile* pTile = currentGameMap->getTile(xPos, yPos);
-    if(pTile->isMountain() && !crossesMountains()) return false;
+    if((pTile->isMountain() && !crossesMountains())
+       || (Coord(xPos, yPos) != location
+           && !RazorMovement::canEnter(getItemID(), static_cast<TERRAINTYPE>(pTile->getType())))) return false;
     const auto* occupant = dynamic_cast<const UnitBase*>(pTile->getGroundObject());
     return occupant != nullptr && marchesWith(occupant);
 }
@@ -3789,7 +3792,9 @@ bool UnitBase::canPass(int xPos, int yPos) const {
 
     Tile* pTile = currentGameMap->getTile(xPos, yPos);
 
-    if(pTile->isMountain() && !crossesMountains()) {
+    if((pTile->isMountain() && !crossesMountains())
+       || (Coord(xPos, yPos) != location
+           && !RazorMovement::canEnter(getItemID(), static_cast<TERRAINTYPE>(pTile->getType())))) {
         return false;
     }
 

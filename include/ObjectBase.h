@@ -244,6 +244,8 @@ public:
     /// The range at which this object fires at \a object. The hack's units reach three times as far against aircraft,
     /// and its Saboteur, who shoots at units, has to touch a building.
     int getWeaponRangeAgainst(const ObjectBase* object) const;
+    /// Weapon distance in tiles: the Mega Drive's 1/256-tile max-plus-half-min metric for its hacks.
+    FixPoint getWeaponDistanceTo(const ObjectBase& object) const;
     /// How far this object looks for aircraft; 0 when that is no farther than it looks for anything else.
     int antiAircraftRange() const;
     int getWeaponReloadTime() const;

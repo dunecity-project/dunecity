@@ -367,6 +367,7 @@ def main() -> None:
         "Maximum Number of Harvesters Override = -1", "Immortal Human Player = false", "City Effects = false",
         "All Units for All Houses = false", ""]))
     (ROOT / "include/units/TournamentRomData.h").write_text(movement_header(rom))
+    (ROOT / "include/misc/TournamentEditionTerrainRomData.h").write_text(rz.export_buildable_header([rom]))
     (ROOT / "include/players/TournamentAIRomData.h").write_text(ai_header(rom))
     maps = ROOT / "data/maps/multiplayer"
     for number in range(1, MAPS + 1):

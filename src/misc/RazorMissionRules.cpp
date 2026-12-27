@@ -2,9 +2,11 @@
 #include <misc/RazorMissionRules.h>
 
 #include <FileClasses/INIFile.h>
+#include <FileClasses/FileManager.h>
 #include <FileClasses/TextManager.h>
 #include <Explosion.h>
 #include <Game.h>
+#include <GameInitSettings.h>
 #include <GasDeviationPolicy.h>
 #include <House.h>
 #include <Map.h>
@@ -17,6 +19,7 @@
 #include <mod/ModManager.h>
 #include <sand.h>
 #include <units/UnitBase.h>
+#include <units/Harvester.h>
 
 #include <algorithm>
 #include <cctype>
@@ -27,6 +30,62 @@ namespace RazorMissionRules {
 namespace {
 
 constexpr Uint32 kEvaluateEveryCycles = 16;
+
+/// ROM 0x6FDC schedules 0x1F728 every 10,800 frames. The saved game cycle and random generator are all the state
+/// required: loading a save neither repeats the last growth nor postpones the next one. The imported mission
+/// stores its own house/mission probability (0x24D74) and its original coordinate frame, including cropped maps.
+void growSpice(Game& game) {
+    constexpr Uint32 interval = 180000 / GAMESPEED_DEFAULT;
+    if(!game.usesRazorUnitRules() || game.getGameCycleCount() % interval != 0) return;
+    const auto& init = game.getGameInitSettings();
+    const auto& data = init.getFiledata();
+    auto input = data.empty() ? pFileManager->openCampaignFile(init.getFilename())
+        : sdl2::RWops_ptr{SDL_RWFromConstMem(data.data(), static_cast<int>(data.size()))};
+    if(!input) return;
+    const INIFile mission(input.get());
+    const int chance = mission.getIntValue("BASIC", "SpiceGrowthChance", 0);
+    if(chance == 0 || game.randomGen.rand(0, 255) >= chance) return;
+    const int mask = mission.getIntValue("BASIC", "SpiceGrowthCoordinateMask", 63);
+    const int offset = mission.getIntValue("BASIC", "SpiceGrowthMapOffset", 1);
+    Coord last = Coord::Invalid();
+    for(int field = 0; field < 3; ++field) {
+        Coord centre = Coord::Invalid();
+        // 0x1F802 clamps rather than rerolling. Missions 2's 0x1F912 uses 127 and 121 instead of 63 and 57.
+        for(int attempt = 0; attempt < 255; ++attempt) {
+            const int x = std::clamp(game.randomGen.rand(0, 255) & mask, 7, mask - 6) - offset;
+            const int y = std::clamp(game.randomGen.rand(0, 255) & mask, 7, mask - 6) - offset;
+            if(currentGameMap->tileExists(x, y) && currentGameMap->getTile(x, y)->getType() == Terrain_Sand) {
+                centre = Coord(x, y);
+                break;
+            }
+        }
+        if(!centre.isValid()) break;
+        // 0xF47A: max(dx,dy)+min(dx,dy)/2, a coin flip on the perimeter, only bare sand, no dunes and no
+        // replenishing existing fields. The last increment makes only the centre thick (0xEF10).
+        for(int dy = -5; dy <= 5; ++dy) for(int dx = -5; dx <= 5; ++dx) {
+            const int a = std::abs(dx), b = std::abs(dy);
+            const int distance = std::max(a, b) + std::min(a, b) / 2;
+            if(distance > 5 || (distance == 5 && (game.randomGen.rand(0, 255) & 1) == 0)) continue;
+            const Coord at = centre + Coord(dx, dy);
+            if(!currentGameMap->tileExists(at)) continue;
+            auto* tile = currentGameMap->getTile(at);
+            if(tile->getType() == Terrain_Sand) tile->setType(Terrain_Spice);
+        }
+        currentGameMap->getTile(centre)->setType(Terrain_ThickSpice);
+        last = centre;
+    }
+    if(!last.isValid()) return;
+    soundPlayer->playSoundAt(Sound_Bloom, last);
+    // 0x1F790 wakes idle harvesters of every house, but never interrupts an order or a return to the refinery.
+    for(UnitBase* unit : unitList) {
+        auto* harvester = dynamic_cast<Harvester*>(unit);
+        if(!harvester || !harvester->isActive() || harvester->isReturning() || harvester->isHarvesting()
+           || (harvester->getAttackMode() != GUARD && harvester->getAttackMode() != STOP)) continue;
+        if(harvester->getDestination() != harvester->getLocation()) continue;
+        harvester->doSetAttackMode(GUARD);
+        harvester->doMove2Pos(last, false);
+    }
+}
 constexpr HOUSETYPE kHouseBits[] = {HOUSE_HARKONNEN, HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_FREMEN, HOUSE_SARDAUKAR};
 
 Uint32 winBits(const Game& game) { return static_cast<Uint32>(game.winFlags) >> kFlagShift; }
@@ -123,7 +182,9 @@ bool active(const Game& game) {
 }
 
 void update(Game& game) {
-    if(!active(game) || game.isGameFinished() || game.getGameCycleCount() % kEvaluateEveryCycles != 0) return;
+    if(!active(game) || game.isGameFinished()) return;
+    growSpice(game);
+    if(game.getGameCycleCount() % kEvaluateEveryCycles != 0) return;
     const House* player = game.getOutcomeHouse();
     if(player == nullptr) return;
     const State s = look(game, *player);

@@ -21,3 +21,15 @@ msgstr ""
 "X-Dune2-PAK-Files: ENGLISH.PAK,HARK.PAK,ATRE.PAK,ORDOS.PAK\n"
 "X-Intro-Voices: yes\n"
 
+msgid "Objectives: shown"
+msgstr "Objectives: shown"
+
+msgid "Objectives: hidden"
+msgstr "Objectives: hidden"
+
+msgid "Override player unit limit"
+msgstr "Override player unit limit"
+
+msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
+msgstr "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
+

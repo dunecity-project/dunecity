@@ -94,6 +94,55 @@ inline void check() {
         }
     };
 
+    // Authored metatiles distinguish rock from partly sandy rock even though both import as '%'.
+    currentGameMap->setMegaDriveMetatile(10, 10, 16, Terrain_Rock);  // partly rock
+    require(!currentGameMap->okayToPlaceStructure(10, 10, 1, 1, false, nullptr), "Partly sandy rock accepted a building");
+    game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Slab1, 10, 10, false, true);
+    require(!currentGameMap->getTile(10, 10)->isConcrete(), "Partly sandy rock accepted a slab");
+    currentGameMap->setMegaDriveMetatile(10, 10, 124, Terrain_Rock); // entirely rock
+    require(currentGameMap->okayToPlaceStructure(10, 10, 1, 1, false, nullptr), "Whole rock refused a building");
+    currentGameMap->setMegaDriveMetatile(10, 10, 16, Terrain_Rock);
+    game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Slab1, 10, 10, true, true);
+    require(currentGameMap->getTile(10, 10)->isConcrete() && currentGameMap->isBuildableRock(10, 10),
+            "An authored slab on an edge did not survive");
+    currentGameMap->getTile(10, 10)->setType(Terrain_Rock);
+    currentGameMap->getTile(14, 10)->setType(Terrain_Sand);
+    require(!currentGameMap->isBuildableRock(13, 10), "A generated partly sandy rock picture accepted construction");
+    currentGameMap->getTile(14, 10)->setType(Terrain_Rock);
+
+    // The ROM closes blooms to wheels and harvesters, not to tracks or feet.
+    for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+    const Coord bloom(12, 20);
+    for(int item : {Unit_Quad, Unit_Harvester, Unit_Tank, Unit_Soldier}) {
+        auto* unit = place(*game, HOUSE_ATREIDES, item, Coord(8, 20));
+        currentGameMap->getTile(bloom)->setType(Terrain_SpiceBloom);
+        const bool allowed = item == Unit_Tank || item == Unit_Soldier;
+        require(unit->canPass(bloom.x, bloom.y) == allowed, resolveItemName(item) + " has the wrong bloom access");
+        if(!allowed) {
+            unit->doMove2Pos(Coord(20, 20), true);
+            for(int cycle = 0; cycle < 1000 && unit->getX() < 20; ++cycle) {
+                step(1);
+                require(unit->getLocation() != bloom, resolveItemName(item) + " drove across a closed bloom");
+            }
+            require(unit->getX() == 20, resolveItemName(item) + " could not drive around a bloom");
+            unit->doMove2Pos(bloom, true);
+            step(1000);
+            require(unit->getLocation() != bloom && blockDistance(unit->getLocation(), bloom) <= FixPt_SQRT2,
+                    resolveItemName(item) + " did not approach a click on a closed bloom");
+            currentGameMap->getTile(unit->getLocation())->setType(Terrain_SpiceBloom);
+            const Coord escape(unit->getX() + 3, unit->getY());
+            unit->doMove2Pos(escape, true);
+            step(600);
+            require(unit->getLocation() == escape, resolveItemName(item) + " could not leave a bloom underneath it");
+        }
+        clear();
+    }
+    Coord spice;
+    require(!currentGameMap->findSpice(spice, bloom), "Harvester search selected an otherwise empty bloom field");
+    currentGameMap->getTile(18, 20)->setType(Terrain_Spice);
+    require(currentGameMap->findSpice(spice, bloom) && spice == Coord(18, 20), "Harvester search did not pass over blooms to ordinary spice");
+    SDL_Log("RAZOR_TERRAIN: whole-rock placement, authored foundations, bloom routing and spice search passed");
+
     // Every ground unit crosses rock, sand and dunes in the hack's own time.
     for(const TERRAINTYPE terrain : {Terrain_Sand, Terrain_Dunes, Terrain_Rock}) {
         // The whole field: units would drive around slow ground.

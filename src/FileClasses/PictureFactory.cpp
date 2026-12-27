@@ -518,11 +518,20 @@ sdl2::surface_ptr PictureFactory::createMainBackground() const {
     return Pic;
 }
 
-sdl2::surface_ptr PictureFactory::createGameStatsBackground(int House) const {
+sdl2::surface_ptr PictureFactory::createGameStatsBackground(int House, SDL_Surface* herald) const {
     // Keep the classic FAME.CPS stats panel (see the gameStatsBackground setup
     // in the constructor): the debriefing widgets are laid out against its
     // frame, so a flat generated background leaves the screen empty.
     auto pSurface = copySurface(gameStatsBackground.get());
+    if(herald) {
+        pSurface.reset(SDL_ConvertSurfaceFormat(pSurface.get(), SDL_PIXELFORMAT_RGBA32, 0));
+        SDL_Rect source{1, 13, 80, 64};
+        SDL_Rect left{pSurface->w / 2 - 320 + 15, pSurface->h / 2 - 200 + 38, 80, 64};
+        SDL_Rect right{pSurface->w / 2 + 224, left.y, 80, 64};
+        SDL_BlitSurface(herald, &source, pSurface.get(), &left);
+        SDL_BlitSurface(herald, &source, pSurface.get(), &right);
+        return pSurface;
+    }
 
     sdl2::surface_ptr pLogo;
     switch(House) {
@@ -668,7 +677,7 @@ sdl2::surface_ptr PictureFactory::createGreyHouseChoice(SDL_Surface* HouseChoice
 }
 
 
-sdl2::surface_ptr PictureFactory::createMapChoiceScreen(int House) const {
+sdl2::surface_ptr PictureFactory::createMapChoiceScreen(int House, SDL_Surface* herald) const {
     sdl2::surface_ptr pMapChoiceScreen{ LoadCPS_RW(pFileManager->openFile("MAPMACH.CPS").get()) };
     if(pMapChoiceScreen == nullptr) {
         THROW(std::runtime_error, "Cannot load 'MAPMACH.CPS'!");
@@ -677,7 +686,7 @@ sdl2::surface_ptr PictureFactory::createMapChoiceScreen(int House) const {
     auto LeftLogo = calcDrawingRect(harkonnenLogo.get(),2,145);
     auto RightLogo = calcDrawingRect(harkonnenLogo.get(),266,145);
 
-    switch(House) {
+    if(!herald) switch(House) {
         case HOUSE_HARKONNEN:
         case HOUSE_SARDAUKAR:
         case HOUSE_NEUTRAL: {
@@ -732,6 +741,14 @@ sdl2::surface_ptr PictureFactory::createMapChoiceScreen(int House) const {
 
     SDL_Rect dest = calcAlignedDrawingRect(pMapChoiceScreen.get(), pFullMapChoiceScreen.get());
     SDL_BlitSurface(pMapChoiceScreen.get(),nullptr,pFullMapChoiceScreen.get(),&dest);
+    if(herald) {
+        pFullMapChoiceScreen.reset(SDL_ConvertSurfaceFormat(pFullMapChoiceScreen.get(), SDL_PIXELFORMAT_RGBA32, 0));
+        SDL_Rect source{1, 13, 80, 64};
+        SDL_Rect left{dest.x + 17, dest.y + 312, 80, 64};
+        SDL_Rect right{dest.x + 545, left.y, 80, 64};
+        SDL_BlitSurface(herald, &source, pFullMapChoiceScreen.get(), &left);
+        SDL_BlitSurface(herald, &source, pFullMapChoiceScreen.get(), &right);
+    }
 
     return pFullMapChoiceScreen;
 }

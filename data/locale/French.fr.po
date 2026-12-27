@@ -12359,3 +12359,15 @@ msgstr ""
 #. computer players
 msgid "SmartBot"
 msgstr ""
+
+msgid "Objectives: shown"
+msgstr "Objectifs : affichés"
+
+msgid "Objectives: hidden"
+msgstr "Objectifs : masqués"
+
+msgid "Override player unit limit"
+msgstr "Remplacer la limite d'unités du joueur"
+
+msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
+msgstr "Campagnes Sega : remplace uniquement la limite d'unités du joueur humain. 0 = illimité ; décoché, utilise la limite de la mission."

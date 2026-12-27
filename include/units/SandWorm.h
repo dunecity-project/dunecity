@@ -93,6 +93,8 @@ public:
     }
 
     bool isEating() const { return (drawnFrame != INVALID); }
+    /// Sega worms stay below the sand, including worms their owner can command.
+    bool isBuriedForDisplay() const;
 
     /**
         The house whose reinforcement brought this worm (a map's [REINFORCEMENTS] line such as

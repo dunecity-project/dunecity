@@ -296,6 +296,7 @@ static const Coord objPicTiles[] {
     { 8, 1 },   // ObjPic_EradicatorBase
     { 4, 1 },   // ObjPic_CityFlag (one cycle of the waving cloth)
     { DuneCity::CityTrafficView::headings, DuneCity::CityTrafficView::colours }, // ObjPic_CityCar
+    { 8, 1 },   // ObjPic_MegaDriveHouseLamp
 };
 static_assert(sizeof(objPicTiles) / sizeof(objPicTiles[0]) == NUM_OBJPICS,
               "objPicTiles must have one entry per ObjPic enum value");
@@ -6419,6 +6420,10 @@ void GFXManager::reloadModDependentUiGraphics() {
 }
 
 Animation* GFXManager::getMentatEyesAnimation(int house) {
+    if(usesRazorUI() && house >= HOUSE_HARKONNEN && house <= HOUSE_SARDAUKAR) {
+        loadRazorUIGraphics();
+        return razorMentatEyes[house].get();
+    }
     if(house >= 0 && house < NUM_HOUSE_COLOR_SLOTS && modMentatEyes[house] != nullptr) {
         return modMentatEyes[house].get();
     }
@@ -6434,6 +6439,10 @@ Animation* GFXManager::getMentatEyesAnimation(int house) {
 }
 
 Animation* GFXManager::getMentatMouthAnimation(int house) {
+    if(usesRazorUI() && house >= HOUSE_HARKONNEN && house <= HOUSE_SARDAUKAR) {
+        loadRazorUIGraphics();
+        return razorMentatMouth[house].get();
+    }
     if(house >= 0 && house < NUM_HOUSE_COLOR_SLOTS && modMentatMouth[house] != nullptr) {
         return modMentatMouth[house].get();
     }
@@ -6449,6 +6458,10 @@ Animation* GFXManager::getMentatMouthAnimation(int house) {
 }
 
 SDL_Texture* GFXManager::getMentatForeground(int house) {
+    if(usesRazorUI() && house >= HOUSE_HARKONNEN && house <= HOUSE_SARDAUKAR) {
+        loadRazorUIGraphics();
+        return razorMentatForeground[house].get();
+    }
     if(house < 0 || house >= NUM_HOUSE_COLOR_SLOTS || modMentatForeground[house] == nullptr) {
         return nullptr;
     }
@@ -6958,6 +6971,7 @@ SDL_Texture* GFXManager::getTinyPicture(unsigned int id) {
 
 
 SDL_Surface* GFXManager::getUIGraphicSurface(unsigned int id, int house) {
+    if(auto* surface = getRazorUIGraphicSurface(id, house)) return surface;
     if(id >= NUM_UIGRAPHICS) {
         THROW(std::invalid_argument, "GFXManager::getUIGraphicSurface(): UI Graphic with ID %u is not available!", id);
     }
@@ -7049,6 +7063,11 @@ SDL_Surface* GFXManager::getUIGraphicSurface(unsigned int id, int house) {
 }
 
 SDL_Texture* GFXManager::getUIGraphic(unsigned int id, int house) {
+    if(auto* surface = getRazorUIGraphicSurface(id, house)) {
+        auto& texture = razorUIPictureTex[{id, house}];
+        if(!texture) texture = convertSurfaceToTexture(surface);
+        return texture.get();
+    }
     if(id >= NUM_UIGRAPHICS) {
         THROW(std::invalid_argument, "GFXManager::getUIGraphic(): UI Graphic with ID %u is not available!", id);
     }
@@ -7390,6 +7409,68 @@ bool GFXManager::usesRazorSheets() {
     return ModManager::instance().isMegaDriveContentActive() && activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
 }
 
+bool GFXManager::usesRazorUI() {
+    return activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE
+        && ModManager::instance().getMegaDriveHack() == MegaDriveHack::Razor;
+}
+
+void GFXManager::loadRazorUIGraphics() {
+    if(razorUILoaded) return;
+    const std::string directory = findMegaDriveDirectory() + "razor/";
+    auto load = [&](const std::string& filename) {
+        const std::string path = directory + filename + ".png";
+        auto stream = sdl2::RWops_ptr{SDL_RWFromFile(path.c_str(), "rb")};
+        auto surface = stream ? LoadPNG_RW(stream.get()) : nullptr;
+        if(!surface) THROW(std::runtime_error, "Cannot load Razor UI picture '%s'", path.c_str());
+        return surface;
+    };
+    auto loadAnimation = [&](const std::string& filename, double rate) {
+        auto strip = load(filename);
+        auto result = std::make_unique<Animation>();
+        for(int frame = 0; frame < 5; ++frame) {
+            auto surface = getSubPicture(strip.get(), frame * strip->w / 5, 0, strip->w / 5, strip->h);
+            result->addFrame(Scaler::doubleSurfaceNN(surface.get()), false, false);
+        }
+        result->setFrameRate(rate);
+        return result;
+    };
+    PictureFactory factory;
+    constexpr const char* names[] = {"harkonnen", "atreides", "ordos", "fremen", "sardaukar"};
+    for(int house = HOUSE_HARKONNEN; house <= HOUSE_SARDAUKAR; ++house) {
+        const std::string stem = std::string("mentat_") + names[house];
+        auto background = load(stem);
+        razorUIPictures[{UI_MentatBackground, house}] = Scaler::doubleSurfaceNN(background.get());
+        auto foreground = load(stem + "_foreground");
+        auto doubledForeground = Scaler::doubleSurfaceNN(foreground.get());
+        razorMentatForeground[house] = convertSurfaceToTexture(doubledForeground.get());
+        razorMentatEyes[house] = loadAnimation(stem + "_eyes", 0.5);
+        razorMentatMouth[house] = loadAnimation(stem + "_mouth", 5.0);
+        auto herald = load(std::string("herald_") + names[house]);
+        razorUIPictures[{UI_Herald_ColoredLarge, house}] = Scaler::doubleSurfaceNN(herald.get());
+        razorUIPictures[{UI_Herald_Grey, house}] = factory.createGreyHouseChoice(herald.get());
+        razorUIPictures[{UI_Herald_Colored, house}] = std::move(herald);
+    }
+    razorUILoaded = true;
+}
+
+SDL_Surface* GFXManager::getRazorUIGraphicSurface(unsigned int id, int house) {
+    if(!usesRazorUI() || house < HOUSE_HARKONNEN || house > HOUSE_SARDAUKAR
+       || (id != UI_MentatBackground && id != UI_Herald_Colored && id != UI_GameStatsBackground
+           && id != UI_MapChoiceScreen && id != UI_Herald_ColoredLarge && id != UI_Herald_Grey)) return nullptr;
+    loadRazorUIGraphics();
+    if(id == UI_GameStatsBackground || id == UI_MapChoiceScreen) {
+        auto& surface = razorUIPictures[{id, house}];
+        if(!surface) {
+            PictureFactory factory;
+            SDL_Surface* herald = razorUIPictures.at({UI_Herald_Colored, house}).get();
+            surface = id == UI_GameStatsBackground ? factory.createGameStatsBackground(house, herald)
+                                                  : factory.createMapChoiceScreen(house, herald);
+        }
+        return surface.get();
+    }
+    return razorUIPictures.at({id, house}).get();
+}
+
 void GFXManager::ensureMegaDriveSpritesLoaded() {
     if(megaDriveLoaded && megaDriveSheets == ModManager::instance().getMegaDriveHack()) {
         return;
@@ -7475,7 +7556,8 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id, int house) {
     const std::string stem = findMegaDriveDirectory() + hackFolder + "/icon_" + name;
     // Tournament Edition's Harkonnen have a Barracks of their own.
     const std::string harkonnen = stem + "_harkonnen.png";
-    const bool own = house == HOUSE_HARKONNEN && std::filesystem::is_regular_file(harkonnen);
+    const bool own = (house == HOUSE_HARKONNEN || (static_cast<MegaDriveHack>(hack) == MegaDriveHack::Razor && house == HOUSE_SARDAUKAR))
+        && std::filesystem::is_regular_file(harkonnen);
     const std::string path = own ? harkonnen : stem + ".png";
     const auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") };
     if(!rw) return nullptr;
@@ -7743,6 +7825,12 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         // Sandworm, explosions, smoke & rockets
         { ObjPic_Sandworm,             "sandworm.png",             true,  false },
         { ObjPic_Smoke,                "smoke.png",                true,  false },
+        { ObjPic_MegaDriveHouseLamp,   "house_lamp.png",           true,  true  },
+        { ObjPic_DeadInfantry,         "dead_infantry.png",        true,  false },
+        { ObjPic_DestroyedStructure,   "destroyed_structure.png",  true,  false },
+        { ObjPic_Bullet_Small,         "bullet_shell.png",         true,  false },
+        { ObjPic_Bullet_Medium,        "bullet_shell.png",         true,  false },
+        { ObjPic_Bullet_Large,         "bullet_shell.png",         true,  false },
         { ObjPic_ExplosionSmall,       "explosion_small.png",      true,  false },
         { ObjPic_ExplosionMedium1,     "explosion_medium1.png",    true,  false },
         { ObjPic_ExplosionMedium2,     "explosion_medium2.png",    true,  false },
@@ -7827,7 +7915,8 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             }
             for(int slot = 0; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
                 const auto ramp = rampForSlot(slot);
-                SDL_Surface* sheet = slot == HOUSE_HARKONNEN && harkonnen ? harkonnen.get() : indexed.get();
+                const bool ownBarracks = slot == HOUSE_HARKONNEN || (hack == MegaDriveHack::Razor && slot == HOUSE_SARDAUKAR);
+                SDL_Surface* sheet = ownBarracks && harkonnen ? harkonnen.get() : indexed.get();
                 auto zooms = buildZooms(indexedToRGBA(sheet, spec.transparent0, &ramp));
                 for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
                     megaDriveObjPic[spec.id][slot][z] = std::move(zooms[z]);

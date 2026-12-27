@@ -65,33 +65,45 @@ def md_rgb(word: int) -> tuple[int, int, int]:
     )
 
 
-# Stamp the authentic 13x13 glossy 3D Mega Drive building house orb (extracted directly from
-# Genesis Plus GX hardware frames) into the bottom-left corner of completed buildings without
-# recoloring or framing the neutral Mega Drive building art.
-def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
-    # 13x13 glossy Mega Drive sphere: d=house shadow(66), m=house mid(65), h=highlight(64), w=white(9)
-    badge = [
-        "   mmmmm     ",
-        " mdddmmhhm   ",
-        "dddddmmhwwm  ",
-        "dddmhwwhwwh  ",
-        "ddmmmmhwhhhm ",
-        "dmmmmmmhwmmm ",
-        "dmmmmmmmwmmm ",
-        "dmmmmmmmhddm ",
-        "dmmmmmmmmddm ",
-        "ddmmmmmmddd  ",
-        "dddmmmmdddm  ",
-        "dddddddddd   ",
-        " dddddddd    ",
-    ]
-    cmap = {"d": 66, "m": 65, "h": 64, "w": 9}
-    for ry, row in enumerate(badge):
-        for rx, ch in enumerate(row):
-            if ch in cmap:
-                px, py = bx + rx, by + ry
-                if 0 <= px < img.width and 0 <= py < img.height:
-                    img.putpixel((px, py), cmap[ch])
+def wall_frame_indices() -> list[int]:
+    """DOS saves retain damaged-wall frames; the MD ROM only has intact connectivity pictures."""
+    frames = list(range(13))
+    for first, last, intact in ((13, 15, 2), (16, 18, 4), (19, 21, 3), (22, 24, 5),
+                                (25, 27, 9), (28, 30, 7), (31, 37, 6), (38, 44, 11),
+                                (45, 51, 10), (52, 58, 8), (59, 74, 12)):
+        frames.extend([intact] * (last - first + 1))
+    return frames
+
+
+def house_lamp_data(rom: bytes, metatiles: int) -> bytes:
+    """Resolve the VBlank lamp upload, not the single initial frame in the terrain tile bank."""
+    upload = rom.find(b"\xD0\xC0\x30\x39" + struct.pack(">I", metatiles + 22 * 32 + 16))
+    if upload >= 6 and rom[upload - 6:upload - 4] == b"\x20\x79":
+        table = struct.unpack_from(">I", rom, upload - 4)[0]
+        source = struct.unpack_from(">I", rom, table)[0]
+    else:
+        upload = rom.find(b"\xEF\x40\x41\xF9")       # original engine: ASL #7,D0; LEA frames,A0
+        if upload < 0 or rom[upload + 8:upload + 12] != b"\xD0\xC0\x24\xBC":
+            raise SystemExit("Could not locate the eight building-lamp upload frames")
+        source = struct.unpack_from(">I", rom, upload + 4)[0]
+    if source + 1024 > len(rom):
+        raise SystemExit("Building-lamp upload is outside the ROM")
+    return rom[source:source + 1024]
+
+
+def export_house_lamp(raw: bytes, palette: list[int], path: Path) -> None:
+    """The ROM uploads four 8x8 tiles every eight video frames, cycling eight phases (0x3982)."""
+    lamp = Image.new("P", (8 * 16, 16), 0)
+    lamp.putpalette(palette)
+    for frame in range(8):
+        for y in range(16):
+            for x in range(16):
+                tile = y // 8 * 2 + x // 8
+                value = raw[frame * 128 + tile * 32 + y % 8 * 4 + x % 8 // 2]
+                value = value >> (0 if x & 1 else 4) & 15
+                if value:
+                    lamp.putpixel((frame * 16 + x, y), 64 + value - 13 if value >= 13 else value)
+    lamp.save(path, optimize=True)
 
 
 def detect_rom_layout(rom: bytes) -> dict:
@@ -451,16 +463,17 @@ def main() -> None:
 
     # 2. Walls (25x3 of 32x32 = tiles 33..107)
     walls = new_indexed(25 * 32, 3 * 32)
-    for i, mid in enumerate(groups[6][:75]):
+    for i, shape in enumerate(wall_frame_indices()):
+        mid = groups[6][shape]
         blit_metatile(walls, mid, (i % 25) * 32, (i // 25) * 32, transparent0=False)
     save_indexed(walls, "wall.png")
 
     # 3. Blast craters (transparent0=True)
-    # In Mega Drive ICON.MAP: group 1 = sand craters (1..6), group 2 = rock craters (7..12).
+    # The ROM's dark craters (group 1) belong on rock; its light craters (group 2) on sand.
     # Groups 3..5 are unused / house-beacon markers rather than DOS sand-damage/dead/tracks.
     for fname, tids in [
-        ("rock_damage.png", groups[2][:6]),
-        ("sand_damage.png", groups[1][:3]),
+        ("rock_damage.png", groups[1][:6]),
+        ("sand_damage.png", groups[2][:3]),
     ]:
         strip = new_indexed(len(tids) * 32, 32)
         for i, mid in enumerate(tids):
@@ -516,7 +529,6 @@ def main() -> None:
                 cy = (idx_cell // tw) * 32
                 blit_metatile(sheet, mid, fx0 + cx, cy, transparent0=False)
             if f >= 2:
-                stamp_house_badge(sheet, fx0 + 2, th * 32 - 15)
                 # Subtle radar dish pulse across Radar's 4 active frames (2..5)
                 if fname == "radar.png":
                     pulse_colors = [23, 25, 64, 24]
@@ -754,17 +766,18 @@ def main() -> None:
     export_infantry("infantry.png", 329, 28, 4)
     export_infantry("troopers.png", 341, 28, 4)
 
-    # Sandworm (1x9 of 48x48: slots 222=dust, 221=emerging, 218=opening, 219=wide, 220=full jaws)
-    worm_sids = [222, 221, 218, 219, 220, 219, 218, 221, 222]
-    worm = new_indexed(48, 9 * 48)
+    # Nine attack frames, then sprite 213: the idle worm's sand disturbance.
+    worm_sids = [222, 221, 218, 219, 220, 219, 218, 221, 222, 213]
+    worm = new_indexed(48, len(worm_sids) * 48)
     for row, sid in enumerate(worm_sids):
         pieces, dyn = load_slot(sid)
         render_sprite_pieces(worm, pieces, dyn, 24, row * 48 + 24,
                              (0, row * 48, 48, (row + 1) * 48), False, False, False, 0)
     save_indexed(worm, "sandworm.png")
+    export_house_lamp(house_lamp_data(rom, meta_base), flat_palette, out_dir / "house_lamp.png")
 
-    # Explosions, smoke, gas hit (pal line 2 has the fire/green/blue explosion colors!)
-    def export_fx_strip(fname: str, sids: list[int], cell: int, pal_line: int = 2) -> None:
+    # Respect each sprite's palette words; smoke and dust use line 0, fire uses line 2.
+    def export_fx_strip(fname: str, sids: list[int], cell: int, pal_line: int = 0) -> None:
         sheet = new_indexed(len(sids) * cell, cell)
         for i, sid in enumerate(sids):
             pieces, dyn = load_slot(sid)
@@ -772,14 +785,28 @@ def main() -> None:
                                  (i * cell, 0, (i + 1) * cell, cell), False, False, False, pal_line)
         save_indexed(sheet, fname)
 
-    export_fx_strip("smoke.png",               [180, 181, 182],           32, 2)
+    export_fx_strip("smoke.png",               [180, 181, 182],           32)
     export_fx_strip("explosion_small.png",     [183, 184, 185, 186, 187], 32, 2)
     export_fx_strip("explosion_medium1.png",   [203, 204, 205, 206, 207], 40, 2)
     export_fx_strip("explosion_medium2.png",   [184, 185, 186, 187, 188], 40, 2)
     export_fx_strip("explosion_large1.png",    [189, 190, 191, 192, 193], 72, 2)
     export_fx_strip("explosion_large2.png",    [190, 191, 192, 193, 194], 72, 2)
-    export_fx_strip("explosion_spicebloom.png",[223, 224, 225],           48, 2)
+    export_fx_strip("explosion_spicebloom.png",[223, 224, 225],           48)
     export_fx_strip("hit_gas.png",             [208, 209, 210, 211, 212], 32, 2)
+
+    # Cannon shells and machine-gun rounds share sprite 176 in the ROM.
+    if 0 < (struct.unpack_from(">I", rom, sprite_base + 176 * 8 + 4)[0] & 0xFFFFFF) < len(rom):
+        export_fx_strip("bullet_shell.png", [176], 8)
+    corpses = new_indexed(6 * 32, 32)
+    for col, sid in enumerate((355, 355, 355, 355, 356, 356)):
+        pieces, dyn = load_slot(sid)
+        render_sprite_pieces(corpses, pieces, dyn, col * 32 + 16, 16,
+                             (col * 32, 0, (col + 1) * 32, 32), False, False, False, 0)
+    save_indexed(corpses, "dead_infantry.png")
+    rubble = new_indexed(14 * 32, 32)
+    for col, mid in enumerate((357, 353, *range(338, 347), 354, 355, 356)):
+        blit_metatile(rubble, mid, col * 32, 0, transparent0=True)
+    save_indexed(rubble, "destroyed_structure.png")
 
     # Rockets (16x1 of 20x20)
     for fname, base_sid in [

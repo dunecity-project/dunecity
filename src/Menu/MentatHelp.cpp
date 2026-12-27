@@ -23,6 +23,9 @@
 
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
+#include <FileClasses/FileManager.h>
+#include <FileClasses/INIFile.h>
+#include <misc/RazorMissionsCampaign.h>
 
 #include <GUI/dune/DuneStyle.h>
 
@@ -172,6 +175,18 @@ void MentatHelp::onListBoxClick() {
         animID = getAnimByFilename(mentatEntry.filename);
         text = mentatEntry.content;
         name = mentatEntry.name;
+    }
+
+    if((mentatEntry.filename == "0" || mentatEntry.filename == "3") && currentGame) {
+        const std::string& filename = currentGame->getGameInitSettings().getFilename();
+        if(RazorMissionsCampaign::isCampaignFilename(filename)) {
+            INIFile ini(pFileManager->openCampaignFile(filename).get());
+            if(ini.hasSection("BRIEFING." + settings.general.language)) {
+                const std::string authored = pTextManager->getMapText(ini, "BRIEFING",
+                    mentatEntry.filename == "3" ? "Advice" : "Briefing");
+                if(!authored.empty()) text = authored;
+            }
+        }
     }
 
     animation.setAnimation(pGFXManager->getAnimation(animID));

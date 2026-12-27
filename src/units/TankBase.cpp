@@ -209,7 +209,7 @@ void TankBase::engageTarget() {
 
     if(closeTarget) {
         Coord targetLocation = closeTarget.getObjPointer()->getClosestPoint(location);
-        FixPoint closeTargetDistance = blockDistance(location, targetLocation);
+        FixPoint closeTargetDistance = getWeaponDistanceTo(*closeTarget.getObjPointer());
 
         if(closeTargetDistance > getWeaponRangeAgainst(closeTarget.getObjPointer())) {
             // we are too far away

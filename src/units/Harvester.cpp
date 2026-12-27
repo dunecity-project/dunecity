@@ -16,6 +16,7 @@
  */
 
 #include <units/Harvester.h>
+#include <units/RazorMovement.h>
 #include <units/UnitMovementPolicy.h>
 #include <Achievements/AchievementEvents.h>
 #include <misc/SpiceEffects.h>
@@ -127,11 +128,6 @@ void Harvester::blitToScreen()
     SDL_Rect source = calcSpriteSourceRect(pUnitGraphic, drawnAngle, numImagesX);
     SDL_Rect dest = calcSpriteDrawingRect( pUnitGraphic, x, y, numImagesX, 1, HAlign::Center, VAlign::Center);
 
-    if(!pGFXManager->drawHDObjPic(graphicID, getOwner()->getHouseID(), currentZoomlevel,
-                                  drawnAngle, numImagesX, 0, 1, x, y)) {
-        SDL_RenderCopy(renderer, pUnitGraphic, &source, &dest);
-    }
-
     if(isHarvesting() && GFXManager::usesRazorSheets()) {
         // The hack's dust: three pictures, each shown for ten of its frames (ROM 0x1A2C4, 0x55B0). The sheet holds
         // them in their place behind the harvester, centred on the unit.
@@ -140,7 +136,14 @@ void Harvester::blitToScreen()
         const SDL_Rect dustSource = calcSpriteSourceRect(dust, drawnAngle, NUM_ANGLES, picture, 3);
         const SDL_Rect dustDest = calcSpriteDrawingRect(dust, x, y, NUM_ANGLES, 3, HAlign::Center, VAlign::Center);
         SDL_RenderCopy(renderer, dust, &dustSource, &dustDest);
-    } else if(isHarvesting() == true) {
+    }
+
+    if(!pGFXManager->drawHDObjPic(graphicID, getOwner()->getHouseID(), currentZoomlevel,
+                                  drawnAngle, numImagesX, 0, 1, x, y)) {
+        SDL_RenderCopy(renderer, pUnitGraphic, &source, &dest);
+    }
+
+    if(isHarvesting() && !GFXManager::usesRazorSheets()) {
 
         const Coord harvesterSandOffset[] = {   Coord(-56, 4),
                                                 Coord(-28, 20),
@@ -517,7 +520,9 @@ void Harvester::setDestination(int newX, int newY)
 {
     TrackedUnit::setDestination(newX, newY);
 
-    harvestingMode =  (attackMode != STOP) && (currentGameMap->tileExists(newX, newY) && currentGameMap->getTile(newX,newY)->hasSpice());
+    const Tile* tile = currentGameMap->tileExists(newX, newY) ? currentGameMap->getTile(newX, newY) : nullptr;
+    harvestingMode = attackMode != STOP && tile != nullptr && tile->hasSpice()
+        && RazorMovement::canEnter(itemID, static_cast<TERRAINTYPE>(tile->getType()));
 }
 
 void Harvester::setTarget(const ObjectBase* newTarget)
@@ -600,7 +605,7 @@ void Harvester::move()
 
                     Tile* tile = currentGameMap->getTile(location);
 
-                    if(tile->hasSpice()) {
+                    if(tile->hasSpice() && RazorMovement::canEnter(itemID, static_cast<TERRAINTYPE>(tile->getType()))) {
 
                         AchievementEvents::spice(getOwner(), tile);
                         int beforeTileType = tile->getType();
@@ -651,7 +656,8 @@ bool Harvester::isHarvesting() const {
     return  harvestingMode
             && (spice < getSpiceCapacity())
             && (blockDistance(location, destination) <= FixPt_SQRT2)
-            && currentGameMap->tileExists(location) && currentGameMap->getTile(location)->hasSpice();
+            && currentGameMap->tileExists(location) && currentGameMap->getTile(location)->hasSpice()
+            && RazorMovement::canEnter(itemID, static_cast<TERRAINTYPE>(currentGameMap->getTile(location)->getType()));
 }
 
 bool Harvester::canAttack(const ObjectBase* object) const

@@ -192,6 +192,7 @@ public:
         bool            leftClickOrders = false;
         bool            invertRightDragPan = false; ///< Off: grab map; on: scroll view with mouse movement
         bool            showMovementPaths = true;
+        bool            showObjectives = true; ///< Local panel preference; a collapsed panel keeps its title.
         bool            formationMoves = true;    ///< Move groups of 2+ ground units in formation (Ctrl+F)
         int             formationShape = 0;       ///< FormationPlanner::Shape id of player formation orders (Ctrl+Shift+F, unit panel); removed ids load as Box
 #ifdef __EMSCRIPTEN__

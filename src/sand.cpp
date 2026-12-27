@@ -587,7 +587,8 @@ const char* megaDriveHackItemName(MegaDriveHack hack, int itemID) {
     \return the string corresponding.
 */
 std::string resolveItemName(int itemID) {
-    if(const char* name = megaDriveHackItemName(ModManager::instance().getMegaDriveHack(), itemID)) return name;
+    if(const char* name = megaDriveHackItemName(ModManager::instance().getMegaDriveHack(), itemID))
+        return pTextManager->getModLocalized(name);
     switch(itemID) {
         case Structure_Barracks:            return _("@DUNE.ENG|253#Barracks");            break;
         case Structure_ConstructionYard:    return _("@DUNE.ENG|249#Construction Yard");   break;

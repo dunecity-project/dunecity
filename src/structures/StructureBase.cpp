@@ -471,6 +471,27 @@ void StructureBase::blitToScreen() {
         }
     }
 
+    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE && owner != nullptr && index >= 2) {
+        bool lamp = false;
+        switch(graphicID) {
+            case ObjPic_ConstructionYard: case ObjPic_Windtrap: case ObjPic_Refinery:
+            case ObjPic_Barracks: case ObjPic_WOR: case ObjPic_Radar: case ObjPic_LightFactory:
+            case ObjPic_Silo: case ObjPic_HeavyFactory: case ObjPic_HighTechFactory: case ObjPic_IX:
+            case ObjPic_Palace: case ObjPic_RepairYard: case ObjPic_Starport:
+                lamp = true;
+                break;
+            default:
+                break;
+        }
+        if(lamp) {
+            SDL_Texture* texture = pGFXManager->getZoomedObjPic(ObjPic_MegaDriveHouseLamp, owner->getHouseID(), currentZoomlevel);
+            const int frame = static_cast<int>((SDL_GetTicks64() * 60 / 1000 / 8) % 8);
+            const SDL_Rect lampSource = calcSpriteSourceRect(texture, frame, 8);
+            const SDL_Rect lampDest = {dest.x, dest.y + dest.h - lampSource.h, lampSource.w, lampSource.h};
+            SDL_RenderCopy(renderer, texture, &lampSource, &lampDest);
+        }
+    }
+
     if(!fogged && (dune2rBlend < SDL_ALPHA_OPAQUE || !enhancedDrawn)) {
         SDL_Texture* pSmokeTex = pGFXManager->getZoomedObjPic(ObjPic_Smoke, getOwner()->getHouseID(), currentZoomlevel);
         SDL_Rect smokeSource = calcSpriteSourceRect(pSmokeTex, 0, 3);

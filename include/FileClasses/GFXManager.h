@@ -179,6 +179,7 @@ typedef enum {
     ObjPic_EradicatorBase,
     ObjPic_CityFlag,       ///< Owner's flag on the city buildings of the Classic graphics
     ObjPic_CityCar,        ///< Cars on the city roads (dunecity/CityTrafficView.h)
+    ObjPic_MegaDriveHouseLamp, ///< ROM's eight-frame house lamp, drawn over completed Mega Drive buildings
     NUM_OBJPICS
 } ObjPic_enum;
 
@@ -200,7 +201,7 @@ static const std::array<std::string, NUM_OBJPICS> ObjPicNames =  { { "Tank_Base"
     "CityHelicopter", "CityAirplane", "Doublefinery", "FlameQuad", "GasInfantry",
     "EliteOrnithopter", "RaiderQuad", "RangedTankBase", "RangedTankTurret", "SlowTankBase",
     "SlowTankTurret", "Slowpost", "CapacityHarvester", "FastHarvester", "TameSandworm",
-    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase", "CityFlag", "CityCar" } };
+    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase", "CityFlag", "CityCar", "MegaDriveHouseLamp" } };
 
 #define GROUNDUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+3)|TILE_FLIPV, (i+4)|TILE_NORMAL,(i+3)|TILE_NORMAL
 #define AIRUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+1)|TILE_ROTATE, i|TILE_FLIPH,(i+1)|TILE_FLIPH
@@ -783,6 +784,7 @@ public:
     static int       activeGraphicsStyle();
     /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
     static bool      usesRazorSheets();
+    static bool      usesRazorUI();
     /// Where a build picture made from one of the hack's 32x24 icons shows it: at twice its size, whole pixels only.
     static constexpr SDL_Rect razorIconArea{13, 3, 64, 48};
     /// Whether this texture, from getSmallDetailPic(), is one of those pictures.
@@ -1058,6 +1060,14 @@ private:
     std::map<unsigned int, sdl2::texture_ptr> megaDriveCityDetailPicTex;            ///< Mega Drive city/civic build icons by Picture id
     SDL_Texture* getRazorDetailPic(unsigned int id, int house = -1);
     SDL_Texture* getMegaDriveCityDetailPic(unsigned int id);
+    void loadRazorUIGraphics();
+    SDL_Surface* getRazorUIGraphicSurface(unsigned int id, int house);
+    bool razorUILoaded = false;
+    std::map<std::pair<unsigned int, int>, sdl2::surface_ptr> razorUIPictures;
+    std::map<std::pair<unsigned int, int>, sdl2::texture_ptr> razorUIPictureTex;
+    std::array<std::unique_ptr<Animation>, 5> razorMentatEyes{};
+    std::array<std::unique_ptr<Animation>, 5> razorMentatMouth{};
+    std::array<sdl2::texture_ptr, 5> razorMentatForeground{};
     static std::string findMegaDriveDirectory();
     static std::string findHighResDirectory();
     // Separate High Res mode (3D-rendered sprites, blended terrain, craters, soft fog)

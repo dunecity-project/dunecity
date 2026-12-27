@@ -1448,6 +1448,8 @@ private:
     /// The objectives panel's last lines and their textures (rebuilt only when the text changes).
     std::vector<std::pair<std::string, bool>> objectivePanelLines;
     std::vector<sdl2::texture_ptr> objectivePanelTextures;
+    SDL_Rect objectivePanelBounds{0, 0, 0, 0};
+    bool objectivePanelPressed = false;
     void drawObjectivesPanel();
 
     bool    bQuitGame = false;                  ///< Should the game be quited after this game quit

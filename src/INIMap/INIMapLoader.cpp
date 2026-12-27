@@ -834,7 +834,10 @@ void INIMapLoader::loadHouses()
         const bool originalCampaignHouse = getQuantBotConfig().originalCampaignAI
             && std::any_of(resolvedHouseInfo.playerInfoList.begin(), resolvedHouseInfo.playerInfoList.end(),
                            [](const GameInitSettings::PlayerInfo& info) { return info.playerClass == "CampaignAIPlayer"; });
-        if(OriginalCampaignPolicy::keepsAuthoredUnitCap(originalCampaignHouse, isScenarioGameType(pGame->gameType), unitOverride)) {
+        const bool segaComputer = currentGame->getGameInitSettings().isRazorMissionsCampaign()
+            && std::none_of(resolvedHouseInfo.playerInfoList.begin(), resolvedHouseInfo.playerInfoList.end(),
+                            [](const GameInitSettings::PlayerInfo& info) { return info.playerClass == HUMANPLAYERCLASS; });
+        if(segaComputer || OriginalCampaignPolicy::keepsAuthoredUnitCap(originalCampaignHouse, isScenarioGameType(pGame->gameType), unitOverride)) {
             // Dune II: every computer house keeps the MaxUnit its mission authored. The shipped
             // "unlimited" override would otherwise let it build without end (docs/original-campaign-ai.md).
             const int maxUnit = inifile->getIntValue(houseName, "MaxUnit", OriginalCampaignPolicy::defaultUnitCap);
@@ -1663,7 +1666,8 @@ House* INIMapLoader::getOrCreateHouse(int houseID) {
         const int mapsize = currentGameMap->getSizeX() * currentGameMap->getSizeY();
 
         int maxUnits = 0;
-        if(currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride >= 0) {
+        if(!currentGame->getGameInitSettings().isRazorMissionsCampaign()
+           && currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride >= 0) {
             maxUnits = currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride;
         } else {
             if (mapsize <= 1024) {

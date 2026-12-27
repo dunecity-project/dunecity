@@ -776,7 +776,10 @@
 //      UnitMixPolicy::allocate), scores Barracks (Soldier/Raider) and WOR (Trooper/Rocket Trooper) infantry
 //      separately with the same evidence ramp-up, funds WOR ahead of Barracks at the same cash floor, and
 //      carries both infantry lines in the observer snapshot. No save change.
-#define NETWORK_PROTOCOL_VERSION            271
+// 272: Mega Drive hacks use ROM buildable landscape flags and impassable bloom throttles.
+//      Sega campaign unit-limit overrides affect human houses only. Weapon checks use the ROM's distance, and
+//      campaign maps grow random spice every 180 seconds. No save-format change.
+#define NETWORK_PROTOCOL_VERSION            272
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

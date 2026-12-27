@@ -99,6 +99,8 @@ private:
     TextButton      musicButton;
     TextButton      nextTrackButton;
     DropDownBox     soundtrackDropDownBox;
+    TextButton      objectivesButton;
+    bool            showObjectives = true;
     Checkbox        playCreditsSFXCheckbox;
 
     std::vector<SoundtrackChoice> soundtrackChoices;

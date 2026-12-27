@@ -18,6 +18,7 @@
 #include <units/TrackedUnit.h>
 
 #include <units/Harvester.h>
+#include <units/RazorMovement.h>
 #include <units/HarvesterHelpers.h>
 
 #include <structures/RepairYard.h>
@@ -72,7 +73,9 @@ bool TrackedUnit::canPass(int xPos, int yPos) const
 
     Tile* pTile = currentGameMap->getTile(xPos, yPos);
 
-    if(pTile->isMountain()) {
+    if(pTile->isMountain()
+       || (Coord(xPos, yPos) != location
+           && !RazorMovement::canEnter(getItemID(), static_cast<TERRAINTYPE>(pTile->getType())))) {
         return false;
     }
 

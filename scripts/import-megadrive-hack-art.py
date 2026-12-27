@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import sys
+import tempfile
 from pathlib import Path
 
 from PIL import Image
@@ -43,7 +44,7 @@ FULL_VERSION_ART = razor.Art(
     unit_icons={k: name for k, name in razor.UNIT_ICON_NAMES.items() if k not in (28, 29)} | {
         4: "soldier", 5: "trooper", 14: "raidertrike", 27: "mlrs", 28: "sonicfremen", 29: "sandstorm", 30: "annihilator",
         31: "su33"},
-    orka="su33", badge=22)
+    orka="su33")
 
 # --- Tournament Edition -----------------------------------------------------------------------
 # It has the original game's engine, not Razor's, and tables of its own.
@@ -117,38 +118,57 @@ TOURNAMENT_ART = razor.Art(
         4: "soldier", 5: "trooper", 14: "raidertrike", 28: "sandsnake"},
     ornithopter=lambda view, frame: 289 + 3 * view + frame,
     own_tiles=lambda source: source >> 31 == 1, more_tiles=tournament_uploads,
-    recoil=lambda rom, sid: rom.sprite(sid) + 2 * 0x680, icon_look=tournament_icon_look)
+    recoil=lambda rom, sid: rom.sprite(sid) + 2 * 0x680, icon_look=tournament_icon_look, shell=None)
 
 
-def export_more(rom: razor.Rom, out: Path, art: razor.Art) -> None:
-    """The sheets that the Razor mod takes from the 1993 game: walls, craters, turrets, explosions and rockets."""
-    sheets = razor.Sheets(rom, out, art)
-    everything = out / "all.png"
-    razor.export_metatiles(rom, everything, 352)
-    img = Image.open(everything).copy()
-    everything.unlink()
-
-    def strip(name: str, numbers, row: int, clear: bool) -> None:
-        sheet = Image.new("P", (row * 32, -(-len(numbers) // row) * 32), 0)
-        sheet.putpalette(sheets.palette)
-        for i, number in enumerate(numbers):
-            cell = img.crop((number % 16 * 32, number // 16 * 32, number % 16 * 32 + 32, number // 16 * 32 + 32))
-            # An empty pixel is black on the ground (colour 12), and lets it show through in a crater.
-            sheet.paste(cell.point(lambda v: 0 if v == 12 else v) if clear else cell, (i % row * 32, i // row * 32))
-        sheet.save(out / f"{name}.png", optimize=True)
-
-    strip("wall", range(33, 108), 25, False)
-    strip("rock_damage", range(7, 13), 6, True)
-    strip("sand_damage", range(1, 4), 3, True)
-    strip("rocket_turret", (337, 337, *range(284, 292)), 10, False)
-    strip("gun_turret", (337, 337, *range(276, 284)), 10, False)
-    for name, first, count, cell in (("smoke", 180, 3, 32), ("explosion_small", 183, 5, 32), ("explosion_medium1", 203, 5, 40),
-                                     ("explosion_medium2", 184, 5, 40), ("explosion_large1", 189, 5, 72),
-                                     ("explosion_large2", 190, 5, 72), ("hit_gas", 208, 5, 32)):
-        sheets.save(name, [[sheets.pixels(*sheets.load(first + k), house=False, plain_line=2) for k in range(count)]], cell)
-    for name, sid in (("bullet_small_rocket", 273), ("bullet_medium_rocket", 263), ("bullet_large_rocket", 278)):
-        views = [razor.SECTORS[(4 - a) % 16] for a in range(16)]
-        sheets.save(name, [[sheets.pixels(*sheets.load(sid + v), fx, fy, house=False, plain_line=2) for v, fx, fy in views]], 20)
+def export_shared_base(rom: TournamentRom) -> None:
+    """Refresh only original-game art retained by TE, using the original game's committed CRAM palette."""
+    out = ROOT / "imported_sprites/megadrive"
+    palette = Image.open(out / "terrain.png").getpalette()
+    with tempfile.TemporaryDirectory() as temporary:
+        temp = Path(temporary)
+        razor.export_world_art(rom, temp, TOURNAMENT_ART, palette)
+        for name in ("wall", "rock_damage", "sand_damage", "smoke", "dead_infantry", "destroyed_structure", "house_lamp"):
+            image = Image.open(temp / f"{name}.png")
+            if name == "wall":
+                old = Image.open(out / "wall.png")
+                if old.crop((0, 0, 13 * 32, 32)).tobytes() != image.crop((0, 0, 13 * 32, 32)).tobytes():
+                    raise SystemExit("The donor ROM does not retain the original wall art")
+            image.save(out / f"{name}.png", optimize=True)
+    sheets = razor.Sheets(rom, out, TOURNAMENT_ART)
+    sheets.palette = palette
+    sheets.save("sandworm", [[sheets.pixels(*sheets.load(sid), house=False)]
+                             for sid in (222, 221, 218, 219, 220, 219, 218, 221, 222, 213)], 48)
+    # Recover the art under the old hand-drawn badge from the ROM's matching metatile.
+    # Every pixel outside the badge must match; do not replace any of the base game's other building art.
+    candidates = []
+    for mid in range(210, 300):
+        cell = Image.new("P", (32, 32), 12)
+        for k in range(16):
+            word = rom.u16(rom.at(razor.METATILES) + mid * 32 + 2 * k)
+            raw = sheets.tiles[word & 0x7FF]
+            for y in range(8):
+                for x in range(8):
+                    sx, sy = 7 - x if word & 0x800 else x, 7 - y if word & 0x1000 else y
+                    value = raw[sy * 4 + sx // 2] >> (0 if sx & 1 else 4) & 15
+                    cell.putpixel((k % 4 * 8 + x, k // 4 * 8 + y), (word >> 13 & 3) * 16 + value if value else 12)
+        candidates.append(cell)
+    frames = {"palace": 4, "light_factory": 6, "heavy_factory": 8, "hightech_factory": 8, "ix": 4,
+              "wor": 4, "construction_yard": 4, "barracks": 4, "windtrap": 4, "starport": 10,
+              "refinery": 10, "repair_yard": 10, "silo": 4, "radar": 6}
+    outside = [(x, y) for y in range(32) for x in range(32) if not (2 <= x < 15 and 17 <= y < 30)]
+    for name, count in frames.items():
+        path = out / f"{name}.png"
+        image = Image.open(path).copy()
+        width = image.width // count
+        for frame in range(2, count):
+            left, top = frame * width, image.height - 32
+            old = image.crop((left, top, left + 32, top + 32))
+            matches = [cell for cell in candidates if all(old.getpixel(p) == cell.getpixel(p) for p in outside)]
+            if not matches:
+                raise SystemExit(f"The donor ROM does not retain {name}'s bottom-left metatile")
+            image.paste(matches[0], (left, top))
+        image.save(path, optimize=True)
 
 
 def cells(path: Path) -> list[dict]:
@@ -179,7 +199,6 @@ def export(rom: razor.Rom, folder: str, art: razor.Art) -> None:
     empty = Image.new("P", Image.open(out / "devastator_base.png").size, 0)
     empty.putpalette(razor.tiles_and_palette(rom)[1])
     empty.resize((empty.width, empty.height * 2)).save(out / "devastator_gun.png", optimize=True)   # it has no turret
-    export_more(rom, out, art)
     same = []
     for path in sorted(out.glob("*.png")):
         if (base / path.name).is_file() and cells(path) == cells(base / path.name):
@@ -192,7 +211,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("full_version", type=Path)
     parser.add_argument("tournament", type=Path)
+    parser.add_argument("--shared-base", action="store_true", help="also regenerate original-game world art retained by Tournament Edition")
     args = parser.parse_args()
+    if args.shared_base:
+        export_shared_base(TournamentRom(args.tournament))
     export(razor.Rom(args.full_version, razor.FULL_VERSION), "fullversion", FULL_VERSION_ART)
     export(TournamentRom(args.tournament), "tournament", TOURNAMENT_ART)
 

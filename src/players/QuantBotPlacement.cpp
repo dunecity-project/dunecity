@@ -395,7 +395,7 @@ bool QuantBot::planningOkayToPlaceStructure(int x, int y, int w, int h, bool til
         const auto* tile = getMap().getTile(tx,ty);
         if (planningHasCityZone(tile)) return false;
         const bool terrain = city ? (zone ? DuneCity::isCityZoneTerrain(tile->getType())
-            : DuneCity::isCityBuildableTerrain(tile->getType())) : tile->isRock();
+            : DuneCity::isCityBuildableTerrain(tile->getType())) : getMap().isBuildableRock(tx, ty);
         if (!terrain || (!city && tilesRequired && !tile->hasPreparedFoundation())
             || (!ignoreUnits && (tile->isMountain() || planningHasGroundObject(tile)))) return false;
         anchored |= city && DuneCity::isCityBuildableTerrain(tile->getType());
@@ -2407,7 +2407,7 @@ Coord QuantBot::findSlabPlaceLocation(Uint32 itemID) {
 	Coord bestLocation = Coord::Invalid();
 
     // Map::okayToPlaceStructure(x,y,w,h,false,house) is, for every footprint tile, "no city
-    // zone, rock, not blocked", and over the footprint an OR of Map::isWithinBuildRange(): an
+    // zone, buildable rock, not blocked", and over the footprint an OR of Map::isWithinBuildRange(): an
     // anchor tile (one this house owns, or allied land canBuildOnAlliedLand() opens to it)
     // within BUILDRANGE, +2 with Base Expansion, off-map probes skipped. Every part is a pure
     // test of tile state, and the union of those squares around a footprint is the footprint
@@ -2458,7 +2458,7 @@ Coord QuantBot::findSlabPlaceLocation(Uint32 itemID) {
             for (int i = x; i < x + slabSizeX && placeable; i++)
                 for (int j = y; j < y + slabSizeY; j++) {
                     const Tile* tile = map.getTile(i, j);
-                    if (planningHasCityZone(tile) || !tile->isRock() || tile->isMountain() || planningHasGroundObject(tile)) {
+                    if (planningHasCityZone(tile) || !map.isBuildableRock(i, j) || tile->isMountain() || planningHasGroundObject(tile)) {
                         placeable = false;
                         break;
                     }

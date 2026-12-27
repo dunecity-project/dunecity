@@ -36,6 +36,10 @@
 #include <misc/SpiceGeneration.h>
 
 #include <units/UnitBase.h>
+#include <units/RazorMovement.h>
+#include <misc/RazorTerrainRomData.h>
+#include <misc/FullVersionTerrainRomData.h>
+#include <misc/TournamentEditionTerrainRomData.h>
 #include <units/InfantryBase.h>
 #include <units/AirUnit.h>
 #include <units/SandWorm.h>
@@ -648,6 +652,23 @@ bool Map::isAStructureGap(int x, int y, int buildingSizeX, int buildingSizeY) co
     return true;
 }
 
+bool Map::isBuildableRock(int x, int y) const {
+    const Tile* tile = getTile_internal(x, y);
+    if(!tile || !tile->isRock()) return false;
+    if(!ModManager::instance().isMegaDriveContentActive()) return true;
+    if(tile->isConcrete()) return true;
+    const int meta = getMegaDriveMetatile(x, y, tile->getType());
+    if(meta >= 0) {
+        switch(ModManager::instance().getMegaDriveHack()) {
+            case MegaDriveHack::FullVersion: return FullVersionTerrainRomData::kBuildable[0][meta];
+            case MegaDriveHack::TournamentEdition: return TournamentEditionTerrainRomData::kBuildable[0][meta];
+            default: return RazorTerrainRomData::kBuildable[megaDriveMetatileSheet][meta];
+        }
+    }
+    // A generated rock edge has sand in it, unlike the whole interior tile.
+    return tile->getType() == Terrain_Rock && tile->getTerrainTile() == Tile::TerrainTile_RockFull;
+}
+
 bool Map::okayToPlaceStructure(int x, int y, int buildingSizeX, int buildingSizeY, bool tilesRequired, const House* pHouse, bool bIgnoreUnits) const {
     bool withinBuildRange = false;
 
@@ -665,7 +686,7 @@ bool Map::okayToPlaceStructure(int x, int y, int buildingSizeX, int buildingSize
                 return false;
             }
 
-            if(!pTile->isRock() || (tilesRequired && !pTile->hasPreparedFoundation()) || (!bIgnoreUnits && pTile->isBlocked())) {
+            if(!isBuildableRock(i, j) || (tilesRequired && !pTile->hasPreparedFoundation()) || (!bIgnoreUnits && pTile->isBlocked())) {
                 return false;
             }
 
@@ -1066,7 +1087,12 @@ bool Map::findSpice(Coord& destination, const Coord& origin) const {
 
     const auto tile_origin = getTile_internal(origin.x, origin.y);
 
-    if (tile_origin && tile_origin->hasSpice()) {
+    const auto harvestable = [](const Tile* tile) {
+        return tile && tile->hasSpice()
+            && (!ModManager::instance().isMegaDriveContentActive()
+                || RazorMovement::canEnter(Unit_Harvester, static_cast<TERRAINTYPE>(tile->getType())));
+    };
+    if (harvestable(tile_origin)) {
         destination = origin;
         return true;
     }
@@ -1084,7 +1110,7 @@ bool Map::findSpice(Coord& destination, const Coord& origin) const {
 
         const auto tile = getTile_internal(ranX, ranY);
 
-        if (tile && !tile->hasAGroundObject() && tile->hasSpice()) {
+        if (harvestable(tile) && !tile->hasAGroundObject()) {
             destination.x = ranX;
             destination.y = ranY;
             return true;
