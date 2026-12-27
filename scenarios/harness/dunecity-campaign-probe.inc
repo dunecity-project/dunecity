@@ -850,6 +850,38 @@ int runDuneCityCampaignProbe() {
                 && resolveItemName(Unit_EliteOrnithopter) == "Orka"
                 && firstDuelMap({"2P - 62x62 - TE - Bagel Of War.ini"}) == 0,
                 "Tournament Edition names or duel-map selection failed");
+        {
+            // Guard rail: Tournament Edition has no Unit_TameSandworm; a Fremen Palace on a multi-house
+            // map (such as 5P All against Atreides) must summon a Palace Sandworm instead of crashing.
+            auto game = RazorCombatProbe::field(nullptr, true);
+            for(int y = 20; y < 30; ++y)
+                for(int x = 20; x < 30; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+            House* fremen = game->getHouse(HOUSE_FREMEN);
+            auto* palace = dynamic_cast<Palace*>(fremen->placeStructure(NONE_ID, Structure_Palace, 50, 50, true, true));
+            require(palace != nullptr && palace->usesPalaceWorm(),
+                    "Tournament Edition Fremen Palace was not created or did not use Palace worm");
+            for(int cycle = 0; cycle <= palace->getMaxSpecialWeaponTimer() && !palace->isSpecialWeaponReady(); ++cycle)
+                game->updateGameState();
+            require(palace->isSpecialWeaponReady(), "Tournament Edition Fremen Palace never became ready");
+            palace->doSpecialWeapon();
+            require(Palace::countPalaceWorms(fremen) == 1 && Palace::findPalaceWorm(fremen) != nullptr
+                    && Palace::palaceWormsAllOut(fremen) && !palace->isSpecialWeaponReady(),
+                    "Tournament Edition Fremen Palace did not summon a live Palace sandworm");
+            for(int cycle = 0; cycle < 50; ++cycle) game->updateGameState();
+            OMemoryStream saved;
+            game->saveGame(saved);
+            finish(game);
+            game = std::make_unique<Game>();
+            currentGame = game.get();
+            IMemoryStream input(saved.getData(), saved.getDataLength());
+            game->loadSaveGame(input);
+            game->initializeGameLoop();
+            House* loadedFremen = game->getHouse(HOUSE_FREMEN);
+            require(loadedFremen != nullptr && Palace::countPalaceWorms(loadedFremen) == 1
+                    && Palace::findPalaceWorm(loadedFremen) != nullptr,
+                    "Tournament Edition Fremen Palace worm did not survive save/load");
+            finish(game);
+        }
         for(const char* param : {"--Open=razor", "--Open=fullversion", "--Open=tournament", "--Language=ru"}) {
             require(StartLink::readParameter(param), std::string("StartLink rejected ") + param);
         }

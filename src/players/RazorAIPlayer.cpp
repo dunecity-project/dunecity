@@ -119,7 +119,7 @@ struct RomSlot { int romId; Uint32 item; };
 constexpr RomSlot kFullVersionSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {14, Unit_RaiderTrike},
     {28, Unit_GasInfantry}, {29, Unit_SonicTrike}, {30, Unit_ChemicalSiegeTank}};
 constexpr RomSlot kTournamentSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {14, Unit_RaiderTrike},
-    {27, ItemID_Invalid}, {29, ItemID_Invalid}, {30, ItemID_Invalid}};
+    {25, Unit_Sandworm}, {27, ItemID_Invalid}, {29, ItemID_Invalid}, {30, ItemID_Invalid}};
 
 std::pair<const RomSlot*, const RomSlot*> ownSlots() {
     switch(hackNow()) {

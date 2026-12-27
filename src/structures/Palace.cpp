@@ -89,6 +89,10 @@ void recordPalaceSpawn(const Palace* palace, UnitBase* unit, Uint32 target) {
             .set("destination_x", unit->getDestination().x).set("destination_y", unit->getDestination().y)
             .set("target", target));
 }
+bool usesTamePalaceWorm() {
+    return ModManager::instance().isMegaDriveContentActive()
+        && ModManager::instance().supportsItem(Unit_TameSandworm);
+}
 }
 
 Palace::Palace(House* newOwner) : StructureBase(newOwner) {
@@ -244,8 +248,9 @@ bool Palace::usesKleshmershNapalm() const {
 
 bool Palace::usesPalaceWorm() const {
     if(currentGame == nullptr) return false;
-    // Razor Missions: the Fremen palace always calls three worms the house commands.
-    if(ModManager::instance().isMegaDriveContentActive()) return getTechnologyHouseID() == HOUSE_FREMEN;
+    // Mega Drive hacks with Unit_TameSandworm (Razor, Full Version): the Fremen palace calls tame worms.
+    // Tournament Edition has no Unit_TameSandworm and falls through to the standard Fremen Palace worm.
+    if(usesTamePalaceWorm()) return getTechnologyHouseID() == HOUSE_FREMEN;
     if(!currentGame->getGameInitSettings().getGameOptions().fremenPalaceWorm) return false;
     // The Tornie family keeps its own Palace rules (and has its own tame worm).
     if(ModManager::instance().isTornieFamilyContentActive()) return false;
@@ -262,7 +267,7 @@ Sandworm* Palace::findPalaceWorm(const House* house) {
 }
 
 int Palace::countPalaceWorms(const House* house) {
-    if(ModManager::instance().isMegaDriveContentActive()) return house->getNumItems(Unit_TameSandworm);
+    if(usesTamePalaceWorm()) return house->getNumItems(Unit_TameSandworm);
     int out = 0;
     for(const auto* unit : unitList) {
         if(unit->getItemID() != Unit_Sandworm || unit->getOwner() != house) continue;
@@ -273,7 +278,7 @@ int Palace::countPalaceWorms(const House* house) {
 }
 
 int Palace::wormsPerPalace(const House* house) {
-    if(!ModManager::instance().isMegaDriveContentActive()) return PalaceWorm::kWormsPerPalace;
+    if(!usesTamePalaceWorm()) return PalaceWorm::kWormsPerPalace;
     if(!currentGame->usesRazorUnitRules()) return 3;
     // Fewer the more worms the house has already.
     const auto& worms = currentGame->megaDriveRules().palaceWorms;
@@ -282,7 +287,7 @@ int Palace::wormsPerPalace(const House* house) {
 
 bool Palace::palaceWormsAllOut(const House* house) {
     if(house == nullptr) return true;
-    if(currentGame->usesRazorUnitRules()) return house->isUnitLimitReached(Unit_TameSandworm);
+    if(usesTamePalaceWorm() && currentGame->usesRazorUnitRules()) return house->isUnitLimitReached(Unit_TameSandworm);
     return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * wormsPerPalace(house);
 }
 
@@ -659,12 +664,12 @@ bool Palace::summonPalaceWorm() {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("The worm is still out"));
         return false;
     }
-    const bool razor = ModManager::instance().isMegaDriveContentActive();
+    const bool tame = usesTamePalaceWorm();
     const auto summonOne = [&]() -> Sandworm* {
         const Coord spot = randomFreeSand();
         if(spot.isInvalid()) return nullptr;
-        Sandworm* worm = razor ? static_cast<Sandworm*>(getOwner()->createUnit(Unit_TameSandworm))
-                               : Sandworm::createPalaceWorm(getOwner());
+        Sandworm* worm = tame ? static_cast<Sandworm*>(getOwner()->createUnit(Unit_TameSandworm))
+                              : Sandworm::createPalaceWorm(getOwner());
         worm->deploy(spot);
         // An AI house's worm hunts from the start: an AI Player has no orders for it, and QuantBot
         // sets its own on its next pass (QuantBot::managePalaceWorm).
