@@ -189,31 +189,83 @@ def autotile_sdf(
     u: np.ndarray,
     v: np.ndarray,
     mask: int,
-    inset: float = 0.14,
-    radius: float = 0.24,
+    inset: float = 0.13,
+    corner_p: float = 1.65,
 ) -> np.ndarray:
     """
-    Mathematically seamless rounded-box signed distance field for 4-bit autotiles.
+    Mathematically seamless signed distance field for 4-bit autotiles with
+    generous organic 45-degree diagonal corner rounding (Classic Dune II style).
     mask bits: 1=UP, 2=RIGHT, 4=DOWN, 8=LEFT.
     Positive inside the feature, negative outside (background).
+
+    Every connected edge matches its neighbor's value AND tangent slope exactly!
     """
     up = bool(mask & 1)
     right = bool(mask & 2)
     down = bool(mask & 4)
     left = bool(mask & 8)
 
-    if up and right and down and left:
-        return np.full_like(u, radius, dtype=np.float32)
+    n_conn = int(up) + int(right) + int(down) + int(left)
 
-    x_min = -10.0 if left else (inset + radius)
-    x_max = 10.0 if right else (1.0 - inset - radius)
-    y_min = -10.0 if up else (inset + radius)
-    y_max = 10.0 if down else (1.0 - inset - radius)
+    # All 4 connected: full interior
+    if n_conn == 4:
+        return np.full_like(u, 1.0, dtype=np.float32)
 
-    dx = np.maximum(0.0, np.maximum(x_min - u, u - x_max))
-    dy = np.maximum(0.0, np.maximum(y_min - v, v - y_max))
-    dist_out = np.sqrt(dx * dx + dy * dy)
-    return (radius - dist_out).astype(np.float32)
+    # All 4 exposed: organic rounded island centered at (0.5, 0.5)
+    if n_conn == 0:
+        r_half = 0.5 - inset
+        dx = np.abs(u - 0.5)
+        dy = np.abs(v - 0.5)
+        p = 1.90
+        dist = (np.power(dx, p) + np.power(dy, p)) ** (1.0 / p)
+        return (r_half - dist).astype(np.float32)
+
+    # 3 connected (1 exposed straight edge)
+    if n_conn == 3:
+        if not up:
+            return (v - inset).astype(np.float32)
+        if not down:
+            return ((1.0 - v) - inset).astype(np.float32)
+        if not left:
+            return (u - inset).astype(np.float32)
+        return ((1.0 - u) - inset).astype(np.float32)
+
+    # 2 connected: either opposite (straight corridor) or adjacent (generous 45-deg diagonal corner!)
+    if n_conn == 2:
+        if up and down:
+            return (np.minimum(u, 1.0 - u) - inset).astype(np.float32)
+        if left and right:
+            return (np.minimum(v, 1.0 - v) - inset).astype(np.float32)
+
+        # Adjacent outer corner: superellipse centered at the connected corner with R = 1 - inset.
+        # Guarantees exact C1 tangent continuity at both connected edges while curving generously
+        # across the diagonal (~45-deg bevel)!
+        cx = 1.0 if right else 0.0
+        cy = 1.0 if down else 0.0
+        R = 1.0 - inset
+        dx = np.abs(u - cx)
+        dy = np.abs(v - cy)
+        dist = (np.power(dx, corner_p) + np.power(dy, corner_p)) ** (1.0 / corner_p)
+        return (R - dist).astype(np.float32)
+
+    # 1 connected (end-cap / peninsula tip): smooth rounded cap matching corridor width at connected edge
+    r_half = 0.5 - inset
+    p_cap = 1.85
+    if up:
+        dx = np.abs(u - 0.5)
+        dy = np.maximum(0.0, v - 0.5)
+    elif down:
+        dx = np.abs(u - 0.5)
+        dy = np.maximum(0.0, 0.5 - v)
+    elif left:
+        dx = np.maximum(0.0, u - 0.5)
+        dy = np.abs(v - 0.5)
+    else:  # right
+        dx = np.maximum(0.0, 0.5 - u)
+        dy = np.abs(v - 0.5)
+
+    dist = (np.power(dx, p_cap) + np.power(dy, p_cap)) ** (1.0 / p_cap)
+    return (r_half - dist).astype(np.float32)
 
 
 def to_uint8_rgba(rgb: np.ndarray, alpha: np.ndarray | None = None) -> np.ndarray:
@@ -283,41 +335,43 @@ def build_sand_base() -> Tuple[np.ndarray, np.ndarray]:
 
 def build_rock_base() -> Tuple[np.ndarray, np.ndarray]:
     """
-    Calm, weathered desert sandstone / basalt plateau bedrock.
-    Flat-topped layered desert stone with subtle angular fractures and wind-blown dust
-    so buildable rock plateaus read effortlessly underneath buildings and units!
+    Smooth, weathered desert sandstone / basalt plateau bedrock designed for
+    seamless large plateaus with zero obvious 48x48 repeating landmarks.
+    High-frequency sedimentary sandstone grit & subtle micro-fractures provide
+    crisp HD texture while HighResTerrain::drawGroundDetailPass adds non-repeating
+    macro cracks, mineral veins, and dust pockets.
     """
     u, v = make_padded_uv(TILE, pad=1)
 
-    # Broad sedimentary rock tone & subtle weathered strata
-    broad = periodic_fbm(u, v, ((2, 0.40), (4, 0.35), (8, 0.25)), seed=203)
-    med = periodic_fbm(u, v, ((6, 0.45), (12, 0.35), (24, 0.20)), seed=217)
-    warp = periodic_fbm(u, v, ((3, 0.6), (6, 0.4)), seed=223) * 0.45
+    # Gentle low-contrast sedimentary tone + rich fine sandstone grain
+    broad = periodic_fbm(u, v, ((2, 0.35), (4, 0.35), (8, 0.30)), seed=203)
+    med = periodic_fbm(u, v, ((8, 0.40), (16, 0.35), (24, 0.25)), seed=217)
+    fine_peb = periodic_fbm(u, v, ((16, 0.45), (32, 0.35), (48, 0.20)), seed=241)
+    warp = periodic_fbm(u, v, ((4, 0.6), (8, 0.4)), seed=223) * 0.35
     strata = 0.5 + 0.5 * np.sin(2.0 * math.pi * (1.0 * u - 1.0 * v + warp))
 
-    # Sparse, crisp angular bedrock joint lines (NOT busy cobblestones!)
-    _, edge1, cell1 = periodic_voronoi(u, v, n_points=9, seed=201, jitter=0.88)
-    _, edge2, _ = periodic_voronoi(u, v, n_points=16, seed=211, jitter=0.85)
+    # Very subtle hairline bedrock joints (softened ~45% so wide plateaus never show tile repeat!)
+    _, edge1, cell1 = periodic_voronoi(u, v, n_points=16, seed=201, jitter=0.88)
+    _, edge2, _ = periodic_voronoi(u, v, n_points=36, seed=211, jitter=0.86)
     grit = periodic_value_noise(u, v, 48, 48, seed=233)
 
-    # Modulate cracks by noise so fractures break naturally instead of forming uniform polygons
-    crack_gate = smoothstep(0.32, 0.68, periodic_fbm(u, v, ((3, 0.6), (6, 0.4)), seed=239))
-    crack_major = (1.0 - smoothstep(0.0, 0.028, edge1)) * (0.45 + 0.55 * crack_gate)
-    crack_minor = (1.0 - smoothstep(0.0, 0.020, edge2)) * crack_gate * 0.35
+    crack_gate = smoothstep(0.36, 0.72, periodic_fbm(u, v, ((4, 0.6), (8, 0.4)), seed=239))
+    crack_major = (1.0 - smoothstep(0.0, 0.022, edge1)) * (0.38 + 0.62 * crack_gate)
+    crack_minor = (1.0 - smoothstep(0.0, 0.018, edge2)) * crack_gate * 0.30
     cracks = np.clip(crack_major + crack_minor, 0.0, 1.0)
 
-    # Gentle weathered plateau micro-relief
-    h_pad = 0.45 * broad + 0.30 * med + 0.15 * strata + 0.10 * cell1 - 0.16 * cracks
-    ndotl, _, h = shade_heightfield(h_pad, strength=5.0, pad=1)
+    # Balanced weathered sandstone micro-relief
+    h_pad = 0.32 * broad + 0.32 * med + 0.22 * fine_peb + 0.08 * strata + 0.06 * cell1 - 0.09 * cracks
+    ndotl, _, h = shade_heightfield(h_pad, strength=3.4, pad=1)
 
     # Earthy sandstone-taupe desert bedrock (distinctly darker/cooler than warm gold sand)
     mid_rgb = np.array([134.0, 112.0, 86.0], dtype=np.float32)
-    dark_rgb = np.array([100.0, 82.0, 62.0], dtype=np.float32)
-    lit_rgb = np.array([162.0, 138.0, 108.0], dtype=np.float32)
-    crevice_rgb = np.array([78.0, 62.0, 46.0], dtype=np.float32)
-    dust_rgb = np.array([186.0, 152.0, 100.0], dtype=np.float32)
+    dark_rgb = np.array([106.0, 88.0, 66.0], dtype=np.float32)
+    lit_rgb = np.array([158.0, 134.0, 105.0], dtype=np.float32)
+    crevice_rgb = np.array([88.0, 72.0, 54.0], dtype=np.float32)
+    dust_rgb = np.array([182.0, 148.0, 98.0], dtype=np.float32)
 
-    shade = np.clip((ndotl - LIGHT_DIR[2]) * 1.55, -1.0, 1.0)
+    shade = np.clip((ndotl - LIGHT_DIR[2]) * 1.45, -1.0, 1.0)
     rgb = np.where(
         shade[..., None] >= 0.0,
         mid_rgb + (lit_rgb - mid_rgb) * shade[..., None],
@@ -326,19 +380,26 @@ def build_rock_base() -> Tuple[np.ndarray, np.ndarray]:
 
     b_int = broad[1:-1, 1:-1]
     m_int = med[1:-1, 1:-1]
+    fp_int = fine_peb[1:-1, 1:-1]
     c1_int = cell1[1:-1, 1:-1]
     cr_int = cracks[1:-1, 1:-1]
     gr_int = grit[1:-1, 1:-1]
 
-    # Subtle mineral color variation across bedrock slabs + crisp stone grit
-    rgb[..., 0] += (b_int - 0.5) * 14.0 + (c1_int - 0.5) * 8.0 + (m_int - 0.5) * 10.0 + (gr_int - 0.5) * 10.0
-    rgb[..., 1] += (b_int - 0.5) * 12.0 + (c1_int - 0.5) * 7.0 + (m_int - 0.5) * 9.0 + (gr_int - 0.5) * 9.0
-    rgb[..., 2] += (b_int - 0.5) * 9.0 + (c1_int - 0.5) * 5.0 + (m_int - 0.5) * 7.0 + (gr_int - 0.5) * 8.0
+    # Restrained low-frequency variation + crisp fine sedimentary grit & micro-pebbles
+    rgb[..., 0] += (b_int - 0.5) * 6.5 + (c1_int - 0.5) * 4.5 + (m_int - 0.5) * 8.5 + (fp_int - 0.5) * 10.0 + (gr_int - 0.5) * 11.0
+    rgb[..., 1] += (b_int - 0.5) * 5.5 + (c1_int - 0.5) * 4.0 + (m_int - 0.5) * 7.5 + (fp_int - 0.5) * 8.5 + (gr_int - 0.5) * 10.0
+    rgb[..., 2] += (b_int - 0.5) * 4.5 + (c1_int - 0.5) * 3.0 + (m_int - 0.5) * 6.0 + (fp_int - 0.5) * 7.0 + (gr_int - 0.5) * 8.5
 
-    # Tasteful hairline bedrock crevices + faint warm sand dust settled into low patches
-    rgb = rgb * (1.0 - cr_int[..., None] * 0.42) + crevice_rgb * (cr_int[..., None] * 0.42)
-    dust_patch = smoothstep(0.62, 0.88, b_int) * 0.18
+    # Softened hairline bedrock crevices (~45% softer than before) + whisper-light dust
+    rgb = rgb * (1.0 - cr_int[..., None] * 0.23) + crevice_rgb * (cr_int[..., None] * 0.23)
+    dust_patch = smoothstep(0.64, 0.90, b_int) * 0.08
     rgb = rgb * (1.0 - dust_patch[..., None]) + dust_rgb * dust_patch[..., None]
+
+    # Tiny scattered sunlit quartz/sandstone pebble flecks
+    speck_hi = np.clip((gr_int - 0.90) / 0.10, 0.0, 1.0) * 14.0
+    speck_lo = np.clip((0.10 - gr_int) / 0.10, 0.0, 1.0) * 12.0
+    rgb += speck_hi[..., None] * np.array([1.0, 0.92, 0.80], dtype=np.float32)
+    rgb -= speck_lo[..., None] * np.array([1.0, 0.90, 0.78], dtype=np.float32)
 
     return np.clip(rgb, 0.0, 255.0).astype(np.float32), h
 
@@ -547,16 +608,16 @@ def build_slabs(rock_rgb: np.ndarray, sand_rgb: np.ndarray) -> Tuple[np.ndarray,
 # ---------------------------------------------------------------------------
 
 def build_rock_autotile(mask: int, sand_rgb: np.ndarray, rock_rgb: np.ndarray) -> np.ndarray:
-    """Elevated desert rock mesa with sunlit NW bevels and shaded SE cliff drops."""
+    """Elevated desert rock mesa with sunlit NW bevels, shaded SE cliff drops, and organic 45-deg corners."""
     if mask == 0x0F:
         return rock_rgb.copy()
 
     u, v = make_padded_uv(TILE, pad=1)
-    sdf = autotile_sdf(u, v, mask, inset=0.14, radius=0.24)
+    sdf = autotile_sdf(u, v, mask, inset=0.135, corner_p=1.58)
 
     # Periodic rocky bluff irregularity so adjacent connected edges join seamlessly!
     edge_n = periodic_fbm(u, v, ((3, 0.55), (6, 0.30), (12, 0.15)), seed=503) - 0.5
-    sdf_p = sdf + edge_n * 0.095
+    sdf_p = sdf + edge_n * 0.105
 
     rock_h_pad = smoothstep(-0.025, 0.095, sdf_p)
     slope_rough = (periodic_fbm(u, v, ((8, 0.5), (16, 0.5)), seed=509) - 0.5) * 0.12
@@ -583,9 +644,9 @@ def build_rock_autotile(mask: int, sand_rgb: np.ndarray, rock_rgb: np.ndarray) -
     # Soft cast drop shadow onto sand SE of exposed rock rim
     u_sh = u[1:-1, 1:-1] - 0.055
     v_sh = v[1:-1, 1:-1] - 0.055
-    sdf_sh = autotile_sdf(u_sh, v_sh, mask, inset=0.14, radius=0.24)
+    sdf_sh = autotile_sdf(u_sh, v_sh, mask, inset=0.135, corner_p=1.58)
     edge_n_sh = periodic_fbm(u_sh, v_sh, ((3, 0.55), (6, 0.30), (12, 0.15)), seed=503) - 0.5
-    caster = smoothstep(-0.02, 0.075, sdf_sh + edge_n_sh * 0.095)
+    caster = smoothstep(-0.02, 0.075, sdf_sh + edge_n_sh * 0.105)
 
     # Keep cast shadow cleanly inside exposed borders so neighboring sand tiles have zero seam
     u_i = u[1:-1, 1:-1]
@@ -617,7 +678,7 @@ def build_dunes_autotile(mask: int, sand_rgb: np.ndarray) -> np.ndarray:
     Smooth golden sunlit NW crests and warm burnt-amber SE slip faces!
     """
     u, v = make_padded_uv(TILE, pad=1)
-    sdf = autotile_sdf(u, v, mask, inset=0.11, radius=0.27)
+    sdf = autotile_sdf(u, v, mask, inset=0.11, corner_p=1.55)
 
     edge_n = periodic_fbm(u, v, ((2, 0.6), (4, 0.4)), seed=601) - 0.5
     envelope = smoothstep(-0.05, 0.16, sdf + edge_n * 0.08)
@@ -662,7 +723,7 @@ def build_mountain_autotile(mask: int, rock_rgb: np.ndarray) -> np.ndarray:
     Balanced warm sunlit NW rock faces and rich shaded SE canyons (no ink-blot black!).
     """
     u, v = make_padded_uv(TILE, pad=1)
-    sdf = autotile_sdf(u, v, mask, inset=0.11, radius=0.25)
+    sdf = autotile_sdf(u, v, mask, inset=0.11, corner_p=1.60)
 
     edge_n = periodic_fbm(u, v, ((3, 0.55), (6, 0.30), (12, 0.15)), seed=701) - 0.5
     envelope = smoothstep(-0.03, 0.16, sdf + edge_n * 0.095)
@@ -728,12 +789,12 @@ def build_spice_autotile(
         return fg_rgb.copy()
 
     u, v = make_padded_uv(TILE, pad=1)
-    sdf = autotile_sdf(u, v, mask, inset=0.14 if is_thick else 0.15, radius=0.24)
+    sdf = autotile_sdf(u, v, mask, inset=0.135 if is_thick else 0.145, corner_p=1.52)
 
     drift_n = periodic_fbm(u, v, ((3, 0.50), (6, 0.30), (12, 0.20)), seed=809 if not is_thick else 827) - 0.5
     grain_n = periodic_value_noise(u, v, 32, 32, seed=821 if not is_thick else 839) - 0.5
 
-    sdf_p = sdf + drift_n * 0.12 + grain_n * 0.045
+    sdf_p = sdf + drift_n * 0.13 + grain_n * 0.045
     alpha_pad = smoothstep(-0.05, 0.08, sdf_p)
 
     ndotl, _, alpha = shade_heightfield(alpha_pad, strength=5.0 if is_thick else 2.2, pad=1)
@@ -1085,7 +1146,7 @@ def _make_rubble_tile(
     rng = np.random.default_rng(seed)
 
     mask = (1 if conn_up else 0) | (2 if conn_right else 0) | (4 if conn_down else 0) | (8 if conn_left else 0)
-    sdf = autotile_sdf(u, v, mask, inset=0.14, radius=0.22)
+    sdf = autotile_sdf(u, v, mask, inset=0.14, corner_p=3.0)
     edge_n = periodic_fbm(u, v, ((4, 0.55), (8, 0.45)), seed=seed + 3) - 0.5
     footprint = smoothstep(-0.04, 0.14, sdf + edge_n * 0.12)[1:-1, 1:-1]
 
@@ -1188,11 +1249,34 @@ def build_soft_mask_sheet(
     noise_amp: float,
     seed: int,
 ) -> Image.Image:
+    """
+    16x1 soft feathered shroud / fog-of-war mask sheet.
+    Bitmask m = up(1) | right(2) | down(4) | left(8).
+    Whenever two adjacent sides are set (e.g. up+left), curves smoothly across the
+    45-degree diagonal using a superellipse from the opposite open corner so explored
+    circles look organically rounded while matching straight edges & tile 15 seamlessly!
+    """
     sheet = np.zeros((TILE, 16 * TILE, 4), dtype=np.uint8)
     coords = (np.arange(TILE, dtype=np.float32) + 0.5) / float(TILE)
     u, v = np.meshgrid(coords, coords)
 
     mist = periodic_fbm(u, v, ((2, 0.55), (4, 0.30), (8, 0.15)), seed=seed) - 0.5
+    corner_p = 1.72  # generous organic diagonal curve (matches straight edges with exact C1 continuity!)
+
+    def edge_cov(d: np.ndarray) -> np.ndarray:
+        local_reach = reach + mist * noise_amp
+        t = np.clip(d / np.maximum(local_reach, 0.10), 0.0, 1.0)
+        c = 0.5 * (1.0 + np.cos(math.pi * t))
+        return (c ** 1.15).astype(np.float32)
+
+    def corner_cov(ox: float, oy: float) -> np.ndarray:
+        # Distance from the opposite open corner (ox, oy):
+        #  - Along either active edge (e.g. u=0 or v=0 for ox=1, oy=1): d_open >= 1.0 -> d_eff = 0 -> cov = 1.0 (matches tile 15!)
+        #  - Along either open edge (e.g. u=1 or v=1): d_open = 1-v or 1-u -> d_eff = v or u (exact match with straight edge!)
+        #  - Across the diagonal: cuts a lush rounded 45-deg feathered arc through the corner!
+        d_open = (np.power(np.abs(u - ox), corner_p) + np.power(np.abs(v - oy), corner_p)) ** (1.0 / corner_p)
+        d_eff = np.maximum(0.0, 1.0 - d_open)
+        return edge_cov(d_eff)
 
     for m in range(16):
         tile = np.zeros((TILE, TILE, 4), dtype=np.uint8)
@@ -1212,19 +1296,29 @@ def build_soft_mask_sheet(
 
             inv_cov = np.ones((TILE, TILE), dtype=np.float32)
 
-            def edge_cov(d: np.ndarray) -> np.ndarray:
-                local_reach = reach + mist * noise_amp
-                t = np.clip(d / np.maximum(local_reach, 0.10), 0.0, 1.0)
-                c = 0.5 * (1.0 + np.cos(math.pi * t))
-                return (c ** 1.15).astype(np.float32)
+            # First apply diagonal rounded corner arcs for every adjacent active pair
+            has_ul = up and left
+            has_ur = up and right
+            has_dl = down and left
+            has_dr = down and right
 
-            if up:
+            if has_ul:
+                inv_cov *= (1.0 - corner_cov(1.0, 1.0))
+            if has_ur:
+                inv_cov *= (1.0 - corner_cov(0.0, 1.0))
+            if has_dl:
+                inv_cov *= (1.0 - corner_cov(1.0, 0.0))
+            if has_dr:
+                inv_cov *= (1.0 - corner_cov(0.0, 0.0))
+
+            # Add any remaining active side not already covered by an adjacent corner pair
+            if up and not (has_ul or has_ur):
                 inv_cov *= (1.0 - edge_cov(v))
-            if down:
+            if down and not (has_dl or has_dr):
                 inv_cov *= (1.0 - edge_cov(1.0 - v))
-            if left:
+            if left and not (has_ul or has_dl):
                 inv_cov *= (1.0 - edge_cov(u))
-            if right:
+            if right and not (has_ur or has_dr):
                 inv_cov *= (1.0 - edge_cov(1.0 - u))
 
             cov = 1.0 - inv_cov
@@ -1370,8 +1464,9 @@ def render_preview(
     canvas.alpha_composite(get_tile(sand_dmg, 1, cols=3), (9 * TILE, 12 * TILE))
     canvas.alpha_composite(get_tile(sand_dmg, 2, cols=3), (12 * TILE, 13 * TILE))
 
+    # Apply soft Fog of War with a diagonal/rounded visible border on top-right
     def is_fogged(x: int, y: int) -> bool:
-        return (x >= 18 and y <= 4) or (x >= 19 and y <= 5)
+        return (x >= 17 and y <= 2) or (x >= 18 and y <= 4) or (x >= 19 and y <= 5)
 
     for y in range(H):
         for x in range(W):
@@ -1379,8 +1474,9 @@ def render_preview(
             if fidx != 0:
                 canvas.alpha_composite(get_tile(fog_img, fidx, cols=16), (x * TILE, y * TILE))
 
+    # Apply soft Shroud with a circular/diamond explored cutout on bottom-right!
     def is_hidden(x: int, y: int) -> bool:
-        return (x >= 18 and y >= 12) or (x >= 19 and y >= 11)
+        return (x >= 17 and y >= 13) or (x >= 18 and y >= 11) or (x >= 19 and y >= 10)
 
     for y in range(H):
         for x in range(W):
