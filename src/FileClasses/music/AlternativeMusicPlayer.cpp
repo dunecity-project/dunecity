@@ -109,7 +109,9 @@ std::unique_ptr<MusicPlayer> createMusicPlayer() {
     SDL_Log("Starting %s music player...", settings.audio.musicType.c_str());
 
     if(const std::string folder = modSoundtrackFolder(); !folder.empty()) {
-        if(auto pack = SoundtrackPack::load(std::filesystem::u8path(folder))) {
+        const std::string shared = FileManager::getSharedContentMod();
+        const std::string sharedFolder = shared.empty() ? "" : FileManager::getModDataDirectory(shared, "music");
+        if(auto pack = SoundtrackPack::load(std::filesystem::u8path(folder), std::filesystem::u8path(sharedFolder))) {
             SDL_Log("Using the active mod's soundtrack: %s", pack->name.c_str());
             return std::make_unique<AlternativeMusicPlayer>(std::move(player), std::move(*pack), folder);
         }

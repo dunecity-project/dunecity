@@ -89,6 +89,18 @@ std::vector<std::string> getActiveModDataPaths() {
     return getModDataPaths(activeMod);
 }
 
+// Where the active mod's own files are looked for: its data folders, and then those of Razor for the other Mega Drive
+// hacks. What a hack has in common with Razor (many sounds, pictures of new units in the other styles) ships once, there.
+std::vector<std::string> getActiveModFilePaths() {
+    std::vector<std::string> paths = getActiveModDataPaths();
+    const std::string shared = FileManager::getSharedContentMod();
+    if(!paths.empty() && !shared.empty()) {
+        const std::vector<std::string> sharedPaths = getModDataPaths(shared);
+        paths.insert(paths.end(), sharedPaths.begin(), sharedPaths.end());
+    }
+    return paths;
+}
+
 bool isPakEnabledForFallbackLookup(const Pakfile& pakFile) {
     const auto pakName = getBaseFilenameUpper(pakFile.getPakFilename());
     return pakName != "TORNIE.PAK" || isTornieModActive();
@@ -304,6 +316,12 @@ std::vector<std::string> FileManager::getNeededFiles() {
     return fileList;
 }
 
+std::string FileManager::getSharedContentMod() {
+    if(!ModManager::instance().isInitialized()) return "";
+    const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
+    return hack == MegaDriveHack::FullVersion || hack == MegaDriveHack::TournamentEdition ? "Razor" : "";
+}
+
 std::string FileManager::getActiveModDataDirectory(const std::string& name) {
     return findDirectory(getActiveModDataPaths(), name);
 }
@@ -347,7 +365,7 @@ sdl2::RWops_ptr FileManager::openFile(const std::string& filename) {
     // Active mod assets override the base payload, but assets from inactive
     // mods are never visible. User-installed mod data is checked first, then
     // the bundled mod directory beside the executable.
-    for(const auto& modDataPath : getActiveModDataPaths()) {
+    for(const auto& modDataPath : getActiveModFilePaths()) {
         auto modFilename = modDataPath + "/" + filename;
         if(auto modFile = openExternalFileIfPresent(modFilename)) {
             if(isTinyVocPlaceholder(filename, modFile.get())) {
@@ -559,7 +577,7 @@ sdl2::RWops_ptr FileManager::openFileFromNamedPak(const std::string& filename, c
 // here means the open will succeed (issue #129).
 bool FileManager::exists(const std::string& filename) const {
 
-    for(const auto& modDataPath : getActiveModDataPaths()) {
+    for(const auto& modDataPath : getActiveModFilePaths()) {
         if(VocPlaceholder::hasUsableFile(filename, modDataPath + "/" + filename)) {
             return true;
         }

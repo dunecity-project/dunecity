@@ -11,6 +11,7 @@
 #include <misc/Translation.h>
 #include <Colors.h>
 #include <DataTypes.h>
+#include <mod/MegaDriveHack.h>
 #include <misc/SDL2pp.h>
 
 #include <algorithm>
@@ -63,6 +64,28 @@ inline constexpr std::array<SDL_Color, 3> houseRamp(int house) {
             return {{{255, 218, 109, 255}, {218, 145,   0, 255}, { 72,  36,   0, 255}}};
         default:
             return {{{218, 218, 218, 255}, {145, 145, 145, 255}, { 36,  36,  36, 255}}};
+    }
+}
+
+/// The same tables of the other hacks, where they have colours of their own.
+inline constexpr std::array<SDL_Color, 3> houseRamp(int house, MegaDriveHack hack) {
+    if(hack != MegaDriveHack::FullVersion && hack != MegaDriveHack::TournamentEdition) return houseRamp(house);
+    const bool tournament = hack == MegaDriveHack::TournamentEdition;
+    switch(house) {
+        case HOUSE_HARKONNEN:
+            if(tournament) return {{{255, 182,   0, 255}, {182,   0,   0, 255}, { 36,   0,   0, 255}}};
+            return {{{255, 145,  36, 255}, {182,   0,   0, 255}, { 72,   0,   0, 255}}};
+        case HOUSE_ATREIDES:
+            return {{{  0, 255, 255, 255}, {  0,  72, 218, 255}, {  0,   0,  36, 255}}};
+        case HOUSE_ORDOS:
+            return {{{218, 255,   0, 255}, {  0, 182,   0, 255}, {  0,  36,   0, 255}}};
+        case HOUSE_FREMEN:
+            if(tournament) return {{{255, 218,  72, 255}, {182, 145,   0, 255}, { 36,  36,   0, 255}}};
+            return {{{218, 145,  72, 255}, {145,  72,   0, 255}, { 72,   0,   0, 255}}};
+        case HOUSE_SARDAUKAR:
+            return {{{145,   0, 218, 255}, { 72,   0, 145, 255}, { 36,   0,  36, 255}}};
+        default:
+            return houseRamp(house);
     }
 }
 

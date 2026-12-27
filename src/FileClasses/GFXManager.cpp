@@ -503,7 +503,7 @@ GFXManager::GFXManager() {
             objPic[id][HOUSE_HARKONNEN][2] = generateTripledObjPic(id, HOUSE_HARKONNEN);
         }
         for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) swapRazorFactorySizes(light[zoom], heavy[zoom].get(), highTech[zoom], zoom + 1,
-                                                                               ModManager::instance().isRazorContentActive());
+                                                                               !ModManager::instance().isFullVersionContentActive());
     }
     objPic[ObjPic_IX][HOUSE_HARKONNEN][0] = icon->getPictureArray(15);
     objPic[ObjPic_Palace][HOUSE_HARKONNEN][0] = icon->getPictureArray(11);
@@ -6850,7 +6850,7 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id, int house) {
     if(id >= NUM_SMALLDETAILPICS) {
         return nullptr;
     }
-    if(auto* icon = getRazorDetailPic(id)) return icon;
+    if(auto* icon = getRazorDetailPic(id, house)) return icon;
 
     if(house >= 0 && house < static_cast<int>(NUM_HOUSES)
        && duneCityHouseUsesDune2[house]
@@ -7402,9 +7402,11 @@ std::string GFXManager::findMegaDriveDirectory() {
 }
 
 /// The hack's 32x24 build icon for a Picture id, or nullptr outside the Razor mod's Mega Drive graphics.
-SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
+SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id, int house) {
     if(!usesRazorSheets() || HeadlessAssets::enabled()) return nullptr;
-    int house = currentGame != nullptr ? currentGame->getInterfaceHouseID() : HOUSE_HARKONNEN;
+    if(house < HOUSE_HARKONNEN || house > HOUSE_MERCENARY) {
+        house = currentGame != nullptr ? currentGame->getInterfaceHouseID() : HOUSE_HARKONNEN;
+    }
     if(house < HOUSE_HARKONNEN || house > HOUSE_MERCENARY) house = HOUSE_HARKONNEN;
     const auto hack = static_cast<size_t>(ModManager::instance().getMegaDriveHack());
     const std::string hackFolder = kMegaDriveHacks[hack].spriteFolder;
@@ -7431,17 +7433,36 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
         { Picture_EliteLauncher, "hurricane" }, { Picture_EliteSiegeTank, "wolverine" },
         { Picture_ChemicalSiegeTank, "eradicator" }, { Picture_GasInfantry, "fedaykin" },
     };
+    // What the other hacks have in those places, or besides them.
+    static const std::array<std::map<unsigned int, const char*>, kNumMegaDriveHacks> ownIcons = {{
+        {},
+        { { Picture_EliteLauncher, "mlrs" }, { Picture_ChemicalSiegeTank, "annihilator" }, { Picture_SonicTrike, "sandstorm" },
+          { Picture_GasInfantry, "sonicfremen" }, { Picture_Orka, "su33" }, { Picture_RaiderTrike, "raidertrike" },
+          { Picture_LoneSoldier, "soldier" }, { Picture_LoneTrooper, "trooper" } },
+        { { Picture_RocketTrike, "sandsnake" }, { Picture_RaiderTrike, "raidertrike" },
+          { Picture_LoneSoldier, "soldier" }, { Picture_LoneTrooper, "trooper" } },
+    }};
     auto& texture = razorDetailPicTex[key];
-    const auto icon = icons.find(id);
-    if(icon == icons.end()) return nullptr;
-    const std::string path = findMegaDriveDirectory() + hackFolder + "/icon_" + icon->second + ".png";
+    std::string name;
+    if(const auto own = ownIcons[hack].find(id); own != ownIcons[hack].end()) {
+        name = own->second;
+    } else if(const auto icon = icons.find(id); icon != icons.end()) {
+        name = icon->second;
+    } else {
+        return nullptr;
+    }
+    const std::string stem = findMegaDriveDirectory() + hackFolder + "/icon_" + name;
+    // Tournament Edition's Harkonnen have a Barracks of their own.
+    const std::string harkonnen = stem + "_harkonnen.png";
+    const bool own = house == HOUSE_HARKONNEN && std::filesystem::is_regular_file(harkonnen);
+    const std::string path = own ? harkonnen : stem + ".png";
     const auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") };
     if(!rw) return nullptr;
     const auto indexed = LoadPNG_RW(rw.get());
     sdl2::surface_ptr canvas{ SDL_CreateRGBSurface(0, 91, 55, SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
     if(!indexed || !canvas || indexed->format->palette == nullptr) return nullptr;
     // One icon, the Hurricane's, has the player's house colours.
-    const auto ramp = MegaDriveGraphics::houseRamp(house);
+    const auto ramp = MegaDriveGraphics::houseRamp(house, static_cast<MegaDriveHack>(hack));
     SDL_SetPaletteColors(indexed->format->palette, ramp.data(), 64, static_cast<int>(ramp.size()));
     sdl2::surface_ptr rgba{ SDL_ConvertSurface(indexed.get(), canvas->format, 0) };
     if(!rgba) return nullptr;
@@ -7476,9 +7497,10 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         return;
     }
 
-    auto rampForSlot = [](int slot) -> std::array<SDL_Color, 3> {
+    const MegaDriveHack hack = megaDriveSheets;
+    auto rampForSlot = [hack](int slot) -> std::array<SDL_Color, 3> {
         if(slot >= HOUSE_HARKONNEN && slot <= HOUSE_MERCENARY) {
-            return MegaDriveGraphics::houseRamp(slot);
+            return MegaDriveGraphics::houseRamp(slot, hack);
         }
         return {{ getHouseColorSDL(slot, 0), getHouseColorSDL(slot, 2), getHouseColorSDL(slot, 5) }};
     };
@@ -7630,33 +7652,53 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
 
     // The hacks' own units. Their other sheets (razor/<name> and so on) replace the ones above; a hack has a file
     // only for the units it adds.
-    static const MegaDriveSheetSpec razorSpecs[] = {
-        { ObjPic_RhinoBase,                   "rhino_base.png",      true, true  },
-        { ObjPic_FlameTankGunTornie,          "rhino_gun.png",       true, true  },
-        { ObjPic_WolverineBase,               "wolverine_base.png",  true, true  },
-        { ObjPic_EliteSiegeTankGunTornie,     "wolverine_gun.png",   true, true  },
-        { ObjPic_EradicatorBase,              "eradicator_base.png", true, true  },
-        { ObjPic_ChemicalSiegeTankGunTornie,  "eradicator_gun.png",  true, true  },
-        { ObjPic_EliteLauncherGunTornie,      "hurricane.png",       true, true  },
-        { ObjPic_SonicTrike,                  "stingray.png",        true, true  },
-        { ObjPic_RocketTrike,                 "pitbull.png",         true, true  },
-        { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
-        { ObjPic_GasInfantry,                 "fedaykin.png",        true, true  },
-        { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
-        { ObjPic_TameSandworm,                "sandworm.png",        true, false },
-        { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
-    };
+    static const std::array<std::vector<MegaDriveSheetSpec>, kNumMegaDriveHacks> hackSpecs = {{
+        {   // Razor Missions
+            { ObjPic_RhinoBase,                   "rhino_base.png",      true, true  },
+            { ObjPic_FlameTankGunTornie,          "rhino_gun.png",       true, true  },
+            { ObjPic_WolverineBase,               "wolverine_base.png",  true, true  },
+            { ObjPic_EliteSiegeTankGunTornie,     "wolverine_gun.png",   true, true  },
+            { ObjPic_EradicatorBase,              "eradicator_base.png", true, true  },
+            { ObjPic_ChemicalSiegeTankGunTornie,  "eradicator_gun.png",  true, true  },
+            { ObjPic_EliteLauncherGunTornie,      "hurricane.png",       true, true  },
+            { ObjPic_SonicTrike,                  "stingray.png",        true, true  },
+            { ObjPic_RocketTrike,                 "pitbull.png",         true, true  },
+            { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
+            { ObjPic_GasInfantry,                 "fedaykin.png",        true, true  },
+            { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
+            { ObjPic_TameSandworm,                "sandworm.png",        true, false },
+            { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
+        },
+        {   // Full Version
+            { ObjPic_WolverineBase,               "mlrs_base.png",       true, true  },
+            { ObjPic_EliteLauncherGunTornie,      "mlrs_gun.png",        true, true  },
+            { ObjPic_ChemicalSiegeTankGunTornie,  "annihilator.png",     true, true  },
+            { ObjPic_SonicTrike,                  "sandstorm.png",       true, true  },
+            { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
+            { ObjPic_GasInfantry,                 "sonicfremen.png",     true, true  },
+            { ObjPic_EliteOrnithopter,            "su33.png",            true, true  },
+            { ObjPic_TameSandworm,                "sandworm.png",        true, false },
+            { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
+        },
+        {   // Tournament Edition
+            { ObjPic_RocketTrike,                 "sandsnake.png",       true, true  },
+            { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
+            { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
+            { ObjPic_TameSandworm,                "sandworm.png",        true, false },
+            { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
+        },
+    }};
     std::vector<MegaDriveSheetSpec> sheets(std::begin(specs), std::end(specs));
     const std::string hackDir = megaDriveSheets == MegaDriveHack::None ? std::string()
         : mdDir + kMegaDriveHacks[static_cast<size_t>(megaDriveSheets)].spriteFolder + "/";
+    // Nothing of the hack that was active before may stay: the active one loads its own again below.
+    for(const auto& hackSheets : hackSpecs) for(const auto& spec : hackSheets) {
+        for(auto& slot : megaDriveObjPic[spec.id]) for(auto& surface : slot) surface.reset();
+        for(auto& slot : megaDriveObjPicTex[spec.id]) for(auto& texture : slot) texture.reset();
+    }
     if(!hackDir.empty()) {
-        sheets.insert(sheets.end(), std::begin(razorSpecs), std::end(razorSpecs));
-    } else {
-        // Back from the Razor mod: only its own sheets above are loaded anew.
-        for(const auto& spec : razorSpecs) {
-            for(auto& slot : megaDriveObjPic[spec.id]) for(auto& surface : slot) surface.reset();
-            for(auto& slot : megaDriveObjPicTex[spec.id]) for(auto& texture : slot) texture.reset();
-        }
+        const auto& own = hackSpecs[static_cast<size_t>(megaDriveSheets)];
+        sheets.insert(sheets.end(), own.begin(), own.end());
     }
 
     int loadedCount = 0;
@@ -7672,9 +7714,16 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         if(!indexed) continue;
 
         if(spec.houseColored) {
+            // One house's Barracks can be another building: Tournament Edition's Harkonnen.
+            sdl2::surface_ptr harkonnen;
+            if(spec.id == ObjPic_Barracks && !hackDir.empty()) {
+                if(auto own = sdl2::RWops_ptr{ SDL_RWFromFile((hackDir + "barracks_harkonnen.png").c_str(), "rb") })
+                    harkonnen = LoadPNG_RW(own.get());
+            }
             for(int slot = 0; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
                 const auto ramp = rampForSlot(slot);
-                auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, &ramp));
+                SDL_Surface* sheet = slot == HOUSE_HARKONNEN && harkonnen ? harkonnen.get() : indexed.get();
+                auto zooms = buildZooms(indexedToRGBA(sheet, spec.transparent0, &ramp));
                 for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
                     megaDriveObjPic[spec.id][slot][z] = std::move(zooms[z]);
                     megaDriveObjPicTex[spec.id][slot][z].reset();

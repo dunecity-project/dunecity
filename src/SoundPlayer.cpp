@@ -59,7 +59,7 @@ SoundPlayer::~SoundPlayer() = default;
 
 void SoundPlayer::playVoice(Voice_enum id, int houseID) {
     if(soundOn) {
-        if(pSFXManager->isVoiceSilent(id)) return;
+        if(pSFXManager->isVoiceSilent(id, houseID)) return;
 
         if(const Uint32 repeatTime = pSFXManager->getVoiceRepeatTime(id); repeatTime > 0 && currentGame != nullptr) {
             const Uint32 now = currentGame->getGameTime() + 1;
@@ -113,8 +113,9 @@ void SoundPlayer::playSoundAt(Sound_enum soundID, const Coord& location)
 
 bool SoundPlayer::playModAttackSoundAt(Uint32 itemID, const Coord& location, int bulletID) {
     if(!soundOn) return false;
-    Mix_Chunk* chunk = pSFXManager->getAttackSound(itemID, bulletID);
-    if(chunk == nullptr) return false;
+    Mix_Chunk* chunk = nullptr;
+    if(!pSFXManager->getAttackSound(itemID, bulletID, chunk)) return false;
+    if(chunk == nullptr) return true;
     if(const int volume = volumeAt(location); volume >= 0) playChunk(chunk, ChannelGroup::Gun, volume);
     return true;
 }
@@ -192,6 +193,7 @@ void SoundPlayer::playSound(Sound_enum soundID, int volume)
         Mix_Chunk* sound;
 
         if((sound = pSFXManager->getSound(soundID)) == nullptr) {
+            if(pSFXManager->isSoundSilent(soundID)) return;
             THROW(std::invalid_argument, "There is no sound with ID %d!", soundID);
         }
 

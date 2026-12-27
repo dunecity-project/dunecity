@@ -296,6 +296,8 @@ typedef enum {
     Picture_CityAirplane,          ///< DuneCity: the city airplane's own sprite, heading east
     Picture_CityHelicopter,        ///< DuneCity: the traffic helicopter's own sprite
     Picture_Orka,                  ///< Razor: the hack's second aircraft
+    Picture_LoneSoldier,           ///< Mega Drive hacks with squads: one man of the infantry
+    Picture_LoneTrooper,           ///< ... and of the troopers
     NUM_SMALLDETAILPICS
 } SmallDetailPics_Enum;
 
@@ -1044,7 +1046,7 @@ private:
     bool megaDriveLoaded = false;
     MegaDriveHack megaDriveSheets = MegaDriveHack::None;     ///< the loaded sheets include this hack's own
     std::map<std::pair<unsigned int, int>, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id and player's house
-    SDL_Texture* getRazorDetailPic(unsigned int id);
+    SDL_Texture* getRazorDetailPic(unsigned int id, int house = -1);
     static std::string findMegaDriveDirectory();
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;

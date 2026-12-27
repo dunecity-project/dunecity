@@ -51,7 +51,10 @@ public:
     /// The active mod's own data folder of this name on disk, or "" if it has none.
     static std::string getActiveModDataDirectory(const std::string& name);
 
-    /// The same for any mod that came with the game, active or not.
+    /// The mod whose data folder has what the active mod does not bring itself, or "": Razor for the other Mega Drive hacks.
+    static std::string getSharedContentMod();
+
+    /// The folder of any mod that came with the game, active or not.
     static std::string getModDataDirectory(const std::string& mod, const std::string& name);
     static std::string getModDataFile(const std::string& mod, const std::string& name);
 

@@ -13,7 +13,8 @@
 // Music from files: either the player's own (music/dune2-remake) or the active mod's (its data/music).
 class SoundtrackPack {
 public:
-    static std::optional<SoundtrackPack> load(const std::filesystem::path& directory);
+    /// \param shared  another folder for the tracks that are not in this one, or empty
+    static std::optional<SoundtrackPack> load(const std::filesystem::path& directory, const std::filesystem::path& shared = {});
     static std::optional<SoundtrackPack> loadInstalled();
     static const char* slotName(MUSICTYPE slot);
 

@@ -62,6 +62,11 @@ SDL_Texture* resolveItemPicture(int itemID, HOUSETYPE house) {
             return pGFXManager->getSmallDetailPic(Picture_FlameTrooper, house);
     }
     if(ModManager::instance().isMegaDriveContentActive()) {
+        // Where squads are fielded, the hack has another picture for a man alone.
+        if(GFXManager::usesRazorSheets() && !ModManager::instance().isRazorContentActive()) {
+            if(itemID == Unit_Soldier) return pGFXManager->getSmallDetailPic(Picture_LoneSoldier);
+            if(itemID == Unit_Trooper) return pGFXManager->getSmallDetailPic(Picture_LoneTrooper);
+        }
         if(itemID == Unit_Trooper || itemID == Unit_Troopers) return pGFXManager->getSmallDetailPic(Picture_Trooper);
         if(itemID == Unit_EliteOrnithopter && GFXManager::usesRazorSheets()) return pGFXManager->getSmallDetailPic(Picture_Orka);
     }

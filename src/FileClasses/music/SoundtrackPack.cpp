@@ -25,11 +25,12 @@ bool supportedFile(const std::filesystem::path& file) {
 }
 }
 
-std::optional<SoundtrackPack> SoundtrackPack::load(const std::filesystem::path& directory) {
+std::optional<SoundtrackPack> SoundtrackPack::load(const std::filesystem::path& directory, const std::filesystem::path& shared) {
     namespace fs = std::filesystem;
     std::error_code error;
     const auto root = fs::canonical(directory, error);
     if(error || !fs::is_regular_file(root / "manifest.ini", error)) return std::nullopt;
+    const auto sharedRoot = shared.empty() ? fs::path() : fs::canonical(shared, error);
 
     try {
         INIFile manifest((root / "manifest.ini").u8string());
@@ -53,12 +54,16 @@ std::optional<SoundtrackPack> SoundtrackPack::load(const std::filesystem::path& 
                     || std::any_of(relative.begin(), relative.end(), [](const fs::path& part) {
                         return part == ".." || part == ".";
                     })) continue;
-                const auto file = fs::canonical(root / relative, error);
-                if(error || !fs::is_regular_file(file, error) || !supportedFile(file)) continue;
-                // Symlinks must not turn a local pack into a reference outside its directory.
-                if(std::mismatch(root.begin(), root.end(), file.begin(), file.end()).first != root.end()) continue;
-                pack.tracks[slot].push_back(file.u8string());
-                hasTracks = true;
+                for(const auto& folder : {root, sharedRoot}) {
+                    if(folder.empty()) continue;
+                    const auto file = fs::canonical(folder / relative, error);
+                    if(error || !fs::is_regular_file(file, error) || !supportedFile(file)) continue;
+                    // Symlinks must not turn a local pack into a reference outside its directory.
+                    if(std::mismatch(folder.begin(), folder.end(), file.begin(), file.end()).first != folder.end()) continue;
+                    pack.tracks[slot].push_back(file.u8string());
+                    hasTracks = true;
+                    break;
+                }
             }
         }
         if(hasTracks) return pack;

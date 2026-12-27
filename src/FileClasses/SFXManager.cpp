@@ -149,17 +149,22 @@ void SFXManager::loadModSounds() {
         return id >= 0;
     };
     each("Sounds", [&](const std::string& name, Mix_Chunk* chunk) {
-        return chunk != nullptr && into(modSounds.sounds, idOf(soundNames, name), chunk);
+        return into(modSounds.sounds, idOf(soundNames, name), chunk);
     });
     each("Voices", [&](const std::string& name, Mix_Chunk* chunk) {
         return into(modSounds.voices, idOf(voiceNames, name), chunk);
     });
-    // Another language names only what differs from [Voices], and then what differs for one house.
-    if(!settings.audio.modVoices.empty()) {
-        const std::string language = "Voices " + settings.audio.modVoices;
-        each(language, [&](const std::string& name, Mix_Chunk* chunk) {
-            return into(modSounds.voices, idOf(voiceNames, name), chunk);
-        });
+    // Another language names only what differs from [Voices], and then what differs for one house. A mod whose [Voices]
+    // differ from house to house has sections for those too; they do not speak when the other language does.
+    {
+        std::string language = "Voices " + settings.audio.modVoices;
+        if(!settings.audio.modVoices.empty() && ini.hasSection(language)) {
+            each(language, [&](const std::string& name, Mix_Chunk* chunk) {
+                return into(modSounds.voices, idOf(voiceNames, name), chunk);
+            });
+        } else {
+            language = "Voices";
+        }
         for(int house = 0; house < NUM_LEGACY_HOUSES; ++house) {
             each(language + " " + getHouseNameByNumber(static_cast<HOUSETYPE>(house)), [&](const std::string& name, Mix_Chunk* chunk) {
                 const int id = idOf(voiceNames, name);
@@ -226,7 +231,13 @@ void SFXManager::loadLanguageVoices() {
     }
 }
 
-bool SFXManager::isVoiceSilent(Voice_enum id) const {
+bool SFXManager::isSoundSilent(Sound_enum id) const {
+    const auto found = modSounds.sounds.find(id);
+    return found != modSounds.sounds.end() && found->second == nullptr;
+}
+
+bool SFXManager::isVoiceSilent(Voice_enum id, int house) const {
+    if(const auto own = modSounds.houseVoices.find({id, house}); own != modSounds.houseVoices.end()) return own->second == nullptr;
     const auto found = modSounds.voices.find(id);
     return found != modSounds.voices.end() ? found->second == nullptr : id >= NUM_VOICE;
 }
@@ -240,11 +251,17 @@ Uint32 SFXManager::getVoiceRepeatTime(Voice_enum id) const {
     return found != modSounds.repeat.end() ? found->second : 0;
 }
 
-Mix_Chunk* SFXManager::getAttackSound(Uint32 itemID, int bulletID) const {
-    if(bulletID == Bullet_ShellSmall && itemID == Unit_Trooper && modSounds.trooperClose != nullptr) return modSounds.trooperClose;
+bool SFXManager::getAttackSound(Uint32 itemID, int bulletID, Mix_Chunk*& chunk) const {
+    const bool trooper = itemID == Unit_Trooper || (itemID == Unit_Troopers && modSounds.attack.count(Unit_Troopers) > 0);
+    if(bulletID == Bullet_ShellSmall && trooper && modSounds.trooperClose != nullptr) {
+        chunk = modSounds.trooperClose;
+        return true;
+    }
     if(bulletID == Bullet_SmallRocket && itemID == Unit_EliteSiegeTank && ModManager::instance().isMegaDriveContentActive()) itemID = Unit_Trooper;
     const auto found = modSounds.attack.find(itemID);
-    return found != modSounds.attack.end() ? found->second : nullptr;
+    if(found == modSounds.attack.end()) return false;
+    chunk = found->second;
+    return true;
 }
 
 bool SFXManager::getImpactSound(Uint32 bulletID, Uint32 shooterItemID, Mix_Chunk*& chunk) const {

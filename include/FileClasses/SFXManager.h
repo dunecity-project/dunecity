@@ -122,8 +122,10 @@ public:
     Mix_Chunk*      getSound(Sound_enum id);
     void            reloadVoices();
 
-    /// Whether the active mod keeps quiet at this event, or nothing at all is spoken for it.
-    bool            isVoiceSilent(Voice_enum id) const;
+    /// Whether the active mod keeps quiet at this event of this house, or nothing at all is spoken for it.
+    bool            isVoiceSilent(Voice_enum id, int house) const;
+    /// Whether the active mod has no sound where the engine has one; getSound() is nullptr then.
+    bool            isSoundSilent(Sound_enum id) const;
     /// Whether this is an announcement of the active mod, of which only the latest is heard.
     bool            isModAnnouncement(Voice_enum id) const;
     /// How long the active mod waits before it gives this warning again, in milliseconds.
@@ -131,8 +133,9 @@ public:
 
     /// The active mod's own sounds of a weapon; the engine's usual ones apply where nothing is found.
     /// \param bulletID  what it fires: a Trooper's gun has its own sound, a Wolverine's rockets have the Trooper's
-    /// \return nullptr if the active mod has no sound for this unit or building
-    Mix_Chunk*      getAttackSound(Uint32 itemID, int bulletID) const;
+    /// \param chunk  receives the sound, nullptr if this weapon is silent
+    /// \return false if the active mod says nothing about this unit or building
+    bool            getAttackSound(Uint32 itemID, int bulletID, Mix_Chunk*& chunk) const;
     /// \param shooterItemID  what fired: a mod can give its projectiles another sound than others of their kind
     /// \param chunk  receives the sound, nullptr if this impact is silent
     /// \return false if the active mod says nothing about it
