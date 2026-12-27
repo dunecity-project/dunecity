@@ -1024,11 +1024,16 @@ Coord RazorAIPlayer::findMcvDeployLocation(const MCV* pMCV) const {
     const Coord start = pMCV->getLocation();
     const int mapW = getMap().getSizeX();
     const int mapH = getMap().getSizeY();
+    // The MCV itself occupies the map, so its own position needs the deploy test: otherwise it
+    // leaves a good site for the next one each time it arrives.
+    const auto isFree = [&](int x, int y) {
+        return start == Coord(x, y) ? pMCV->canDeploy() : getMap().okayToPlaceStructure(x, y, 2, 2, false, nullptr);
+    };
 
     // ROM 0x1A3EE: if a Construction Yard is in the rebuild queue, return to its site.
     for(const auto& entry : rebuildQueue) {
         if(entry.itemID == Structure_ConstructionYard && entry.location.isValid()) {
-            if(getMap().okayToPlaceStructure(entry.location.x, entry.location.y, 2, 2, false, nullptr)) {
+            if(isFree(entry.location.x, entry.location.y)) {
                 return entry.location;
             }
         }
@@ -1045,7 +1050,7 @@ Coord RazorAIPlayer::findMcvDeployLocation(const MCV* pMCV) const {
 
     for(int y = minY; y <= maxY; ++y) {
         for(int x = minX; x <= maxX; ++x) {
-            if(!getMap().okayToPlaceStructure(x, y, 2, 2, false, nullptr)) continue;
+            if(!isFree(x, y)) continue;
             // Count buildable rock tiles in a 9x9 neighborhood so we pick a real base plateau.
             int rockCount = 0;
             for(int dy = -3; dy <= 5; ++dy) {
