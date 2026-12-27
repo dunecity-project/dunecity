@@ -28,7 +28,7 @@
 #include <sand.h>
 #include <Game.h>
 #include <dunecity/CitySimulation.h>
-#include <dunecity/CitySpritePolicy.h>
+#include <dunecity/CityTrafficView.h>
 #include <dunecity/StructureTerrainPolicy.h>
 #include <Map.h>
 #include <House.h>
@@ -41,6 +41,7 @@
 #include <units/InfantryBase.h>
 #include <units/AirUnit.h>
 
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -601,12 +602,7 @@ void Tile::blitGround(int xPos, int yPos) {
             const bool left  = !currentGameMap->tileExists(location.x - 1, location.y)
                                || currentGameMap->getTile(location.x - 1, location.y)->isRoadConnection();
             const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
-            const auto* city = currentGame->getCitySimulation();
-            const int traffic = city && city->isInitialized()
-                ? city->getTrafficDensityMap().worldGet(location.x, location.y) : 0;
-            const int row = DuneCity::CitySprites::roadRow(traffic,
-                currentGame->getGameCycleCount(), !(!currentGame->isObserving() && isFoggedByTeam(pLocalHouse->getTeamID())));
-            SDL_Rect roadSrc = { mask * zoomed_tilesize, row * zoomed_tilesize, zoomed_tilesize, zoomed_tilesize };
+            SDL_Rect roadSrc = { mask * zoomed_tilesize, 0, zoomed_tilesize, zoomed_tilesize };
             SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
         }
     }
@@ -824,6 +820,35 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
     }
 }
 
+namespace {
+
+/// The cars on the roads in view. Roads under the fog of war show no live traffic.
+void drawCityCars(const std::vector<GroundTileDraw>& roads, bool observing, int localTeam, Uint32 gameCycle,
+                  int zoomedTileSize, int drawnTileSize) {
+    static DuneCity::CityTrafficView trafficView;       // only a picture, see CityTrafficView.h
+    const auto* city = currentGame->getCitySimulation();
+    SDL_Texture* cars = pGFXManager->getZoomedObjPic(ObjPic_CityCar, currentZoomlevel);
+    if(city == nullptr || !city->isInitialized() || cars == nullptr) return;
+
+    trafficView.update(*currentGameMap, *city, gameCycle);
+    const int cell = zoomedTileSize * 3 / 8, drawnCell = drawnTileSize * 3 / 8;
+    for(const auto& entry : roads) {
+        const Tile* tile = entry.tile;
+        if(!observing && tile->isFoggedByTeam(localTeam)) continue;
+        trafficView.forCarsOn(tile->getLocation().x, tile->getLocation().y, [&](const auto& car, const auto& pose) {
+            const SDL_Rect source = { pose.heading * cell, car.colour * cell, cell, cell };
+            const SDL_Rect dest = { entry.xPos + static_cast<int>(std::lround(pose.x * drawnTileSize - drawnCell / 2.f)),
+                                    entry.yPos + static_cast<int>(std::lround(pose.y * drawnTileSize - drawnCell / 2.f)),
+                                    drawnCell, drawnCell };
+            SDL_SetTextureAlphaMod(cars, static_cast<Uint8>(car.opacity * 255));
+            SDL_RenderCopy(renderer, cars, &source, &dest);
+        });
+    }
+    SDL_SetTextureAlphaMod(cars, 255);
+}
+
+} // namespace
+
 void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing,
                                   int localTeam, Uint32 gameCycle,
                                   int zoomedTileSize, int drawnTileSize) {
@@ -850,8 +875,6 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.roads.empty()) {
         if(SDL_Texture* cityRoadTex = pGFXManager->getZoomedObjPic(ObjPic_CityRoad, currentZoomlevel)) {
-            const auto* city = currentGame->getCitySimulation();
-            const bool cityInit = city != nullptr && city->isInitialized();
             for(const auto& entry : lists.roads) {
                 const Tile* t = entry.tile;
                 const int lx = t->location.x;
@@ -861,14 +884,12 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
                 const bool down  = !currentGameMap->tileExists(lx, ly + 1) || currentGameMap->getTile(lx, ly + 1)->isRoadConnection();
                 const bool left  = !currentGameMap->tileExists(lx - 1, ly) || currentGameMap->getTile(lx - 1, ly)->isRoadConnection();
                 const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
-                const int traffic = cityInit ? city->getTrafficDensityMap().worldGet(lx, ly) : 0;
-                const bool visible = observing || !t->isFoggedByTeam(localTeam);
-                const int row = DuneCity::CitySprites::roadRow(traffic, gameCycle, visible);
-                SDL_Rect roadSrc = { mask * zoomedTileSize, row * zoomedTileSize, zoomedTileSize, zoomedTileSize };
+                SDL_Rect roadSrc = { mask * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
                 SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
                 SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
             }
         }
+        drawCityCars(lists.roads, observing, localTeam, gameCycle, zoomedTileSize, drawnTileSize);
     }
 
     if(!lists.destroyedStructures.empty()) {

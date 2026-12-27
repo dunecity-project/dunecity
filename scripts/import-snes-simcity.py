@@ -8,7 +8,7 @@ writes all 13 DuneCity city/civic/aircraft sheets into --out:
     city_residential.png   15 x 8  cells of 64x64   (2x2 footprint)
     city_commercial.png     6 x 4  cells of 64x64   (2x2 footprint)
     city_industrial.png     5 x 18 cells of 64x64   (2x2 footprint, animated smoke)
-    city_roads.png         16 x 9  cells of 32x32   (1x1 footprint, soft curbs + traffic)
+    city_roads.png         16 x 1  cells of 32x32   (1x1 footprint, soft curbs; superseded by draw-city-roads.py)
     city_stadium.png        9 x 1  cells of 96x96   (3x3 footprint, animated crowd)
     city_airport.png        9 x 1  cells of 128x128 (4x4 footprint, animated radar)
     city_nuclear.png        9 x 1  cells of 96x96   (3x3 footprint, reactor pulse)
@@ -701,17 +701,10 @@ class SnesSimCityExtractor:
                     )
         ind.save(out_dir / "city_industrial.png")
 
-        # 4. Roads (16 x 9 cells of 32x32)
-        roads = Image.new("RGBA", (16 * 32, 9 * 32))
-        for row in range(9):
-            for mask, base_tid in enumerate(SNES_ROAD_MASKS):
-                if row == 0:
-                    tid, af = base_tid, 0
-                elif row <= 4:
-                    tid, af = base_tid + 16, TRAFFIC_PHASES[(row - 1) % 4]
-                else:
-                    tid, af = base_tid + 32, TRAFFIC_PHASES[(row - 1) % 4]
-                roads.paste(self.build_road_cell(tid, af), (mask * 32, row * 32))
+        # 4. Roads (16 x 1 cells of 32x32)
+        roads = Image.new("RGBA", (16 * 32, 32))
+        for mask, base_tid in enumerate(SNES_ROAD_MASKS):
+            roads.paste(self.build_road_cell(base_tid, 0), (mask * 32, 0))
         roads.save(out_dir / "city_roads.png")
 
         # 5. Stadium (9 x 1 cells of 96x96)

@@ -23,8 +23,6 @@ CHIMNEYS = {621: (852, 8), 641: (884, 4), 644: (888, 4),
             677: (904, 4), 686: (908, 4), 689: (912, 4)}
 ROAD_MASKS = [66, 67, 66, 68, 67, 67, 69, 73,
               66, 71, 66, 72, 70, 75, 74, 76]
-# Original traffic loop order is 80 -> 128 -> 112 -> 96 -> 80.
-TRAFFIC_PHASES = [0, 3, 2, 1]
 
 
 def composite(tiles, base, size, replacements=None, target=32):
@@ -108,22 +106,15 @@ def build(raw_dir):
     frames = [(n, 0, tiles[tile]) for n, tile in enumerate([40, 41, 42, 43, 840, 841, 842, 843])]
     save("park", 8, 1, 16, frames, 5)
 
-    # Retain DuneCity's asphalt curbs, but preserve original vehicle pixels and
-    # markings. The old recolour erased black cars and stamped a dot over them.
+    # Retain DuneCity's asphalt curbs. The cars are sprites of their own (draw-city-roads.py).
     frames = []
-    for row in range(9):
-        for mask, road in enumerate(ROAD_MASKS):
-            if row == 0:
-                tile = road
-            else:
-                density = 80 if row <= 4 else 144
-                tile = density + (road - 64) + 16 * TRAFFIC_PHASES[(row - 1) % 4]
-            img = tiles[tile].copy()
-            pixels = [img.getpixel((x, y)) for y in range(img.height) for x in range(img.width)]
-            img.putdata([(90, 90, 90, a) if (r, g, b) in [(204, 127, 102), (0, 230, 0)]
-                         else (r, g, b, a) for r, g, b, a in pixels])
-            frames.append((mask, row, img))
-    save("roads", 16, 9, 16, frames, 16)
+    for mask, road in enumerate(ROAD_MASKS):
+        img = tiles[road].copy()
+        pixels = [img.getpixel((x, y)) for y in range(img.height) for x in range(img.width)]
+        img.putdata([(90, 90, 90, a) if (r, g, b) in [(204, 127, 102), (0, 230, 0)]
+                     else (r, g, b, a) for r, g, b, a in pixels])
+        frames.append((mask, 0, img))
+    save("roads", 16, 1, 16, frames, 16)
     return atlases, manifest
 
 

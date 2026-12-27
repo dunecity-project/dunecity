@@ -19,6 +19,7 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/HeadlessAssets.h>
 #include <dunecity/CitySpritePolicy.h>
+#include <dunecity/CityTrafficView.h>
 #include <FileClasses/EnhancedAtlasCache.h>
 
 #include <globals.h>
@@ -76,7 +77,8 @@ bool usesSharedCityAtlas(unsigned int id) {
     return id == ObjPic_ZoneResidential || id == ObjPic_ZoneCommercial
         || id == ObjPic_ZoneIndustrial || id == ObjPic_CityRoad
         || id == ObjPic_Stadium || id == ObjPic_Airport || id == ObjPic_NuclearPlant
-        || id == ObjPic_CityHelicopter || id == ObjPic_CityAirplane || id == ObjPic_Park;
+        || id == ObjPic_CityHelicopter || id == ObjPic_CityAirplane || id == ObjPic_Park
+        || id == ObjPic_CityCar;
 }
 
 constexpr int kEnhancedDirectionCount = 8;
@@ -254,7 +256,7 @@ static const Coord objPicTiles[] {
     { DuneCity::CitySprites::residentialColumns, DuneCity::CitySprites::residentialRows }, // ObjPic_ZoneResidential
     { DuneCity::CitySprites::commercialColumns, 4 }, // ObjPic_ZoneCommercial
     { DuneCity::CitySprites::industrialColumns, DuneCity::CitySprites::industrialRows }, // ObjPic_ZoneIndustrial
-    { 16, DuneCity::CitySprites::roadRows }, // ObjPic_CityRoad
+    { 16, 1 },  // ObjPic_CityRoad (one column per connection mask)
     { DuneCity::CitySprites::specialFrames, 1 }, // ObjPic_NuclearPlant
     { 4, 1 },   // ObjPic_PoliceStation (4 frame slots, all identical; 2x2 footprint)
     { DuneCity::CitySprites::specialFrames, 1 }, // ObjPic_Stadium
@@ -291,6 +293,7 @@ static const Coord objPicTiles[] {
     { 8, 1 },   // ObjPic_WolverineBase
     { 8, 1 },   // ObjPic_EradicatorBase
     { 4, 1 },   // ObjPic_CityFlag (one cycle of the waving cloth)
+    { DuneCity::CityTrafficView::headings, DuneCity::CityTrafficView::colours }, // ObjPic_CityCar
 };
 static_assert(sizeof(objPicTiles) / sizeof(objPicTiles[0]) == NUM_OBJPICS,
               "objPicTiles must have one entry per ObjPic enum value");
@@ -823,8 +826,8 @@ GFXManager::GFXManager() {
         }
     }
 
-    // House flag that StructureBase draws on city buildings. Indexed in the Harkonnen ramp, so every
-    // house gets its own colour the same way as the Dune II buildings do.
+    // The cars on the roads, and the house flag that StructureBase draws on city buildings. The flag is
+    // indexed in the Harkonnen ramp, so every house gets its own colour the same way as the Dune II buildings do.
     for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
         sdl2::surface_ptr flag;
         for(const auto& dir : searchDirs) {
@@ -839,6 +842,20 @@ GFXManager::GFXManager() {
         palette.applyToSurface(flag.get());
         SDL_SetColorKey(flag.get(), SDL_TRUE, PALCOLOR_TRANSPARENT);
         objPic[ObjPic_CityFlag][HOUSE_HARKONNEN][z] = std::move(flag);
+
+        sdl2::surface_ptr cars;
+        for(const auto& dir : searchDirs) {
+            const std::string path = dir.substr(0, dir.size() - std::string("micropolis/composites_2x2/").size())
+                + "classic_city/cars_" + std::to_string(z + 1) + "x.png";
+            const auto rw = sdl2::RWops_ptr{SDL_RWFromFile(path.c_str(), "rb")};
+            if(rw) cars = LoadPNG_RW(rw.get());
+            if(cars) break;
+        }
+        const int cell = D2_TILESIZE * (z + 1) * 3 / 8;
+        if(!cars || cars->w != objPicTiles[ObjPic_CityCar].x * cell || cars->h != objPicTiles[ObjPic_CityCar].y * cell)
+            THROW(std::runtime_error, "Missing or invalid city cars cars_%dx.png; reinstall matching game data", z + 1);
+        SDL_SetSurfaceBlendMode(cars.get(), SDL_BLENDMODE_NONE);
+        objPic[ObjPic_CityCar][HOUSE_HARKONNEN][z] = std::move(cars);
     }
     } // end city-sprite loading scope (binDir, srcDirEnv, scaleRGBASurface)
 
@@ -8035,6 +8052,7 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             { ObjPic_ZoneCommercial,  "city_commercial.png"  },
             { ObjPic_ZoneIndustrial,  "city_industrial.png"  },
             { ObjPic_CityRoad,        "city_roads.png"       },
+            { ObjPic_CityCar,         "city_cars.png"        },
             { ObjPic_Stadium,         "city_stadium.png"     },
             { ObjPic_Airport,         "city_airport.png"     },
             { ObjPic_NuclearPlant,    "city_nuclear.png"     },

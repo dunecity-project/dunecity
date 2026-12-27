@@ -469,6 +469,7 @@ target_sources(dunecity
         dunecity/PowerGrid.cpp
         dunecity/ZoneSimulation.cpp
         dunecity/TrafficSimulation.cpp
+        dunecity/CityTrafficView.cpp
         dunecity/CityScanner.cpp
         dunecity/CityBudget.cpp
         dunecity/CityEvaluation.cpp

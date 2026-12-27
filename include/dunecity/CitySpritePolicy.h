@@ -16,7 +16,6 @@ constexpr int commercialColumns = 6;
 constexpr int industrialColumns = 5;
 constexpr int industrialRows = 18; // 2 value tiers * (static + 8 phases)
 constexpr int specialFrames = 9;
-constexpr int roadRows = 9;
 /// Park atlas: WOODS2..WOODS5 (Micropolis tiles 40-43), then the four FOUNTAIN frames (840-843).
 constexpr int parkFrames = 8;
 constexpr int parkFountainFrame = 4;
@@ -67,14 +66,6 @@ inline int zoneFrame(ZoneType type, int density, int valueTier,
     if (density >= 2) model = density + 1;
     const int animation = powered && density > 0 ? 1 + phase(cycle, seed) : 0;
     return model + (std::clamp(valueTier, 0, 1) * 9 + animation) * industrialColumns;
-}
-
-inline int roadRow(int traffic, uint32_t cycle, bool visible = true) {
-    // Micropolis doRoad: density>>6, subtract one when >1.
-    // 0..63 no cars, 64..191 light, 192..255 heavy. Hidden roads reveal
-    // no live traffic and draw their static road surface under the fog.
-    if (!visible || traffic < 64) return 0;
-    return (traffic < 192 ? 1 : 5) + phase(cycle) % 4;
 }
 
 inline int poweredFrame(uint32_t cycle, bool powered) {
