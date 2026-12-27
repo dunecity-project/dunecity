@@ -107,7 +107,7 @@ private:
     PictureButton   house1Button;
     PictureButton   house2Button;
     PictureButton   house3Button;
-    std::array<PictureButton, 5> razorHouseButtons;
+    std::array<PictureButton, NUM_PLAYER_HOUSES> houseCircleButtons;
     std::array<TextButton, RazorMissionsCampaign::kSets.size()> razorSetButtons;
 
     PictureButton   houseLeftButton;

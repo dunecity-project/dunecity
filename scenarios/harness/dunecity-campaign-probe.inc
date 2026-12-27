@@ -155,6 +155,34 @@ int runDuneCityCampaignProbe() {
                 && classic.modDropDown.getSelectedIndex() == 0
                 && !classic.campaignSkinDropDown.isEnabled(),
                 "Classic Campaign menu did not open with Vanilla first and selected");
+        const auto countCircleHouses = [](const HouseChoiceMenu& menu) {
+            int visible = 0;
+            for(const auto& button : menu.houseCircleButtons) visible += button.isVisible() ? 1 : 0;
+            return visible;
+        };
+        require(!classic.houseLeftButton.isVisible() && !classic.houseRightButton.isVisible()
+                && classic.houseChoices.count >= 8 && countCircleHouses(classic) == classic.houseChoices.count,
+                "Classic Campaign must show every Vanilla house in the circle without scroll arrows");
+        capture(classic, "classic-vanilla");
+        // Click a house beyond the old 3-slot window and verify it selects directly.
+        classic.houseCircleButtons[classic.houseChoices.count - 1].pOnClick();
+        require(HouseChoiceMenu::s_house == classic.houseChoices[classic.houseChoices.count - 1],
+                "Clicking outer Classic house crest did not select it");
+        classic.houseCircleButtons[0].pOnClick();
+        if(classic.campaignMapsDropDown.isEnabled()) {
+            classic.campaignMapsDropDown.setSelectedItem(1, true);
+            require(!classic.houseLeftButton.isVisible() && !classic.houseRightButton.isVisible()
+                    && countCircleHouses(classic) == classic.houseChoices.count,
+                    "Classic Reworked maps must show all houses in the circle without scroll arrows");
+            capture(classic, "classic-reworked");
+            classic.campaignMapsDropDown.setSelectedItem(0, true);
+        }
+        classic.modDropDown.setSelectedItem(3, true);
+        require(!classic.houseLeftButton.isVisible() && !classic.houseRightButton.isVisible()
+                && classic.houseChoices.count == 12 && countCircleHouses(classic) == 12,
+                "Classic Tornie mod must show all 12 houses in the circle without scroll arrows");
+        capture(classic, "classic-tornie");
+        classic.modDropDown.setSelectedItem(0, true);
 
         require(RandomSkirmish::activateMod(kMod), "Could not restore dunecity mod after Classic Campaign check");
     }
@@ -474,7 +502,7 @@ int runDuneCityCampaignProbe() {
             require(!razorMenu.houseLeftButton.isVisible() && !razorMenu.houseRightButton.isVisible(),
                     "Razor house circle must show every house without scroll arrows");
             int visibleHouses = 0;
-            for(const auto& button : razorMenu.razorHouseButtons) visibleHouses += button.isVisible() ? 1 : 0;
+            for(const auto& button : razorMenu.houseCircleButtons) visibleHouses += button.isVisible() ? 1 : 0;
             require(visibleHouses == razorMenu.houseChoices.count,
                     "Not every house of the Razor pack was visible in the circle");
             require(razorMenu.startLevelDropDown.getNumEntries() == 9 && razorMenu.hostCoopButton.isEnabled(),

@@ -188,14 +188,14 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     selectedHouseLabel.setTextColor(COLOR_WHITE);
     selectedHouseLabel.setTextFontSize(12);
     selectedHouseLabel.setAlignment(Alignment_HCenter);
-    if(razorOnly) windowWidget.addWidget(&selectedHouseLabel, Point(232, 154), Point(176, 36));
-    else windowWidget.addWidget(&selectedHouseLabel, Point(duneCityOnly ? 48 : 232,250), Point(176,40));
+    if(!duneCityOnly) windowWidget.addWidget(&selectedHouseLabel, Point(232, 154), Point(176, 36));
+    else windowWidget.addWidget(&selectedHouseLabel, Point(48, 250), Point(176, 40));
 
-    // set up house buttons: Razor arranges all houses of the active pack in a circle with none hidden.
-    if(razorOnly) {
-        for(size_t i = 0; i < razorHouseButtons.size(); ++i) {
-            razorHouseButtons[i].setOnClick([this, i]() { onHouseButton(static_cast<int>(i)); });
-            windowWidget.addWidget(&razorHouseButtons[i], Point(279, 56), Point(83, 91));
+    // set up house buttons: Classic and Razor arrange all houses in a circle with none hidden.
+    if(!duneCityOnly) {
+        for(size_t i = 0; i < houseCircleButtons.size(); ++i) {
+            houseCircleButtons[i].setOnClick([this, i]() { onHouseButton(static_cast<int>(i)); });
+            windowWidget.addWidget(&houseCircleButtons[i], Point(279, 56), Point(83, 91));
         }
         houseLeftButton.setVisible(false);
         houseRightButton.setVisible(false);
@@ -505,7 +505,7 @@ void HouseChoiceMenu::selectRazorSet(int set) {
 
 void HouseChoiceMenu::onHouseButton(int button) {
     // A single house (the DuneCity campaign's Atreides) sits on the middle button.
-    const int index = razorOnly ? button : (currentHouseChoiceScrollPos + button - (houseChoices.count == 1 ? 1 : 0));
+    const int index = !duneCityOnly ? button : (currentHouseChoiceScrollPos + button - (houseChoices.count == 1 ? 1 : 0));
     if(index < 0 || index >= houseChoices.count) return;
     const int selectedHouse = houseChoices[index];
 
@@ -643,37 +643,70 @@ void HouseChoiceMenu::updateHouseChoice() {
     if(razorOnly) updateMissionDescription();       // every house has its own missions
     selectedHouseLabel.setText(_("Selected:") + std::string("\n") + getLocalizedHouseName(static_cast<HOUSETYPE>(s_house)));
 
-    if(razorOnly) {
-        // Place every house of the selected Razor pack in a circle around the centre label, with none hidden.
-        const int n = std::min(houseChoices.count, static_cast<int>(razorHouseButtons.size()));
-        std::array<Point, 5> positions{};
+    if(!duneCityOnly) {
+        // Place every playable house in a circle/oval around the centre label, with none hidden.
+        const int n = std::min(houseChoices.count, static_cast<int>(houseCircleButtons.size()));
+        std::array<Point, NUM_PLAYER_HOUSES> positions{};
         switch(n) {
+            case 12:
+                positions = {Point(16, 66), Point(121, 60), Point(226, 56), Point(331, 56), Point(436, 60), Point(541, 66),
+                             Point(541, 188), Point(436, 194), Point(331, 198), Point(226, 198), Point(121, 194), Point(16, 188)};
+                break;
+            case 11:
+                positions = {Point(279, 56), Point(384, 58), Point(489, 64), Point(541, 188), Point(436, 194), Point(331, 198),
+                             Point(226, 198), Point(121, 194), Point(16, 188), Point(68, 64), Point(173, 58), Point(0, 0)};
+                break;
+            case 10:
+                positions = {Point(226, 56), Point(331, 56), Point(436, 62), Point(541, 127), Point(436, 192), Point(331, 198),
+                             Point(226, 198), Point(121, 192), Point(16, 127), Point(121, 62), Point(0, 0), Point(0, 0)};
+                break;
+            case 9:
+                positions = {Point(226, 56), Point(331, 56), Point(436, 62), Point(541, 127), Point(414, 192), Point(279, 198),
+                             Point(143, 192), Point(16, 127), Point(121, 62), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 8:
+                positions = {Point(279, 56), Point(414, 66), Point(525, 127), Point(414, 188), Point(279, 198), Point(143, 188),
+                             Point(32, 127), Point(143, 66), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 7:
+                positions = {Point(279, 56), Point(430, 66), Point(515, 162), Point(366, 196), Point(191, 196), Point(42, 162),
+                             Point(127, 66), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
+            case 6:
+                positions = {Point(279, 56), Point(452, 74), Point(452, 180), Point(279, 198), Point(106, 180), Point(106, 74),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                break;
             case 5:
-                positions = {Point(279, 56), Point(484, 96), Point(396, 195), Point(161, 195), Point(73, 96)};
+                positions = {Point(279, 56), Point(484, 96), Point(396, 195), Point(161, 195), Point(73, 96),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
                 break;
             case 4:
-                positions = {Point(148, 68), Point(409, 68), Point(409, 184), Point(148, 184), Point(0, 0)};
+                positions = {Point(148, 68), Point(409, 68), Point(409, 184), Point(148, 184),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
                 break;
             case 3:
-                positions = {Point(279, 60), Point(430, 168), Point(127, 168), Point(0, 0), Point(0, 0)};
+                positions = {Point(279, 60), Point(430, 168), Point(127, 168),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
                 break;
             case 2:
-                positions = {Point(144, 126), Point(413, 126), Point(0, 0), Point(0, 0), Point(0, 0)};
+                positions = {Point(144, 126), Point(413, 126),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
                 break;
             default:
-                positions = {Point(279, 126), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
+                positions = {Point(279, 56),
+                             Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0), Point(0, 0)};
                 break;
         }
-        for(size_t i = 0; i < razorHouseButtons.size(); ++i) {
+        for(size_t i = 0; i < houseCircleButtons.size(); ++i) {
             const bool shown = static_cast<int>(i) < n;
-            razorHouseButtons[i].setVisible(shown);
+            houseCircleButtons[i].setVisible(shown);
             if(!shown) continue;
             const int house = houseChoices[static_cast<int>(i)];
             const bool selected = (house == s_house);
             SDL_Texture* colored = pGFXManager->getUIGraphic(UI_Herald_Colored, house);
             SDL_Texture* grey = pGFXManager->getUIGraphic(UI_Herald_Grey, house);
-            razorHouseButtons[i].setTextures(selected ? colored : grey, colored, colored);
-            windowWidget.setWidgetGeometry(&razorHouseButtons[i], positions[i], Point(83, 91));
+            houseCircleButtons[i].setTextures(selected ? colored : grey, colored, colored);
+            windowWidget.setWidgetGeometry(&houseCircleButtons[i], positions[i], Point(83, 91));
         }
         houseLeftButton.setVisible(false);
         houseRightButton.setVisible(false);
