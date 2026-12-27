@@ -6290,6 +6290,9 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
 
     // Editor previews and runtime portraits depend on the freshly installed
     // object surfaces, so rebuild only those mod-sensitive UI caches.
+    if(highResLoaded) {
+        syncHighResModFactorySizes();
+    }
     reloadModDependentUiGraphics();
 }
 
@@ -8506,6 +8509,7 @@ void GFXManager::loadHighResSpriteOverrides() {
         { ObjPic_Troopers,                "troopers",                true  },
         // Sandworm, explosions, smoke & rockets
         { ObjPic_Sandworm,                "sandworm",                false },
+        { ObjPic_TameSandworm,            "sandworm",                false },
         { ObjPic_Smoke,                   "smoke",                   false },
         { ObjPic_ExplosionSmall,          "explosion_small",         false },
         { ObjPic_ExplosionMedium1,        "explosion_medium1",       false },
@@ -8601,7 +8605,220 @@ void GFXManager::loadHighResSpriteOverrides() {
         }
     }
 
+    highResFactoryHack = MegaDriveHack::None;
+    syncHighResModFactorySizes();
+
     SDL_Log("GFXManager: Loaded %d High Res sprite sheets from %s", loadedCount, hrDir.c_str());
+}
+
+void GFXManager::syncHighResModFactorySizes() {
+    if(!highResLoaded || highResDirectory.empty()) return;
+    const MegaDriveHack activeHack = ModManager::instance().isInitialized()
+        ? ModManager::instance().getMegaDriveHack()
+        : MegaDriveHack::None;
+    if(highResFactoryHack == activeHack) return;
+
+    auto loadSheetAndMask = [&](unsigned int id, const char* stem) -> bool {
+        const std::string pngPath = highResDirectory + stem + ".png";
+        auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(pngPath.c_str(), "rb") };
+        if(!rw) return false;
+        auto raw = LoadPNG_RW(rw.get());
+        if(!raw) return false;
+        auto baseRGBA = convertToRGBA32(raw.get());
+        if(!baseRGBA) return false;
+        highResBaseSurface[id] = std::move(baseRGBA);
+        highResHasHouseMask[id] = false;
+        highResMask[id].clear();
+        const std::string maskPath = highResDirectory + stem + "_mask.png";
+        if(auto mrw = sdl2::RWops_ptr{ SDL_RWFromFile(maskPath.c_str(), "rb") }) {
+            if(auto mraw = LoadPNG_RW(mrw.get())) {
+                HighResMask mask;
+                mask.w = mraw->w;
+                mask.h = mraw->h;
+                mask.pixels.resize(static_cast<size_t>(mask.w) * static_cast<size_t>(mask.h));
+                if(mraw->format->BytesPerPixel == 1) {
+                    sdl2::surface_lock lock{ mraw.get() };
+                    const SDL_Palette* pal = mraw->format->palette;
+                    for(int y = 0; y < mask.h; ++y) {
+                        const Uint8* src = static_cast<const Uint8*>(mraw->pixels) + y * mraw->pitch;
+                        Uint8* dst = mask.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(mask.w);
+                        if(pal != nullptr && pal->ncolors > 0) {
+                            for(int x = 0; x < mask.w; ++x) {
+                                const SDL_Color& c = pal->colors[src[x] % pal->ncolors];
+                                dst[x] = std::max({c.r, c.g, c.b});
+                            }
+                        } else {
+                            std::copy_n(src, mask.w, dst);
+                        }
+                    }
+                } else if(auto maskRGBA = convertToRGBA32(mraw.get())) {
+                    sdl2::surface_lock lock{ maskRGBA.get() };
+                    const SDL_PixelFormat* mfmt = maskRGBA->format;
+                    const Uint8 rs = mfmt->Rshift, gs = mfmt->Gshift, bs = mfmt->Bshift;
+                    for(int y = 0; y < mask.h; ++y) {
+                        const Uint32* src = reinterpret_cast<const Uint32*>(
+                            static_cast<const Uint8*>(maskRGBA->pixels) + y * maskRGBA->pitch);
+                        Uint8* dst = mask.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(mask.w);
+                        for(int x = 0; x < mask.w; ++x) {
+                            const Uint32 p = src[x];
+                            dst[x] = std::max({
+                                static_cast<Uint8>((p >> rs) & 0xFFu),
+                                static_cast<Uint8>((p >> gs) & 0xFFu),
+                                static_cast<Uint8>((p >> bs) & 0xFFu)
+                            });
+                        }
+                    }
+                }
+                if(!mask.pixels.empty()) {
+                    highResMask[id] = std::move(mask);
+                    highResHasHouseMask[id] = true;
+                }
+            }
+        }
+        return true;
+    };
+
+    for(const unsigned int id : { ObjPic_LightFactory, ObjPic_HighTechFactory }) {
+        for(auto& slot : highResObjPic[id]) for(auto& surf : slot) surf.reset();
+        for(auto& slot : highResObjPicTex[id]) for(auto& tex : slot) tex.reset();
+    }
+
+    // Restore pristine 2x2 Light Factory and 3x2 Hi-Tech Factory before applying any Mega Drive swap.
+    loadSheetAndMask(ObjPic_LightFactory, "light_factory");
+    loadSheetAndMask(ObjPic_HighTechFactory, "hightech_factory");
+
+    if(activeHack != MegaDriveHack::None
+       && highResBaseSurface[ObjPic_LightFactory]
+       && highResBaseSurface[ObjPic_HeavyFactory]
+       && highResBaseSurface[ObjPic_HighTechFactory]) {
+        SDL_Surface* origLight = highResBaseSurface[ObjPic_LightFactory].get();
+        SDL_Surface* heavy = highResBaseSurface[ObjPic_HeavyFactory].get();
+        SDL_Surface* origHT = highResBaseSurface[ObjPic_HighTechFactory].get();
+        const int T = origLight->h / 2;
+        if(T > 0 && origLight->w == 6 * 2 * T && heavy->w == 8 * 3 * T && heavy->h == 2 * T) {
+            auto copyRectRGBA = [](SDL_Surface* src, SDL_Rect sRect, SDL_Surface* dst, SDL_Rect dRect) {
+                SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
+                if(sRect.w == dRect.w && sRect.h == dRect.h) {
+                    SDL_BlitSurface(src, &sRect, dst, &dRect);
+                } else {
+                    SDL_BlitScaled(src, &sRect, dst, &dRect);
+                }
+            };
+            auto copyRectMask = [](const HighResMask& src, SDL_Rect sRect, HighResMask& dst, SDL_Rect dRect) {
+                if(src.empty() || dst.empty() || dRect.w <= 0 || dRect.h <= 0) return;
+                for(int y = 0; y < dRect.h; ++y) {
+                    const int sy = std::clamp(sRect.y + (y * sRect.h) / dRect.h, 0, src.h - 1);
+                    const int dy = dRect.y + y;
+                    if(dy < 0 || dy >= dst.h) continue;
+                    const Uint8* srcRow = src.pixels.data() + static_cast<size_t>(sy) * static_cast<size_t>(src.w);
+                    Uint8* dstRow = dst.pixels.data() + static_cast<size_t>(dy) * static_cast<size_t>(dst.w);
+                    for(int x = 0; x < dRect.w; ++x) {
+                        const int sx = std::clamp(sRect.x + (x * sRect.w) / dRect.w, 0, src.w - 1);
+                        const int dx = dRect.x + x;
+                        if(dx >= 0 && dx < dst.w) dstRow[dx] = srcRow[sx];
+                    }
+                }
+            };
+
+            // 1. Recompose 3x2 Light Factory (all Mega Drive mods: Razor, Full Version, Tournament Edition).
+            // Build frames 0-1 come from the 3x2 Heavy Factory; active frames 2-5 pair the 2x2 Light Factory
+            // body with the Heavy Factory's right-side gantry/exit bay (starting past its cut fan).
+            const int wideW = 6 * 3 * T;
+            const int sheetH = 2 * T;
+            sdl2::surface_ptr wideLight{ SDL_CreateRGBSurfaceWithFormat(0, wideW, sheetH, 32, SDL_PIXELFORMAT_RGBA32) };
+            HighResMask wideLightMask;
+            const bool hasLightMask = highResHasHouseMask[ObjPic_LightFactory] && highResHasHouseMask[ObjPic_HeavyFactory];
+            if(hasLightMask) {
+                wideLightMask.w = wideW;
+                wideLightMask.h = sheetH;
+                wideLightMask.pixels.assign(static_cast<size_t>(wideW) * static_cast<size_t>(sheetH), 0);
+            }
+            if(wideLight) {
+                const int bodyW = 2 * T - std::max(1, (8 * T) / 144);
+                const int yardDstW = 3 * T - bodyW;
+                const int yardSrcX = 2 * T + (20 * T) / 144;
+                const int yardSrcW = 3 * T - yardSrcX;
+                for(int f = 0; f < 6; ++f) {
+                    if(f < 2) {
+                        SDL_Rect s{ f * 3 * T, 0, 3 * T, sheetH };
+                        SDL_Rect d{ f * 3 * T, 0, 3 * T, sheetH };
+                        copyRectRGBA(heavy, s, wideLight.get(), d);
+                        if(hasLightMask) copyRectMask(highResMask[ObjPic_HeavyFactory], s, wideLightMask, d);
+                    } else {
+                        SDL_Rect sBody{ f * 2 * T, 0, bodyW, sheetH };
+                        SDL_Rect dBody{ f * 3 * T, 0, bodyW, sheetH };
+                        copyRectRGBA(origLight, sBody, wideLight.get(), dBody);
+                        if(hasLightMask) copyRectMask(highResMask[ObjPic_LightFactory], sBody, wideLightMask, dBody);
+
+                        SDL_Rect sYard{ 2 * 3 * T + yardSrcX, 0, yardSrcW, sheetH };
+                        SDL_Rect dYard{ f * 3 * T + bodyW, 0, yardDstW, sheetH };
+                        copyRectRGBA(heavy, sYard, wideLight.get(), dYard);
+                        if(hasLightMask) copyRectMask(highResMask[ObjPic_HeavyFactory], sYard, wideLightMask, dYard);
+                    }
+                }
+            }
+
+            // 2. Recompose 2x2 Hi-Tech Factory (Razor and Tournament Edition only; Full Version keeps 3x2).
+            const bool shrinkHighTech = (activeHack == MegaDriveHack::Razor || activeHack == MegaDriveHack::TournamentEdition);
+            sdl2::surface_ptr compactHT;
+            HighResMask compactHTMask;
+            const bool hasHTMask = highResHasHouseMask[ObjPic_HighTechFactory] && highResHasHouseMask[ObjPic_LightFactory];
+            if(shrinkHighTech && origHT->w == 8 * 3 * T && origHT->h == sheetH) {
+                const int compactW = 8 * 2 * T;
+                compactHT.reset(SDL_CreateRGBSurfaceWithFormat(0, compactW, sheetH, 32, SDL_PIXELFORMAT_RGBA32));
+                if(hasHTMask) {
+                    compactHTMask.w = compactW;
+                    compactHTMask.h = sheetH;
+                    compactHTMask.pixels.assign(static_cast<size_t>(compactW) * static_cast<size_t>(sheetH), 0);
+                }
+                if(compactHT) {
+                    const int cropW = std::min(3 * T, (314 * T) / 144);
+                    const int bevelW = std::max(1, (6 * T) / 144);
+                    const int bodyW = 2 * T - bevelW;
+                    const int cleanBevelY = (192 * T) / 144;
+                    const int cleanBevelH = sheetH - cleanBevelY;
+                    for(int f = 0; f < 8; ++f) {
+                        if(f < 2) {
+                            SDL_Rect s{ f * 2 * T, 0, 2 * T, sheetH };
+                            SDL_Rect d{ f * 2 * T, 0, 2 * T, sheetH };
+                            copyRectRGBA(origLight, s, compactHT.get(), d);
+                            if(hasHTMask) copyRectMask(highResMask[ObjPic_LightFactory], s, compactHTMask, d);
+                        } else {
+                            SDL_Rect sBody{ f * 3 * T, 0, cropW, sheetH };
+                            SDL_Rect dBody{ f * 2 * T, 0, bodyW, sheetH };
+                            copyRectRGBA(origHT, sBody, compactHT.get(), dBody);
+                            if(hasHTMask) copyRectMask(highResMask[ObjPic_HighTechFactory], sBody, compactHTMask, dBody);
+
+                            // Right outer bevel from the clean concrete section so no red landing-pad tick bleeds in.
+                            SDL_Rect sBevelTop{ f * 3 * T + 3 * T - bevelW, cleanBevelY, bevelW, cleanBevelH };
+                            SDL_Rect dBevelTop{ f * 2 * T + bodyW, 0, bevelW, cleanBevelY };
+                            copyRectRGBA(origHT, sBevelTop, compactHT.get(), dBevelTop);
+                            SDL_Rect sBevelBot{ f * 3 * T + 3 * T - bevelW, cleanBevelY, bevelW, cleanBevelH };
+                            SDL_Rect dBevelBot{ f * 2 * T + bodyW, cleanBevelY, bevelW, cleanBevelH };
+                            copyRectRGBA(origHT, sBevelBot, compactHT.get(), dBevelBot);
+                        }
+                    }
+                }
+            }
+
+            if(wideLight) {
+                highResBaseSurface[ObjPic_LightFactory] = std::move(wideLight);
+                if(hasLightMask) {
+                    highResMask[ObjPic_LightFactory] = std::move(wideLightMask);
+                    highResHasHouseMask[ObjPic_LightFactory] = true;
+                }
+            }
+            if(compactHT) {
+                highResBaseSurface[ObjPic_HighTechFactory] = std::move(compactHT);
+                if(hasHTMask) {
+                    highResMask[ObjPic_HighTechFactory] = std::move(compactHTMask);
+                    highResHasHouseMask[ObjPic_HighTechFactory] = true;
+                }
+            }
+        }
+    }
+
+    highResFactoryHack = activeHack;
 }
 
 SDL_Texture* GFXManager::getHighResSandMacroTex() {

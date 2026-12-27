@@ -27,6 +27,7 @@
 #include <SoundPlayer.h>
 #include <ScreenBorder.h>
 #include <FileClasses/GFXManager.h>
+#include <misc/MegaDriveGraphics.h>
 #include <mod/ModManager.h>
 
 #include <players/HumanPlayer.h>
@@ -41,7 +42,9 @@
 #include <units/Harvester.h>
 #include <units/HarvesterHelpers.h>
 #include <units/TrackedUnit.h>
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 // the position on the tile
 Coord tilePositionOffset[5] = { Coord(0,0), Coord(-TILESIZE/4,-TILESIZE/4), Coord(TILESIZE/4,-TILESIZE/4), Coord(-TILESIZE/4,TILESIZE/4), Coord(TILESIZE/4,TILESIZE/4)};
@@ -238,26 +241,169 @@ void InfantryBase::assignToMap(const Coord& pos) {
     }
 }
 
+namespace {
+
+int angleToInfantryCol(int a) {
+    if(a == UP) return 1;
+    if(a == DOWN) return 3;
+    if(a == LEFTUP || a == LEFTDOWN || a == LEFT) return 2;
+    return 0; // RIGHT
+}
+
+/// Pure deterministic C&C-style idle fidget for a single infantryman (or one member of a High Res squad):
+/// stands naturally on both feet (row 1), periodically looks around, and occasionally takes a couple of
+/// short steps (2..3.5 world px) within its tile using walk frames before settling back into standing stance.
+void computeInfantryMemberPose(Uint32 objectID, int memberIdx, Uint32 cycle,
+                               int baseAngle, int walkFrame, bool isMoving, bool isIdle,
+                               int numRows, int& outCol, int& outRow, double& outDx, double& outDy) {
+    static constexpr int kWalk3[4] = { 0, 1, 2, 1 };
+    const int baseCol = angleToInfantryCol(baseAngle);
+    outCol = baseCol;
+    outDx = 0.0;
+    outDy = 0.0;
+
+    if(isMoving) {
+        const int phase = (walkFrame + memberIdx * 13) % 40;
+        const int step = phase / 10;
+        outRow = (numRows == 3) ? kWalk3[step] : (step % numRows);
+        return;
+    }
+
+    // Standing at attention / combat stance: row 1 is feet-planted standing on 3-row sheets (rows 0 & 2 are mid-stride).
+    outRow = (numRows == 3) ? 1 : 0;
+    if(!isIdle || numRows != 3) {
+        return;
+    }
+
+    const Uint32 seed = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(memberIdx * 7919 + 17));
+    const Uint32 period = 190u + (seed % 150u); // ~3.2..5.6 seconds per posture/step window
+    const Uint32 shifted = cycle + (seed >> 6);
+    const Uint32 epoch = shifted / period;
+    const Uint32 phase = shifted % period;
+
+    auto spotForEpoch = [&](Uint32 ep, double& sx, double& sy) {
+        const Uint32 hs = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(memberIdx * 1009) ^ (ep * 2654435761u));
+        // Hold still on ~55% of epochs by repeating the previous epoch's spot.
+        const Uint32 effectiveEp = (ep > 0 && (hs % 100u) >= 45u) ? (ep - 1u) : ep;
+        const Uint32 hp = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(memberIdx * 4099) ^ (effectiveEp * 2246822519u));
+        const double ang = static_cast<double>(hp & 255u) * (6.28318530718 / 256.0);
+        const double rad = 0.8 + static_cast<double>((hp >> 8) & 15u) * (1.8 / 15.0);
+        sx = std::cos(ang) * rad;
+        sy = std::sin(ang) * rad;
+    };
+
+    double prevX = 0.0, prevY = 0.0, curX = 0.0, curY = 0.0;
+    spotForEpoch(epoch > 0 ? epoch - 1u : 0u, prevX, prevY);
+    spotForEpoch(epoch, curX, curY);
+
+    const double moveDx = curX - prevX;
+    const double moveDy = curY - prevY;
+    const double moveDist = std::hypot(moveDx, moveDy);
+    constexpr Uint32 kStepCycles = 38u;
+
+    if(moveDist > 0.35 && phase < kStepCycles) {
+        const double t = static_cast<double>(phase) / static_cast<double>(kStepCycles);
+        const double smooth = t * t * (3.0 - 2.0 * t);
+        outDx = prevX + moveDx * smooth;
+        outDy = prevY + moveDy * smooth;
+        // Face direction of the short step while walking
+        if(std::abs(moveDx) >= std::abs(moveDy)) {
+            outCol = (moveDx >= 0.0) ? 0 : 2;
+        } else {
+            outCol = (moveDy >= 0.0) ? 3 : 1;
+        }
+        outRow = kWalk3[(phase / 9u) & 3u];
+    } else {
+        outDx = curX;
+        outDy = curY;
+        outRow = 1; // planted standing stance
+        // Natural C&C look-around: keep loosely near squad facing, occasionally glancing to flank or rear
+        const Uint32 hl = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(memberIdx * 3137) ^ (epoch * 0x9E3779B9u));
+        const Uint32 lookRoll = hl % 100u;
+        if(lookRoll < 40u) {
+            outCol = baseCol;
+        } else if(lookRoll < 78u) {
+            outCol = (baseCol + (((hl >> 8) & 1u) ? 1 : 3)) & 3;
+        } else {
+            outCol = (hl >> 10) & 3;
+        }
+    }
+}
+
+} // namespace
+
 void InfantryBase::blitToScreen() {
+    const bool isMovingNow = moving && !justStoppedMoving;
+    const bool isIdle = canIdleFidget();
+    const Uint32 cycle = currentGame != nullptr ? currentGame->getGameCycleCount() : 0u;
+
+    // In High Res mode, draw 3-man squads as three individual articulated soldiers from ObjPic_Trooper /
+    // ObjPic_Soldier so each man stands naturally on both feet, sits in a slightly varied organic cluster,
+    // and fidgets/looks around/paces like Command & Conquer infantry instead of a frozen mid-stride clone.
+    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
+       && (graphicID == ObjPic_Troopers || graphicID == ObjPic_Infantry)
+       && owner != nullptr) {
+        const unsigned int singleID = (graphicID == ObjPic_Troopers) ? ObjPic_Trooper : ObjPic_Soldier;
+        SDL_Texture* singleTex = pGFXManager->getZoomedObjPic(singleID, owner->getHouseID(), currentZoomlevel);
+        if(singleTex != nullptr) {
+            struct SquadMemberDraw {
+                double wx, wy;
+                int col, row;
+            };
+            // Organic per-squad loose triangle (varied angle & slight spacing jitter by objectID)
+            const Uint32 fHash = UnitBase::idleFidgetHash(objectID, 0x7331u);
+            const double baseRot = static_cast<double>(fHash & 63u) * (6.28318530718 / 64.0);
+            std::array<SquadMemberDraw, 3> members{};
+            for(int m = 0; m < 3; ++m) {
+                const Uint32 mh = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(m * 541 + 91));
+                const double theta = baseRot + m * 2.09439510239 + (static_cast<double>(mh & 31u) / 31.0 - 0.5) * 0.45;
+                const double rad = 3.6 + static_cast<double>((mh >> 6) & 15u) * (1.2 / 15.0);
+                double dx = 0.0, dy = 0.0;
+                int col = 0, row = 1;
+                computeInfantryMemberPose(objectID, m, cycle, drawnAngle, walkFrame, isMovingNow, isIdle,
+                                          3, col, row, dx, dy);
+                members[m] = { realX.toDouble() + std::cos(theta) * rad + dx,
+                               realY.toDouble() + std::sin(theta) * rad + dy,
+                               col, row };
+            }
+            // Depth-sort back-to-front by Y so nearer soldiers cleanly overlap behind soldiers
+            std::sort(members.begin(), members.end(),
+                      [](const SquadMemberDraw& a, const SquadMemberDraw& b) { return a.wy < b.wy; });
+
+            for(const auto& m : members) {
+                const int sx = screenborder->world2screenX(static_cast<float>(m.wx));
+                const int sy = screenborder->world2screenY(static_cast<float>(m.wy));
+                SDL_Rect source = calcSpriteSourceRect(singleTex, m.col, 4, m.row, 3);
+                SDL_Rect dest = calcSpriteDrawingRect(singleTex, sx, sy, 4, 3, HAlign::Center, VAlign::Center);
+                // Scale individual men to ~76% of single-soldier size so 3 men read cleanly inside one tile
+                const int scaledW = std::max(1, static_cast<int>(std::lround(dest.w * 0.76)));
+                const int scaledH = std::max(1, static_cast<int>(std::lround(dest.h * 0.76)));
+                dest.x = sx - scaledW / 2;
+                dest.y = sy - scaledH / 2;
+                dest.w = scaledW;
+                dest.h = scaledH;
+                SDL_RenderCopy(renderer, singleTex, &source, &dest);
+            }
+            return;
+        }
+    }
+
+    int temp = angleToInfantryCol(drawnAngle);
+    int row = (walkFrame/10 == 3 && numImagesY < 4) ? 1 : walkFrame/10;
+    double fidgetDx = 0.0, fidgetDy = 0.0;
+    if(numImagesY == 3) {
+        computeInfantryMemberPose(objectID, 0, cycle, drawnAngle, walkFrame, isMovingNow, isIdle,
+                                  3, temp, row, fidgetDx, fidgetDy);
+    }
+
+    const int drawX = screenborder->world2screenX(static_cast<float>(realX.toDouble() + fidgetDx));
+    const int drawY = screenborder->world2screenY(static_cast<float>(realY.toDouble() + fidgetDy));
     SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],
-                                            screenborder->world2screenX(realX),
-                                            screenborder->world2screenY(realY),
+                                            drawX, drawY,
                                             numImagesX, numImagesY,
                                             HAlign::Center, VAlign::Center);
 
-    int temp = drawnAngle;
-    if(temp == UP) {
-        temp = 1;
-    } else if (temp == DOWN) {
-        temp = 3;
-    } else if (temp == LEFTUP || temp == LEFTDOWN || temp == LEFT) {
-        temp = 2;
-    } else {
-        //RIGHT
-        temp = 0;
-    }
-
-    SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], temp, numImagesX, (walkFrame/10 == 3 && numImagesY < 4) ? 1 : walkFrame/10, numImagesY);
+    SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], temp, numImagesX, row, numImagesY);
 
     const bool enhancedInfantry = getItemID() == Unit_Soldier
         && owner->getHouseID() == HOUSE_HARKONNEN
@@ -267,8 +413,7 @@ void InfantryBase::blitToScreen() {
     if(classicAlreadyDrawn) {
         SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
     }
-    if(blend > 0 && drawEnhancedUnitSprite(
-        screenborder->world2screenX(realX), screenborder->world2screenY(realY))) {
+    if(blend > 0 && drawEnhancedUnitSprite(drawX, drawY)) {
         return;
     }
     if(classicAlreadyDrawn) {

@@ -301,10 +301,19 @@ bool Sandworm::spares(const ObjectBase& object) const {
     return summoner != nullptr && object.getOwner()->getTeamID() == summoner->getTeamID();
 }
 
+bool Sandworm::revealsMap() const {
+    if(palaceWorm) return true;
+    if(itemID != Unit_TameSandworm) return false;
+    if(ModManager::instance().isTornieFamilyContentActive()) return true;
+    // In Sega Mega Drive hacks (ROM 0x12d7e / 0x0ea26), worms never share map vision with allies:
+    // only a human player's own commanded worm uncovers fog of war, never an AI ally's worm.
+    return ModManager::instance().isMegaDriveContentActive() && owner != nullptr && !owner->isAI();
+}
+
 void Sandworm::assignToMap(const Coord& pos) {
     if(currentGameMap->tileExists(pos)) {
         currentGameMap->getTile(pos)->assignUndergroundUnit(getObjectID());
-        if((itemID == Unit_TameSandworm && ModManager::instance().isTornieFamilyContentActive()) || palaceWorm)
+        if(revealsMap())
             currentGameMap->viewMap(owner->getHouseID(), pos, getViewRange());
         // do not unhide map cause this would give Fremen players an advantage
         // currentGameMap->viewMap(owner->getHouseID(), location, getViewRange());
@@ -362,16 +371,16 @@ void Sandworm::deploy(const Coord& newLocation) {
     }
 }
 
-bool Sandworm::isBuriedForDisplay() const {
-    return itemID == Unit_TameSandworm && !isEating() && ModManager::instance().isMegaDriveContentActive()
-        && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
-}
-
 void Sandworm::blitJawsToScreen() const {
-    if(drawnFrame != INVALID || (itemID == Unit_TameSandworm && !isBuriedForDisplay())) {
-        const bool megaDrive = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
-        const int rows = megaDrive ? 10 : numImagesY;
-        const int frame = drawnFrame == INVALID ? (megaDrive ? 9 : 5) : drawnFrame;
+    if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+        const auto style = GFXManager::activeGraphicsStyle();
+        // Mega Drive (sprite 213) and High Res both append row 9: the raised sand mound shown while a
+        // friendly worm sits or travels below the sand. Only eating plays the 9-frame jaw sequence.
+        const bool hasMoundRow = (style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES);
+        const int rows = hasMoundRow ? 10 : numImagesY;
+        const int frame = drawnFrame == INVALID
+            ? (hasMoundRow ? 9 : (ModManager::instance().isMegaDriveContentActive() ? 0 : 5))
+            : drawnFrame;
         SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],
                                                 screenborder->world2screenX(realX),
                                                 screenborder->world2screenY(realY),
@@ -399,7 +408,7 @@ void Sandworm::blitToScreen() {
                 source.x += shimmerOffset[(shimmerOffsetIndex + i) % 8] * 2;
                 currentGame->queueShimmer(shimmerMaskTex, source, dest);
             }
-            if(drawnFrame != INVALID || (itemID == Unit_TameSandworm && !isBuriedForDisplay())) {
+            if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
                 currentGame->queueDeferredSandwormJaws(this);
             }
             return;

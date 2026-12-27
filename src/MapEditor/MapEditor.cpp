@@ -2499,7 +2499,7 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
             case Unit_Ornithopter:      objectPicBase = ObjPic_Ornithopter;     framesY = 3;                                                                    break;
             case Unit_Quad:             objectPicBase = ObjPic_Quad;                                                                                            break;
             case Unit_Saboteur:         objectPicBase = ObjPic_Saboteur;        framesX = 4;    framesY = 3;                                                    break;
-            case Unit_Sandworm:         objectPicBase = ObjPic_Sandworm;        framesX = 1;    framesY = 9;                                                    break;
+            case Unit_Sandworm:         objectPicBase = ObjPic_Sandworm;        framesX = 1;    framesY = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) ? 10 : 9; break;
             case Unit_SiegeTank:        objectPicBase = ObjPic_Siegetank_Base;  objectPicGun = ObjPic_Siegetank_Gun;    gunOffset = siegeTankTurretOffset;      break;
             case Unit_SonicTank:        objectPicBase = ObjPic_Tank_Base;       objectPicGun = ObjPic_Sonictank_Gun;    gunOffset = sonicTankTurretOffset;      break;
             case Unit_Tank:             objectPicBase = ObjPic_Tank_Base;       objectPicGun = ObjPic_Tank_Gun;         gunOffset = tankTurretOffset;           break;
@@ -2516,7 +2516,7 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
             case Unit_SlowTank:        objectPicBase = ObjPic_SlowTankBase; objectPicGun = ObjPic_SlowTankTurret; gunOffset = tankTurretOffset;                   break;
             case Unit_CapacityHarvester: objectPicBase = ObjPic_CapacityHarvester;                                                                               break;
             case Unit_FastHarvester:   objectPicBase = ObjPic_FastHarvester;                                                                                     break;
-            case Unit_TameSandworm:    objectPicBase = ObjPic_TameSandworm; framesX = 1; framesY = 9;                                                            break;
+            case Unit_TameSandworm:    objectPicBase = ObjPic_TameSandworm; framesX = 1; framesY = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) ? 10 : 9; break;
             case Unit_FlameQuad:       objectPicBase = ObjPic_FlameQuad;                                                                                        break;
             case Unit_GasInfantry:     objectPicBase = ObjPic_GasInfantry; framesX = 4; framesY = 3;                                                             break;
             case Unit_FlameTrooper:    objectPicBase = ObjPic_Trooper; framesX = 4; framesY = 3;                                                                 break;

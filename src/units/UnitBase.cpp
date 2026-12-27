@@ -19,6 +19,7 @@
 #include <units/UnitBase.h>
 #include <DynastyProjectile.h>
 #include <dunecity/HospitalCare.h>
+#include <units/SandWorm.h>
 #include <units/Trooper.h>
 #include <structures/ZoneStructure.h>
 #include <dunecity/ZoneGarrisonPolicy.h>
@@ -63,7 +64,7 @@
 #include <units/InfantryBase.h>
 
 #define SMOKEDELAY 30
-#define UNITIDLETIMER (GAMESPEED_DEFAULT *  315)  // about every 5s
+#define UNITIDLETIMER (GAMESPEED_DEFAULT *  160)  // about every 2.5s
 
 UnitBase::UnitBase(House* newOwner) : ObjectBase(newOwner) {
 
@@ -1267,7 +1268,9 @@ bool UnitBase::moveDynastyStep() {
     if(location!=nextSpot && progress>=0.5_fix) {
         unassignFromMap(location); oldLocation=location; location=nextSpot;
         if(auto* grid=currentGame->getSpatialGrid()) grid->move(*this,getGridHandle(),oldLocation,location);
-        currentGameMap->viewMap(owner->getHouseID(),location,getViewRange());
+        if(!isSandwormUnit(itemID) || static_cast<const Sandworm*>(this)->revealsMap()) {
+            currentGameMap->viewMap(owner->getHouseID(),location,getViewRange());
+        }
         if(isAGroundUnit() && !isInfantry() && itemID != Unit_Sandworm && pGFXManager) pGFXManager->notifyVehicleOnGravel(location);
     }
     if(family ? progress >= 1 : now >= dynastyStepEnd) {
@@ -1296,21 +1299,62 @@ std::vector<DrawnStepSwap> drawnStepSwaps;   // reused every frame
 
 UnitBase::DrawnStepScope::DrawnStepScope() {
     drawnStepSwaps.clear();
-    if(currentGame==nullptr || currentGame->getGameCycleCount()==0 || continuousGroundSteps()) return;
+    if(currentGame==nullptr || currentGame->getGameCycleCount()==0) return;
+    const Uint32 cycle = currentGame->getGameCycleCount();
+    const bool applyDynastyInterp = !continuousGroundSteps();
     // realX/realY hold the last cycle run; this is moveDynastyStep's position for that cycle,
     // before GroundUnit::checkPos snapped it (rock bumps included: they are in bumpyOffset).
-    const Uint64 now=static_cast<Uint64>(currentGame->getGameCycleCount()-1)*(GAMESPEED_DEFAULT*3);
+    const Uint64 now=static_cast<Uint64>(cycle-1)*(GAMESPEED_DEFAULT*3);
+    static constexpr double kDirX[8] = { 1.0,  0.7071,  0.0, -0.7071, -1.0, -0.7071,  0.0,  0.7071 };
+    static constexpr double kDirY[8] = { 0.0, -0.7071, -1.0, -0.7071,  0.0,  0.7071,  1.0,  0.7071 };
     for(UnitBase* unit : unitList) {
-        if(!unit->moving || !unit->justStoppedMoving || unit->dynastyStepEnd<=unit->dynastyStepStart
-           || !unit->usesDynastyGroundTiming()) continue;
-        const auto elapsed=now>unit->dynastyStepStart ? now-unit->dynastyStepStart : 0;
-        const auto duration=unit->dynastyStepEnd-unit->dynastyStepStart;
-        const FixPoint progress = ModManager::instance().isTornieFamilyContentActive()
-            ? std::clamp((FixPoint(static_cast<int>(elapsed)) + unit->dynastyStepTimeOffset) / static_cast<int>(duration), 0.0_fix, 1.0_fix)
-            : FixPoint(static_cast<int>(std::min(elapsed,duration)))/static_cast<int>(duration);
-        drawnStepSwaps.push_back({unit, unit->realX, unit->realY});
-        unit->realX=unit->dynastyStartX+(unit->dynastyEndpoint.x-unit->dynastyStartX)*progress+unit->bumpyOffsetX;
-        unit->realY=unit->dynastyStartY+(unit->dynastyEndpoint.y-unit->dynastyStartY)*progress+unit->bumpyOffsetY;
+        if(applyDynastyInterp && unit->moving && unit->justStoppedMoving && unit->dynastyStepEnd>unit->dynastyStepStart
+           && unit->usesDynastyGroundTiming()) {
+            const auto elapsed=now>unit->dynastyStepStart ? now-unit->dynastyStepStart : 0;
+            const auto duration=unit->dynastyStepEnd-unit->dynastyStepStart;
+            const FixPoint progress = ModManager::instance().isTornieFamilyContentActive()
+                ? std::clamp((FixPoint(static_cast<int>(elapsed)) + unit->dynastyStepTimeOffset) / static_cast<int>(duration), 0.0_fix, 1.0_fix)
+                : FixPoint(static_cast<int>(std::min(elapsed,duration)))/static_cast<int>(duration);
+            drawnStepSwaps.push_back({unit, unit->realX, unit->realY});
+            unit->realX=unit->dynastyStartX+(unit->dynastyEndpoint.x-unit->dynastyStartX)*progress+unit->bumpyOffsetX;
+            unit->realY=unit->dynastyStartY+(unit->dynastyEndpoint.y-unit->dynastyStartY)*progress+unit->bumpyOffsetY;
+            continue;
+        }
+        // Subtle visual-only idle creep/settle along the vehicle's current track heading (never leaves
+        // its tile and restored in ~DrawnStepScope so simulation and lockstep are completely untouched).
+        if(!unit->isInfantry() && unit->canIdleFidget()) {
+            const Uint32 id = unit->getObjectID();
+            const Uint32 h0 = UnitBase::idleFidgetHash(id, 0x51A7u);
+            const Uint32 period = 540u + (h0 % 360u); // ~9..15 seconds per idle nudge cycle
+            const Uint32 phase = (cycle + (h0 >> 8)) % period;
+            const Uint32 epoch = (cycle + (h0 >> 8)) / period;
+            constexpr Uint32 kActiveWindow = 210u; // ~3.5s smooth forward-hold-return creep
+            if(phase < kActiveWindow) {
+                const Uint32 he = UnitBase::idleFidgetHash(id, epoch ^ 0x9E3779B9u);
+                if((he & 3u) != 0u) { // 75% of epochs do a gentle track adjustment
+                    double env = 0.0;
+                    if(phase < 60u) {
+                        const double t = static_cast<double>(phase) / 60.0;
+                        env = t * t * (3.0 - 2.0 * t);
+                    } else if(phase < 140u) {
+                        env = 1.0;
+                    } else {
+                        const double t = static_cast<double>(kActiveWindow - phase) / 70.0;
+                        env = t * t * (3.0 - 2.0 * t);
+                    }
+                    const double sign = ((he >> 4) & 1u) ? 1.0 : -0.75;
+                    const double amp = (1.6 + static_cast<double>((he >> 8) & 7u) * 0.14) * sign * env;
+                    const int ang = ((unit->drawnAngle % NUM_ANGLES) + NUM_ANGLES) % NUM_ANGLES;
+                    const FixPoint dx = FixPoint::FromRawValue(fix32_from_dbl(kDirX[ang] * amp));
+                    const FixPoint dy = FixPoint::FromRawValue(fix32_from_dbl(kDirY[ang] * amp));
+                    if(dx != 0 || dy != 0) {
+                        drawnStepSwaps.push_back({unit, unit->realX, unit->realY});
+                        unit->realX += dx;
+                        unit->realY += dy;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1350,7 +1394,8 @@ void UnitBase::move() {
                     spatialGrid->move(*this, getGridHandle(), oldLocation, location);
                 }
 
-                if(isAFlyingUnit() == false && !isSandwormUnit(itemID)) {
+                if(isAFlyingUnit() == false
+                   && (!isSandwormUnit(itemID) || static_cast<const Sandworm*>(this)->revealsMap())) {
                     currentGameMap->viewMap(owner->getHouseID(), location, getViewRange());
                 }
                 if(isAGroundUnit() && !isInfantry() && itemID != Unit_Sandworm && pGFXManager) {
@@ -1571,14 +1616,37 @@ void UnitBase::navigate() {
     }
 }
 
+bool UnitBase::canIdleFidget() const {
+    return isActive() && isAGroundUnit() && !moving && !justStoppedMoving
+        && !target && attackPos.isInvalid()
+        && !isHarvesterLikeUnit(itemID) && !isSandwormUnit(itemID) && itemID != Unit_MCV
+        && (attackMode == GUARD || attackMode == AREAGUARD || attackMode == AMBUSH);
+}
+
+Uint32 UnitBase::idleFidgetHash(Uint32 objectID, Uint32 salt) {
+    Uint32 x = (objectID * 0x9E3779B1u) ^ (salt * 0x85EBCA6Bu) ^ 0xC2B2AE35u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
 void UnitBase::idleAction() {
-    //not moving and not wanting to go anywhere, do some random turning
-    if(isAGroundUnit() && !isHarvesterLikeUnit(getItemID()) && (getAttackMode() == GUARD)) {
-        // we might turn this cylce with 20% chance
-        if(currentGame->randomGen.rand(0, 4) == 0) {
-            // choose a random one of the eight possible angles
-            nextSpotAngle = currentGame->randomGen.rand(0, 7);
+    // Not moving and not wanting to go anywhere: natural C&C-style idle scanning and track pivoting.
+    // Uses a deterministic hash of (objectID, cycle) so multiplayer stays in lockstep without
+    // perturbing currentGame->randomGen for combat or AI rolls.
+    if(!canIdleFidget()) return;
+    const Uint32 h = idleFidgetHash(getObjectID(), currentGame->getGameCycleCount() / 128u);
+    const Uint32 roll = h % 100u;
+    if(isInfantry()) {
+        if(roll < 28u) {
+            nextSpotAngle = static_cast<Sint8>((h >> 8) % NUM_ANGLES);
         }
+    } else if(roll < 22u) {
+        const int step = ((h >> 8) & 1u) ? 1 : -1;
+        nextSpotAngle = static_cast<Sint8>((drawnAngle + step + NUM_ANGLES) % NUM_ANGLES);
     }
 }
 

@@ -135,23 +135,19 @@ void TankBase::idleAction() {
         TrackedUnit::idleAction();
         return;
     }
-    if(getAttackMode() == GUARD) {
-        // do some random turning with 20% chance
-        switch(currentGame->randomGen.rand(0, 9)) {
-            case 0: {
-                // choose a random one of the eight possible angles
-                nextSpotAngle = currentGame->randomGen.rand(0, 7);
-            } break;
-
-            case 1: {
-                // choose a random one of the eight possible angles
-                targetAngle = currentGame->randomGen.rand(0, 7);
-            } break;
-
-            default: {
-                // no change
-            } break;
-        }
+    if(!canIdleFidget()) return;
+    // Deterministic turret sweep & occasional track pivot across GUARD, AREAGUARD, and AMBUSH.
+    const Uint32 h = idleFidgetHash(getObjectID(), currentGame->getGameCycleCount() / 128u);
+    const Uint32 roll = h % 100u;
+    if(roll < 38u) {
+        // Turret scans left/right by 1..2 octants (occasionally 3 for a wider look).
+        static constexpr int kScanSteps[8] = { -2, -1, -1, 1, 1, 2, -3, 3 };
+        const int delta = kScanSteps[(h >> 8) & 7u];
+        targetAngle = static_cast<Sint8>((drawnTurretAngle + delta + NUM_ANGLES) % NUM_ANGLES);
+    } else if(roll < 54u) {
+        // Tracks/hull gently pivot by one octant (45 deg) to re-angle on guard.
+        const int delta = ((h >> 8) & 1u) ? 1 : -1;
+        nextSpotAngle = static_cast<Sint8>((drawnAngle + delta + NUM_ANGLES) % NUM_ANGLES);
     }
 }
 

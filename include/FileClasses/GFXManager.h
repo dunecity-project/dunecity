@@ -1103,6 +1103,8 @@ private:
     std::string highResDirectory;
     bool highResLoaded = false;
     bool highResIs144PxPack = false;
+    MegaDriveHack highResFactoryHack = MegaDriveHack::None;
+    void syncHighResModFactorySizes();
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 6> duneCitySimCityBuildingPic;

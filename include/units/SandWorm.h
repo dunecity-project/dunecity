@@ -93,8 +93,8 @@ public:
     }
 
     bool isEating() const { return (drawnFrame != INVALID); }
-    /// Sega worms stay below the sand, including worms their owner can command.
-    bool isBuriedForDisplay() const;
+    /// True when this worm uncovers map tiles for its owner's side (never wild worms or AI-allied Sega worms).
+    bool revealsMap() const;
 
     /**
         The house whose reinforcement brought this worm (a map's [REINFORCEMENTS] line such as

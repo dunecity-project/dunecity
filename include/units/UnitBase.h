@@ -685,6 +685,18 @@ public:
         DrawnStepScope& operator=(const DrawnStepScope&) = delete;
     };
 
+    /**
+        True when this ground combat unit is stationary with no active target or move/attack order,
+        in a guard-like stance (GUARD, AREAGUARD, or AMBUSH) where C&C-style idle look-around
+        and subtle repositioning are appropriate.
+    */
+    bool canIdleFidget() const;
+
+    /**
+        Deterministic 32-bit hash for lockstep-safe idle animations without touching randomGen.
+    */
+    static Uint32 idleFidgetHash(Uint32 objectID, Uint32 salt);
+
     friend struct TornieUnitStateFixture;
 protected:
     // Counts belong to the original house even while a unit is deviated.
@@ -734,7 +746,7 @@ protected:
 
 
     /**
-        When the unit is currently idling this method is called about every 5 seconds.
+        When the unit is currently idling this method is called periodically.
     */
     virtual void idleAction();
 

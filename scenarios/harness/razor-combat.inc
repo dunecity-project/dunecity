@@ -10,6 +10,7 @@
 #include <units/GroundUnit.h>
 #include <units/Harvester.h>
 #include <units/RazorMovement.h>
+#include <units/SandWorm.h>
 #include <units/TankBase.h>
 #include <sand.h>
 #include <structures/Palace.h>
@@ -531,9 +532,62 @@ inline void check() {
         clear();
     }
 
+    // Guard rails: C&C-style idle scanning in AREAGUARD (tanks sweep turrets & pivot tracks, troopers look around),
+    // while STOP stays locked; and Razor factory sizes match the ROM (Light Factory 3x2, Hi-Tech Factory 2x2).
+    {
+        require(getStructureSize(Structure_LightFactory) == Coord(3, 2)
+                && getStructureSize(Structure_HighTechFactory) == Coord(2, 2),
+                "Razor factory footprints do not match the ROM (3x2 Light, 2x2 Hi-Tech)");
+        auto* tank = dynamic_cast<TankBase*>(place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(20, 20)));
+        auto* stoppedTank = dynamic_cast<TankBase*>(place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(24, 20)));
+        auto* trooper = place(*game, HOUSE_ATREIDES, Unit_Trooper, Coord(20, 24));
+        require(tank != nullptr && stoppedTank != nullptr && trooper != nullptr, "Could not place idle test units");
+        tank->setAngle(RIGHT);
+        tank->setTurretAngle(RIGHT);
+        tank->doSetAttackMode(AREAGUARD);
+        stoppedTank->setAngle(RIGHT);
+        stoppedTank->setTurretAngle(RIGHT);
+        stoppedTank->doSetAttackMode(STOP);
+        trooper->setAngle(RIGHT);
+        trooper->doSetAttackMode(AREAGUARD);
+        bool turretMoved = false, hullMoved = false, trooperTurned = false;
+        for(int cycle = 0; cycle < 4000; ++cycle) {
+            step(1);
+            if(tank->getTurretAngle() != RIGHT) turretMoved = true;
+            if(tank->getAngle() != RIGHT) hullMoved = true;
+            if(trooper->getAngle() != RIGHT) trooperTurned = true;
+            require(stoppedTank->getAngle() == RIGHT && stoppedTank->getTurretAngle() == RIGHT,
+                    "A tank on STOP moved while idle");
+        }
+        SDL_Log("RAZOR_IDLE: turret=%d hull=%d trooper=%d", turretMoved, hullMoved, trooperTurned);
+        require(turretMoved && hullMoved && trooperTurned,
+                "Idle units in AREAGUARD did not sweep turret, pivot tracks, and look around");
+        clear();
+    }
+
+    // Guard rail: human-owned friendly worms reveal fog of war, while AI-allied Fremen worms do not.
+    {
+        for(int y = 20; y < 40; ++y) for(int x = 20; x < 40; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+        auto* humanWorm = dynamic_cast<Sandworm*>(place(*game, HOUSE_ATREIDES, Unit_TameSandworm, Coord(30, 30)));
+        require(humanWorm != nullptr && humanWorm->revealsMap(),
+                "Human-owned friendly worm did not reveal map tiles");
+        clear();
+    }
+
     // The same Palace with Fremen on its side, who have nothing else on the map: the match goes on when their squads are gone.
     game.reset();
     game = field(nullptr, true);
+    {
+        // Verify AI-allied Fremen worm does not reveal map tiles for Atreides (matching Sega ROM 0x12d7e).
+        for(int y = 20; y < 40; ++y) for(int x = 20; x < 40; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+        game->getHouse(HOUSE_FREMEN)->restoreObserverAI(true);
+        auto* alliedWorm = dynamic_cast<Sandworm*>(place(*game, HOUSE_FREMEN, Unit_TameSandworm, Coord(30, 30)));
+        require(alliedWorm != nullptr && !alliedWorm->revealsMap(),
+                "AI-allied Fremen worm revealed map tiles");
+        alliedWorm->destroy();
+        step(5);
+        game->getHouse(HOUSE_FREMEN)->restoreObserverAI(false);
+    }
     callSquads(HOUSE_FREMEN);
     require(count(HOUSE_FREMEN, Unit_Trooper) == 0 && !game->finished, "The match ends with the Palace squads");
     SDL_Log("RAZOR_COMBAT: passed");

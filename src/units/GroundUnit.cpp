@@ -407,7 +407,8 @@ const UnitBase* GroundUnit::getCarrier() const {
 }
 
 void GroundUnit::move() {
-    if(!moving && !justStoppedMoving && (((currentGame->getGameCycleCount() + getObjectID()) % 512) == 0)) {
+    if(!moving && !justStoppedMoving && !isSandwormUnit(itemID)
+       && (((currentGame->getGameCycleCount() + getObjectID()) % 512) == 0)) {
         currentGameMap->viewMap(owner->getHouseID(), location, getViewRange());
     }
 
