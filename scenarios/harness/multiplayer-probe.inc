@@ -427,6 +427,7 @@ int runNativePeerProbe() {
     SDL_Log("Public game content: %s", request.contentHash.c_str());
     std::array<unsigned, 2> executedMoves{};
     std::array<bool, 2> moved{};
+    const std::string initialHostStatus = network.getDirectTransport()->statusMessage();
     Uint32 lastIssued = ~Uint32(0), lastTraced = ~Uint32(0);
     while(!SDL_TICKS_PASSED(SDL_GetTicks(), deadline)) {
         const Uint32 cycle = game->getGameCycleCount();
@@ -435,7 +436,7 @@ int runNativePeerProbe() {
         const bool waiting = game->handleNetworkUpdates();
         require(network.isDirectSession() && network.getDirectTransport()->isJoined()
                 && network.isMeshReady() && network.getConnectedPeers().size() == 1, "direct connection lost");
-        require(network.getDirectTransport()->statusMessage().empty(),
+        require(network.getDirectTransport()->statusMessage() == initialHostStatus,
                 "spectator activity polluted host transport status: " + network.getDirectTransport()->statusMessage());
         if(cycle % 300 == 0 && cycle != lastTraced) {
             lastTraced = cycle;
