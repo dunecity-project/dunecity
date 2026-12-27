@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Render High Res (48 px/tile, zoom-2 native) 3D sprites and house-color masks
- * for DuneCity using procedural Three.js models from crocone/dune-arrakis
+ * Render True-HD High Res (144 px/tile, 3x linear / 9x pixels over 48 px/tile,
+ * 81x pixels over Classic 16 px/tile) 3D sprites and house-color masks for
+ * DuneCity using procedural Three.js models from crocone/dune-arrakis
  * (GPL-2.0-or-later) via headless Chrome (Metal/WebGL).
  *
  * Usage:
@@ -9,7 +10,7 @@
  *     [--da-dir /path/to/dune-arrakis] \
  *     [--three-dir /path/to/node_modules/three] \
  *     [--out-dir imported_sprites/highres] \
- *     [--contact-sheet /private/tmp/dunecity-work/highres-sprites/contact_sheet.png]
+ *     [--contact-sheet /private/tmp/dunecity-work/highres-hd-sprites/contact_sheet.png]
  */
 
 import http from 'node:http';
@@ -39,7 +40,8 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv);
 
 const SCRATCH_BASE = '/private/tmp/claude-501/-Users-stefan--omp-workspaces-dunecity/0e0eafe9-d16f-4f48-9e37-ad8a788fafdd/scratchpad';
-const WORK_TMP = '/private/tmp/dunecity-work/highres-sprites';
+const PREV_WORK_TMP = '/private/tmp/dunecity-work/highres-sprites';
+const WORK_TMP = '/private/tmp/dunecity-work/highres-hd-sprites';
 
 function firstExisting(candidates) {
   for (const p of candidates) {
@@ -51,11 +53,13 @@ function firstExisting(candidates) {
 const DA_DIR = firstExisting([
   args['da-dir'],
   path.join(WORK_TMP, 'da'),
+  path.join(PREV_WORK_TMP, 'da'),
   path.join(SCRATCH_BASE, 'da'),
 ]);
 const THREE_DIR = firstExisting([
   args['three-dir'],
   path.join(WORK_TMP, 'node_modules/three'),
+  path.join(PREV_WORK_TMP, 'node_modules/three'),
   path.join(SCRATCH_BASE, 'demo/node_modules/three'),
   path.join(DA_DIR || '', 'node_modules/three'),
 ]);
@@ -63,6 +67,7 @@ const OUT_DIR = path.resolve(args['out-dir'] || path.join(REPO_ROOT, 'imported_s
 const CONTACT_SHEET = args['contact-sheet']
   ? path.resolve(args['contact-sheet'])
   : path.join(WORK_TMP, 'contact_sheet.png');
+const CLOSEUP_SHEET = path.join(path.dirname(CONTACT_SHEET), 'closeup_vehicles.png');
 const CHROME_BIN = args.chrome || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 if (!DA_DIR) {
@@ -209,10 +214,742 @@ function setStatus(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// Material overrides: rich dark gunmetal military steel + calibrated white
-// house-paint base for Pass 1, and flat unlit white/black for Pass 2 mask.
-// IMPORTANT: clear src.envMap so scene.environment + scene.environmentIntensity
-// actually govern IBL instead of dune-arrakis's bright built-in sky envMap!
+// High-Resolution 512x512 Procedural PBR Texture Sets (Map + Normal + Roughness)
+// Replaces dune-arrakis's softer 128-256px textures with crisp bolted steel
+// armor plating, high-frequency machined metal, raised steel tank track cleats,
+// weathered diagonal hazard stripes, and sharp aggregate concrete / sandstone!
+// ---------------------------------------------------------------------------
+const HD_SCALE = 3; // 144 px/tile (3x linear over 48 px/tile)
+
+let MAX_ANISO = 8;
+
+function hdRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const wrapIdx = (v, n) => ((v % n) + n) % n;
+
+function hdNoiseField(n, cells, rng) {
+  const g = new Float32Array(cells * cells);
+  for (let i = 0; i < g.length; i++) g[i] = rng();
+  const out = new Float32Array(n * n);
+  const k = cells / n;
+  for (let y = 0; y < n; y++) {
+    const fy = y * k;
+    const y0 = Math.floor(fy);
+    const ty = fy - y0;
+    const sy = ty * ty * (3 - 2 * ty);
+    const r0 = (y0 % cells) * cells;
+    const r1 = ((y0 + 1) % cells) * cells;
+    for (let x = 0; x < n; x++) {
+      const fx = x * k;
+      const x0 = Math.floor(fx);
+      const tx = fx - x0;
+      const sx = tx * tx * (3 - 2 * tx);
+      const c0 = x0 % cells;
+      const c1 = (x0 + 1) % cells;
+      const a = g[r0 + c0], b = g[r0 + c1], c = g[r1 + c0], d = g[r1 + c1];
+      out[y * n + x] = a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+    }
+  }
+  return out;
+}
+
+function hdFbm(n, base, octaves, rng) {
+  const out = new Float32Array(n * n);
+  let amp = 1, total = 0;
+  for (let o = 0; o < octaves; o++) {
+    const f = hdNoiseField(n, Math.min(n, base << o), rng);
+    for (let i = 0; i < out.length; i++) out[i] += f[i] * amp;
+    total += amp;
+    amp *= 0.5;
+  }
+  const inv = 1 / total;
+  for (let i = 0; i < out.length; i++) out[i] *= inv;
+  return out;
+}
+
+function makeTexFromCanvas(canvas, srgb) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = MAX_ANISO;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+function buildNormalTex(H, n, strength) {
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(n, n);
+  const d = img.data;
+  for (let y = 0; y < n; y++) {
+    const ym = wrapIdx(y - 1, n) * n;
+    const y0 = y * n;
+    const yp = wrapIdx(y + 1, n) * n;
+    for (let x = 0; x < n; x++) {
+      const xm = wrapIdx(x - 1, n);
+      const xp = wrapIdx(x + 1, n);
+      // 3x3 Sobel kernel for ultra-crisp, artifact-free bevel normals
+      const tl = H[ym + xm], tc = H[ym + x], tr = H[ym + xp];
+      const ml = H[y0 + xm],                 mr = H[y0 + xp];
+      const bl = H[yp + xm], bc = H[yp + x], br = H[yp + xp];
+      let nx = ((tl + 2 * ml + bl) - (tr + 2 * mr + br)) * 0.25 * strength;
+      let ny = ((tl + 2 * tc + tr) - (bl + 2 * bc + br)) * 0.25 * strength;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen; ny *= invLen; nz *= invLen;
+      const i = (y0 + x) * 4;
+      d[i]     = Math.max(0, Math.min(255, Math.round((nx * 0.5 + 0.5) * 255)));
+      d[i + 1] = Math.max(0, Math.min(255, Math.round((ny * 0.5 + 0.5) * 255)));
+      d[i + 2] = Math.max(0, Math.min(255, Math.round((nz * 0.5 + 0.5) * 255)));
+      d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return makeTexFromCanvas(c, false);
+}
+
+function buildGrayTex(F, n, srgb, tint = null) {
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(n, n);
+  const d = img.data;
+  const tr = tint ? tint[0] : 1;
+  const tg = tint ? tint[1] : 1;
+  const tb = tint ? tint[2] : 1;
+  for (let i = 0; i < n * n; i++) {
+    const v = Math.max(0, Math.min(1, F[i])) * 255;
+    const o = i * 4;
+    d[o]     = Math.min(255, Math.round(v * tr));
+    d[o + 1] = Math.min(255, Math.round(v * tg));
+    d[o + 2] = Math.min(255, Math.round(v * tb));
+    d[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return makeTexFromCanvas(c, srgb);
+}
+
+function stampBolt(H, A, R, n, cx, cy, rad) {
+  const ri = Math.ceil(rad + 2);
+  for (let dy = -ri; dy <= ri; dy++) {
+    const y = wrapIdx(cy + dy, n) * n;
+    for (let dx = -ri; dx <= ri; dx++) {
+      const dist = Math.hypot(dx, dy);
+      if (dist > rad + 1.8) continue;
+      const idx = y + wrapIdx(cx + dx, n);
+      if (dist <= rad) {
+        const k = Math.sqrt(1 - (dist / rad) * (dist / rad));
+        H[idx] += 0.34 * k;
+        // Subtle sunlit top-left specular crescent on bolt dome
+        const rim = (dx + dy < 0) ? 1.14 : 0.94;
+        A[idx] = Math.min(1.0, A[idx] * (0.98 + 0.14 * k) * rim);
+        R[idx] = Math.max(0.28, R[idx] * 0.68);
+      } else {
+        // Dark machined countersink seat ring around bolt
+        H[idx] -= 0.12;
+        A[idx] *= 0.72;
+        R[idx] = Math.min(1.0, R[idx] * 1.15);
+      }
+    }
+  }
+}
+
+function buildHDPlatingSet(isAccent = false) {
+  const n = 512;
+  const rng = hdRng(isAccent ? 2411 : 1337);
+  const H = new Float32Array(n * n).fill(0.50);
+  const A = new Float32Array(n * n).fill(0.92);
+  const R = new Float32Array(n * n).fill(0.80);
+
+  const low = hdFbm(n, 4, 4, rng);
+  const mid = hdFbm(n, 24, 3, rng);
+
+  // Fine directional brushed-metal micro-grain (anisotropic horizontal streaks)
+  const streak = new Float32Array(n);
+  for (let y = 0; y < n; y++) streak[y] = (rng() - 0.5) * 0.055;
+  for (let y = 0; y < n; y++) {
+    const st = streak[y];
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const micro = ((Math.sin(x * 0.45 + y * 1.7) * 0.5 + 0.5) - 0.5) * 0.025 + st;
+      H[i] += (mid[i] - 0.5) * 0.045 + micro * 0.4;
+      A[i] = (isAccent ? 0.86 : 0.82) + low[i] * (isAccent ? 0.13 : 0.17) + micro;
+      R[i] = 0.68 + mid[i] * 0.28 - st * 1.6;
+    }
+  }
+
+  // Asymmetric armored steel panel grid sized so seams & rivets read razor-sharp at 144px/tile,
+  // with NO repeating dark vent boxes that would polka-dot large building roofs!
+  const xs = [0, 128, 256, 368];
+  const ys = [0, 112, 240, 384];
+
+  // Crisp 5px dark beveled seam + 3px sunlit raised edge bevel!
+  const drawSeamV = (x0) => {
+    for (let y = 0; y < n; y++) {
+      const row = y * n;
+      for (let w = 0; w < 5; w++) {
+        const i = row + wrapIdx(x0 + w, n);
+        const depth = (w >= 1 && w <= 3) ? 0.42 : 0.24;
+        H[i] -= depth;
+        A[i] *= (w >= 1 && w <= 3) ? (isAccent ? 0.54 : 0.44) : 0.72;
+        R[i] = 0.96;
+      }
+      // Bright chamfered metallic edge highlight next to groove
+      for (let w = 5; w < 8; w++) {
+        const i = row + wrapIdx(x0 + w, n);
+        H[i] += 0.12;
+        A[i] = Math.min(1.0, A[i] * 1.12);
+        R[i] = Math.max(0.32, R[i] * 0.74);
+      }
+    }
+  };
+  const drawSeamH = (y0) => {
+    for (let x = 0; x < n; x++) {
+      for (let w = 0; w < 5; w++) {
+        const i = wrapIdx(y0 + w, n) * n + x;
+        const depth = (w >= 1 && w <= 3) ? 0.42 : 0.24;
+        H[i] -= depth;
+        A[i] *= (w >= 1 && w <= 3) ? (isAccent ? 0.54 : 0.44) : 0.72;
+        R[i] = 0.96;
+      }
+      for (let w = 5; w < 8; w++) {
+        const i = wrapIdx(y0 + w, n) * n + x;
+        H[i] += 0.12;
+        A[i] = Math.min(1.0, A[i] * 1.12);
+        R[i] = Math.max(0.32, R[i] * 0.74);
+      }
+    }
+  };
+  for (const x of xs) drawSeamV(x);
+  for (const y of ys) drawSeamH(y);
+
+  // Per-plate subtle height step, slight metallic tone variation, and precision corner/edge rivets
+  for (let py = 0; py < ys.length; py++) {
+    for (let px = 0; px < xs.length; px++) {
+      const x0 = xs[px] + 5, x1 = (px + 1 < xs.length ? xs[px + 1] : n) - 1;
+      const y0 = ys[py] + 5, y1 = (py + 1 < ys.length ? ys[py + 1] : n) - 1;
+      const dh = (rng() - 0.5) * 0.08;
+      const da = (isAccent ? 0.94 : 0.91) + rng() * (isAccent ? 0.09 : 0.14);
+      const dr = 0.92 + rng() * 0.16;
+      for (let y = y0; y < y1; y++) {
+        const row = y * n;
+        for (let x = x0; x < x1; x++) {
+          const i = row + x;
+          H[i] += dh;
+          A[i] = Math.min(1.0, A[i] * da);
+          R[i] = Math.max(0.25, Math.min(1.0, R[i] * dr));
+        }
+      }
+      // Corner & perimeter rivets spaced crisply every 36px
+      const pad = 12;
+      const step = 36;
+      for (let rx = x0 + pad; rx <= x1 - pad; rx += step) {
+        stampBolt(H, A, R, n, rx, y0 + pad, 4.0);
+        stampBolt(H, A, R, n, rx, y1 - pad, 4.0);
+      }
+      for (let ry = y0 + pad + step; ry <= y1 - pad - 10; ry += step) {
+        stampBolt(H, A, R, n, x0 + pad, ry, 4.0);
+        stampBolt(H, A, R, n, x1 - pad, ry, 4.0);
+      }
+    }
+  }
+
+  // Subtle architectural sub-seams (clean thin panel lines & flush bolted hatch without dark polka-dots)
+  const fillRect = (x0, y0, w, h, dh, da, dr) => {
+    for (let y = y0; y < y0 + h; y++) {
+      const row = wrapIdx(y, n) * n;
+      for (let x = x0; x < x0 + w; x++) {
+        const i = row + wrapIdx(x, n);
+        H[i] += dh;
+        A[i] = Math.max(0, Math.min(1, A[i] * da));
+        R[i] = Math.max(0.2, Math.min(1, R[i] * dr));
+      }
+    }
+  };
+  // Flush recessed service hatch frame (outline groove only, not a dark blob!)
+  fillRect(28, 136, 76, 3, -0.26, 0.64, 1.15);
+  fillRect(28, 209, 76, 3, -0.26, 0.64, 1.15);
+  fillRect(28, 136, 3, 76, -0.26, 0.64, 1.15);
+  fillRect(101, 136, 3, 76, -0.26, 0.64, 1.15);
+  fillRect(31, 139, 70, 70, +0.08, 1.03, 0.90);
+  for (const [bx, by] of [[39, 147], [93, 147], [39, 201], [93, 201]]) {
+    stampBolt(H, A, R, n, bx, by, 4.2);
+  }
+  if (!isAccent) {
+    // Subtle machined stiffening ribs on steel armor only (no dark repeating dots on roofs!)
+    for (let k = 0; k < 4; k++) {
+      fillRect(152, 28 + k * 16, 82, 3, -0.18, 0.72, 1.12);
+      fillRect(152, 31 + k * 16, 82, 2, +0.12, 1.08, 0.82);
+    }
+  }
+
+  // Crisp bare-metal edge-wear micro-scratches along panel seams & surfaces
+  const scratchCount = isAccent ? 65 : 110;
+  for (let k = 0; k < scratchCount; k++) {
+    let x = rng() * n, y = rng() * n;
+    const a = rng() * Math.PI * 2;
+    const len = 10 + rng() * 38;
+    const thickness = rng() < 0.35 ? 2 : 1;
+    for (let s = 0; s < len; s++) {
+      x += Math.cos(a); y += Math.sin(a);
+      const ix = wrapIdx(Math.round(x), n);
+      const iy = wrapIdx(Math.round(y), n);
+      for (let dt = 0; dt < thickness; dt++) {
+        const i = wrapIdx(iy + dt, n) * n + ix;
+        H[i] -= 0.05;
+        A[i] = Math.min(1.0, A[i] * (isAccent ? 1.10 : 1.20));
+        R[i] = Math.max(0.24, R[i] * 0.52);
+      }
+    }
+  }
+
+  // Subtle vertical oil/weathering streaks (light and clean, never muddy!)
+  for (let k = 0; k < (isAccent ? 14 : 24); k++) {
+    const x = Math.floor(rng() * n);
+    const y0 = Math.floor(rng() * n);
+    const len = 24 + rng() * 68;
+    const w = 2 + Math.floor(rng() * 3);
+    for (let s = 0; s < len; s++) {
+      const f = 1 - s / len;
+      const row = wrapIdx(y0 + s, n) * n;
+      for (let dx = 0; dx < w; dx++) {
+        const i = row + wrapIdx(x + dx, n);
+        A[i] *= 1 - (isAccent ? 0.12 : 0.20) * f;
+        R[i] = Math.min(1.0, R[i] + 0.08 * f);
+      }
+    }
+  }
+
+  return {
+    map: buildGrayTex(A, n, true, isAccent ? null : [1.0, 0.992, 0.98]),
+    normalMap: buildNormalTex(H, n, isAccent ? 3.8 : 4.2),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+function buildHDMetalSet() {
+  const n = 512;
+  const rng = hdRng(4099);
+  const H = new Float32Array(n * n).fill(0.5);
+  const A = new Float32Array(n * n).fill(0.92);
+  const R = new Float32Array(n * n).fill(0.68);
+  const mid = hdFbm(n, 16, 3, rng);
+
+  // Fine CNC-machined / brushed steel bands along X
+  const rowGrain = new Float32Array(n);
+  for (let y = 0; y < n; y++) rowGrain[y] = (rng() - 0.5) * 0.12;
+  for (let y = 0; y < n; y++) {
+    const rg = rowGrain[y];
+    const row = y * n;
+    for (let x = 0; x < n; x++) {
+      const i = row + x;
+      const fine = Math.sin(x * 0.35 + y * 2.1) * 0.02 + rg;
+      H[i] = 0.5 + fine * 0.6 + (mid[i] - 0.5) * 0.06;
+      A[i] = 0.84 + mid[i] * 0.14 + rg * 0.6;
+      R[i] = 0.45 + mid[i] * 0.38 - rg * 0.8;
+    }
+  }
+  // Machined collar seams & bolt flanges
+  for (const y0 of [0, 256]) {
+    for (let x = 0; x < n; x++) {
+      for (let w = 0; w < 4; w++) {
+        const i = wrapIdx(y0 + w, n) * n + x;
+        H[i] -= 0.32;
+        A[i] *= 0.56;
+        R[i] = 0.92;
+      }
+      for (let w = 4; w < 7; w++) {
+        const i = wrapIdx(y0 + w, n) * n + x;
+        H[i] += 0.10;
+        A[i] = Math.min(1.0, A[i] * 1.12);
+        R[i] = 0.32;
+      }
+    }
+    for (let bx = 32; bx < n; bx += 64) {
+      stampBolt(H, A, R, n, bx, wrapIdx(y0 + 18, n), 4.5);
+    }
+  }
+  return {
+    map: buildGrayTex(A, n, true, [0.98, 0.99, 1.0]),
+    normalMap: buildNormalTex(H, n, 3.0),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+function buildHDTreadSet() {
+  // 512x512 heavy steel tank track links: 8 crisp links across X (64px/link)
+  // Dark shadowed gaps between links + bright sunlit metallic grouser cleats!
+  const n = 512;
+  const rng = hdRng(909);
+  const H = new Float32Array(n * n);
+  const A = new Float32Array(n * n);
+  const R = new Float32Array(n * n);
+  const grit = hdFbm(n, 24, 3, rng);
+
+  for (let y = 0; y < n; y++) {
+    const py = y % 128;
+    const isCenterNotch = (py >= 56 && py < 72);
+    const isEdgePin = (py < 12 || py >= 116);
+    const row = y * n;
+    for (let x = 0; x < n; x++) {
+      const px = x % 64;
+      const i = row + x;
+      const g = (grit[i] - 0.5) * 0.10;
+      let h = 0.35, a = 0.30, r = 0.86;
+
+      if (px < 12) {
+        // Deep dark shadowed gap between track links
+        h = 0.02;
+        a = 0.16;
+        r = 0.96;
+      } else if (px < 20) {
+        // Sloped leading shoulder of cleat
+        const t = (px - 12) / 8;
+        h = 0.28 + t * 0.62;
+        a = 0.34 + t * 0.30;
+        r = 0.72 - t * 0.24;
+      } else if (px < 42) {
+        // Bold raised sunlit steel grouser cleat crown!
+        h = 0.94;
+        a = 0.68;
+        r = 0.42;
+        // Extra crisp specular highlight on the cleat's leading & trailing steel ridges
+        if (px < 25 || px >= 38) {
+          h = 1.0;
+          a = 0.84;
+          r = 0.32;
+        }
+        // Center guide-horn recess notch across cleat width
+        if (isCenterNotch) {
+          h = 0.32;
+          a = 0.24;
+          r = 0.90;
+        }
+      } else if (px < 50) {
+        // Trailing chamfer bevel
+        const t = (px - 42) / 8;
+        h = 0.90 - t * 0.56;
+        a = 0.56 - t * 0.26;
+        r = 0.52 + t * 0.30;
+      } else {
+        // Lower track shoe flat pad
+        h = 0.34;
+        a = 0.30;
+        r = 0.86;
+        if (isEdgePin) {
+          h = 0.54;
+          a = 0.48;
+          r = 0.62;
+        }
+      }
+
+      H[i] = Math.max(0, Math.min(1, h + g * 0.5));
+      A[i] = Math.max(0.08, Math.min(1, a + g));
+      R[i] = Math.max(0.24, Math.min(1, r + g * 0.4));
+    }
+  }
+
+  return {
+    map: buildGrayTex(A, n, true, [0.96, 0.98, 1.0]),
+    normalMap: buildNormalTex(H, n, 4.4),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+function buildHDConcreteSet() {
+  const n = 512;
+  const rng = hdRng(7771);
+  const H = new Float32Array(n * n);
+  const A = new Float32Array(n * n);
+  const R = new Float32Array(n * n);
+  const big = hdFbm(n, 4, 3, rng);
+  const med = hdFbm(n, 16, 3, rng);
+  const fine = hdFbm(n, 64, 2, rng);
+
+  for (let i = 0; i < n * n; i++) {
+    const speckle = (rng() - 0.5) * 0.08;
+    H[i] = 0.5 + (fine[i] - 0.5) * 0.24 + (med[i] - 0.5) * 0.16 + speckle * 0.6;
+    A[i] = 0.78 + big[i] * 0.18 + (fine[i] - 0.5) * 0.12 + speckle;
+    R[i] = 0.84 + fine[i] * 0.16;
+  }
+
+  // Crisp 2x2 poured concrete expansion joints with beveled sunlit edges
+  for (const pos of [0, 256]) {
+    for (let k = 0; k < n; k++) {
+      for (let w = 0; w < 6; w++) {
+        const iH = wrapIdx(pos + w, n) * n + k;
+        const iV = k * n + wrapIdx(pos + w, n);
+        const d = (w >= 1 && w <= 4) ? 0.46 : 0.22;
+        const m = (w >= 1 && w <= 4) ? 0.44 : 0.72;
+        H[iH] -= d; A[iH] *= m; R[iH] = 0.98;
+        H[iV] -= d; A[iV] *= m; R[iV] = 0.98;
+      }
+      for (let w = 6; w < 9; w++) {
+        const iH = wrapIdx(pos + w, n) * n + k;
+        const iV = k * n + wrapIdx(pos + w, n);
+        H[iH] += 0.08; A[iH] = Math.min(1, A[iH] * 1.09);
+        H[iV] += 0.08; A[iV] = Math.min(1, A[iV] * 1.09);
+      }
+    }
+  }
+
+  // Formwork tie-rod holes along slab edges
+  for (const sy of [0, 256]) {
+    for (const sx of [0, 256]) {
+      for (const [dx, dy] of [[32, 32], [224, 32], [32, 224], [224, 224], [128, 32], [128, 224]]) {
+        const cx = sx + dx, cy = sy + dy;
+        for (let oy = -5; oy <= 5; oy++) {
+          for (let ox = -5; ox <= 5; ox++) {
+            const dist = Math.hypot(ox, oy);
+            if (dist > 4.5) continue;
+            const i = wrapIdx(cy + oy, n) * n + wrapIdx(cx + ox, n);
+            H[i] -= 0.30 * (1 - dist / 4.5);
+            A[i] *= 0.65;
+          }
+        }
+      }
+    }
+  }
+
+  // Crisp hairline stress cracks
+  for (let c = 0; c < 14; c++) {
+    let x = rng() * n, y = rng() * n;
+    let a = rng() * Math.PI * 2;
+    const len = 50 + rng() * 110;
+    for (let s = 0; s < len; s++) {
+      a += (rng() - 0.5) * 0.55;
+      x += Math.cos(a); y += Math.sin(a);
+      for (let w = 0; w < 2; w++) {
+        const i = wrapIdx(Math.round(y) + w, n) * n + wrapIdx(Math.round(x), n);
+        H[i] -= 0.34;
+        A[i] *= 0.64;
+      }
+    }
+  }
+
+  // Aggregate pits
+  for (let k = 0; k < 500; k++) {
+    const cx = Math.floor(rng() * n), cy = Math.floor(rng() * n);
+    const rad = 1.8 + rng() * 2.5;
+    const ri = Math.ceil(rad);
+    for (let dy = -ri; dy <= ri; dy++) {
+      for (let dx = -ri; dx <= ri; dx++) {
+        const dist = Math.hypot(dx, dy);
+        if (dist > rad) continue;
+        const i = wrapIdx(cy + dy, n) * n + wrapIdx(cx + dx, n);
+        H[i] -= 0.24 * (1 - dist / rad);
+        A[i] *= 0.84;
+      }
+    }
+  }
+
+  return {
+    map: buildGrayTex(A, n, true, [1.0, 0.982, 0.945]),
+    normalMap: buildNormalTex(H, n, 3.2),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+function buildHDSandstoneSet() {
+  const n = 512;
+  const rng = hdRng(42421);
+  const H = new Float32Array(n * n);
+  const A = new Float32Array(n * n);
+  const R = new Float32Array(n * n);
+  const big = hdFbm(n, 4, 3, rng);
+  const fine = hdFbm(n, 64, 2, rng);
+
+  for (let i = 0; i < n * n; i++) {
+    const grain = (rng() - 0.5) * 0.07;
+    H[i] = 0.5 + (fine[i] - 0.5) * 0.26 + (big[i] - 0.5) * 0.12 + grain * 0.5;
+    A[i] = 0.80 + big[i] * 0.18 + grain;
+    R[i] = 0.84 + fine[i] * 0.16;
+  }
+
+  // Crisp dressed sandstone ashlar courses: 8 rows x 4 blocks per 512px
+  for (let row = 0; row < 8; row++) {
+    const y0 = row * 64;
+    const off = (row % 2) * 64;
+    for (let b = 0; b < 4; b++) {
+      const bx = b * 128 + off;
+      const shade = 0.90 + rng() * 0.18;
+      const dh = (rng() - 0.5) * 0.10;
+      for (let y = y0 + 5; y < y0 + 64; y++) {
+        const rIdx = wrapIdx(y, n) * n;
+        const topBevel = (y < y0 + 8) ? 1.10 : 1.0;
+        for (let x = bx + 5; x < bx + 128; x++) {
+          const i = rIdx + wrapIdx(x, n);
+          const leftBevel = (x < bx + 8) ? 1.07 : 1.0;
+          A[i] = Math.min(1, A[i] * shade * topBevel * leftBevel);
+          H[i] += dh + (topBevel > 1 || leftBevel > 1 ? 0.08 : 0);
+        }
+      }
+      // Vertical mortar groove (5px)
+      for (let y = y0; y < y0 + 64; y++) {
+        const rIdx = wrapIdx(y, n) * n;
+        for (let w = 0; w < 5; w++) {
+          const i = rIdx + wrapIdx(bx + w, n);
+          H[i] -= 0.48;
+          A[i] *= 0.48;
+          R[i] = 0.98;
+        }
+      }
+    }
+    // Horizontal mortar groove (5px)
+    for (let x = 0; x < n; x++) {
+      for (let w = 0; w < 5; w++) {
+        const i = wrapIdx(y0 + w, n) * n + x;
+        H[i] -= 0.48;
+        A[i] *= 0.48;
+        R[i] = 0.98;
+      }
+    }
+  }
+
+  // Erosion pits
+  for (let k = 0; k < 360; k++) {
+    const cx = Math.floor(rng() * n), cy = Math.floor(rng() * n);
+    const rad = 2.0 + rng() * 3.5;
+    const ri = Math.ceil(rad);
+    for (let dy = -ri; dy <= ri; dy++) {
+      for (let dx = -ri; dx <= ri; dx++) {
+        const dist = Math.hypot(dx, dy);
+        if (dist > rad) continue;
+        const i = wrapIdx(cy + dy, n) * n + wrapIdx(cx + dx, n);
+        H[i] -= 0.28 * (1 - dist / rad);
+        A[i] *= 0.86;
+      }
+    }
+  }
+
+  return {
+    map: buildGrayTex(A, n, true, [1.0, 0.965, 0.91]),
+    normalMap: buildNormalTex(H, n, 3.4),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+function buildHDHazardSet() {
+  // Crisp weathered diagonal industrial amber/black safety stripes on metal!
+  const n = 512;
+  const rng = hdRng(8181);
+  const H = new Float32Array(n * n).fill(0.5);
+  const R = new Float32Array(n * n).fill(0.58);
+  const grit = hdFbm(n, 24, 3, rng);
+
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(n, n);
+  const d = img.data;
+
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const stripe = ((x + y) & 63) < 32;
+      const g = 0.88 + grit[i] * 0.22;
+      // Subtle metallic scratch wear
+      const chip = grit[i] > 0.78;
+      let cr, cg, cb;
+      if (chip) {
+        cr = 175 * g; cg = 180 * g; cb = 186 * g;
+        R[i] = 0.34;
+        H[i] = 0.44;
+      } else if (stripe) {
+        cr = 236 * g; cg = 172 * g; cb = 28 * g;
+        R[i] = 0.52;
+        H[i] = 0.54;
+      } else {
+        cr = 38 * g; cg = 42 * g; cb = 48 * g;
+        R[i] = 0.68;
+        H[i] = 0.49;
+      }
+      const o = i * 4;
+      d[o]     = Math.min(255, Math.round(cr));
+      d[o + 1] = Math.min(255, Math.round(cg));
+      d[o + 2] = Math.min(255, Math.round(cb));
+      d[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return {
+    map: makeTexFromCanvas(c, true),
+    normalMap: buildNormalTex(H, n, 2.2),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+function buildHDWormSet() {
+  const n = 512;
+  const rng = hdRng(5551);
+  const H = new Float32Array(n * n);
+  const A = new Float32Array(n * n);
+  const R = new Float32Array(n * n).fill(0.84);
+  const f = hdFbm(n, 16, 4, rng);
+  for (let y = 0; y < n; y++) {
+    const ringPhase = (y / n) * Math.PI * 2 * 14;
+    const ring = Math.sin(ringPhase);
+    const segRow = Math.floor((y / n) * 14);
+    for (let x = 0; x < n; x++) {
+      const cell = Math.sin((x / n) * Math.PI * 2 * 44 + (segRow % 2) * 1.5);
+      const ridge = Math.pow(Math.max(0, ring * 0.5 + 0.5), 1.4);
+      const i = y * n + x;
+      H[i] = 0.25 + ridge * 0.48 + cell * 0.08 + (f[i] - 0.5) * 0.28;
+      A[i] = 0.58 + ridge * 0.28 + cell * 0.05 + f[i] * 0.16;
+      R[i] = 0.72 + (1 - ridge) * 0.22;
+    }
+  }
+  return {
+    map: buildGrayTex(A, n, true, [1.0, 0.96, 0.90]),
+    normalMap: buildNormalTex(H, n, 4.0),
+    roughnessMap: buildGrayTex(R, n, false),
+  };
+}
+
+const hdTexCache = new Map();
+function getHDTexSet(name) {
+  if (hdTexCache.has(name)) return hdTexCache.get(name);
+  let s = null;
+  switch (name) {
+    case 'plating':       s = buildHDPlatingSet(false); break;
+    case 'accentPlating': s = buildHDPlatingSet(true);  break;
+    case 'metal':         s = buildHDMetalSet();        break;
+    case 'tread':         s = buildHDTreadSet();        break;
+    case 'concrete':      s = buildHDConcreteSet();     break;
+    case 'sandstone':     s = buildHDSandstoneSet();    break;
+    case 'hazard':        s = buildHDHazardSet();       break;
+    case 'worm':          s = buildHDWormSet();         break;
+  }
+  hdTexCache.set(name, s);
+  return s;
+}
+
+function applyHDTex(m, setName, normalScale) {
+  const s = getHDTexSet(setName);
+  if (!s) return;
+  m.map = s.map;
+  m.normalMap = s.normalMap;
+  m.roughnessMap = s.roughnessMap;
+  m.normalScale = new THREE.Vector2(normalScale, normalScale);
+  m.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// Material overrides: BRIGHT SUNLIT MILITARY STEEL & ALUMINUM (not dark charcoal,
+// not washed-out pastel!) + calibrated neutral house-paint base for Pass 1,
+// and flat unlit white/black for Pass 2 mask.
 // ---------------------------------------------------------------------------
 const neutralMatCache = new Map();
 
@@ -227,34 +964,26 @@ const MASK_BLACK = new THREE.MeshBasicMaterial({
   toneMapped: false,
 });
 
-function boostNormal(m, scale) {
-  if (m.normalMap) {
-    m.normalScale = new THREE.Vector2(scale, scale);
-  }
-}
-
 function getNeutralMaterial(key, extra = {}) {
   const ck = key + ':' + (extra.emissiveScale ?? 1) + ':' + (extra.tint || '');
   if (neutralMatCache.has(ck)) return neutralMatCache.get(ck);
 
-  // Clone from dune-arrakis base material (house 1 = atreides base textures/normals)
   const src = getMaterial(key, 1);
   const m = src.clone();
-  // Remove per-material bright desert envMap so scene.environmentIntensity controls reflection level
+  // Remove dune-arrakis's built-in envMap so scene.environment + environmentIntensity govern IBL
   m.envMap = null;
-  m.envMapIntensity = 0.55;
+  m.envMapIntensity = 0.68;
 
-  // High-contrast, dark gunmetal military palette — never pale or pastelly!
   switch (key) {
     case 'accent':
-      // Calibrated mid-bright white albedo with crisp plating seams/rivets!
-      // Lit top faces land around ~0.78-0.88 lum and shaded sides ~0.35-0.50 lum
-      // so C++ tintHighResHouseSurface produces deep, saturated house paint with 3D form.
-      m.color = new THREE.Color(0xd8d8d8);
-      m.metalness = 0.28;
-      m.roughness = 0.44;
-      m.envMapIntensity = 0.42;
-      boostNormal(m, 1.30);
+      // Calibrated clean white metallic paint with crisp 512x512 bolted armor seams!
+      // Target: sunlit faces ~0.72..0.90 lum, shaded faces ~0.42..0.58 lum so
+      // C++ tintHighResHouseSurface produces vivid, bright sunlit metallic house colors!
+      m.color = new THREE.Color(0xcfd3d7);
+      m.metalness = 0.24;
+      m.roughness = 0.40;
+      m.envMapIntensity = 0.44;
+      applyHDTex(m, 'accentPlating', 1.12);
       break;
     case 'accentGlow':
       m.color = new THREE.Color(0xe6e6e6);
@@ -262,127 +991,136 @@ function getNeutralMaterial(key, extra = {}) {
       m.emissiveIntensity = 0.95 * (extra.emissiveScale ?? 1);
       break;
     case 'hull':
-      // Deep charcoal military gunmetal armor with crisp metallic specular edge
-      m.color = new THREE.Color(0x474e58);
-      m.metalness = 0.70;
-      m.roughness = 0.36;
-      m.envMapIntensity = 0.86;
-      boostNormal(m, 1.42);
+      // Bright sunlit military steel armor (#78828d) with crisp rivets & beveled panel seams
+      m.color = new THREE.Color(0x78828d);
+      m.metalness = 0.72;
+      m.roughness = 0.34;
+      m.envMapIntensity = 0.92;
+      applyHDTex(m, 'plating', 1.30);
       break;
     case 'hullLight':
-      // Weathered medium military steel (never milky/white plastic, even on angled roofs!)
-      m.color = new THREE.Color(0x5f6772);
-      m.metalness = 0.50;
-      m.roughness = 0.48;
-      m.envMapIntensity = 0.58;
-      boostNormal(m, 1.38);
+      // Bright sunlit brushed aluminum / light armor steel (#8c96a2 — crisp without blowing out angled roofs!)
+      m.color = new THREE.Color(0x8c96a2);
+      m.metalness = 0.54;
+      m.roughness = 0.44;
+      m.envMapIntensity = 0.70;
+      applyHDTex(m, 'plating', 1.26);
       break;
     case 'trim':
-      // Burnished military brass/bronze trim
-      m.color = new THREE.Color(0xb88b3a);
+      // Sunlit burnished military brass/gold trim (#cfa24a)
+      m.color = new THREE.Color(0xcfa24a);
       m.metalness = 0.84;
-      m.roughness = 0.28;
-      m.envMapIntensity = 1.00;
-      boostNormal(m, 0.75);
+      m.roughness = 0.26;
+      m.envMapIntensity = 1.05;
+      applyHDTex(m, 'metal', 0.85);
       break;
     case 'dark':
-      // Deep dark gunmetal recesses, mantlets, vents, grates
-      m.color = new THREE.Color(0x1c2026);
+      // Crisp dark gunmetal recesses, mantlets, vents, grates (#343940 — not pitch black!)
+      m.color = new THREE.Color(0x343940);
       m.metalness = 0.66;
-      m.roughness = 0.44;
-      m.envMapIntensity = 0.52;
-      boostNormal(m, 1.30);
+      m.roughness = 0.42;
+      m.envMapIntensity = 0.62;
+      applyHDTex(m, 'plating', 1.25);
       break;
     case 'metal':
     case 'metal2':
-      // Forged gunmetal barrels, struts, road wheels: dark steel core + crisp bright specular edge
-      m.color = new THREE.Color(0x747d89);
+      // Bright machined forged steel barrels, struts, cranes, wheels (#b4bdc7)
+      m.color = new THREE.Color(0xb4bdc7);
       m.metalness = 0.88;
-      m.roughness = 0.25;
-      m.envMapIntensity = 1.12;
-      boostNormal(m, 1.05);
+      m.roughness = 0.24;
+      m.envMapIntensity = 1.15;
+      applyHDTex(m, 'metal', 0.95);
       break;
     case 'chrome':
-      m.color = new THREE.Color(0xb2bac4);
-      m.metalness = 0.94;
-      m.roughness = 0.16;
-      m.envMapIntensity = 1.25;
+      m.color = new THREE.Color(0xd2dae2);
+      m.metalness = 0.95;
+      m.roughness = 0.14;
+      m.envMapIntensity = 1.30;
       break;
     case 'brass':
-      m.color = new THREE.Color(0xb38636);
+      m.color = new THREE.Color(0xcfa24a);
       m.metalness = 0.90;
-      m.roughness = 0.26;
-      m.envMapIntensity = 1.05;
+      m.roughness = 0.24;
+      m.envMapIntensity = 1.10;
       break;
     case 'tread':
-      // Deep dark iron/rubber tank tracks with bold grouser normal contrast
-      m.color = new THREE.Color(0x181a1d);
-      m.metalness = 0.36;
-      m.roughness = 0.76;
-      m.envMapIntensity = 0.30;
-      boostNormal(m, 1.55);
+      // High-res steel track links: dark #2a2d32 shadow troughs + bright #5c636b sunlit steel cleats!
+      m.color = new THREE.Color(0x98a1ab);
+      m.metalness = 0.52;
+      m.roughness = 0.68;
+      m.envMapIntensity = 0.55;
+      applyHDTex(m, 'tread', 1.48);
       break;
     case 'rubber':
-      m.color = new THREE.Color(0x121417);
-      m.metalness = 0.06;
-      m.roughness = 0.88;
-      m.envMapIntensity = 0.22;
+      m.color = new THREE.Color(0x22252a);
+      m.metalness = 0.08;
+      m.roughness = 0.86;
+      m.envMapIntensity = 0.28;
       break;
     case 'hazard':
-      m.color = new THREE.Color(0xd29818);
-      m.metalness = 0.28;
-      m.roughness = 0.46;
-      m.envMapIntensity = 0.45;
-      boostNormal(m, 0.95);
+      // Crisp diagonal black/amber industrial hazard stripes
+      m.color = new THREE.Color(0xffffff);
+      m.metalness = 0.26;
+      m.roughness = 0.44;
+      m.envMapIntensity = 0.50;
+      applyHDTex(m, 'hazard', 0.95);
       break;
     case 'glass':
-      m.color = new THREE.Color(0x0f2436);
-      m.metalness = 0.42;
+      m.color = new THREE.Color(0x163248);
+      m.metalness = 0.44;
       m.roughness = 0.08;
-      m.emissive = new THREE.Color(0x164c6e);
-      m.emissiveIntensity = 0.45;
-      m.envMapIntensity = 1.25;
+      m.emissive = new THREE.Color(0x1d5e85);
+      m.emissiveIntensity = 0.48;
+      m.envMapIntensity = 1.30;
       break;
     case 'cloth':
-      m.color = new THREE.Color(0x524f45);
-      m.roughness = 0.90;
-      m.envMapIntensity = 0.25;
+      m.color = new THREE.Color(0x6c685c);
+      m.roughness = 0.88;
+      m.envMapIntensity = 0.30;
       break;
     case 'clothDark':
-      m.color = new THREE.Color(0x2b2923);
-      m.roughness = 0.92;
-      m.envMapIntensity = 0.20;
+      m.color = new THREE.Color(0x3a3730);
+      m.roughness = 0.90;
+      m.envMapIntensity = 0.24;
       break;
     case 'concrete':
-      m.color = new THREE.Color(0x7c7468);
-      m.roughness = 0.88;
-      m.envMapIntensity = 0.28;
-      boostNormal(m, 1.30);
+      m.color = new THREE.Color(0x9c9385);
+      m.roughness = 0.86;
+      m.envMapIntensity = 0.34;
+      applyHDTex(m, 'concrete', 1.28);
       break;
     case 'concreteDark':
-      m.color = new THREE.Color(0x4d473e);
-      m.roughness = 0.92;
-      m.envMapIntensity = 0.22;
-      boostNormal(m, 1.30);
+      m.color = new THREE.Color(0x686055);
+      m.roughness = 0.90;
+      m.envMapIntensity = 0.28;
+      applyHDTex(m, 'concrete', 1.28);
       break;
     case 'sandstone':
-      m.color = new THREE.Color(0xa17c54);
-      m.roughness = 0.86;
-      m.envMapIntensity = 0.26;
-      boostNormal(m, 1.30);
+      m.color = new THREE.Color(0xc29a6a);
+      m.roughness = 0.84;
+      m.envMapIntensity = 0.32;
+      applyHDTex(m, 'sandstone', 1.30);
+      break;
+    case 'worm':
+      m.color = new THREE.Color(0x967554);
+      m.roughness = 0.72;
+      m.metalness = 0.06;
+      m.envMapIntensity = 0.44;
+      applyHDTex(m, 'worm', 1.25);
       break;
     case 'membrane':
-      m.color = new THREE.Color(0xd0d6dc);
-      m.metalness = 0.20;
-      m.roughness = 0.30;
+      m.color = new THREE.Color(0xdce2e8);
+      m.metalness = 0.22;
+      m.roughness = 0.28;
       m.opacity = 0.84;
-      m.envMapIntensity = 0.75;
+      m.envMapIntensity = 0.82;
       break;
     case 'rocket':
-      m.color = new THREE.Color(0xb0aaa0);
-      m.metalness = 0.46;
-      m.roughness = 0.36;
-      m.envMapIntensity = 0.72;
+      m.color = new THREE.Color(0xc8c2b8);
+      m.metalness = 0.48;
+      m.roughness = 0.32;
+      m.envMapIntensity = 0.80;
+      applyHDTex(m, 'metal', 0.65);
       break;
     case 'glowCyan':
     case 'glowAmber':
@@ -412,9 +1150,9 @@ function buildTemplate(kind, name, style, extraFn = null) {
   if (extraFn) extraFn(b, style);
   const t = b.build();
 
-  // Deepen baked vertex-color AO on non-emissive meshes so underside bevels,
-  // treads, and panel recesses have rich metallic weight instead of flat pastel gray.
-  const aoGamma = kind === 'unit' ? 1.42 : 1.32;
+  // Balanced baked vertex-color AO: gives shaded flanks sculptural 3D depth (~0.45-0.58)
+  // while keeping sunlit tops bright & clean (~0.75-0.88).
+  const aoGamma = kind === 'unit' ? 1.28 : 1.22;
   for (const pdef of Object.values(t)) {
     for (const { mat, geo } of pdef.meshes) {
       if (NO_AO.has(mat)) continue;
@@ -494,9 +1232,9 @@ function setMaskPass(obj, enabled) {
 }
 
 // ---------------------------------------------------------------------------
-// Shared WebGL renderer + Arrakis lighting setup
+// Shared WebGL renderer + BRIGHT SUNLIT Arrakis lighting setup
 // ---------------------------------------------------------------------------
-const MAX_CELL = 256;
+const MAX_CELL = 864;
 const glRenderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: true,
@@ -507,7 +1245,9 @@ glRenderer.setSize(MAX_CELL, MAX_CELL, false);
 glRenderer.shadowMap.enabled = true;
 glRenderer.shadowMap.type = THREE.PCFShadowMap;
 glRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-glRenderer.toneMappingExposure = 1.04;
+glRenderer.toneMappingExposure = 1.08;
+MAX_ANISO = Math.min(16, glRenderer.capabilities.getMaxAnisotropy() || 8);
+let curGlW = MAX_CELL, curGlH = MAX_CELL;
 
 const pmrem = new THREE.PMREMGenerator(glRenderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -515,49 +1255,48 @@ const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 function createBaseScene() {
   const scene = new THREE.Scene();
   scene.environment = envTex;
-  // Cut ambient studio fill way down so dark gunmetal stays rich & contrasty!
-  scene.environmentIntensity = 0.26;
+  // Crisp sunlit studio/desert IBL: bright metallic highlights without washing out shaded sides
+  scene.environmentIntensity = 0.38;
 
-  // Strong crisp Arrakis key sun from screen top-left (-X, +Y, -Z) at dramatic raking angle
-  const sun = new THREE.DirectionalLight(0xfff0d4, 3.20);
-  sun.position.set(-7.5, 9.5, -5.0);
+  // Strong bright warm Arrakis sunlight from top-left (-X, +Y, -Z) casting crisp shadows
+  const sun = new THREE.DirectionalLight(0xfff2da, 3.60);
+  sun.position.set(-7.5, 9.8, -5.0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.012;
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.010;
   Object.assign(sun.shadow.camera, {
     left: -3.5, right: 3.5, top: 3.5, bottom: -3.5, near: 0.5, far: 30,
   });
   scene.add(sun);
 
-  // Subtle cool fill from opposite side so shadow faces stay deep gunmetal (never milky)
-  const fill = new THREE.DirectionalLight(0x7ca6d8, 0.34);
-  fill.position.set(5.5, 4.5, 6.0);
+  // Clean cool desert-sky fill from opposite side so shaded faces sit around 0.44..0.58
+  const fill = new THREE.DirectionalLight(0x88b2e2, 0.34);
+  fill.position.set(5.5, 4.8, 6.0);
   scene.add(fill);
 
-  // Crisp top-back rim light to catch top bevels, gun barrels, hatches, and armor seams
-  const rim = new THREE.DirectionalLight(0xffe6bd, 0.56);
+  // Crisp top-back rim light to highlight top bevels, gun barrels, hatches, and armor seams
+  const rim = new THREE.DirectionalLight(0xffebc8, 0.58);
   rim.position.set(4.5, 8.5, -7.5);
   scene.add(rim);
 
-  // Low hemisphere ambient so recessed undersides and treads stay deep & weighty
-  const hemi = new THREE.HemisphereLight(0x9ab8dc, 0x664e34, 0.28);
+  // Balanced Arrakis hemisphere bounce (crisp sunlit top vs sculptural shaded sides)
+  const hemi = new THREE.HemisphereLight(0xaac6ec, 0x7d6240, 0.30);
   scene.add(hemi);
 
   return { scene, sun, fill, rim, hemi };
 }
 
 // ---------------------------------------------------------------------------
-// Post-processing: crisp alpha-aware unsharp mask + razor silhouette contour
-// (C&C Remastered / Factorio-style readability against both sand and rock!)
+// Post-processing for True-HD 144px/tile sprites:
+// NO thick cartoon black outline! Only clean anti-aliased edge cleanup,
+// alpha-unpremultiplied halo-free mask edges, and mild high-res micro-sharpening.
 // ---------------------------------------------------------------------------
 function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
   const {
-    sharpen = 0.54,         // unsharp mask strength (0..1)
-    tightenAlpha = true,    // strip fuzzy 2px outer fringe halo
-    outlineAlpha = 0,       // 4-neighbor dark armor contour alpha (0 = off)
-    outlineDiagAlpha = 0,   // 8-neighbor diagonal dark armor contour alpha
-    skipBottomRows = 0,     // skip exterior outline on bottom foundation rows (structures)
+    sharpen = 0.32,         // mild high-res micro-sharpening (0.28..0.35)
+    cleanAlpha = true,      // clean tiny <8 alpha dust while keeping smooth AA edges
+    forceOpaque = false,    // 100% opaque (wall.png)
   } = opts;
 
   const w = baseCanvas.width;
@@ -566,20 +1305,19 @@ function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
   const img = bctx.getImageData(0, 0, w, h);
   const d = img.data;
 
-  // 1. Tighten outer alpha fringe (eliminates soft fuzzy 2px semi-transparent halo)
-  if (tightenAlpha) {
+  // 1. Gentle alpha-edge cleanup (keeps smooth 2x SSAA anti-aliasing, zeros RGB on alpha=0 for tiny PNGs)
+  if (forceOpaque) {
+    for (let i = 3; i < d.length; i += 4) d[i] = 255;
+  } else if (cleanAlpha) {
     for (let i = 0; i < d.length; i += 4) {
       const a = d[i + 3];
-      if (a < 22) {
+      if (a < 8) {
         d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0;
-      } else if (a < 235) {
-        d[i + 3] = Math.max(0, Math.min(255, Math.round((a - 16) * 1.15)));
       }
     }
   }
 
-  // 2. Alpha-aware 3x3 unsharp mask (radius 1px, only blending over opaque/semi-opaque pixels
-  //    so transparent background never bleeds fringes into the sharpening kernel!)
+  // 2. Mild alpha-aware 3x3 unsharp mask (brings out 144px rivets, seams & tread cleats without ringing)
   if (sharpen > 0) {
     const src = new Uint8ClampedArray(d);
     const kWeights = [1, 2, 1, 2, 4, 2, 1, 2, 1];
@@ -587,7 +1325,7 @@ function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
       for (let x = 0; x < w; x++) {
         const idx = (y * w + x) * 4;
         const a0 = src[idx + 3];
-        if (a0 <= 40) continue;
+        if (a0 <= 32) continue;
 
         let sr = 0, sg = 0, sb = 0, sw = 0;
         let ki = 0;
@@ -598,7 +1336,7 @@ function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
             if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
             const nidx = (ny * w + nx) * 4;
             const na = src[nidx + 3];
-            if (na <= 24) continue;
+            if (na <= 20) continue;
             const wt = kWeights[ki] * (na / 255);
             sr += src[nidx] * wt;
             sg += src[nidx + 1] * wt;
@@ -610,8 +1348,7 @@ function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
           const br = sr / sw;
           const bg = sg / sw;
           const bb = sb / sw;
-          // Boost local micro-contrast on gun barrels, treads, armor seams & rivets
-          const amt = sharpen * Math.min(1, (a0 - 40) / 140);
+          const amt = sharpen * Math.min(1, (a0 - 32) / 140);
           d[idx]     = Math.max(0, Math.min(255, Math.round(src[idx]     + amt * (src[idx]     - br))));
           d[idx + 1] = Math.max(0, Math.min(255, Math.round(src[idx + 1] + amt * (src[idx + 1] - bg))));
           d[idx + 2] = Math.max(0, Math.min(255, Math.round(src[idx + 2] + amt * (src[idx + 2] - bb))));
@@ -620,66 +1357,22 @@ function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
     }
   }
 
-  // 3. Crisp dark armor-edge silhouette contour around vehicles/infantry/turrets
-  const outlineMaskClear = outlineAlpha > 0 ? new Uint8Array(w * h) : null;
-  if (outlineAlpha > 0) {
-    const src = new Uint8ClampedArray(d);
-    const maxY = h - skipBottomRows;
-    const OR = 18, OG = 16, OB = 14;
-    for (let y = 0; y < maxY; y++) {
-      for (let x = 0; x < w; x++) {
-        const idx = (y * w + x) * 4;
-        const a0 = src[idx + 3];
-        if (a0 >= 160) continue;
-
-        let maxOrth = 0;
-        let maxDiag = 0;
-        if (x > 0)     maxOrth = Math.max(maxOrth, src[idx - 4 + 3]);
-        if (x < w - 1) maxOrth = Math.max(maxOrth, src[idx + 4 + 3]);
-        if (y > 0)     maxOrth = Math.max(maxOrth, src[idx - w * 4 + 3]);
-        if (y < h - 1) maxOrth = Math.max(maxOrth, src[idx + w * 4 + 3]);
-
-        if (outlineDiagAlpha > 0 && maxOrth < 160) {
-          if (x > 0 && y > 0)         maxDiag = Math.max(maxDiag, src[idx - w * 4 - 4 + 3]);
-          if (x < w - 1 && y > 0)     maxDiag = Math.max(maxDiag, src[idx - w * 4 + 4 + 3]);
-          if (x > 0 && y < h - 1)     maxDiag = Math.max(maxDiag, src[idx + w * 4 - 4 + 3]);
-          if (x < w - 1 && y < h - 1) maxDiag = Math.max(maxDiag, src[idx + w * 4 + 4 + 3]);
-        }
-
-        let ca = 0;
-        if (maxOrth >= 160) {
-          ca = Math.round(outlineAlpha * Math.min(1, (maxOrth - 140) / 80));
-        } else if (outlineDiagAlpha > 0 && maxDiag >= 165) {
-          ca = Math.round(outlineDiagAlpha * Math.min(1, (maxDiag - 145) / 80));
-        }
-        if (ca <= 0) continue;
-
-        // Composite existing semi-transparent edge pixel OVER the dark contour pixel
-        const fa = a0 / 255;
-        const ba = ca / 255;
-        const outA = fa + ba * (1 - fa);
-        if (outA > 0) {
-          const fr = src[idx], fg = src[idx + 1], fb = src[idx + 2];
-          d[idx]     = Math.round((fr * fa + OR * ba * (1 - fa)) / outA);
-          d[idx + 1] = Math.round((fg * fa + OG * ba * (1 - fa)) / outA);
-          d[idx + 2] = Math.round((fb * fa + OB * ba * (1 - fa)) / outA);
-          d[idx + 3] = Math.max(0, Math.min(255, Math.round(outA * 255)));
-          if (a0 < 80) outlineMaskClear[y * w + x] = 1;
-        }
-      }
-    }
-  }
-
   bctx.putImageData(img, 0, 0);
 
-  // Keep house mask clean: zero out mask where base alpha is 0 or newly added dark contour
+  // 3. Unpremultiply exterior mask edges against base alpha so house-colored silhouettes
+  //    have ZERO pale/gray edge halo while interior steel/accent edges stay smoothly anti-aliased!
   if (maskCanvas) {
     const mctx = maskCanvas.getContext('2d', { willReadFrequently: true });
     const mImg = mctx.getImageData(0, 0, w, h);
     const md = mImg.data;
-    for (let p = 0, i = 0; i < d.length; p++, i += 4) {
-      if (d[i + 3] === 0 || (outlineMaskClear && outlineMaskClear[p])) {
+    for (let i = 0; i < d.length; i += 4) {
+      const ba = d[i + 3];
+      if (ba === 0) {
         md[i] = md[i + 1] = md[i + 2] = 0;
+        md[i + 3] = 255;
+      } else if (ba < 250 && md[i] > 0) {
+        const unpremul = Math.min(255, Math.round((md[i] * 255) / ba));
+        md[i] = md[i + 1] = md[i + 2] = unpremul;
         md[i + 3] = 255;
       }
     }
@@ -689,13 +1382,17 @@ function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
 
 // ---------------------------------------------------------------------------
 // Helper: render one cell (Pass 1 RGBA + optional Pass 2 grayscale mask)
-// with 2x supersampling + crisp post-processing!
+// with 2x supersampling (1.5x for huge 432x432 cells) + crisp HD post-process!
 // ---------------------------------------------------------------------------
 function renderCellPair(scene, camera, cellW, cellH, rootObj, wantMask, opaqueBgColor = null, postOpts = null) {
-  const SS = 2; // 2x supersampling -> super crisp edges & thin barrels/antennas
+  const SS = (cellW >= 432 && cellH >= 432) ? 2 : 2;
   const rw = cellW * SS;
   const rh = cellH * SS;
-  glRenderer.setSize(rw, rh, false);
+  if (rw !== curGlW || rh !== curGlH) {
+    glRenderer.setSize(rw, rh, false);
+    curGlW = rw;
+    curGlH = rh;
+  }
 
   // Pass 1: full color PBR
   glRenderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -730,22 +1427,13 @@ function renderCellPair(scene, camera, cellW, cellH, rootObj, wantMask, opaqueBg
     mctx.imageSmoothingEnabled = true;
     mctx.imageSmoothingQuality = 'high';
     mctx.drawImage(glRenderer.domElement, 0, 0, rw, rh, 0, 0, cellW, cellH);
-
-    // Zero out mask pixels where base alpha is 0 so there is zero color halo
-    const bImg = bctx.getImageData(0, 0, cellW, cellH);
-    const mImg = mctx.getImageData(0, 0, cellW, cellH);
-    for (let i = 0; i < bImg.data.length; i += 4) {
-      if (bImg.data[i + 3] === 0) {
-        mImg.data[i] = mImg.data[i + 1] = mImg.data[i + 2] = 0;
-        mImg.data[i + 3] = 255;
-      }
-    }
-    mctx.putImageData(mImg, 0, 0);
     setMaskPass(rootObj, false);
   }
 
   if (postOpts) {
     postProcessCell(baseCanvas, maskCanvas, postOpts);
+  } else if (maskCanvas) {
+    postProcessCell(baseCanvas, maskCanvas, { sharpen: 0, cleanAlpha: true });
   }
 
   return { baseCanvas, maskCanvas };
@@ -766,7 +1454,7 @@ function makeOrthoCamera(halfW, halfH, pitchDeg, targetX = 0, targetY = 0, targe
 // Upload raw RGBA / Gray8 pixels directly to Node server -> optimal PNG
 // ---------------------------------------------------------------------------
 async function uploadSheet(filename, canvas, isGrayMask = false) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
   let payload;
   if (isGrayMask) {
@@ -775,6 +1463,12 @@ async function uploadSheet(filename, canvas, isGrayMask = false) {
       payload[p] = data[i]; // R channel (R=G=B)
     }
   } else {
+    // Zero RGB on fully transparent pixels for optimal lossless PNG compression
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) {
+        data[i] = data[i + 1] = data[i + 2] = 0;
+      }
+    }
     payload = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   }
   const url = '/upload?file=' + encodeURIComponent(filename)
@@ -881,11 +1575,10 @@ function makeConstructionFrame(w, h, stage, st) {
 // ---------------------------------------------------------------------------
 // 1. RENDER ALL 21 HOUSE-COLORED UNITS (including split tank hulls + turrets)
 // ---------------------------------------------------------------------------
-// Consistent pixels-per-world-unit for tanks and their turrets!
-// Sized to fill each cell boldly while guaranteeing >=1px margin around gun muzzles + contour!
-const TANK_PPU = 52;       // tank_base (48px), tank_gun (48px), launcher/sonic/deviator_gun (54px)
-const SIEGE_PPU = 44;      // siegetank_base/gun (48px) — full unclipped twin muzzle brakes!
-const DEV_PPU = 46;        // devastator_base/gun (60px) — full unclipped twin plasma cannons!
+// Consistent pixels-per-world-unit for tanks and their turrets at 144 px/tile (3x 48 px/tile)!
+const TANK_PPU = 52 * HD_SCALE;       // tank_base/gun (144px), launcher/sonic/deviator_gun (162px)
+const SIEGE_PPU = 44 * HD_SCALE;      // siegetank_base/gun (144px) — full unclipped twin muzzle brakes!
+const DEV_PPU = 46 * HD_SCALE;        // devastator_base/gun (180px) — full unclipped twin plasma cannons!
 
 function makeSplitFilter(mode) {
   // mode: 'base' hides turret+barrel; 'gun' hides body
@@ -912,23 +1605,23 @@ const UNIT_SPECS = [
   // Split tracked tanks (hull + turret share EXACT PPU and 3D origin!)
   {
     stem: 'tank_base', model: 'tank', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: TANK_PPU, split: 'base',
+    cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: TANK_PPU, split: 'base',
   },
   {
     stem: 'tank_gun', model: 'tank', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: TANK_PPU, split: 'gun',
+    cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: TANK_PPU, split: 'gun',
   },
   {
     stem: 'siegetank_base', model: 'siegeTank', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: SIEGE_PPU, split: 'base',
+    cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: SIEGE_PPU, split: 'base',
   },
   {
     stem: 'siegetank_gun', model: 'siegeTank', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: SIEGE_PPU, split: 'gun',
+    cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: SIEGE_PPU, split: 'gun',
   },
   {
     stem: 'devastator_base', model: 'devastator', style: 'harkonnen',
-    cols: 8, rows: 1, cellW: 60, cellH: 60, ppu: DEV_PPU, split: 'base',
+    cols: 8, rows: 1, cellW: 60 * HD_SCALE, cellH: 60 * HD_SCALE, ppu: DEV_PPU, split: 'base',
     // Boost top armor visibility for house tinting on the massive Devastator
     extraFn: (b) => {
       b.part('body');
@@ -938,7 +1631,7 @@ const UNIT_SPECS = [
   },
   {
     stem: 'devastator_gun', model: 'devastator', style: 'harkonnen',
-    cols: 8, rows: 1, cellW: 60, cellH: 60, ppu: DEV_PPU, split: 'gun',
+    cols: 8, rows: 1, cellW: 60 * HD_SCALE, cellH: 60 * HD_SCALE, ppu: DEV_PPU, split: 'gun',
     extraFn: (b) => {
       b.part('turret');
       b.cbox('accent', 0.22, 0.022, 0.24, 0.006, -0.02, 0.545, 0);
@@ -946,46 +1639,46 @@ const UNIT_SPECS = [
   },
   {
     stem: 'launcher_gun', model: 'launcher', style: 'atreides',
-    cols: 8, rows: 1, cellW: 54, cellH: 54, ppu: TANK_PPU, split: 'gun',
+    cols: 8, rows: 1, cellW: 54 * HD_SCALE, cellH: 54 * HD_SCALE, ppu: TANK_PPU, split: 'gun',
     // Make launcher pod casing house-colored so it reads crisply on top of tank_base
     remapPartMat: (part, mat) => (part === 'turret' && mat === 'hull') ? 'accent' : mat,
   },
   {
     stem: 'sonictank_gun', model: 'sonicTank', style: 'atreides',
-    cols: 8, rows: 1, cellW: 54, cellH: 54, ppu: TANK_PPU, split: 'gun',
+    cols: 8, rows: 1, cellW: 54 * HD_SCALE, cellH: 54 * HD_SCALE, ppu: TANK_PPU, split: 'gun',
     // Make sonic turret housing & yoke arms house-colored while dish stays chrome/cyan
     remapPartMat: (part, mat) => (part === 'turret' && mat === 'hull') ? 'accent' : mat,
   },
   {
     stem: 'deviator_gun', model: 'deviator', style: 'ordos',
-    cols: 8, rows: 1, cellW: 54, cellH: 54, ppu: TANK_PPU, split: 'gun',
+    cols: 8, rows: 1, cellW: 54 * HD_SCALE, cellH: 54 * HD_SCALE, ppu: TANK_PPU, split: 'gun',
     remapPartMat: (part, mat) => (part === 'turret' && mat === 'hull') ? 'accent' : mat,
   },
 
   // Light wheeled vehicles
   {
     stem: 'quad', model: 'quad', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: 70,
+    cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 70 * HD_SCALE,
   },
   {
     stem: 'trike', model: 'trike', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: 71,
+    cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 71 * HD_SCALE,
   },
 
   // Heavy support vehicles
   {
     stem: 'harvester', model: 'harvester', style: 'atreides',
-    cols: 8, rows: 1, cellW: 66, cellH: 66, ppu: 56,
+    cols: 8, rows: 1, cellW: 66 * HD_SCALE, cellH: 66 * HD_SCALE, ppu: 56 * HD_SCALE,
   },
   {
     stem: 'mcv', model: 'mcv', style: 'atreides',
-    cols: 8, rows: 1, cellW: 66, cellH: 66, ppu: 56,
+    cols: 8, rows: 1, cellW: 66 * HD_SCALE, cellH: 66 * HD_SCALE, ppu: 56 * HD_SCALE,
   },
 
   // Air units
   {
     stem: 'carryall', model: 'carryall', style: 'atreides',
-    cols: 8, rows: 2, cellW: 72, cellH: 72, ppu: 54, yOffset: -0.02,
+    cols: 8, rows: 2, cellW: 72 * HD_SCALE, cellH: 72 * HD_SCALE, ppu: 54 * HD_SCALE, yOffset: -0.02,
     onRow: (row, root, parts, extraGroup) => {
       extraGroup.clear();
       if (row === 1) {
@@ -1027,11 +1720,11 @@ const UNIT_SPECS = [
   },
   {
     stem: 'frigate', model: 'frigate', style: 'atreides',
-    cols: 8, rows: 1, cellW: 72, cellH: 72, ppu: 31, yOffset: 0.0,
+    cols: 8, rows: 1, cellW: 72 * HD_SCALE, cellH: 72 * HD_SCALE, ppu: 31 * HD_SCALE, yOffset: 0.0,
   },
   {
     stem: 'ornithopter', model: 'ornithopter', style: 'atreides',
-    cols: 8, rows: 3, cellW: 48, cellH: 48, ppu: 40, yOffset: 0.02,
+    cols: 8, rows: 3, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 40 * HD_SCALE, yOffset: 0.02,
     // Bold house-colored wing root & fuselage accents so ornithopters read crisply over desert sand
     remapPartMat: (part, mat) => {
       if (part === 'body' && mat === 'hull') return 'dark';
@@ -1084,9 +1777,7 @@ async function renderUnits() {
     const targetY = spec.yOffset ?? 0.14;
     const cam = makeOrthoCamera(halfW, halfH, 58, 0, targetY, 0);
 
-    const unitPostOpts = spec.split === 'gun'
-      ? { sharpen: 0.56, tightenAlpha: true, outlineAlpha: 132, outlineDiagAlpha: 54 }
-      : { sharpen: 0.56, tightenAlpha: true, outlineAlpha: 152, outlineDiagAlpha: 72 };
+    const unitPostOpts = { sharpen: 0.34, cleanAlpha: true };
 
     for (let row = 0; row < spec.rows; row++) {
       if (spec.onRow) spec.onRow(row, inst.root, inst.parts, extraGroup);
@@ -1108,18 +1799,18 @@ async function renderUnits() {
 // 2. RENDER INFANTRY (single 4x3 + 3-man squads 4x4)
 // ---------------------------------------------------------------------------
 const INFANTRY_SPECS = [
-  { stem: 'soldier',  model: 'soldier',  style: 'atreides', cols: 4, rows: 3, cellW: 30, cellH: 30, ppu: 102, squad: false },
-  { stem: 'trooper',  model: 'trooper',  style: 'atreides', cols: 4, rows: 3, cellW: 30, cellH: 30, ppu: 96,  squad: false },
+  { stem: 'soldier',  model: 'soldier',  style: 'atreides', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 102 * HD_SCALE, squad: false },
+  { stem: 'trooper',  model: 'trooper',  style: 'atreides', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 96 * HD_SCALE,  squad: false },
   {
-    stem: 'saboteur', model: 'saboteur', style: 'ordos', cols: 4, rows: 3, cellW: 30, cellH: 30, ppu: 102, squad: false,
+    stem: 'saboteur', model: 'saboteur', style: 'ordos', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 102 * HD_SCALE, squad: false,
     // Add crisp house-colored hood crest & shoulder cape so team color reads clearly
     extraFn: (b) => {
       b.cbox('accent', 0.04, 0.02, 0.095, 0.004, 0.005, 0.15, 0);
       b.hemi('accent', 0.036, 0.024, 0.168, 0, 10);
     },
   },
-  { stem: 'infantry', model: 'soldier',  style: 'atreides', cols: 4, rows: 4, cellW: 42, cellH: 42, ppu: 80,  squad: true },
-  { stem: 'troopers', model: 'trooper',  style: 'atreides', cols: 4, rows: 4, cellW: 42, cellH: 42, ppu: 76,  squad: true },
+  { stem: 'infantry', model: 'soldier',  style: 'atreides', cols: 4, rows: 4, cellW: 42 * HD_SCALE, cellH: 42 * HD_SCALE, ppu: 80 * HD_SCALE,  squad: true },
+  { stem: 'troopers', model: 'trooper',  style: 'atreides', cols: 4, rows: 4, cellW: 42 * HD_SCALE, cellH: 42 * HD_SCALE, ppu: 76 * HD_SCALE,  squad: true },
 ];
 
 async function renderInfantry() {
@@ -1168,7 +1859,7 @@ async function renderInfantry() {
     // InfantryBase.cpp: col 0=RIGHT, col 1=UP, col 2=LEFT, col 3=DOWN
     const dirAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
 
-    const infPostOpts = { sharpen: 0.54, tightenAlpha: true, outlineAlpha: 148, outlineDiagAlpha: 64 };
+    const infPostOpts = { sharpen: 0.34, cleanAlpha: true };
 
     for (let row = 0; row < spec.rows; row++) {
       for (let col = 0; col < spec.cols; col++) {
@@ -1549,23 +2240,23 @@ async function renderStructures() {
   const { scene } = createBaseScene();
   for (const spec of STRUCT_SPECS) {
     setStatus('Structure: ' + spec.stem);
-    const cellW = spec.tw * 48;
-    const cellH = spec.th * 48;
+    const cellW = spec.tw * 48 * HD_SCALE;
+    const cellH = spec.th * 48 * HD_SCALE;
     const baseSheet = document.createElement('canvas');
     baseSheet.width = spec.frames * cellW;
     baseSheet.height = cellH;
-    const bctx = baseSheet.getContext('2d');
+    const bctx = baseSheet.getContext('2d', { willReadFrequently: true });
 
     const maskSheet = document.createElement('canvas');
     maskSheet.width = baseSheet.width;
     maskSheet.height = baseSheet.height;
-    const mctx = maskSheet.getContext('2d');
+    const mctx = maskSheet.getContext('2d', { willReadFrequently: true });
 
     // Mild Z stretch so the tile foundation fills its pixel grid crisply at 60° pitch
     const zStretch = 1.08;
     const cam = makeStructureCamera(spec.tw, spec.th * zStretch, spec.pitch, spec.headroom);
 
-    const structPostOpts = { sharpen: 0.44, tightenAlpha: true, outlineAlpha: 72, outlineDiagAlpha: 0, skipBottomRows: 3 };
+    const structPostOpts = { sharpen: 0.30, cleanAlpha: true };
 
     // Build frames 0 and 1
     for (const stage of [0, 1]) {
@@ -1717,7 +2408,7 @@ async function renderWall() {
   setStatus('Structure: wall (75 tiles)');
   const { scene } = createBaseScene();
   const table = buildWallLookup();
-  const cellW = 48, cellH = 48;
+  const cellW = 48 * HD_SCALE, cellH = 48 * HD_SCALE;
   const cols = 25, rows = 3;
   const sheet = document.createElement('canvas');
   sheet.width = cols * cellW;
@@ -1729,12 +2420,12 @@ async function renderWall() {
   const zStretch = 1 / Math.sin((pitch * Math.PI) / 180);
   const cam = makeOrthoCamera(0.5, 0.5, pitch, 0.5, 0.14, 0.5 * zStretch);
 
-  const wallPostOpts = { sharpen: 0.42, tightenAlpha: false, outlineAlpha: 0 };
+  const wallPostOpts = { sharpen: 0.30, cleanAlpha: false, forceOpaque: true };
   for (let idx = 0; idx < 75; idx++) {
     const mesh = buildWallTileMesh(table[idx]);
     mesh.scale.set(1, 1, zStretch);
     scene.add(mesh);
-    const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, mesh, false, 0x6f675b, wallPostOpts);
+    const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, mesh, false, 0x938a7c, wallPostOpts);
     const col = idx % cols;
     const row = Math.floor(idx / cols);
     ctx.drawImage(baseCanvas, col * cellW, row * cellH);
@@ -1745,16 +2436,16 @@ async function renderWall() {
 }
 
 // ---------------------------------------------------------------------------
-// 5. RENDER SANDWORM (1x9 vertical strip, 72x648)
+// 5. RENDER SANDWORM (1x9 vertical strip, 216x1944)
 // ---------------------------------------------------------------------------
 async function renderSandworm() {
   setStatus('Unit: sandworm');
   const { scene } = createBaseScene();
-  const cellW = 72, cellH = 72, rows = 9;
+  const cellW = 72 * HD_SCALE, cellH = 72 * HD_SCALE, rows = 9;
   const sheet = document.createElement('canvas');
   sheet.width = cellW;
   sheet.height = rows * cellH;
-  const ctx = sheet.getContext('2d');
+  const ctx = sheet.getContext('2d', { willReadFrequently: true });
 
   // Symmetric emerge -> open maw -> submerge curve across frames 0..8
   const openness = [0.08, 0.34, 0.62, 0.86, 1.0, 0.86, 0.62, 0.34, 0.08];
@@ -1764,11 +2455,16 @@ async function renderSandworm() {
     const k = openness[r];
     const holder = new THREE.Group();
 
-    // Warm sunlit Arrakis sand vortex collar (matching desert dunes instead of dark rock)
+    // Granular sunlit Arrakis sand vortex collar (textured to match desert dunes!)
+    const sandSet = getHDTexSet('concrete');
     const sandMat = new THREE.MeshStandardMaterial({
-      color: 0xe2b678,
-      emissive: 0x5c3e18,
-      emissiveIntensity: 0.35,
+      color: 0xc99c62,
+      emissive: 0x3b2610,
+      emissiveIntensity: 0.14,
+      map: sandSet.map,
+      normalMap: sandSet.normalMap,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: sandSet.roughnessMap,
       roughness: 0.94,
       metalness: 0.0,
     });
@@ -1811,7 +2507,7 @@ async function renderSandworm() {
 
     scene.add(holder);
     const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false, null, {
-      sharpen: 0.42, tightenAlpha: true, outlineAlpha: 0,
+      sharpen: 0.30, cleanAlpha: true,
     });
     ctx.drawImage(baseCanvas, 0, r * cellH);
     scene.remove(holder);
@@ -1821,7 +2517,7 @@ async function renderSandworm() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. RENDER 3D ROCKETS (16x1 = 480x30 each, angles col * PI/8)
+// 6. RENDER 3D ROCKETS (16x1 = 1440x90 each, angles col * PI/8)
 // ---------------------------------------------------------------------------
 function makeRocketMesh(variant) {
   // variant: 'small' | 'medium' | 'large', faces +X
@@ -1874,7 +2570,7 @@ async function renderRockets() {
     ['bullet_medium_rocket', 'medium'],
     ['bullet_large_rocket', 'large'],
   ];
-  const cellW = 30, cellH = 30, cols = 16;
+  const cellW = 30 * HD_SCALE, cellH = 30 * HD_SCALE, cols = 16;
   // Pure top-down ortho so all 16 flight angles are symmetric and crisp
   const cam = makeOrthoCamera(0.46, 0.46, 78, 0, 0, 0);
 
@@ -1883,7 +2579,7 @@ async function renderRockets() {
     const sheet = document.createElement('canvas');
     sheet.width = cols * cellW;
     sheet.height = cellH;
-    const ctx = sheet.getContext('2d');
+    const ctx = sheet.getContext('2d', { willReadFrequently: true });
 
     const holder = new THREE.Group();
     holder.add(makeRocketMesh(variant));
@@ -1893,7 +2589,7 @@ async function renderRockets() {
       // Bullet.cpp: col 0 = RIGHT (+X), col 4 = UP (-Z), col 8 = LEFT (-X), col 12 = DOWN (+Z)
       holder.rotation.y = col * (Math.PI / 8);
       const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false, null, {
-        sharpen: 0.48, tightenAlpha: true, outlineAlpha: 96, outlineDiagAlpha: 36,
+        sharpen: 0.32, cleanAlpha: true,
       });
       ctx.drawImage(baseCanvas, col * cellW, 0);
     }
@@ -2001,18 +2697,29 @@ function drawExplosionFrame(ctx, cx, cy, R, frameIdx, numFrames, kind, seed) {
       }
     }
 
-    // 5. Flying incandescent sparks/embers
-    const sparkCount = Math.round(6 + R * 0.2);
+    // 5. Flying incandescent sparks & crisp radial debris streaks
+    const sparkCount = Math.round(10 + R * 0.22);
     for (let i = 0; i < sparkCount; i++) {
       const ang = rng() * Math.PI * 2;
-      const dist = R * (0.2 + t * 0.68) * (0.6 + rng() * 0.45);
+      const dist = R * (0.20 + t * 0.64) * (0.55 + rng() * 0.45);
       const sx = cx + Math.cos(ang) * dist;
       const sy = cy + Math.sin(ang) * dist;
-      const sr = Math.max(1.0, R * 0.032 * (1 - t * 0.5));
-      const sa = Math.max(0, (1 - t * 0.85) * (0.6 + rng() * 0.4));
+      const tailLen = R * (0.04 + (1 - t) * 0.08) * (0.5 + rng() * 0.7);
+      const tx = sx - Math.cos(ang) * tailLen;
+      const ty = sy - Math.sin(ang) * tailLen;
+      const sa = Math.max(0, (1 - t * 0.85) * (0.65 + rng() * 0.35));
+      ctx.strokeStyle = 'rgba(255,210,110,' + (sa * 0.78).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.2, R * 0.016 * (1 - t * 0.4));
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(sx, sy);
+      ctx.stroke();
+
+      const sr = Math.max(1.4, R * 0.026 * (1 - t * 0.45));
       drawRadialPuff(ctx, sx, sy, sr * 2.2, [
-        [0, 'rgba(255,250,210,' + sa.toFixed(3) + ')'],
-        [0.5, 'rgba(255,150,30,' + (sa * 0.65).toFixed(3) + ')'],
+        [0, 'rgba(255,252,225,' + sa.toFixed(3) + ')'],
+        [0.45, 'rgba(255,155,35,' + (sa * 0.65).toFixed(3) + ')'],
         [1, 'rgba(255,80,0,0)'],
       ]);
     }
@@ -2074,14 +2781,14 @@ function drawExplosionFrame(ctx, cx, cy, R, frameIdx, numFrames, kind, seed) {
 
 async function renderEffects() {
   const FX_SPECS = [
-    { stem: 'explosion_small',      frames: 5, size: 48,  kind: 'fire',  seed: 101 },
-    { stem: 'explosion_medium1',    frames: 5, size: 60,  kind: 'fire',  seed: 202 },
-    { stem: 'explosion_medium2',    frames: 5, size: 60,  kind: 'fire',  seed: 303 },
-    { stem: 'explosion_large1',     frames: 5, size: 108, kind: 'fire',  seed: 404 },
-    { stem: 'explosion_large2',     frames: 5, size: 108, kind: 'fire',  seed: 505 },
-    { stem: 'explosion_spicebloom', frames: 3, size: 72,  kind: 'spice', seed: 606 },
-    { stem: 'hit_gas',              frames: 5, size: 48,  kind: 'gas',   seed: 707 },
-    { stem: 'smoke',                frames: 3, size: 48,  kind: 'smoke', seed: 808 },
+    { stem: 'explosion_small',      frames: 5, size: 48  * HD_SCALE, kind: 'fire',  seed: 101 },
+    { stem: 'explosion_medium1',    frames: 5, size: 60  * HD_SCALE, kind: 'fire',  seed: 202 },
+    { stem: 'explosion_medium2',    frames: 5, size: 60  * HD_SCALE, kind: 'fire',  seed: 303 },
+    { stem: 'explosion_large1',     frames: 5, size: 108 * HD_SCALE, kind: 'fire',  seed: 404 },
+    { stem: 'explosion_large2',     frames: 5, size: 108 * HD_SCALE, kind: 'fire',  seed: 505 },
+    { stem: 'explosion_spicebloom', frames: 3, size: 72  * HD_SCALE, kind: 'spice', seed: 606 },
+    { stem: 'hit_gas',              frames: 5, size: 48  * HD_SCALE, kind: 'gas',   seed: 707 },
+    { stem: 'smoke',                frames: 3, size: 48  * HD_SCALE, kind: 'smoke', seed: 808 },
   ];
 
   for (const spec of FX_SPECS) {
@@ -2089,7 +2796,7 @@ async function renderEffects() {
     const sheet = document.createElement('canvas');
     sheet.width = spec.frames * spec.size;
     sheet.height = spec.size;
-    const ctx = sheet.getContext('2d');
+    const ctx = sheet.getContext('2d', { willReadFrequently: true });
     for (let f = 0; f < spec.frames; f++) {
       drawExplosionFrame(ctx, f * spec.size + spec.size / 2, spec.size / 2, spec.size / 2, f, spec.frames, spec.kind, spec.seed);
     }
@@ -2098,9 +2805,10 @@ async function renderEffects() {
 }
 
 // ---------------------------------------------------------------------------
-// 8. VISUAL CONTACT SHEET — EXACT match to C++ GFXManager::tintHighResHouseSurface
-//    composited on REAL High Res sand + rock (imported_sprites/highres/terrain.png)
-//    at BOTH 1:1 native zoom-2 AND 2:1 zoomed-in nearest-neighbor!
+// 8. VISUAL CONTACT SHEET (1:1 NATIVE 144px/tile) + CLOSEUP VEHICLE SHEET
+//    EXACT bright sunlit C++ house tint formula:
+//      Harkonnen (224,36,28), Atreides (36,118,242), Ordos (28,196,94)
+//      pow(lum, 1.06), litScale = 1.12, spec > 0.92 * 0.25
 // ---------------------------------------------------------------------------
 function tintPreview(baseCanvas, maskCanvas, rgb) {
   const out = document.createElement('canvas');
@@ -2120,14 +2828,14 @@ function tintPreview(baseCanvas, maskCanvas, rgb) {
     if (mv === 0) continue;
     const t = mv / 255;
     const lum = (0.299 * bd[i] + 0.587 * bd[i + 1] + 0.114 * bd[i + 2]) / 255;
-    // EXACT C++ formula from GFXManager.cpp::tintHighResHouseSurface
-    const shapedLum = Math.pow(Math.max(0, Math.min(1, lum)), 1.18);
-    const litScale = 1.14;
+    // EXACT bright sunlit C++ formula from GFXManager.cpp::tintHighResHouseSurface
+    const shapedLum = Math.pow(Math.max(0, Math.min(1, lum)), 1.06);
+    const litScale = 1.12;
     let tr = hr * shapedLum * litScale;
     let tg = hg * shapedLum * litScale;
     let tb = hb * shapedLum * litScale;
-    if (lum > 0.93) {
-      const sp = ((lum - 0.93) / 0.07) * 0.24;
+    if (lum > 0.92) {
+      const sp = ((lum - 0.92) / 0.08) * 0.25;
       tr += (255 - tr) * sp;
       tg += (255 - tg) * sp;
       tb += (255 - tb) * sp;
@@ -2172,15 +2880,20 @@ async function loadImage(url) {
   });
 }
 
-function fillTerrainRect(ctx, terrainImg, sx, sy, rx, ry, rw, rh, fallbackHex) {
+function fillTerrainRect(ctx, terrainImg, tileCol, tileRow, rx, ry, rw, rh, fallbackHex) {
   ctx.save();
   ctx.beginPath();
   ctx.rect(rx, ry, rw, rh);
   ctx.clip();
   if (terrainImg) {
-    for (let y = ry; y < ry + rh; y += 48) {
-      for (let x = rx; x < rx + rw; x += 48) {
-        ctx.drawImage(terrainImg, sx, sy, 48, 48, x, y, 48, 48);
+    // Dynamically support either 48px or 144px terrain.png (11x8 tiles)
+    const srcTile = Math.round(terrainImg.width / 11);
+    const dstTile = 144;
+    const sx = tileCol * srcTile;
+    const sy = tileRow * srcTile;
+    for (let y = ry; y < ry + rh; y += dstTile) {
+      for (let x = rx; x < rx + rw; x += dstTile) {
+        ctx.drawImage(terrainImg, sx, sy, srcTile, srcTile, x, y, dstTile, dstTile);
       }
     }
   } else {
@@ -2191,244 +2904,285 @@ function fillTerrainRect(ctx, terrainImg, sx, sy, rx, ry, rw, rh, fallbackHex) {
 }
 
 async function renderContactSheet() {
-  setStatus('Building visual contact sheet...');
-  logMaskLumStats(['tank_base', 'tank_gun', 'siegetank_base', 'devastator_base', 'quad', 'harvester', 'construction_yard']);
+  setStatus('Building 1:1 native 144px/tile HD contact sheet...');
+  logMaskLumStats(['tank_base', 'tank_gun', 'siegetank_base', 'devastator_base', 'quad', 'harvester', 'construction_yard', 'heavy_factory']);
 
   const terrainImg = await loadImage('/terrain.png');
-  // In imported_sprites/highres/terrain.png (48x48 grid):
-  //   Flat sand tile: col 3, row 0 -> (144, 0)
-  //   Solid rock tile: col 8, row 1 -> (384, 48)
-  const SAND_SX = 144, SAND_SY = 0;
-  const ROCK_SX = 384, ROCK_SY = 48;
+  const SAND_COL = 3, SAND_ROW = 0;
+  const ROCK_COL = 8, ROCK_ROW = 1;
 
-  const W = 1660, H = 1780;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
+  // EXACT bright sunlit C++ house colors
+  const ATREIDES  = [36, 118, 242];
+  const HARKONNEN = [224, 36, 28];
+  const ORDOS     = [28, 196, 94];
 
-  // Fill top half left=sand, right=rock, plus alternating sand/rock stripes for 2x showcase
-  fillTerrainRect(ctx, terrainImg, SAND_SX, SAND_SY, 0, 0, W, H, '#c89e64');
-
-  // Subtle tile grid lines every 48px
-  const drawGrid = (x0, y0, gw, gh) => {
-    ctx.strokeStyle = 'rgba(20,14,8,0.14)';
-    ctx.lineWidth = 1;
-    for (let x = x0; x <= x0 + gw; x += 48) { ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + gh); ctx.stroke(); }
-    for (let y = y0; y <= y0 + gh; y += 48) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + gw, y); ctx.stroke(); }
-  };
-
-  // EXACT updated C++ house colors from GFXManager.cpp::highResHouseColor
-  const ATREIDES  = [24, 88, 218];
-  const HARKONNEN = [202, 24, 20];
-  const ORDOS     = [20, 168, 78];
-
-  const drawLabel = (text, x, y) => {
-    ctx.fillStyle = 'rgba(14,12,10,0.88)';
-    ctx.fillRect(x - 2, y - 12, text.length * 6.7 + 8, 15);
-    ctx.fillStyle = '#fff5dc';
-    ctx.font = 'bold 11px monospace';
+  const drawLabel = (ctx, text, x, y) => {
+    ctx.fillStyle = 'rgba(14,12,10,0.86)';
+    ctx.fillRect(x - 3, y - 14, text.length * 7.8 + 10, 18);
+    ctx.fillStyle = '#fff6e0';
+    ctx.font = 'bold 13px monospace';
     ctx.fillText(text, x + 2, y - 1);
   };
 
-  // Section 1: 1:1 native zoom-2 angle strips (left 4 angles on REAL SAND, right 4 angles on REAL ROCK!)
-  // Paint rock backdrop behind angles 4..7 in both left and right columns
-  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 16 + 160 + 4 * 62, 28, 4 * 68 + 16, 445, '#7c6a56');
-  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 820 + 160 + 4 * 62, 28, 4 * 76 + 16, 445, '#7c6a56');
-  drawGrid(0, 0, W, 476);
-
-  drawLabel('1:1 NATIVE ZOOM-2 UNITS — ANGLES 0..3 ON REAL SAND | ANGLES 4..7 ON REAL ROCK (EXACT C++ TINT FORMULA)', 16, 20);
-  const anglePairs = [
-    ['tank (Harkonnen)',      'tank_base',       'tank_gun',       HARKONNEN, 48],
-    ['siegetank (Atreides)',  'siegetank_base',  'siegetank_gun',  ATREIDES,  48],
-    ['devastator (Hark)',     'devastator_base', 'devastator_gun', HARKONNEN, 60],
-    ['launcher (Atreides)',   'tank_base',       'launcher_gun',   ATREIDES,  54],
-    ['sonictank (Atreides)',  'tank_base',       'sonictank_gun',  ATREIDES,  54],
-    ['deviator (Ordos)',      'tank_base',       'deviator_gun',   ORDOS,     54],
-    ['harvester (Harkonnen)', 'harvester',       null,             HARKONNEN, 66],
-    ['mcv (Ordos)',           'mcv',             null,             ORDOS,     66],
-    ['quad (Harkonnen)',      'quad',            null,             HARKONNEN, 48],
-    ['trike (Ordos)',         'trike',           null,             ORDOS,     48],
-    ['carryall (Atreides)',   'carryall',        null,             ATREIDES,  72],
-    ['ornithopter (Atreides)','ornithopter',     null,             ATREIDES,  48],
-    ['frigate (Harkonnen)',   'frigate',         null,             HARKONNEN, 72],
-  ];
-
-  let y = 32;
-  for (let i = 0; i < anglePairs.length; i++) {
-    const [label, baseStem, gunStem, rgb, rowH] = anglePairs[i];
-    const colOff = i < 7 ? 16 : 820;
-    if (i === 7) y = 32;
+  // Helper to composite a single tinted vehicle cell (base + optional turret) at 1:1 native px
+  const drawVehicle = (ctx, baseStem, gunStem, rgb, ang, gunAng, cx, cy, row = 0) => {
     const bEntry = renderedSheets.get(baseStem);
     const gEntry = gunStem ? renderedSheets.get(gunStem) : null;
     const bTint = tintPreview(bEntry.base, bEntry.mask, rgb);
     const gTint = gEntry ? tintPreview(gEntry.base, gEntry.mask, rgb) : null;
-
-    drawLabel(label, colOff, y + 14);
+    const bRows = baseStem === 'carryall' ? 2 : baseStem === 'ornithopter' ? 3 : 1;
     const bCellW = bTint.width / 8;
-    const bCellH = bTint.height / (baseStem === 'carryall' ? 2 : baseStem === 'ornithopter' ? 3 : 1);
-    const gCellW = gTint ? gTint.width / 8 : 0;
-    const gCellH = gTint ? gTint.height : 0;
-    const step = Math.max(bCellW, gCellW) + 4;
-
-    for (let a = 0; a < 8; a++) {
-      const cx = colOff + 160 + a * step + step / 2;
-      const cy = y + rowH / 2 + 2;
-      ctx.drawImage(bTint, a * bCellW, 0, bCellW, bCellH, cx - bCellW / 2, cy - bCellH / 2, bCellW, bCellH);
-      if (gTint) {
-        const ga = (a + (a % 2)) % 8;
-        ctx.drawImage(gTint, ga * gCellW, 0, gCellW, gCellH, cx - gCellW / 2, cy - gCellH / 2, gCellW, gCellH);
-      }
+    const bCellH = bTint.height / bRows;
+    ctx.drawImage(bTint, ang * bCellW, row * bCellH, bCellW, bCellH,
+      Math.round(cx - bCellW / 2), Math.round(cy - bCellH / 2), bCellW, bCellH);
+    if (gTint) {
+      const gCellW = gTint.width / 8;
+      const gCellH = gTint.height;
+      ctx.drawImage(gTint, gunAng * gCellW, 0, gCellW, gCellH,
+        Math.round(cx - gCellW / 2), Math.round(cy - gCellH / 2), gCellW, gCellH);
     }
-    y += rowH + 8;
-  }
+  };
 
-  // Section 1B: 2:1 ZOOMED-IN NEAREST-NEIGHBOR VEHICLE SHOWCASE (SAND vs ROCK!)
-  const yZoom = 486;
-  fillTerrainRect(ctx, terrainImg, SAND_SX, SAND_SY, 0, yZoom, W, 196, '#c89e64');
-  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 0, yZoom + 196, W, 196, '#7c6a56');
-  drawLabel('2:1 ZOOMED-IN VEHICLE CRISPNESS CHECK (NEAREST-NEIGHBOR) — ROW 1: REAL SAND | ROW 2: REAL ROCK', 16, yZoom + 18);
+  // --- A. Full 1:1 Native 144px/tile Contact Sheet (2560 x 2380) ---
+  const W = 2560, H = 2380;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
 
-  const zoomItems = [
-    ['tank',       'tank_base',       'tank_gun',       HARKONNEN, 0, 1],
-    ['tank B',     'tank_base',       'tank_gun',       ATREIDES,  7, 7],
-    ['siege',      'siegetank_base',  'siegetank_gun',  HARKONNEN, 7, 0],
-    ['devast',     'devastator_base', 'devastator_gun', HARKONNEN, 7, 7],
-    ['launch',     'tank_base',       'launcher_gun',   ATREIDES,  1, 1],
-    ['sonic',      'tank_base',       'sonictank_gun',  ATREIDES,  7, 7],
-    ['deviat',     'tank_base',       'deviator_gun',   ORDOS,     1, 1],
-    ['quad',       'quad',            null,             HARKONNEN, 7, 0],
-    ['trike',      'trike',           null,             ORDOS,     7, 0],
-    ['harv',       'harvester',       null,             ATREIDES,  7, 0],
-    ['mcv',        'mcv',             null,             ORDOS,     7, 0],
-    ['carry',      'carryall',        null,             ATREIDES,  1, 0],
-    ['orni',       'ornithopter',     null,             HARKONNEN, 1, 0],
-    ['frig',       'frigate',         null,             HARKONNEN, 7, 0],
+  // Section 1: 1:1 NATIVE 144-216px VEHICLES ON SUNLIT SAND (Row 1) & ROCK (Row 2)
+  fillTerrainRect(ctx, terrainImg, SAND_COL, SAND_ROW, 0, 0, W, 560, '#d2aa70');
+  fillTerrainRect(ctx, terrainImg, ROCK_COL, ROCK_ROW, 0, 560, W, H - 560, '#85735e');
+  drawLabel(ctx, '1:1 NATIVE 144px/TILE TRUE-HD VEHICLES — BRIGHT SUNLIT STEEL + EXACT C++ HOUSE TINT (SAND & ROCK)', 16, 24);
+
+  const vRow1 = [
+    ['Tank (Hark)',     'tank_base',       'tank_gun',       HARKONNEN, 7, 0],
+    ['Tank (Atr)',      'tank_base',       'tank_gun',       ATREIDES,  7, 7],
+    ['Siege (Hark)',    'siegetank_base',  'siegetank_gun',  HARKONNEN, 7, 0],
+    ['Siege (Atr)',     'siegetank_base',  'siegetank_gun',  ATREIDES,  1, 1],
+    ['Devast (Hark)',   'devastator_base', 'devastator_gun', HARKONNEN, 7, 7],
+    ['Launcher (Atr)',  'tank_base',       'launcher_gun',   ATREIDES,  7, 7],
+    ['Sonic (Atr)',     'tank_base',       'sonictank_gun',  ATREIDES,  7, 7],
+    ['Deviator (Ord)',  'tank_base',       'deviator_gun',   ORDOS,     1, 1],
+    ['Quad (Hark)',     'quad',            null,             HARKONNEN, 7, 0],
+    ['Trike (Ord)',     'trike',           null,             ORDOS,     7, 0],
+    ['Harvester (Atr)', 'harvester',       null,             ATREIDES,  7, 0],
+    ['MCV (Ord)',       'mcv',             null,             ORDOS,     7, 0],
   ];
-
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  for (let pass = 0; pass < 2; pass++) {
-    const rowTop = yZoom + 30 + pass * 196;
-    let zx = 16;
-    for (const [shortLabel, baseStem, gunStem, rgb, ang, gunAng] of zoomItems) {
-      const bEntry = renderedSheets.get(baseStem);
-      const gEntry = gunStem ? renderedSheets.get(gunStem) : null;
-      const bTint = tintPreview(bEntry.base, bEntry.mask, rgb);
-      const gTint = gEntry ? tintPreview(gEntry.base, gEntry.mask, rgb) : null;
-      const bCellW = bTint.width / 8;
-      const bCellH = bTint.height / (baseStem === 'carryall' ? 2 : baseStem === 'ornithopter' ? 3 : 1);
-      const gCellW = gTint ? gTint.width / 8 : 0;
-      const gCellH = gTint ? gTint.height : 0;
-      const boxW = Math.max(bCellW, gCellW) * 2;
-      const cx = zx + boxW / 2;
-      const cy = rowTop + 76;
-      ctx.drawImage(bTint, ang * bCellW, 0, bCellW, bCellH,
-        Math.round(cx - bCellW), Math.round(cy - bCellH), bCellW * 2, bCellH * 2);
-      if (gTint) {
-        ctx.drawImage(gTint, gunAng * gCellW, 0, gCellW, gCellH,
-          Math.round(cx - gCellW), Math.round(cy - gCellH), gCellW * 2, gCellH * 2);
-      }
-      if (pass === 0) drawLabel(shortLabel, zx + 4, rowTop + 158);
-      zx += Math.max(106, boxW + 4);
-    }
+  let vx = 18;
+  for (const [lbl, bs, gs, rgb, ang, gang] of vRow1) {
+    const slotW = (bs === 'harvester' || bs === 'mcv') ? 222 : (bs === 'devastator_base' ? 204 : 186);
+    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 148);
+    drawLabel(ctx, lbl, vx + 8, 258);
+    vx += slotW + 10;
   }
-  ctx.restore();
 
-  // Section 2: Infantry + Sandworm + Rockets + Effects
-  const yFx = 892;
-  drawLabel('INFANTRY (4 DIRS: R, U, L, D) + 2x INFANTRY + SANDWORM + ROCKETS + EXPLOSIONS / SMOKE / GAS', 16, yFx);
-  let xInf = 16;
-  for (const [stem, rgb] of [['soldier', ATREIDES], ['trooper', HARKONNEN], ['saboteur', ORDOS], ['infantry', ATREIDES], ['troopers', HARKONNEN]]) {
+  // Row 1B: Air units + 8-angle Tank strip on sand
+  const airItems = [
+    ['Carryall (Atr)',    'carryall',    null, ATREIDES,  1, 0, 0],
+    ['Carryall Cargo',    'carryall',    null, HARKONNEN, 7, 0, 1],
+    ['Ornithopter (Hrk)', 'ornithopter', null, HARKONNEN, 1, 0, 0],
+    ['Ornithopter (Atr)', 'ornithopter', null, ATREIDES,  7, 0, 2],
+    ['Frigate (Hark)',    'frigate',     null, HARKONNEN, 7, 0, 0],
+  ];
+  vx = 18;
+  for (const [lbl, bs, gs, rgb, ang, gang, row] of airItems) {
+    const slotW = bs === 'ornithopter' ? 164 : 230;
+    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 405, row);
+    drawLabel(ctx, lbl, vx + 8, 534);
+    vx += slotW + 12;
+  }
+  // 8-angle Tank Harkonnen strip right beside Air units
+  drawLabel(ctx, 'Tank 8 Angles (144x144 native)', vx + 16, 304);
+  for (let a = 0; a < 8; a++) {
+    drawVehicle(ctx, 'tank_base', 'tank_gun', HARKONNEN, a, (a + 1) % 8, vx + 86 + a * 156, 412);
+  }
+
+  // Row 2 (on Rock): key vehicles on rock + Infantry + Sandworm + Rockets
+  const rockVehicles = [
+    ['Tank (Hark)',     'tank_base',       'tank_gun',       HARKONNEN, 7, 0],
+    ['Siege (Atr)',     'siegetank_base',  'siegetank_gun',  ATREIDES,  7, 7],
+    ['Devast (Hark)',   'devastator_base', 'devastator_gun', HARKONNEN, 7, 0],
+    ['Harvester (Hrk)', 'harvester',       null,             HARKONNEN, 7, 0],
+    ['MCV (Atr)',       'mcv',             null,             ATREIDES,  7, 0],
+    ['Quad (Ord)',      'quad',            null,             ORDOS,     1, 0],
+  ];
+  vx = 18;
+  for (const [lbl, bs, gs, rgb, ang, gang] of rockVehicles) {
+    const slotW = (bs === 'harvester' || bs === 'mcv') ? 216 : (bs === 'devastator_base' ? 196 : 168);
+    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 686);
+    drawLabel(ctx, lbl, vx + 8, 804);
+    vx += slotW + 8;
+  }
+
+  // Infantry 1:1 native (90x90 & 126x126) right next to rock vehicles
+  const infItems = [
+    ['soldier',  ATREIDES,  90],
+    ['trooper',  HARKONNEN, 90],
+    ['saboteur', ORDOS,     90],
+    ['infantry', ATREIDES,  126],
+    ['troopers', HARKONNEN, 126],
+  ];
+  vx += 16;
+  for (const [stem, rgb, sz] of infItems) {
     const e = renderedSheets.get(stem);
     const t = tintPreview(e.base, e.mask, rgb);
-    ctx.drawImage(t, xInf, yFx + 12);
-    drawLabel(stem, xInf, yFx + 10 + t.height + 14);
-    xInf += t.width + 16;
+    // Draw directions 0 & 3 at 1:1 native
+    ctx.drawImage(t, 0, 0, sz, sz, vx, 610, sz, sz);
+    ctx.drawImage(t, 3 * sz, sz, sz, sz, vx, 610 + sz + 4, sz, sz);
+    drawLabel(ctx, stem, vx, 804);
+    vx += sz + 14;
   }
-  // Sandworm peak frames 0..4
+  // Sandworm peak frame + large rocket + explosion sample
   const worm = renderedSheets.get('sandworm').base;
-  for (let k = 0; k < 5; k++) {
-    ctx.drawImage(worm, 0, k * 72, 72, 72, xInf + k * 74, yFx + 16, 72, 72);
-  }
-  drawLabel('sandworm (frames 0..4)', xInf, yFx + 102);
+  ctx.drawImage(worm, 0, 4 * 216, 216, 216, vx + 8, 580, 216, 216);
+  drawLabel(ctx, 'sandworm[4] (216)', vx + 16, 804);
+  vx += 238;
+  const expL = renderedSheets.get('explosion_large1').base;
+  ctx.drawImage(expL, 1 * 324, 0, 324, 324, vx, 560, 250, 250);
+  drawLabel(ctx, 'explosion_large1', vx + 10, 804);
 
-  // Rockets + explosions row
-  const yExp = yFx + 112;
-  ctx.drawImage(renderedSheets.get('bullet_large_rocket').base, xInf, yExp);
-  ctx.drawImage(renderedSheets.get('explosion_large1').base, 16, yExp + 76);
-  ctx.drawImage(renderedSheets.get('explosion_medium1').base, 570, yExp + 98);
-  ctx.drawImage(renderedSheets.get('explosion_spicebloom').base, 885, yExp + 92);
-  ctx.drawImage(renderedSheets.get('hit_gas').base, 1110, yExp + 106);
-  ctx.drawImage(renderedSheets.get('smoke').base, 1360, yExp + 106);
-
-  // Section 3: Structures across all 3 houses on REAL ROCK backdrop + Turrets + Walls
-  const ySt = 1210;
-  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 0, ySt - 14, W, H - (ySt - 14), '#7c6a56');
-  drawGrid(0, ySt - 14, W, H - (ySt - 14));
-  drawLabel('STRUCTURES ON REAL ROCK (3 HOUSES: ATREIDES BLUE, HARKONNEN RED, ORDOS GREEN) + TURRET ANGLES + WALLS', 16, ySt);
+  // Section 2: 1:1 NATIVE 144px/TILE STRUCTURES ON ROCK!
+  const ySt = 840;
+  fillTerrainRect(ctx, terrainImg, ROCK_COL, ROCK_ROW, 0, ySt, W, H - ySt, '#85735e');
+  drawLabel(ctx, '1:1 NATIVE 144px/TILE STRUCTURES (288x288, 432x288, 432x432) — HARKONNEN RED / ATREIDES BLUE / ORDOS GREEN', 16, ySt + 24);
 
   const bldRow1 = [
     ['construction_yard', 2, HARKONNEN],
-    ['windtrap', 3, HARKONNEN],
-    ['refinery', 2, ATREIDES],
-    ['refinery', 8, HARKONNEN],
-    ['barracks', 2, ATREIDES],
-    ['wor', 2, HARKONNEN],
-    ['radar', 2, ORDOS],
-    ['radar', 3, ORDOS],
-    ['silo', 2, ATREIDES],
-    ['ix', 3, ORDOS],
+    ['windtrap',          3, HARKONNEN],
+    ['heavy_factory',     5, HARKONNEN],
+    ['refinery',          8, ATREIDES],
+    ['hightech_factory',  5, ATREIDES],
+    ['radar',             3, ORDOS],
+    ['ix',                3, ORDOS],
   ];
-  let bx = 16, by = ySt + 12;
+  let bx = 18, by = ySt + 44;
   for (const [stem, frame, rgb] of bldRow1) {
     const e = renderedSheets.get(stem);
     const t = tintPreview(e.base, e.mask, rgb);
     const frames = STRUCT_SPECS.find(s => s.stem === stem).frames;
     const cw = t.width / frames, ch = t.height;
     ctx.drawImage(t, frame * cw, 0, cw, ch, bx, by, cw, ch);
-    drawLabel(stem + '[' + frame + ']', bx, by + ch + 14);
-    bx += cw + 12;
+    drawLabel(ctx, stem + '[' + frame + '] ' + cw + 'x' + ch, bx, by + ch + 18);
+    bx += cw + 18;
   }
 
   const bldRow2 = [
-    ['light_factory', 4, ORDOS],
-    ['heavy_factory', 5, HARKONNEN],
-    ['hightech_factory', 5, ATREIDES],
-    ['repair_yard', 7, ATREIDES],
-    ['palace', 2, ATREIDES],
-    ['palace', 2, HARKONNEN],
-    ['starport', 5, ORDOS],
+    ['palace',        2, HARKONNEN],
+    ['palace',        2, ATREIDES],
+    ['starport',      5, ORDOS],
+    ['repair_yard',   7, ATREIDES],
+    ['barracks',      2, ATREIDES],
+    ['wor',           2, HARKONNEN],
   ];
-  bx = 16; by = ySt + 142;
+  bx = 18; by = ySt + 372;
   for (const [stem, frame, rgb] of bldRow2) {
     const e = renderedSheets.get(stem);
     const t = tintPreview(e.base, e.mask, rgb);
     const frames = STRUCT_SPECS.find(s => s.stem === stem).frames;
     const cw = t.width / frames, ch = t.height;
     ctx.drawImage(t, frame * cw, 0, cw, ch, bx, by, cw, ch);
-    drawLabel(stem + '[' + frame + ']', bx, by + ch + 14);
-    bx += cw + 12;
+    drawLabel(ctx, stem + '[' + frame + '] ' + cw + 'x' + ch, bx, by + ch + 18);
+    bx += cw + 18;
   }
 
-  // Gun Turret & Rocket Turret full strips + build frames + Wall sample
-  const yTur = ySt + 318;
+  // Row 3: Turrets + Walls + Light Factory + Silo + Build stages + Effects strip
+  const yRow3 = ySt + 850;
   const gt = tintPreview(renderedSheets.get('gun_turret').base, renderedSheets.get('gun_turret').mask, ATREIDES);
   const rt = tintPreview(renderedSheets.get('rocket_turret').base, renderedSheets.get('rocket_turret').mask, HARKONNEN);
-  ctx.drawImage(gt, 16, yTur);
-  drawLabel('gun_turret (0-1 build, 2=N,3=NE,4=E,5=SE,6=S,7=SW,8=W,9=NW)', 16, yTur + 62);
-  ctx.drawImage(rt, 520, yTur);
-  drawLabel('rocket_turret (0-1 build, 2..9 angles)', 520, yTur + 62);
+  // Draw 4 turret angles each at 1:1 native 144x144
+  for (let k = 0; k < 4; k++) {
+    ctx.drawImage(gt, (2 + k * 2) * 144, 0, 144, 144, 18 + k * 148, yRow3, 144, 144);
+    ctx.drawImage(rt, (2 + k * 2) * 144, 0, 144, 144, 626 + k * 148, yRow3, 144, 144);
+  }
+  drawLabel(ctx, 'gun_turret (144x144 native, Atreides)', 18, yRow3 + 162);
+  drawLabel(ctx, 'rocket_turret (144x144 native, Harkonnen)', 626, yRow3 + 162);
 
-  // Wall sample tiles 0..12
+  // Light Factory & Silo 1:1 native (288x288)
+  for (const [idx, [stem, frame, rgb]] of [[0, ['light_factory', 4, ORDOS]], [1, ['silo', 2, ATREIDES]]]) {
+    const e = renderedSheets.get(stem);
+    const t = tintPreview(e.base, e.mask, rgb);
+    const frames = STRUCT_SPECS.find(s => s.stem === stem).frames;
+    const cw = t.width / frames, ch = t.height;
+    ctx.drawImage(t, frame * cw, 0, cw, ch, 1240 + idx * 308, yRow3, cw, ch);
+    drawLabel(ctx, stem + '[' + frame + ']', 1240 + idx * 308, yRow3 + ch + 18);
+  }
+
+  // Wall sample tiles (0..6) at 1:1 native 144x144
   const wallImg = renderedSheets.get('wall').base;
-  ctx.drawImage(wallImg, 0, 0, 13 * 48, 48, 16, yTur + 82, 13 * 48, 48);
-  drawLabel('wall (tiles 0..12)', 16, yTur + 144);
-  // Build stages 0 & 1 of Construction Yard
-  const cySheet = tintPreview(renderedSheets.get('construction_yard').base, renderedSheets.get('construction_yard').mask, ATREIDES);
-  ctx.drawImage(cySheet, 0, 0, 192, 96, 680, yTur + 72, 192, 96);
-  drawLabel('build frames [0,1]', 680, yTur + 182);
+  ctx.drawImage(wallImg, 0, 0, 7 * 144, 144, 18, yRow3 + 186, 7 * 144, 144);
+  drawLabel(ctx, 'wall tiles 0..6 (144x144 opaque)', 18, yRow3 + 348);
+
+  // Rockets + Explosion + Spicebloom + Gas + Smoke
+  ctx.drawImage(renderedSheets.get('bullet_large_rocket').base, 0, 0, 8 * 90, 90, 1820, yRow3 + 10, 8 * 90, 90);
+  drawLabel(ctx, 'bullet_large_rocket (90x90)', 1820, yRow3 + 114);
+  ctx.drawImage(renderedSheets.get('explosion_spicebloom').base, 0, 0, 3 * 216, 216, 1820, yRow3 + 126, 3 * 216, 216);
+  ctx.drawImage(renderedSheets.get('hit_gas').base, 2 * 144, 0, 144, 144, 1050, yRow3 + 186, 144, 144);
+  ctx.drawImage(renderedSheets.get('smoke').base, 0, 0, 3 * 144, 144, 1210, yRow3 + 186, 3 * 144, 144);
+  drawLabel(ctx, 'hit_gas + smoke (144x144)', 1050, yRow3 + 348);
+
+  // Construction yard build stages 0 & 1
+  const cyT = tintPreview(renderedSheets.get('construction_yard').base, renderedSheets.get('construction_yard').mask, HARKONNEN);
+  ctx.drawImage(cyT, 0, 0, 576, 288, 18, yRow3 + 370, 576, 288);
+  drawLabel(ctx, 'construction_yard build stages 0 & 1 (288x288 each)', 18, yRow3 + 676);
 
   await uploadSheet('__contact_sheet__.png', c, false);
+
+  // --- B. Tight 1:1 Native Pixel Close-Up Sheet (1280 x 960) for crisp visual inspection ---
+  const cw2 = 1280, ch2 = 960;
+  const c2 = document.createElement('canvas');
+  c2.width = cw2; c2.height = ch2;
+  const ctx2 = c2.getContext('2d', { willReadFrequently: true });
+  fillTerrainRect(ctx2, terrainImg, SAND_COL, SAND_ROW, 0, 0, cw2, 460, '#d2aa70');
+  fillTerrainRect(ctx2, terrainImg, ROCK_COL, ROCK_ROW, 0, 460, cw2, 500, '#85735e');
+  drawLabel(ctx2, '1:1 NATIVE PIXEL INSPECTION — VEHICLES ON SAND (TOP) & STRUCTURES ON ROCK (BOTTOM)', 16, 22);
+
+  const closeVeh = [
+    ['Tank (Hark)',    'tank_base',       'tank_gun',       HARKONNEN, 7, 0, 100, 125],
+    ['Tank (Atr)',     'tank_base',       'tank_gun',       ATREIDES,  1, 1, 275, 125],
+    ['Siege (Hark)',   'siegetank_base',  'siegetank_gun',  HARKONNEN, 7, 0, 450, 125],
+    ['Devast (Hark)',  'devastator_base', 'devastator_gun', HARKONNEN, 7, 7, 645, 125],
+    ['Sonic (Atr)',    'tank_base',       'sonictank_gun',  ATREIDES,  7, 7, 845, 125],
+    ['Deviator (Ord)', 'tank_base',       'deviator_gun',   ORDOS,     1, 1, 1025, 125],
+    ['Quad (Hark)',    'quad',            null,             HARKONNEN, 7, 0, 1190, 125],
+    ['Harvester',      'harvester',       null,             ATREIDES,  7, 0, 125, 340],
+    ['MCV (Ordos)',    'mcv',             null,             ORDOS,     7, 0, 345, 340],
+    ['Carryall',       'carryall',        null,             ATREIDES,  1, 0, 585, 340],
+    ['Frigate',        'frigate',         null,             HARKONNEN, 7, 0, 825, 340],
+    ['Ornithopter',    'ornithopter',     null,             HARKONNEN, 1, 0, 1025, 340],
+    ['Trike',          'trike',           null,             ORDOS,     7, 0, 1190, 340],
+  ];
+  for (const [lbl, bs, gs, rgb, ang, gang, cx, cy] of closeVeh) {
+    drawVehicle(ctx2, bs, gs, rgb, ang, gang, cx, cy);
+    drawLabel(ctx2, lbl, cx - 52, cy + 98);
+  }
+
+  // Bottom half: Heavy Factory (432x288), Construction Yard (288x288), Palace (432x432) at 1:1 native!
+  const hfE = renderedSheets.get('heavy_factory');
+  const hfT = tintPreview(hfE.base, hfE.mask, HARKONNEN);
+  ctx2.drawImage(hfT, 5 * 432, 0, 432, 288, 20, 490, 432, 288);
+  drawLabel(ctx2, 'heavy_factory[5] (432x288)', 20, 798);
+
+  const cyE = renderedSheets.get('construction_yard');
+  const cyT2 = tintPreview(cyE.base, cyE.mask, ATREIDES);
+  ctx2.drawImage(cyT2, 2 * 288, 0, 288, 288, 476, 490, 288, 288);
+  drawLabel(ctx2, 'construction_yard[2] (288x288)', 476, 798);
+
+  const palE = renderedSheets.get('palace');
+  const palT = tintPreview(palE.base, palE.mask, HARKONNEN);
+  ctx2.drawImage(palT, 2 * 432, 0, 432, 432, 792, 480, 432, 432);
+  drawLabel(ctx2, 'palace[2] (432x432)', 792, 934);
+
+  // Turrets + infantry at bottom left
+  ctx2.drawImage(gt, 4 * 144, 0, 144, 144, 20, 812, 144, 144);
+  ctx2.drawImage(rt, 4 * 144, 0, 144, 144, 174, 812, 144, 144);
+  const trpE = renderedSheets.get('troopers');
+  const trpT = tintPreview(trpE.base, trpE.mask, HARKONNEN);
+  ctx2.drawImage(trpT, 0, 0, 126, 126, 338, 820, 126, 126);
+  const infE = renderedSheets.get('infantry');
+  const infT = tintPreview(infE.base, infE.mask, ATREIDES);
+  ctx2.drawImage(infT, 0, 0, 126, 126, 476, 820, 126, 126);
+
+  await uploadSheet('__closeup_sheet__.png', c2, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -2516,9 +3270,11 @@ const server = http.createServer((req, res) => {
         const png = encodePNG(w, h, raw, ch);
         const target = file === '__contact_sheet__.png'
           ? CONTACT_SHEET
-          : path.join(OUT_DIR, path.basename(file));
+          : file === '__closeup_sheet__.png'
+            ? CLOSEUP_SHEET
+            : path.join(OUT_DIR, path.basename(file));
         fs.writeFileSync(target, png);
-        if (file !== '__contact_sheet__.png') {
+        if (file !== '__contact_sheet__.png' && file !== '__closeup_sheet__.png') {
           uploadedFiles.push({ file: path.basename(file), w, h, ch, bytes: png.length });
         }
         process.stdout.write(`  wrote ${file} (${w}x${h}, ${ch === 1 ? 'gray8' : 'rgba8'}, ${(png.length / 1024).toFixed(1)} KB)\n`);

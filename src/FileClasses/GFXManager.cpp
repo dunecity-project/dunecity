@@ -35,6 +35,7 @@
 #include <mod/Dune2RLocalImport.h>
 #include <mod/Dune2RLocalPack.h>
 #include <misc/Dune2RClassicSprite.h>
+#include <misc/HighResTextureScale.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/FontManager.h>
 #include <FileClasses/PictureFactory.h>
@@ -3509,7 +3510,17 @@ GFXManager::GFXManager() {
     loadMegaDriveSpriteOverrides();
 }
 
-GFXManager::~GFXManager() = default;
+GFXManager::~GFXManager() {
+    for(int id = 0; id < NUM_OBJPICS; ++id) {
+        for(int h = 0; h < NUM_HOUSE_COLOR_SLOTS; ++h) {
+            for(unsigned int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                if(highResObjPicTex[id][h][z]) {
+                    HighResTextureScale::unregisterTexture(highResObjPicTex[id][h][z].get());
+                }
+            }
+        }
+    }
+}
 
 static std::unique_ptr<Animation> loadPngStripAnimation(const std::string& filename, int frameCount, double frameRate, bool bDoublePic, int transparentColorKey) {
     if(frameCount <= 0 || !pFileManager->exists(filename)) {
@@ -5033,7 +5044,10 @@ void GFXManager::invalidateAllSpriteTextures() {
             for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
                 objPicTex[id][h][z].reset();
                 megaDriveObjPicTex[id][h][z].reset();
-                highResObjPicTex[id][h][z].reset();
+                if(highResObjPicTex[id][h][z]) {
+                    HighResTextureScale::unregisterTexture(highResObjPicTex[id][h][z].get());
+                    highResObjPicTex[id][h][z].reset();
+                }
                 if(h != HOUSE_HARKONNEN && !keepAllHouseSurfaces(id)) {
                     objPic[id][h][z].reset();
                 }
@@ -6637,15 +6651,18 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
         if(highResBaseSurface[id] != nullptr) {
             ensureHighResHouseVariant(id, targetSlot);
         }
-        if(highResObjPic[id][targetSlot][z] != nullptr) {
-            if(highResObjPicTex[id][targetSlot][z] == nullptr) {
+        // True 144 px/tile High Res sheets use one full-resolution GPU texture across all zoom levels
+        // so Metal / Retina displays render every crisp pixel without CPU downsampling loss.
+        const unsigned int texSlot = highResObjPic[id][targetSlot][2] != nullptr ? 2u : z;
+        if(highResObjPic[id][targetSlot][texSlot] != nullptr) {
+            if(highResObjPicTex[id][targetSlot][texSlot] == nullptr) {
                 if(id == ObjPic_Windtrap) {
-                    highResObjPicTex[id][targetSlot][z] = convertSurfaceToTexture(
-                        generateWindtrapAnimationFrames(highResObjPic[id][targetSlot][z].get()));
+                    highResObjPicTex[id][targetSlot][texSlot] = convertSurfaceToTexture(
+                        generateWindtrapAnimationFrames(highResObjPic[id][targetSlot][texSlot].get()));
                 } else {
-                    highResObjPicTex[id][targetSlot][z] = convertSurfaceToTexture(highResObjPic[id][targetSlot][z].get());
+                    highResObjPicTex[id][targetSlot][texSlot] = convertSurfaceToTexture(highResObjPic[id][targetSlot][texSlot].get());
                 }
-                if(highResObjPicTex[id][targetSlot][z]) {
+                if(highResObjPicTex[id][targetSlot][texSlot]) {
                     const bool packedOpaqueAtlas =
                         id == ObjPic_Terrain
                         || id == ObjPic_Terrain_GreenSpice
@@ -6653,26 +6670,20 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
                         || id == ObjPic_Terrain_PaleLilacSpice
                         || id == ObjPic_Terrain_WhiteSpice
                         || id == ObjPic_Wall;
-                    const bool softEffectAtlas =
-                        id == ObjPic_Terrain_Hidden
-                        || id == ObjPic_Terrain_HiddenFog
-                        || id == ObjPic_Smoke
-                        || id == ObjPic_ExplosionSmall
-                        || id == ObjPic_ExplosionMedium1
-                        || id == ObjPic_ExplosionMedium2
-                        || id == ObjPic_ExplosionLarge1
-                        || id == ObjPic_ExplosionLarge2
-                        || id == ObjPic_ExplosionSpiceBloom
-                        || id == ObjPic_Hit_Gas;
-                    SDL_SetTextureBlendMode(highResObjPicTex[id][targetSlot][z].get(),
+                    SDL_SetTextureBlendMode(highResObjPicTex[id][targetSlot][texSlot].get(),
                                             packedOpaqueAtlas ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
-                    // Keep vehicles, structures, and terrain razor-crisp at native pixel steps;
-                    // use linear filtering only for soft volumetric effects and feathered fog.
-                    SDL_SetTextureScaleMode(highResObjPicTex[id][targetSlot][z].get(),
-                                            softEffectAtlas ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+                    // Linear filtering on 144 px/tile textures gives smooth, alias-free Retina detail;
+                    // Tile.cpp insets packed terrain cells by 1 px to prevent atlas bleed.
+                    SDL_SetTextureScaleMode(highResObjPicTex[id][targetSlot][texSlot].get(), SDL_ScaleModeLinear);
+                    const bool is144PxPack = highResBaseSurface[ObjPic_Terrain] != nullptr
+                        && highResBaseSurface[ObjPic_Terrain]->w >= NUM_TERRAIN_TILES_X * 96;
+                    if(is144PxPack) {
+                        HighResTextureScale::registerTexture(highResObjPicTex[id][targetSlot][texSlot].get(),
+                                                             HighResTextureScale::kOversampledClassicDensity);
+                    }
                 }
             }
-            return highResObjPicTex[id][targetSlot][z].get();
+            return highResObjPicTex[id][targetSlot][texSlot].get();
         }
     }
 
@@ -6913,17 +6924,9 @@ zoomable_texture GFXManager::getObjPic(unsigned int id, int house, bool greenWin
         if(highResBaseSurface[id] != nullptr) {
             ensureHighResHouseVariant(id, targetSlot);
         }
-        if(highResObjPic[id][targetSlot][0] != nullptr) {
-            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-                if(highResObjPicTex[id][targetSlot][z] == nullptr) {
-                    getZoomedObjPic(id, requestedHouse, z);
-                }
-            }
-            return zoomable_texture{
-                highResObjPicTex[id][targetSlot][0].get(),
-                highResObjPicTex[id][targetSlot][1].get(),
-                highResObjPicTex[id][targetSlot][2].get()
-            };
+        if(highResObjPic[id][targetSlot][2] != nullptr) {
+            SDL_Texture* tex = getZoomedObjPic(id, requestedHouse, 2);
+            return zoomable_texture{ tex, tex, tex };
         }
     }
 
@@ -8118,12 +8121,12 @@ namespace {
 
 SDL_Color highResHouseColor(int slot) {
     switch(slot) {
-        case HOUSE_HARKONNEN: return SDL_Color{202,  24,  20, 255};
-        case HOUSE_ATREIDES:  return SDL_Color{ 24,  88, 218, 255};
-        case HOUSE_ORDOS:     return SDL_Color{ 20, 168,  78, 255};
-        case HOUSE_FREMEN:    return SDL_Color{212, 150,  26, 255};
-        case HOUSE_SARDAUKAR: return SDL_Color{138,  40, 202, 255};
-        case HOUSE_MERCENARY: return SDL_Color{216, 124,  20, 255};
+        case HOUSE_HARKONNEN: return SDL_Color{224,  36,  28, 255};
+        case HOUSE_ATREIDES:  return SDL_Color{ 36, 118, 242, 255};
+        case HOUSE_ORDOS:     return SDL_Color{ 28, 196,  94, 255};
+        case HOUSE_FREMEN:    return SDL_Color{232, 174,  38, 255};
+        case HOUSE_SARDAUKAR: return SDL_Color{162,  58, 224, 255};
+        case HOUSE_MERCENARY: return SDL_Color{236, 146,  32, 255};
         default:              return getHouseColorSDL(slot, 1);
     }
 }
@@ -8269,15 +8272,15 @@ sdl2::surface_ptr tintHighResHouseSurface(SDL_Surface* baseRGBA, SDL_Surface* ma
 
             const float t = maskVal / 255.0f;
             const float lum = (0.299f * br + 0.587f * bg + 0.114f * bb) / 255.0f;
-            // S-curve contrast on luminance keeps shadowed paint deep & saturated and avoids pastel washout.
-            const float shapedLum = std::pow(std::clamp(lum, 0.0f, 1.0f), 1.18f);
-            const float litScale = 1.14f;
+            // Bright sunlit metallic house paint: keeps colors vivid and sunlit without
+            // pastel white washout or dark murkiness.
+            const float shapedLum = std::pow(std::clamp(lum, 0.0f, 1.0f), 1.06f);
+            const float litScale = 1.12f;
             float tr = houseColor.r * shapedLum * litScale;
             float tg = houseColor.g * shapedLum * litScale;
             float tb = houseColor.b * shapedLum * litScale;
-            // Only crisp metallic edge glints near pure white add specular lift (never broad pastel white-wash).
-            if(lum > 0.93f) {
-                const float spec = ((lum - 0.93f) / 0.07f) * 0.24f;
+            if(lum > 0.92f) {
+                const float spec = ((lum - 0.92f) / 0.08f) * 0.25f;
                 tr = tr + (255.0f - tr) * spec;
                 tg = tg + (255.0f - tg) * spec;
                 tb = tb + (255.0f - tb) * spec;
@@ -8355,33 +8358,20 @@ void GFXManager::ensureHighResHouseVariant(unsigned int id, int house) {
     SDL_Surface* base = highResBaseSurface[id].get();
     if(!base) return;
 
-    sdl2::surface_ptr zoom2 = highResHasHouseMask[id]
+    sdl2::surface_ptr fullRes = highResHasHouseMask[id]
         ? tintHighResHouseSurface(base, highResMaskSurface[id].get(), highResHouseColor(slot))
         : copySurface(base);
-    if(!zoom2) return;
+    if(!fullRes) return;
 
-    int cols = objPicTiles[id].x;
-    int rows = objPicTiles[id].y;
-    if(id == ObjPic_Radar) {
-        cols = 6;
-    } else if(id == ObjPic_Infantry || id == ObjPic_Troopers) {
-        rows = 4;
-    }
-    const int w2 = zoom2->w;
-    const int h2 = zoom2->h;
-    const int w1 = std::max(cols, (w2 * 2) / 3);
-    const int h1 = std::max(rows, (h2 * 2) / 3);
-    const int w0 = std::max(cols, w2 / 3);
-    const int h0 = std::max(rows, h2 / 3);
-
-    highResObjPic[id][slot][1] = downsampleHighResSheet(zoom2.get(), cols, rows, w1, h1);
-    highResObjPic[id][slot][0] = downsampleHighResSheet(zoom2.get(), cols, rows, w0, h0);
-    highResObjPic[id][slot][2] = std::move(zoom2);
+    SDL_SetSurfaceBlendMode(fullRes.get(), SDL_BLENDMODE_BLEND);
+    highResObjPic[id][slot][2] = std::move(fullRes);
+    highResObjPic[id][slot][1].reset();
+    highResObjPic[id][slot][0].reset();
     for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
-        if(highResObjPic[id][slot][z]) {
-            SDL_SetSurfaceBlendMode(highResObjPic[id][slot][z].get(), SDL_BLENDMODE_BLEND);
+        if(highResObjPicTex[id][slot][z]) {
+            HighResTextureScale::unregisterTexture(highResObjPicTex[id][slot][z].get());
+            highResObjPicTex[id][slot][z].reset();
         }
-        highResObjPicTex[id][slot][z].reset();
     }
 }
 

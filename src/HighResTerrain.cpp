@@ -70,9 +70,10 @@ float valueNoise(float u, float v, int freq, Uint32 seed) noexcept {
 }
 
 float fbmNoise(float u, float v, Uint32 seed) noexcept {
-    return 0.55f * valueNoise(u, v, 3, seed)
-         + 0.30f * valueNoise(u, v, 6, seed + 131u)
-         + 0.15f * valueNoise(u, v, 12, seed + 317u);
+    return 0.45f * valueNoise(u, v, 3, seed)
+         + 0.25f * valueNoise(u, v, 6, seed + 131u)
+         + 0.18f * valueNoise(u, v, 14, seed + 317u)
+         + 0.12f * valueNoise(u, v, 32, seed + 613u);
 }
 
 /// Smoothly fades to 0 near tile borders so variation decals never introduce grid seams.
@@ -146,15 +147,16 @@ sdl2::texture_ptr buildSandVariantTexture(SDL_Renderer* renderer, int size, int 
             if(border <= 0.001f) continue;
 
             const float n = fbmNoise(u, v, seed);
+            const float grit = valueNoise(u, v, 48, seed + 881u);
             const float du = u - 0.5f;
             const float dv = v - 0.5f;
             const float proj = du * ca + dv * sa;
             const float ripple = 0.5f + 0.5f * std::sin((proj * 5.0f + n * 1.4f) * kPi);
 
-            float r = warmPatch ? 168.0f : 244.0f;
-            float g = warmPatch ? 124.0f : 214.0f;
-            float b = warmPatch ? 68.0f  : 152.0f;
-            float a = (0.35f + 0.65f * ripple) * smoothstep(0.28f, 0.78f, n) * border * 0.78f;
+            float r = warmPatch ? 174.0f : 246.0f;
+            float g = warmPatch ? 130.0f : 216.0f;
+            float b = warmPatch ? 72.0f  : 154.0f;
+            float a = (0.35f + 0.65f * ripple) * smoothstep(0.28f, 0.78f, n) * (0.72f + 0.28f * grit) * border * 0.78f;
 
             if(hasPebbles) {
                 for(const auto& p : pebbles) {
@@ -216,42 +218,44 @@ sdl2::texture_ptr buildRockVariantTexture(SDL_Renderer* renderer, int size, int 
             float r = 72.0f, g = 56.0f, b = 42.0f, a = 0.0f;
 
             if(mode == 0 || mode == 1) {
-                // Weathered rock fissure / hairline fracture with subtle lit edge
+                // Crisp 144px weathered rock fissure / hairline fracture with sunlit lip
                 const float dx = u - ox;
                 const float dy = v - oy;
                 const float along = dx * ca + dy * sa;
                 const float perp = -dx * sa + dy * ca + warp;
-                const float lenMask = 1.0f - smoothstep(0.14f, 0.34f, std::abs(along));
-                const float crack = (1.0f - smoothstep(0.006f, 0.028f, std::abs(perp))) * lenMask;
-                const float hiLip = (1.0f - smoothstep(0.015f, 0.045f, std::abs(perp - 0.022f))) * lenMask * 0.55f;
+                const float lenMask = 1.0f - smoothstep(0.14f, 0.36f, std::abs(along));
+                const float crack = (1.0f - smoothstep(0.003f, 0.015f, std::abs(perp))) * lenMask;
+                const float hiLip = (1.0f - smoothstep(0.008f, 0.026f, std::abs(perp - 0.013f))) * lenMask * 0.65f;
 
                 if(mode == 0) {
-                    // Dark fracture + sunlit lip
-                    r = lerp(56.0f, 184.0f, hiLip);
-                    g = lerp(44.0f, 158.0f, hiLip);
-                    b = lerp(32.0f, 122.0f, hiLip);
-                    a = std::max(crack, hiLip * 0.7f) * border;
+                    // Dark hairline fracture + bright sunlit sandstone lip
+                    r = lerp(58.0f, 198.0f, hiLip);
+                    g = lerp(46.0f, 172.0f, hiLip);
+                    b = lerp(34.0f, 134.0f, hiLip);
+                    a = std::max(crack, hiLip * 0.75f) * border;
                 } else {
                     // Pale desert mineral/quartz vein
-                    r = 188.0f;
-                    g = 166.0f;
-                    b = 132.0f;
-                    a = crack * border * 0.78f;
+                    r = 198.0f;
+                    g = 176.0f;
+                    b = 142.0f;
+                    a = crack * border * 0.82f;
                 }
             } else if(mode == 2) {
-                // Soft wind-blown sand dust pocket resting in a bedrock hollow
-                const float patch = smoothstep(0.42f, 0.80f, n);
-                r = 212.0f;
-                g = 176.0f;
-                b = 114.0f;
-                a = patch * border * 0.76f;
+                // Granular wind-blown sunlit sand dust resting in a bedrock hollow
+                const float grit = valueNoise(u, v, 48, seed + 709u);
+                const float patch = smoothstep(0.42f, 0.80f, n) * (0.68f + 0.32f * grit);
+                r = 216.0f;
+                g = 180.0f;
+                b = 118.0f;
+                a = patch * border * 0.74f;
             } else {
-                // Dark weathered mineral patch / shadowed sandstone depression
-                const float patch = smoothstep(0.38f, 0.78f, n);
-                r = 66.0f;
-                g = 52.0f;
-                b = 38.0f;
-                a = patch * border * 0.78f;
+                // Crisp weathered mineral grain patch / sandstone depression
+                const float grit = valueNoise(u, v, 48, seed + 719u);
+                const float patch = smoothstep(0.38f, 0.78f, n) * (0.65f + 0.35f * grit);
+                r = 72.0f;
+                g = 58.0f;
+                b = 43.0f;
+                a = patch * border * 0.72f;
             }
 
             const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
@@ -280,14 +284,14 @@ sdl2::texture_ptr buildSpiceVariantTexture(SDL_Renderer* renderer, int size, int
             const float wu = u + (valueNoise(u, v, 3, seed + 17u) - 0.5f) * 0.25f;
             const float wv = v + (valueNoise(u, v, 3, seed + 71u) - 0.5f) * 0.25f;
             const float swirl = fbmNoise(wu, wv, seed);
-            const float speck = valueNoise(u, v, 16, seed + 199u);
+            const float speck = valueNoise(u, v, 48, seed + 199u);
 
-            // Neutral bright-warm / deep-shadow modulation so it works harmoniously
+            // Neutral bright-warm / deep-shadow granular modulation so it works harmoniously
             // across standard orange spice AND Tornie green/red/lilac/white spice!
-            const float r = brightDrift ? 248.0f : 42.0f;
-            const float g = brightDrift ? 236.0f : 28.0f;
-            const float b = brightDrift ? 218.0f : 20.0f;
-            const float a = smoothstep(0.35f, 0.82f, swirl) * (0.65f + 0.35f * speck) * border * 0.72f;
+            const float r = brightDrift ? 250.0f : 44.0f;
+            const float g = brightDrift ? 238.0f : 30.0f;
+            const float b = brightDrift ? 220.0f : 22.0f;
+            const float a = smoothstep(0.35f, 0.82f, swirl) * (0.55f + 0.45f * speck) * border * 0.72f;
 
             const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
             rgba[idx + 0] = static_cast<Uint8>(r);
@@ -371,8 +375,11 @@ bool HighResTerrain::ensureTextures(SDL_Renderer* renderer) {
     reset();
     cachedRenderer_ = renderer;
 
+    // True-HD 144x144 oversampled micro-detail textures matching the 144px/tile High Res sheets
+    constexpr int detailPixels = kTilePixels * 3;
+
     for(int i = 0; i < kNumSandVariants; ++i) {
-        sandOverlays_[static_cast<size_t>(i)] = buildSandVariantTexture(renderer, kTilePixels, i);
+        sandOverlays_[static_cast<size_t>(i)] = buildSandVariantTexture(renderer, detailPixels, i);
         if(!sandOverlays_[static_cast<size_t>(i)]) {
             reset();
             return false;
@@ -380,7 +387,7 @@ bool HighResTerrain::ensureTextures(SDL_Renderer* renderer) {
     }
 
     for(int i = 0; i < kNumRockVariants; ++i) {
-        rockOverlays_[static_cast<size_t>(i)] = buildRockVariantTexture(renderer, kTilePixels, i);
+        rockOverlays_[static_cast<size_t>(i)] = buildRockVariantTexture(renderer, detailPixels, i);
         if(!rockOverlays_[static_cast<size_t>(i)]) {
             reset();
             return false;
@@ -388,16 +395,16 @@ bool HighResTerrain::ensureTextures(SDL_Renderer* renderer) {
     }
 
     for(int i = 0; i < kNumSpiceVariants; ++i) {
-        spiceOverlays_[static_cast<size_t>(i)] = buildSpiceVariantTexture(renderer, kTilePixels, i);
+        spiceOverlays_[static_cast<size_t>(i)] = buildSpiceVariantTexture(renderer, detailPixels, i);
         if(!spiceOverlays_[static_cast<size_t>(i)]) {
             reset();
             return false;
         }
     }
 
-    cliffShadowSouth_ = buildCliffShadowTexture(renderer, kTilePixels, CliffShadowKind::SouthEdge);
-    cliffShadowEast_ = buildCliffShadowTexture(renderer, kTilePixels, CliffShadowKind::EastEdge);
-    cliffShadowSouthEastCorner_ = buildCliffShadowTexture(renderer, kTilePixels, CliffShadowKind::SouthEastCorner);
+    cliffShadowSouth_ = buildCliffShadowTexture(renderer, detailPixels, CliffShadowKind::SouthEdge);
+    cliffShadowEast_ = buildCliffShadowTexture(renderer, detailPixels, CliffShadowKind::EastEdge);
+    cliffShadowSouthEastCorner_ = buildCliffShadowTexture(renderer, detailPixels, CliffShadowKind::SouthEastCorner);
 
     if(!cliffShadowSouth_ || !cliffShadowEast_ || !cliffShadowSouthEastCorner_) {
         reset();

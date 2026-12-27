@@ -2147,16 +2147,19 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
                 } break;
             }
 
-            //draw map[x][y]
-            SDL_Rect source = { (tile % NUM_TERRAIN_TILES_X)*zoomedTilesize, (tile / NUM_TERRAIN_TILES_X)*zoomedTilesize,
-                                zoomedTilesize, zoomedTilesize };
-            SDL_Rect drawLocation = {   pScreenborder->world2screenX(x*TILESIZE), pScreenborder->world2screenY(y*TILESIZE),
-                                        zoomedTilesize, zoomedTilesize };
             SDL_Texture* terrainSprite = TerrainSprite;
             const unsigned int terrainObjPic = getTerrainObjPic(terrainType);
             if(terrainObjPic != ObjPic_Terrain) {
                 terrainSprite = pGFXManager->getZoomedObjPic(terrainObjPic, currentZoomlevel);
             }
+            const int srcTileW = std::max(1, getWidth(terrainSprite) / NUM_TERRAIN_TILES_X);
+            const int srcTileH = std::max(1, getHeight(terrainSprite) / NUM_TERRAIN_TILES_Y);
+            const int inset = (srcTileW >= 96) ? 1 : 0;
+            SDL_Rect source = { (tile % NUM_TERRAIN_TILES_X) * srcTileW + inset,
+                                (tile / NUM_TERRAIN_TILES_X) * srcTileH + inset,
+                                srcTileW - 2 * inset, srcTileH - 2 * inset };
+            SDL_Rect drawLocation = {   pScreenborder->world2screenX(x*TILESIZE), pScreenborder->world2screenY(y*TILESIZE),
+                                        zoomedTilesize, zoomedTilesize };
             SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
         }
     }
@@ -2172,8 +2175,9 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
         if(structure.itemID == Structure_Slab1) {
             // Load Terrain sprite
             SDL_Texture* TerrainSprite = pGFXManager->getZoomedObjPic(ObjPic_Terrain, currentZoomlevel);
-
-            SDL_Rect source = { Tile::TerrainTile_Slab * zoomedTilesize, 0, zoomedTilesize, zoomedTilesize };
+            const int srcTileW = std::max(1, getWidth(TerrainSprite) / NUM_TERRAIN_TILES_X);
+            const int srcTileH = std::max(1, getHeight(TerrainSprite) / NUM_TERRAIN_TILES_Y);
+            SDL_Rect source = { Tile::TerrainTile_Slab * srcTileW, 0, srcTileW, srcTileH };
             SDL_Rect dest = { pScreenborder->world2screenX(position.x*TILESIZE), pScreenborder->world2screenY(position.y*TILESIZE), zoomedTilesize, zoomedTilesize };
 
             SDL_RenderCopy(renderer, TerrainSprite, &source, &dest);
@@ -2208,10 +2212,12 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
         } else if(structure.itemID == Structure_Slab4) {
             // Load Terrain Surface
             SDL_Texture* TerrainSprite = pGFXManager->getZoomedObjPic(ObjPic_Terrain, currentZoomlevel);
+            const int srcTileW = std::max(1, getWidth(TerrainSprite) / NUM_TERRAIN_TILES_X);
+            const int srcTileH = std::max(1, getHeight(TerrainSprite) / NUM_TERRAIN_TILES_Y);
 
             for(int y = position.y; y < position.y+2; y++) {
                 for(int x = position.x; x < position.x+2; x++) {
-                    SDL_Rect source = { Tile::TerrainTile_Slab * zoomedTilesize, 0, zoomedTilesize, zoomedTilesize };
+                    SDL_Rect source = { Tile::TerrainTile_Slab * srcTileW, 0, srcTileW, srcTileH };
                     SDL_Rect dest = { pScreenborder->world2screenX(x*TILESIZE), pScreenborder->world2screenY(y*TILESIZE), zoomedTilesize, zoomedTilesize };
 
                     SDL_RenderCopy(renderer, TerrainSprite, &source, &dest);
