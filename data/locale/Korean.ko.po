@@ -51,9 +51,9 @@ msgid "Free plane ready"
 msgstr "여유 비행기 준비됨"
 
 #: include/GUI/ObjectInterfaces/AirportInterface.h:73
-#: src/structures/BuilderBase.cpp:551 src/structures/Palace.cpp:537
-#: src/structures/Palace.cpp:651 src/structures/Palace.cpp:769
-#: src/structures/Palace.cpp:809
+#: src/structures/BuilderBase.cpp:571 src/structures/Palace.cpp:582
+#: src/structures/Palace.cpp:696 src/structures/Palace.cpp:814
+#: src/structures/Palace.cpp:854
 msgid "Unit limit reached"
 msgstr "유닛 한도 도달"
 
@@ -288,7 +288,7 @@ msgid "Napalm missile"
 msgstr "네이팜 미사일"
 
 #: include/GUI/ObjectInterfaces/PalaceInterface.h:181
-#: src/structures/Palace.cpp:614
+#: src/structures/Palace.cpp:659
 msgid "The worm is still out"
 msgstr "웜이 아직 밖에 있음"
 
@@ -304,7 +304,7 @@ msgstr ""
 #: include/GUI/ObjectInterfaces/PalaceInterface.h:190
 #: include/GUI/ObjectInterfaces/TechCenterInterface.h:102
 #: include/GUI/ObjectInterfaces/ZoneStructureInterface.h:168
-#: src/GameInterface.cpp:1026
+#: src/GameInterface.cpp:1028
 msgid "Powered"
 msgstr "전력 공급됨"
 
@@ -386,7 +386,7 @@ msgid "OK"
 msgstr "확인"
 
 #: include/GUI/ObjectInterfaces/RadarInterface.h:131
-#: src/GUI/dune/HouseStatsWindow.cpp:204 src/GUI/dune/HouseStatsWindow.cpp:266
+#: src/GUI/dune/HouseStatsWindow.cpp:205 src/GUI/dune/HouseStatsWindow.cpp:267
 msgid "Damage"
 msgstr "피해"
 
@@ -604,7 +604,7 @@ msgid "Deploy IX vehicles"
 msgstr "IX 차량 배치"
 
 #: include/GUI/ObjectInterfaces/UnitCommandTooltips.h:21
-#: src/Menu/OptionsMenu.cpp:1208
+#: src/Menu/OptionsMenu.cpp:1239
 msgid "unbound"
 msgstr "미지정"
 
@@ -835,7 +835,7 @@ msgstr "장갑 차량이 앞, 원거리 유닛이 뒤, 보병이 측면. 이동�
 msgid "Attack"
 msgstr "공격"
 
-#: include/GUI/ObjectInterfaces/UnitOrders.h:45 src/GameInterface.cpp:277
+#: include/GUI/ObjectInterfaces/UnitOrders.h:45 src/GameInterface.cpp:279
 msgid "Paths"
 msgstr "경로"
 
@@ -1020,7 +1020,7 @@ msgstr ""
 #: src/GUI/dune/InGameSettingsMenu.cpp:70 src/GUI/dune/LoadSaveWindow.cpp:100
 #: src/GUI/dune/RestartDifficultyWindow.cpp:78
 #: src/GUI/dune/SaveMapWindow.cpp:77 src/GUI/dune/SaveMapWindow.cpp:132
-#: src/Game.cpp:5576 src/MapEditor/ChoamWindow.cpp:124
+#: src/Game.cpp:5609 src/MapEditor/ChoamWindow.cpp:124
 #: src/MapEditor/LoadMapWindow.cpp:137 src/MapEditor/MapSettingsWindow.cpp:313
 #: src/MapEditor/MapSettingsWindow.cpp:399 src/MapEditor/NewMapWindow.cpp:241
 #: src/MapEditor/PlayerSettingsWindow.cpp:170
@@ -1071,7 +1071,7 @@ msgstr ""
 msgid "Decline - keep spectating"
 msgstr ""
 
-#: include/GUI/dune/JoinRequestsWindow.h:66 src/Menu/MainMenu.cpp:550
+#: include/GUI/dune/JoinRequestsWindow.h:66 src/Menu/MainMenu.cpp:552
 msgid "Later"
 msgstr "나중에"
 
@@ -1143,13 +1143,13 @@ msgstr ""
 msgid "Middle Class"
 msgstr ""
 
-#: include/dunecity/CityEffects.h:582 src/GameInterface.cpp:1030
-#: src/GameInterface.cpp:1038 src/Menu/CivWarsMenu.cpp:93
+#: include/dunecity/CityEffects.h:582 src/GameInterface.cpp:1032
+#: src/GameInterface.cpp:1040 src/Menu/CivWarsMenu.cpp:93
 #: src/Menu/RandomSkirmishMenu.cpp:133
 msgid "High"
 msgstr ""
 
-#: include/dunecity/CityEffects.h:586 src/GameInterface.cpp:1042
+#: include/dunecity/CityEffects.h:586 src/GameInterface.cpp:1044
 msgid "Safe"
 msgstr ""
 
@@ -1163,12 +1163,12 @@ msgstr "경량"
 msgid "Moderate"
 msgstr ""
 
-#: include/dunecity/CityEffects.h:589 src/GameInterface.cpp:1042
+#: include/dunecity/CityEffects.h:589 src/GameInterface.cpp:1044
 msgid "Dangerous"
 msgstr ""
 
 #: include/dunecity/CityEffects.h:593 src/Menu/CivWarsMenu.cpp:93
-#: src/Menu/HouseChoiceMenu.cpp:297 src/Menu/RandomSkirmishMenu.cpp:133
+#: src/Menu/HouseChoiceMenu.cpp:315 src/Menu/RandomSkirmishMenu.cpp:133
 #: src/Menu/RandomSkirmishMenu.cpp:174 src/Menu/RandomSkirmishMenu.cpp:177
 #: src/Menu/RandomSkirmishMenu.cpp:228 src/Menu/RandomSkirmishMenu.cpp:315
 #: src/Menu/SinglePlayerSkirmishMenu.cpp:96
@@ -1220,7 +1220,7 @@ msgstr ""
 msgid "Select next factory"
 msgstr ""
 
-#: include/misc/Hotkeys.h:96 src/GameInterface.cpp:307
+#: include/misc/Hotkeys.h:96 src/GameInterface.cpp:309
 msgid "Select all ornithopters"
 msgstr "모든 오르니솁터 선택"
 
@@ -1332,20 +1332,20 @@ msgstr ""
 msgid "Cmd and Windows-key shortcuts belong to the system"
 msgstr ""
 
-#: include/misc/MegaDriveGraphics.h:40 src/GameInterface.cpp:195
-#: src/Menu/OptionsMenu.cpp:367 src/Menu/OptionsMenu.cpp:549
+#: include/misc/MegaDriveGraphics.h:41 src/GameInterface.cpp:197
+#: src/Menu/OptionsMenu.cpp:561 src/Menu/OptionsMenu.cpp:678
 msgid "Mega Drive"
 msgstr "메가 드라이브"
 
-#: include/misc/MegaDriveGraphics.h:41 src/GameInterface.cpp:196
-#: src/Menu/OptionsMenu.cpp:368
+#: include/misc/MegaDriveGraphics.h:42 src/GameInterface.cpp:198
+#: src/Menu/OptionsMenu.cpp:680
 msgid "Dune 2R"
 msgstr "Dune 2R"
 
-#: include/misc/MegaDriveGraphics.h:42 include/misc/MenuPalette.h:21
-#: src/GameInterface.cpp:194 src/Menu/CustomGamePlayers.cpp:760
-#: src/Menu/HouseChoiceMenu.cpp:255 src/Menu/OptionsMenu.cpp:189
-#: src/Menu/OptionsMenu.cpp:329 src/Menu/OptionsMenu.cpp:366
+#: include/misc/MegaDriveGraphics.h:43 include/misc/MenuPalette.h:21
+#: src/GameInterface.cpp:196 src/Menu/CustomGamePlayers.cpp:760
+#: src/Menu/HouseChoiceMenu.cpp:273 src/Menu/OptionsMenu.cpp:189
+#: src/Menu/OptionsMenu.cpp:329 src/Menu/OptionsMenu.cpp:677
 #: src/Menu/RandomSkirmishMenu.cpp:305
 #: src/Menu/SinglePlayerSkirmishMenu.cpp:158
 msgid "Classic"
@@ -1421,6 +1421,19 @@ msgstr ""
 msgid "Remix"
 msgstr ""
 
+#: include/misc/RazorMissionsCampaign.h:40
+msgid ""
+"Five campaigns by M3tro, with new units\n"
+"such as the Annihilator and the SU-33."
+msgstr ""
+"M3tro의 5개 캠페인, 어나이얼레이터와 SU-33 등
+"
+"신규 유닛 포함."
+
+#: include/misc/RazorMissionsCampaign.h:40
+msgid "Full Version"
+msgstr "Full Version"
+
 #: include/players/EnemyDifficultyPolicy.h:64 src/Menu/OptionsMenu.cpp:149
 msgid "Campaign AI"
 msgstr "캠페인 AI"
@@ -1458,7 +1471,7 @@ msgstr ""
 msgid "Co-op campaign"
 msgstr "협동 캠페인"
 
-#: src/Campaign/CoopCampaignRuntime.cpp:176 src/Menu/HouseChoiceMenu.cpp:535
+#: src/Campaign/CoopCampaignRuntime.cpp:176 src/Menu/HouseChoiceMenu.cpp:569
 msgid "Mission "
 msgstr "미션 "
 
@@ -1667,8 +1680,8 @@ msgstr ""
 "용병단의 고향 행성은 거대한 바다와 넓은 사막으로 이루어져 있습니다. 용병단은 가장 오래되고 영향력 있는 은하 간 무역 조직 중 하나입니다. 힘을 키우기 위해 군사력을 쓰는 것도 서슴지 않습니다."
 
 #: src/GUI/dune/AchievementsWindow.cpp:18
-#: src/GUI/dune/AchievementsWindow.cpp:40 src/Menu/MainMenu.cpp:117
-#: src/Menu/MainMenu.cpp:145
+#: src/GUI/dune/AchievementsWindow.cpp:40 src/Menu/MainMenu.cpp:118
+#: src/Menu/MainMenu.cpp:146
 msgid "Achievements"
 msgstr "업적"
 
@@ -1676,7 +1689,7 @@ msgstr "업적"
 msgid "Statistics"
 msgstr ""
 
-#: src/GUI/dune/AchievementsWindow.cpp:24 src/GUI/dune/HouseStatsWindow.cpp:240
+#: src/GUI/dune/AchievementsWindow.cpp:24 src/GUI/dune/HouseStatsWindow.cpp:241
 msgid "Close"
 msgstr "닫기"
 
@@ -1856,11 +1869,11 @@ msgstr ""
 msgid "City Budget"
 msgstr "도시 예산"
 
-#: src/GUI/dune/CityBudgetWindow.cpp:80 src/GUI/dune/HouseStatsWindow.cpp:140
+#: src/GUI/dune/CityBudgetWindow.cpp:80 src/GUI/dune/HouseStatsWindow.cpp:141
 msgid "Next house"
 msgstr "다음 하우스"
 
-#: src/GUI/dune/CityBudgetWindow.cpp:81 src/GUI/dune/HouseStatsWindow.cpp:141
+#: src/GUI/dune/CityBudgetWindow.cpp:81 src/GUI/dune/HouseStatsWindow.cpp:142
 msgid "Show the next house in this match (observers only)."
 msgstr "이 경기의 다음 하우스를 표시합니다(관전자 전용)."
 
@@ -1889,7 +1902,7 @@ msgstr "도시 상태"
 msgid "Apply"
 msgstr "적용"
 
-#: src/GUI/dune/CityBudgetWindow.cpp:250 src/GUI/dune/HouseStatsWindow.cpp:346
+#: src/GUI/dune/CityBudgetWindow.cpp:250 src/GUI/dune/HouseStatsWindow.cpp:347
 #: src/MapEditor/PlayerSettingsWindow.cpp:72
 #: src/MapEditor/ReinforcementsWindow.cpp:363 src/MapEditor/TeamsWindow.cpp:367
 #: src/Menu/CivWarsMenu.cpp:125 src/Menu/CustomGamePlayers.cpp:648
@@ -1902,7 +1915,7 @@ msgstr "하우스"
 msgid "read only"
 msgstr "읽기 전용"
 
-#: src/GUI/dune/CityBudgetWindow.cpp:253 src/GameInterface.cpp:998
+#: src/GUI/dune/CityBudgetWindow.cpp:253 src/GameInterface.cpp:1000
 #, c-format
 msgid "Year: %d"
 msgstr ""
@@ -1986,7 +1999,7 @@ msgstr ""
 msgid "Industrial: %d"
 msgstr ""
 
-#: src/GUI/dune/CityBudgetWindow.cpp:308 src/GameInterface.cpp:968
+#: src/GUI/dune/CityBudgetWindow.cpp:308 src/GameInterface.cpp:970
 #, c-format
 msgid "Population: %d"
 msgstr ""
@@ -2101,7 +2114,7 @@ msgstr "의견을 보내는 중입니다. 최대 20초까지 걸릴 수 있습�
 
 #: src/GUI/dune/GameOptionsWindow.cpp:90 src/Menu/CivWarsMenu.cpp:150
 #: src/Menu/CustomGameMenu.cpp:173 src/Menu/CustomGamePlayers.cpp:331
-#: src/Menu/HouseChoiceMenu.cpp:325 src/Menu/ModEditorMenu.cpp:96
+#: src/Menu/HouseChoiceMenu.cpp:343 src/Menu/ModEditorMenu.cpp:96
 msgid "Game Rules"
 msgstr "게임 규칙"
 
@@ -2178,7 +2191,7 @@ msgid "Construction Yard: pick each building's plot when you order it; the yard 
 msgstr "건설 기지: 건물을 주문할 때마다 부지를 고르면 대기열대로 건설해 지정한 곳에 지어 줍니다. 끄면 먼저 건설한 뒤 배치합니다."
 
 #: src/GUI/dune/GameOptionsWindow.cpp:182 src/Menu/RandomSkirmishMenu.cpp:237
-#: src/sand.cpp:583
+#: src/sand.cpp:627
 msgid "Research Lab"
 msgstr "연구소"
 
@@ -2348,7 +2361,7 @@ msgstr "플레이 가능한 세력끼리 같은 등급의 건물 기술을 교�
 
 #: src/GUI/dune/GameOptionsWindow.cpp:328
 #: src/GUI/dune/InGameSettingsMenu.cpp:55
-#: src/GUI/dune/InGameSettingsMenu.cpp:83 src/Game.cpp:8796 src/Game.cpp:8851
+#: src/GUI/dune/InGameSettingsMenu.cpp:83 src/Game.cpp:8834 src/Game.cpp:8889
 msgid "Game speed"
 msgstr "게임 속도"
 
@@ -2356,80 +2369,80 @@ msgstr "게임 속도"
 msgid "Remember for new games"
 msgstr "새 게임에도 적용"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:132 src/GameInterface.cpp:169
+#: src/GUI/dune/HouseStatsWindow.cpp:133 src/GameInterface.cpp:169
 msgid "Stats"
 msgstr "통계"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:151
+#: src/GUI/dune/HouseStatsWindow.cpp:152
 msgid "House summary"
 msgstr "하우스 요약"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:159
+#: src/GUI/dune/HouseStatsWindow.cpp:160
 msgid "Army allocation"
 msgstr "군 배분"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:166 src/GUI/dune/HouseStatsWindow.cpp:200
+#: src/GUI/dune/HouseStatsWindow.cpp:167 src/GUI/dune/HouseStatsWindow.cpp:201
 msgid "Type"
 msgstr "유형"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:167
+#: src/GUI/dune/HouseStatsWindow.cpp:168
 msgid "Performance"
 msgstr "실적"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:168
+#: src/GUI/dune/HouseStatsWindow.cpp:169
 msgid "Goal %"
 msgstr "목표 %"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:192 src/MapEditor/TeamsWindow.cpp:149
+#: src/GUI/dune/HouseStatsWindow.cpp:193 src/MapEditor/TeamsWindow.cpp:149
 msgid "Units"
 msgstr "유닛"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:201 src/GUI/dune/HouseStatsWindow.cpp:263
+#: src/GUI/dune/HouseStatsWindow.cpp:202 src/GUI/dune/HouseStatsWindow.cpp:264
 msgid "Active"
 msgstr "활성"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:202 src/GUI/dune/HouseStatsWindow.cpp:264
+#: src/GUI/dune/HouseStatsWindow.cpp:203 src/GUI/dune/HouseStatsWindow.cpp:265
 msgid "Kills"
 msgstr "격파"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:203 src/GUI/dune/HouseStatsWindow.cpp:265
+#: src/GUI/dune/HouseStatsWindow.cpp:204 src/GUI/dune/HouseStatsWindow.cpp:266
 msgid "Deaths"
 msgstr "손실"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:372
+#: src/GUI/dune/HouseStatsWindow.cpp:373
 #, c-format
 msgid "Units produced"
 msgstr "생산 유닛"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:373
+#: src/GUI/dune/HouseStatsWindow.cpp:374
 #, c-format
 msgid "Spice harvested"
 msgstr "채취 스파이스"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:379 src/GUI/dune/HouseStatsWindow.cpp:390
+#: src/GUI/dune/HouseStatsWindow.cpp:380 src/GUI/dune/HouseStatsWindow.cpp:391
 #, c-format
 msgid "Tax collected"
 msgstr "징수 세금"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:385 src/GUI/dune/HouseStatsWindow.cpp:391
-#: src/GameInterface.cpp:1009
+#: src/GUI/dune/HouseStatsWindow.cpp:386 src/GUI/dune/HouseStatsWindow.cpp:392
+#: src/GameInterface.cpp:1011
 #, c-format
 msgid "Population"
 msgstr "인구"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:390 src/GUI/dune/HouseStatsWindow.cpp:391
+#: src/GUI/dune/HouseStatsWindow.cpp:391 src/GUI/dune/HouseStatsWindow.cpp:392
 msgid "N/A"
 msgstr "해당 없음"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:405
+#: src/GUI/dune/HouseStatsWindow.cpp:406
 msgid "No QuantBot on this house"
 msgstr "이 하우스에 QuantBot 없음"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:416
+#: src/GUI/dune/HouseStatsWindow.cpp:417
 msgid "awaiting production pass"
 msgstr "생산 주기 대기 중"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:418
+#: src/GUI/dune/HouseStatsWindow.cpp:419
 msgid ""
 "Performance and Goal appear at the next\n"
 "production pass of this house."
@@ -2437,51 +2450,51 @@ msgstr ""
 "실적과 목표는 이 하우스의 다음\n"
 "생산 주기에 표시됩니다."
 
-#: src/GUI/dune/HouseStatsWindow.cpp:423
+#: src/GUI/dune/HouseStatsWindow.cpp:424
 #, c-format
 msgid "cycle"
 msgstr "주기"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:424
+#: src/GUI/dune/HouseStatsWindow.cpp:425
 msgid "measured"
 msgstr "측정됨"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:424
+#: src/GUI/dune/HouseStatsWindow.cpp:425
 msgid "opening"
 msgstr "초기"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:539
+#: src/GUI/dune/HouseStatsWindow.cpp:540
 msgid "Performance x: score. Goal %: share of army value."
 msgstr "실적 x: 점수. 목표 %: 군 가치에서 차지하는 비중."
 
-#: src/GUI/dune/HouseStatsWindow.cpp:543
+#: src/GUI/dune/HouseStatsWindow.cpp:544
 #, c-format
 msgid "Anti-air floor:"
 msgstr "대공 하한:"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:545
+#: src/GUI/dune/HouseStatsWindow.cpp:546
 msgid "- = can't be built now."
 msgstr ""
 
-#: src/GUI/dune/HouseStatsWindow.cpp:546
+#: src/GUI/dune/HouseStatsWindow.cpp:547
 #, c-format
 msgid "%d smaller ones not shown."
 msgstr ""
 
-#: src/GUI/dune/HouseStatsWindow.cpp:548
+#: src/GUI/dune/HouseStatsWindow.cpp:549
 #, c-format
 msgid "City Airplane %%: of its buy score x%.1f; buys at 100."
 msgstr "도시 비행기 %%: 구매 점수 중 x%.1f; 100에서 구매."
 
-#: src/GUI/dune/HouseStatsWindow.cpp:551
+#: src/GUI/dune/HouseStatsWindow.cpp:552
 msgid "City Airplane %: of its buy score; buys at 100."
 msgstr "도시 비행기 %: 구매 점수 중 해당 비율; 100에서 구매."
 
-#: src/GUI/dune/HouseStatsWindow.cpp:556 src/sand.cpp:629
+#: src/GUI/dune/HouseStatsWindow.cpp:557 src/sand.cpp:673
 msgid "City Airplane"
 msgstr "도시 비행기"
 
-#: src/GUI/dune/HouseStatsWindow.cpp:606
+#: src/GUI/dune/HouseStatsWindow.cpp:607
 msgid "No unit records yet"
 msgstr "아직 유닛 기록 없음"
 
@@ -2514,8 +2527,8 @@ msgid "Save as Map"
 msgstr "맵으로 저장"
 
 #: src/GUI/dune/InGameMenu.cpp:109 src/GUI/dune/InGameMenu.cpp:269
-#: src/Menu/CustomGameMenu.cpp:455 src/Menu/MainMenu.cpp:230
-#: src/Menu/PlaySetup.cpp:78 src/Menu/SinglePlayerMenu.cpp:232
+#: src/Menu/CustomGameMenu.cpp:456 src/Menu/MainMenu.cpp:231
+#: src/Menu/PlaySetup.cpp:78 src/Menu/SinglePlayerMenu.cpp:233
 msgid "Load Game"
 msgstr "게임 불러오기"
 
@@ -2571,7 +2584,7 @@ msgstr "이 레벨을 건너뛰고 다음 레벨로 넘어갈까요?"
 msgid "Do you really want to restart this game?"
 msgstr "정말로 이 게임을 다시 시작하시겠습니까?"
 
-#: src/GUI/dune/InGameMenu.cpp:307 src/Game.cpp:5576 src/GameInterface.cpp:273
+#: src/GUI/dune/InGameMenu.cpp:307 src/Game.cpp:5609 src/GameInterface.cpp:275
 msgid "Skip level"
 msgstr "레벨 건너뛰기"
 
@@ -2603,7 +2616,7 @@ msgstr "음악 끔"
 msgid "Music on"
 msgstr "음악 켬"
 
-#: src/GUI/dune/InGameSettingsMenu.cpp:100 src/Menu/OptionsMenu.cpp:550
+#: src/GUI/dune/InGameSettingsMenu.cpp:100 src/Menu/OptionsMenu.cpp:562
 msgid "CD soundtrack"
 msgstr "CD 사운드트랙"
 
@@ -2612,7 +2625,7 @@ msgid "Mega Drive songs"
 msgstr "메가 드라이브 음악"
 
 #: src/GUI/dune/LoadSaveWindow.cpp:92 src/MapEditor/LoadMapWindow.cpp:149
-#: src/MapEditor/LoadMapWindow.cpp:297 src/Menu/CustomGameMenu.cpp:273
+#: src/MapEditor/LoadMapWindow.cpp:297 src/Menu/CustomGameMenu.cpp:274
 msgid "Load"
 msgstr "불러오기"
 
@@ -2741,70 +2754,70 @@ msgstr "다른 플레이어를 기다리는 중... "
 msgid " (PAUSED)"
 msgstr ""
 
-#: src/Game.cpp:3253
+#: src/Game.cpp:3274
 msgid "Chat: "
 msgstr ""
 
-#: src/Game.cpp:3296
+#: src/Game.cpp:3317
 msgid "Mission Skipped."
 msgstr "미션을 건너뛰었습니다."
 
-#: src/Game.cpp:3298
+#: src/Game.cpp:3319
 msgid "You Have Completed Your Mission."
 msgstr "미션을 완수했습니다."
 
-#: src/Game.cpp:3300
+#: src/Game.cpp:3321
 msgid "You Have Failed Your Mission."
 msgstr "미션에 실패했습니다."
 
-#: src/Game.cpp:3323
+#: src/Game.cpp:3344
 msgid "Spectating"
 msgstr ""
 
-#: src/Game.cpp:3891
+#: src/Game.cpp:3912
 msgid "Bulldoze: sweep again for the rest of this area"
 msgstr "불도저: 이 영역의 나머지 부분을 한 번 더 쓸어냅니다"
 
-#: src/Game.cpp:3929
+#: src/Game.cpp:3950
 #, c-format
 msgid "Bulldoze - Buildings: %d · Zones: %d · Roads: %d"
 msgstr "불도저 - 건물: %d · 구역: %d · 도로: %d"
 
-#: src/Game.cpp:3931
+#: src/Game.cpp:3952
 msgid "Bulldoze: drag over your own buildings, zones and roads"
 msgstr "불도저: 아군 건물, 구역, 도로 위로 끌어 지웁니다"
 
-#: src/Game.cpp:3933
+#: src/Game.cpp:3954
 msgid "The rest of this area takes another sweep"
 msgstr "이 영역의 나머지는 한 번 더 쓸어야 합니다"
 
-#: src/Game.cpp:3935
+#: src/Game.cpp:3956
 msgid "Release to demolish · Right click or Esc cancels"
 msgstr "놓으면 철거 · 우클릭 또는 Esc로 취소"
 
-#: src/Game.cpp:4077
+#: src/Game.cpp:4098
 msgid "waiting"
 msgstr "대기 중"
 
-#: src/Game.cpp:4079
+#: src/Game.cpp:4100
 msgid "concrete"
 msgstr "콘크리트"
 
-#: src/Game.cpp:4881
+#: src/Game.cpp:4914
 #, c-format
 msgid "WARNING: Power shortage! %d zones unpowered"
 msgstr "경고: 전력 부족! 구역 %d개 전력 없음"
 
-#: src/Game.cpp:5414
+#: src/Game.cpp:5447
 msgid "Graphics: "
 msgstr "그래픽: "
 
-#: src/Game.cpp:5549
+#: src/Game.cpp:5582
 #, c-format
 msgid "Zoom %d%%"
 msgstr "확대 %d%%"
 
-#: src/Game.cpp:5575
+#: src/Game.cpp:5608
 msgid ""
 "Skip this level and continue to the next one?\n"
 "(Skipped levels do not count as a victory.)"
@@ -2812,221 +2825,221 @@ msgstr ""
 "이 레벨을 건너뛰고 다음 레벨로 넘어갈까요?\n"
 "(건너뛴 레벨은 승리로 치지 않습니다.)"
 
-#: src/Game.cpp:6406
+#: src/Game.cpp:6439
 msgid "Game NOT saved: Cannot open \""
 msgstr ""
 
-#: src/Game.cpp:6738 src/Menu/CustomGamePlayers.cpp:3010
+#: src/Game.cpp:6771 src/Menu/CustomGamePlayers.cpp:3010
 msgid " disconnected!"
 msgstr ""
 
-#: src/Game.cpp:6761 src/Game.cpp:6804
+#: src/Game.cpp:6794 src/Game.cpp:6837
 msgid "Host disconnected! Game ending..."
 msgstr ""
 
-#: src/Game.cpp:6802
+#: src/Game.cpp:6835
 msgid "The host left before the game was decided."
 msgstr ""
 
-#: src/Game.cpp:6803
+#: src/Game.cpp:6836
 msgid ""
 "The connection to the host was interrupted.\n"
 "Please try joining again."
 msgstr ""
 
-#: src/Game.cpp:6915
+#: src/Game.cpp:6948
 #, c-format
 msgid "House %s skipped its mission"
 msgstr "%s 하우스가 미션을 건너뛰었습니다"
 
-#: src/Game.cpp:6916
+#: src/Game.cpp:6949
 #, c-format
 msgid "House %s completed its mission"
 msgstr "%s 하우스가 미션을 완수했습니다"
 
-#: src/Game.cpp:6916
+#: src/Game.cpp:6949
 #, c-format
 msgid "House %s failed its mission"
 msgstr "%s 하우스가 미션에 실패했습니다"
 
-#: src/Game.cpp:6918
+#: src/Game.cpp:6951
 msgid "No house is left standing"
 msgstr "남은 하우스가 없습니다"
 
-#: src/Game.cpp:6918
+#: src/Game.cpp:6951
 msgid "Time is up - no winner"
 msgstr "시간 종료 - 승자 없음"
 
-#: src/Game.cpp:6926
+#: src/Game.cpp:6959
 #, c-format
 msgid "House %s has won"
 msgstr "%s 하우스가 승리했습니다"
 
-#: src/Game.cpp:6929 src/MissionBriefing.cpp:88 src/MissionObjectives.cpp:203
+#: src/Game.cpp:6962 src/MissionBriefing.cpp:88 src/MissionObjectives.cpp:203
 msgid " and "
 msgstr " 및 "
 
-#: src/Game.cpp:6932
+#: src/Game.cpp:6965
 #, c-format
 msgid "Team %d has won: %s"
 msgstr "팀 %d 승리: %s"
 
-#: src/Game.cpp:7042
+#: src/Game.cpp:7075
 msgid "Cheat mode enabled"
 msgstr ""
 
-#: src/Game.cpp:7044
+#: src/Game.cpp:7077
 msgid "Cheat mode already enabled"
 msgstr ""
 
-#: src/Game.cpp:7047
+#: src/Game.cpp:7080
 msgid "You win this game"
 msgstr ""
 
-#: src/Game.cpp:7052
+#: src/Game.cpp:7085
 msgid "You are already in debug mode"
 msgstr ""
 
-#: src/Game.cpp:7054
+#: src/Game.cpp:7087
 msgid "Debug mode enabled"
 msgstr ""
 
-#: src/Game.cpp:7059
+#: src/Game.cpp:7092
 msgid "You are not in debug mode"
 msgstr ""
 
-#: src/Game.cpp:7061
+#: src/Game.cpp:7094
 msgid "Debug mode disabled"
 msgstr ""
 
-#: src/Game.cpp:7066
+#: src/Game.cpp:7099
 msgid "You got some credits"
 msgstr ""
 
-#: src/Game.cpp:7075
+#: src/Game.cpp:7108
 msgid "God mode: Immortality enabled"
 msgstr ""
 
-#: src/Game.cpp:7077
+#: src/Game.cpp:7110
 msgid "God mode: Immortality disabled"
 msgstr ""
 
-#: src/Game.cpp:7510
+#: src/Game.cpp:7548
 msgid "Road tool selected: click rock or slab tiles to place roads."
 msgstr "도로 도구 선택됨: 바위 또는 슬라브 타일을 클릭해 도로를 놓으세요."
 
-#: src/Game.cpp:7859
+#: src/Game.cpp:7897
 msgid "Attack the enemy garrison before capturing this zone."
 msgstr "이 구역을 점령하려면 먼저 적 주둔군을 공격하세요."
 
-#: src/Game.cpp:7938
+#: src/Game.cpp:7976
 msgid "Cannot place road on mountain."
 msgstr "산에는 도로를 놓을 수 없습니다."
 
-#: src/Game.cpp:7944
+#: src/Game.cpp:7982
 msgid "Cannot place road on structure."
 msgstr "건물 위에는 도로를 놓을 수 없습니다."
 
-#: src/Game.cpp:8670
+#: src/Game.cpp:8708
 msgid " toggle · "
 msgstr ""
 
-#: src/Game.cpp:8670
+#: src/Game.cpp:8708
 msgid "Click to place · Esc cancels"
 msgstr ""
 
-#: src/Game.cpp:8699
+#: src/Game.cpp:8737
 msgid "Screenshot saved"
 msgstr "스크린샷 저장됨"
 
-#: src/Game.cpp:8702
+#: src/Game.cpp:8740
 msgid "Could not save screenshot"
 msgstr "스크린샷을 저장하지 못했습니다"
 
-#: src/Game.cpp:8708
+#: src/Game.cpp:8746
 msgid "Fire! Extinguish immediately!"
 msgstr ""
 
-#: src/Game.cpp:8714
+#: src/Game.cpp:8752
 msgid "Sandstorm approaching!"
 msgstr ""
 
-#: src/Game.cpp:8720
+#: src/Game.cpp:8758
 msgid "Sandworm spotted!"
 msgstr ""
 
-#: src/Game.cpp:8837
+#: src/Game.cpp:8875
 msgid " paused the game"
 msgstr " 이(가) 게임을 일시정지했습니다"
 
-#: src/Game.cpp:8852
+#: src/Game.cpp:8890
 msgid "Game resumed"
 msgstr "게임 재개됨"
 
-#: src/Game.cpp:8861
+#: src/Game.cpp:8899
 msgid " resumed the game"
 msgstr " 이(가) 게임을 재개했습니다"
 
-#: src/Game.cpp:8894
+#: src/Game.cpp:8932
 msgid "Request sent. You can keep spectating while the host chooses."
 msgstr ""
 
-#: src/Game.cpp:8895
+#: src/Game.cpp:8933
 msgid "The host declined your request. You can keep spectating."
 msgstr ""
 
-#: src/Game.cpp:8896
+#: src/Game.cpp:8934
 msgid "Request to play cancelled. You are still spectating."
 msgstr ""
 
-#: src/Game.cpp:8897
+#: src/Game.cpp:8935
 msgid "Could not send the request to play. Please try again."
 msgstr ""
 
-#: src/Game.cpp:8970
+#: src/Game.cpp:9010
 msgid ""
 "Joining stopped because the game state did not match the host.\n"
 "The host's game can continue. Please try joining again."
 msgstr ""
 
-#: src/Game.cpp:9011
+#: src/Game.cpp:9051
 msgid "Another player stopped responding. The game has ended."
 msgstr "다른 플레이어가 응답하지 않아 게임이 종료되었습니다."
 
-#: src/Game.cpp:9182
+#: src/Game.cpp:9222
 msgid "This game is no longer identical for every player. Results may differ."
 msgstr "이 게임은 더 이상 모든 플레이어에게 동일하지 않습니다. 결과가 달라질 수 있습니다."
 
-#: src/Game.cpp:9430
+#: src/Game.cpp:9470
 msgid "Formation moves off"
 msgstr "대형 이동 꺼짐"
 
-#: src/Game.cpp:9430
+#: src/Game.cpp:9470
 #, c-format
 msgid "Groups move in formation: %s"
 msgstr "그룹 대형 이동: %s"
 
-#: src/Game.cpp:9499
+#: src/Game.cpp:9539
 msgid " (keep existing player)"
 msgstr ""
 
-#: src/Game.cpp:9499
+#: src/Game.cpp:9539
 msgid "Share with "
 msgstr ""
 
-#: src/Game.cpp:9503
+#: src/Game.cpp:9543
 msgid " (remove AI)"
 msgstr ""
 
-#: src/Game.cpp:9503
+#: src/Game.cpp:9543
 msgid "Replace "
 msgstr ""
 
-#: src/Game.cpp:9537
+#: src/Game.cpp:9577
 msgid "Could not prepare the join: "
 msgstr ""
 
-#: src/Game.cpp:9743
+#: src/Game.cpp:9783
 msgid "Objectives"
 msgstr "목표"
 
@@ -3070,7 +3083,7 @@ msgstr "AI: 전투"
 msgid "AI: Both"
 msgstr "AI: 둘 다"
 
-#: src/GameInterface.cpp:161 src/GameInterface.cpp:598
+#: src/GameInterface.cpp:161 src/GameInterface.cpp:600
 msgid "Pause"
 msgstr "일시정지"
 
@@ -3122,238 +3135,242 @@ msgstr "축소"
 msgid "Zoom in"
 msgstr "확대"
 
-#: src/GameInterface.cpp:190
+#: src/GameInterface.cpp:191
 msgid "Cycle graphics style: Classic, Mega Drive, Dune 2R"
 msgstr "그래픽 스타일 전환: 클래식, 메가 드라이브, Dune 2R"
 
-#: src/GameInterface.cpp:224
+#: src/GameInterface.cpp:192
+msgid "Cycle graphics style: Classic, Mega Drive"
+msgstr "그래픽 스타일 전환: Classic, Mega Drive"
+
+#: src/GameInterface.cpp:226
 msgid "Waiting for join requests"
 msgstr ""
 
-#: src/GameInterface.cpp:225 src/GameInterface.cpp:786
+#: src/GameInterface.cpp:227 src/GameInterface.cpp:788
 msgid "Waiting for the host. Click for request options."
 msgstr ""
 
-#: src/GameInterface.cpp:251
+#: src/GameInterface.cpp:253
 msgid "Bulldoze"
 msgstr "불도저"
 
-#: src/GameInterface.cpp:252
+#: src/GameInterface.cpp:254
 msgid "Bulldoze: drag over your own buildings, zones and roads to demolish them. Right click or Esc stops."
 msgstr "불도저: 아군 건물, 구역, 도로 위로 끌어 철거합니다. 우클릭 또는 Esc로 멈춥니다."
 
-#: src/GameInterface.cpp:259 src/GameInterface.cpp:470
+#: src/GameInterface.cpp:261 src/GameInterface.cpp:472
 msgid "Auto repair off"
 msgstr "자동 수리 꺼짐"
 
-#: src/GameInterface.cpp:260
+#: src/GameInterface.cpp:262
 msgid "Repair every damaged building, on or off. For one: select it, click its wrench."
 msgstr "손상된 모든 건물을 수리하거나 끕니다. 하나만 하려면 선택 후 렌치를 클릭하세요."
 
-#: src/GameInterface.cpp:262 src/GameInterface.cpp:472
+#: src/GameInterface.cpp:264 src/GameInterface.cpp:474
 msgid "Auto upgrade off"
 msgstr "자동 업그레이드 꺼짐"
 
-#: src/GameInterface.cpp:263
+#: src/GameInterface.cpp:265
 msgid "Upgrade factories and yards when you can pay, cheapest first, on or off."
 msgstr "크레딧이 되면 공장과 기지를 저렴한 것부터 업그레이드하도록 켜거나 끕니다."
 
-#: src/GameInterface.cpp:267
+#: src/GameInterface.cpp:269
 msgid "AI behaviour: what your AI partner does. Click to switch: None, Build (economy only), Fight (army only), Both."
 msgstr "AI 행동: AI 파트너가 하는 일입니다. 클릭해 전환: 없음, 건설(경제만), 전투(군대만), 둘 다."
 
-#: src/GameInterface.cpp:274
+#: src/GameInterface.cpp:276
 msgid "Skip this level and continue to the next one (asks first)."
 msgstr "이 레벨을 건너뛰고 다음으로 넘어갑니다(먼저 확인)."
 
-#: src/GameInterface.cpp:287 src/Menu/ModEditorMenu.cpp:64
+#: src/GameInterface.cpp:289 src/Menu/ModEditorMenu.cpp:64
 msgid "Value"
 msgstr "지가"
 
-#: src/GameInterface.cpp:288
+#: src/GameInterface.cpp:290
 msgid "Show land value: green is high, red is low. Click again to hide (Shift+5; Shift+1 off)."
 msgstr "지가 표시: 초록색이 높고 빨간색이 낮습니다. 다시 클릭하면 숨김(Shift+5; Shift+1 끄기)."
 
-#: src/GameInterface.cpp:290 src/GameInterface.cpp:1008
+#: src/GameInterface.cpp:292 src/GameInterface.cpp:1010
 msgid "Crime"
 msgstr "범죄"
 
-#: src/GameInterface.cpp:291
+#: src/GameInterface.cpp:293
 msgid "Show crime: red is high, green is low. Click again to hide (Shift+6; Shift+1 off)."
 msgstr "범죄 표시: 빨간색이 높고 초록색이 낮습니다. 다시 클릭하면 숨김(Shift+6; Shift+1 끄기)."
 
-#: src/GameInterface.cpp:293 src/GameInterface.cpp:1006
+#: src/GameInterface.cpp:295 src/GameInterface.cpp:1008
 msgid "Pollution"
 msgstr "오염"
 
-#: src/GameInterface.cpp:294
+#: src/GameInterface.cpp:296
 msgid "Show pollution: green is clean, purple is polluted. Click again to hide (Shift+4; Shift+1 off)."
 msgstr "오염 표시: 초록색이 깨끗하고 보라색이 오염됨입니다. 다시 클릭하면 숨김(Shift+4; Shift+1 끄기)."
 
-#: src/GameInterface.cpp:302
+#: src/GameInterface.cpp:304
 msgid "Select your Airport: buy city airplanes there"
 msgstr "내 공항 선택: 그곳에서 도시 비행기 구매"
 
-#: src/GameInterface.cpp:303
+#: src/GameInterface.cpp:305
 #, c-format
 msgid "Open the build menu of your least busy %s"
 msgstr "가장 한가한 %s의 건설 메뉴 열기"
 
-#: src/GameInterface.cpp:306
+#: src/GameInterface.cpp:308
 msgid "Ornis"
 msgstr "오르니"
 
-#: src/GameInterface.cpp:309
+#: src/GameInterface.cpp:311
 msgid "Chem."
 msgstr "케미"
 
-#: src/GameInterface.cpp:309
+#: src/GameInterface.cpp:311
 msgid "Select all chemical carryalls"
 msgstr "모든 케미 캐리올 선택"
 
-#: src/GameInterface.cpp:340
+#: src/GameInterface.cpp:342
 msgid "Pop: 0"
 msgstr ""
 
-#: src/GameInterface.cpp:381 src/Menu/MainMenu.cpp:431
+#: src/GameInterface.cpp:383 src/Menu/MainMenu.cpp:432
 msgid "MOD: "
 msgstr "모드: "
 
-#: src/GameInterface.cpp:430 src/GameInterface.cpp:597
+#: src/GameInterface.cpp:432 src/GameInterface.cpp:599
 msgid "Resume"
 msgstr "재개"
 
-#: src/GameInterface.cpp:470
+#: src/GameInterface.cpp:472
 msgid "Auto repair on"
 msgstr "자동 수리 켜짐"
 
-#: src/GameInterface.cpp:472
+#: src/GameInterface.cpp:474
 msgid "Auto upgrade on"
 msgstr "자동 업그레이드 켜짐"
 
-#: src/GameInterface.cpp:593
+#: src/GameInterface.cpp:595
 msgid "Harvesters:"
 msgstr "하베스터:"
 
-#: src/GameInterface.cpp:598
+#: src/GameInterface.cpp:600
 msgid "Pausing"
 msgstr "일시정지 중"
 
-#: src/GameInterface.cpp:621
+#: src/GameInterface.cpp:623
 #, c-format
 msgid "Pop: %d"
 msgstr ""
 
-#: src/GameInterface.cpp:773
+#: src/GameInterface.cpp:775
 msgid " wants to play"
 msgstr ""
 
-#: src/GameInterface.cpp:775
+#: src/GameInterface.cpp:777
 msgid "Click to approve or reject:\n"
 msgstr ""
 
-#: src/GameInterface.cpp:782
+#: src/GameInterface.cpp:784
 msgid ": waiting for host approval"
 msgstr ""
 
-#: src/GameInterface.cpp:783
+#: src/GameInterface.cpp:785
 msgid ": approved - joining"
 msgstr ""
 
-#: src/GameInterface.cpp:784
+#: src/GameInterface.cpp:786
 msgid "Request declined - still spectating"
 msgstr ""
 
-#: src/GameInterface.cpp:785
+#: src/GameInterface.cpp:787
 msgid "Request failed - click to try again"
 msgstr ""
 
-#: src/GameInterface.cpp:787
+#: src/GameInterface.cpp:789
 msgid "Click for request-to-play options."
 msgstr ""
 
-#: src/GameInterface.cpp:952
+#: src/GameInterface.cpp:954
 msgid "=== CITY STATS ==="
 msgstr ""
 
-#: src/GameInterface.cpp:980
+#: src/GameInterface.cpp:982
 #, c-format
 msgid "Treasury: %d"
 msgstr ""
 
-#: src/GameInterface.cpp:981
+#: src/GameInterface.cpp:983
 #, c-format
 msgid "Tax Revenue: %d"
 msgstr ""
 
-#: src/GameInterface.cpp:996
+#: src/GameInterface.cpp:998
 #, c-format
 msgid "Power: %d%% %s"
 msgstr ""
 
-#: src/GameInterface.cpp:1002
+#: src/GameInterface.cpp:1004
 msgid "Unknown"
 msgstr ""
 
-#: src/GameInterface.cpp:1004
+#: src/GameInterface.cpp:1006
 msgid "Power Grid"
 msgstr ""
 
-#: src/GameInterface.cpp:1005
+#: src/GameInterface.cpp:1007
 msgid "Traffic"
 msgstr ""
 
-#: src/GameInterface.cpp:1007
+#: src/GameInterface.cpp:1009
 msgid "Land Value"
 msgstr ""
 
-#: src/GameInterface.cpp:1012
+#: src/GameInterface.cpp:1014
 #, c-format
 msgid "Overlay: %s"
 msgstr ""
 
-#: src/GameInterface.cpp:1026
+#: src/GameInterface.cpp:1028
 msgid "Unpowered"
 msgstr ""
 
-#: src/GameInterface.cpp:1030 src/GameInterface.cpp:1038
+#: src/GameInterface.cpp:1032 src/GameInterface.cpp:1040
 #: src/Menu/CivWarsMenu.cpp:93 src/Menu/RandomSkirmishMenu.cpp:133
 msgid "Low"
 msgstr ""
 
-#: src/GameInterface.cpp:1034
+#: src/GameInterface.cpp:1036
 msgid "Clean"
 msgstr ""
 
-#: src/GameInterface.cpp:1034
+#: src/GameInterface.cpp:1036
 msgid "Polluted"
 msgstr ""
 
-#: src/GameInterface.cpp:1046
+#: src/GameInterface.cpp:1048
 msgid "Dense"
 msgstr ""
 
-#: src/GameInterface.cpp:1046
+#: src/GameInterface.cpp:1048
 msgid "Sparse"
 msgstr ""
 
-#: src/GameInterface.cpp:1087
+#: src/GameInterface.cpp:1089
 msgid "Press C to toggle"
 msgstr ""
 
-#: src/House.cpp:693
+#: src/House.cpp:707
 msgid "No spice storage: city tax income is lost. Build a Refinery or Silo."
 msgstr "스파이스 저장고 없음: 도시 세수 수입이 사라집니다. 정제소나 사일로를 지으세요."
 
-#: src/House.cpp:694
+#: src/House.cpp:708
 msgid "Storage full: city tax income is lost. Build a Silo."
 msgstr "저장고 가득 참: 도시 세수 수입이 사라집니다. 사일로를 지으세요."
 
-#: src/House.cpp:1002
+#: src/House.cpp:1016
 msgid "Technology level "
 msgstr "기술 레벨 "
 
-#: src/House.cpp:1505
+#: src/House.cpp:1522
 #, c-format
 msgid "House '%s' has been defeated."
 msgstr "'%s' 하우스가 패배했습니다."
@@ -3380,6 +3397,7 @@ msgid "MP User Maps"
 msgstr "멀티 사용자 맵"
 
 #: src/MapEditor/LoadMapWindow.cpp:83 src/Menu/HouseChoiceMenu.cpp:103
+#: src/Menu/HouseChoiceMenu.cpp:243
 msgid "Campaign"
 msgstr "캠페인"
 
@@ -3436,7 +3454,7 @@ msgstr "사본 불러오기"
 msgid "The original is protected. Save writes a copy to your user maps."
 msgstr "원본은 보호되어 있습니다. 저장하면 사용자 맵에 사본이 만들어집니다."
 
-#: src/MapEditor/LoadMapWindow.cpp:343 src/Menu/CustomGameMenu.cpp:672
+#: src/MapEditor/LoadMapWindow.cpp:343 src/Menu/CustomGameMenu.cpp:673
 #: src/Menu/CustomGamePlayers.cpp:2620
 msgid "Error"
 msgstr "오류"
@@ -4048,12 +4066,12 @@ msgstr "테스트 후 추가"
 
 #: src/Menu/AIModelsMenu.cpp:199 src/Menu/CivWarsMenu.cpp:148
 #: src/Menu/CoopCampaignMenu.cpp:73 src/Menu/CrossplayMenu.cpp:163
-#: src/Menu/CrossplayMenu.cpp:391 src/Menu/CustomGameMenu.cpp:266
+#: src/Menu/CrossplayMenu.cpp:391 src/Menu/CustomGameMenu.cpp:267
 #: src/Menu/CustomGamePlayers.cpp:499 src/Menu/CustomGamePlayers.cpp:1033
-#: src/Menu/Dune2RLocalEditorMenu.cpp:279 src/Menu/HouseChoiceMenu.cpp:336
-#: src/Menu/HowToPlayMenu.cpp:157 src/Menu/MainMenu.cpp:116
-#: src/Menu/MainMenu.cpp:117 src/Menu/ModEditorMenu.cpp:75
-#: src/Menu/ModMenu.cpp:71 src/Menu/MultiPlayerMenu.cpp:74
+#: src/Menu/Dune2RLocalEditorMenu.cpp:279 src/Menu/HouseChoiceMenu.cpp:354
+#: src/Menu/HowToPlayMenu.cpp:157 src/Menu/MainMenu.cpp:117
+#: src/Menu/MainMenu.cpp:118 src/Menu/ModEditorMenu.cpp:75
+#: src/Menu/ModMenu.cpp:70 src/Menu/MultiPlayerMenu.cpp:74
 #: src/Menu/MultiPlayerMenu.cpp:170 src/Menu/RandomSkirmishMenu.cpp:377
 #: src/Menu/SinglePlayerSkirmishMenu.cpp:135
 #: src/Menu/WorkshopTransferMenu.cpp:45
@@ -4217,28 +4235,30 @@ msgid ""
 "SimHacker and Micropolis teams - city simulation reference\n"
 "Tornie - Tornie mod content and design\n"
 "Razor and Ti_ - Razor Missions for the Mega Drive: units, campaigns, AI and sounds\n"
+"M3tro - Full Version for the Mega Drive: units, campaigns and AI, with Ti_, EmperorDune, Dimidrol, Docm@n, Razor, SeregaZ, MilkMax, Lipetsk, Ed Havrovsky, emperor175 and 2ddarkknight\n"
+"r57shell and Slava - Tournament Edition for the Mega Drive: units, rules and duel maps, with Force, Leon, MCQ and Dimaregg\n"
 "Razor - Razor Missions CD soundtrack"
 msgstr ""
 
-#: src/Menu/AboutMenu.cpp:72
+#: src/Menu/AboutMenu.cpp:75
 msgid "Most graphics and sounds are loaded from the original Dune II PAK files, which are not distributed with Dune Legacy. Shipped map-editor icons are primarily from the public-domain Tango icon theme. Other contributed graphics use the Dune Legacy license; maps are CC-BY-SA."
 msgstr ""
 
-#: src/Menu/AboutMenu.cpp:76
+#: src/Menu/AboutMenu.cpp:79
 msgid "Dune Legacy collects gameplay statistics when matches start and end, including player display names, houses, results, and unit statistics. These statistics help improve game balance and the player experience."
 msgstr ""
 
-#: src/Menu/AboutMenu.cpp:79
+#: src/Menu/AboutMenu.cpp:82
 msgid "DuneCity is an unofficial fan project, not affiliated with or endorsed by Electronic Arts, Westwood Studios, the Herbert estate or any Dune licensee. Dune and SimCity are trademarks of their respective owners."
 msgstr ""
 
-#: src/Menu/AboutMenu.cpp:82
+#: src/Menu/AboutMenu.cpp:85
 msgid "Dune Legacy is free software released under the GNU General Public License."
 msgstr ""
 
-#: src/Menu/AboutMenu.cpp:85 src/Menu/Dune2RAssetMenu.cpp:91
+#: src/Menu/AboutMenu.cpp:88 src/Menu/Dune2RAssetMenu.cpp:91
 #: src/Menu/Dune2REditorMenu.cpp:205 src/Menu/Dune2RLocalEditorMenu.cpp:81
-#: src/Menu/Dune2RLocalEditorMenu.cpp:417 src/Menu/OptionsMenu.cpp:619
+#: src/Menu/Dune2RLocalEditorMenu.cpp:417 src/Menu/OptionsMenu.cpp:631
 #: src/Menu/SinglePlayerMenu.cpp:69
 msgid "BACK"
 msgstr "뒤로"
@@ -4253,12 +4273,12 @@ msgstr "%s은(는) 아트레이디스의 지배하에 있습니다."
 msgid "House Atreides has lost %s."
 msgstr "아트레이디스 하우스가 %s을(를) 잃었습니다."
 
-#: src/Menu/BriefingMenu.cpp:113 src/Menu/HouseChoiceMenu.cpp:376
+#: src/Menu/BriefingMenu.cpp:113 src/Menu/HouseChoiceMenu.cpp:394
 #, c-format
 msgid "Mission %d"
 msgstr "미션 %d"
 
-#: src/Menu/BriefingMenu.cpp:114 src/Menu/HouseChoiceMenu.cpp:376
+#: src/Menu/BriefingMenu.cpp:114 src/Menu/HouseChoiceMenu.cpp:394
 #, c-format
 msgid "Mission %d: %s"
 msgstr "미션 %d: %s"
@@ -4283,7 +4303,7 @@ msgstr "세 갈래 길, 두 팀. 하우스와 자리는 로비에서 정합니�
 msgid "Three lanes. Two teams. Your city is the economy."
 msgstr "세 갈래 길, 두 팀. 도시가 곧 경제입니다."
 
-#: src/Menu/CivWarsMenu.cpp:93 src/Menu/OptionsMenu.cpp:387
+#: src/Menu/CivWarsMenu.cpp:93 src/Menu/OptionsMenu.cpp:399
 #: src/Menu/RandomSkirmishMenu.cpp:133 src/Menu/RandomSkirmishMenu.cpp:134
 msgid "Medium"
 msgstr "중간"
@@ -4347,7 +4367,7 @@ msgstr ""
 msgid "Host Online"
 msgstr "온라인 호스트"
 
-#: src/Menu/CivWarsMenu.cpp:156 src/Menu/CustomGameMenu.cpp:290
+#: src/Menu/CivWarsMenu.cpp:156 src/Menu/CustomGameMenu.cpp:291
 #: src/Menu/RandomSkirmishMenu.cpp:386
 msgid "Next"
 msgstr "다음"
@@ -4358,7 +4378,7 @@ msgid "Start"
 msgstr "시작"
 
 #: src/Menu/CivWarsMenu.cpp:235 src/Menu/CivWarsMenu.cpp:286
-#: src/Menu/CivWarsMenu.cpp:304 src/Menu/PlaySetup.cpp:166
+#: src/Menu/CivWarsMenu.cpp:304 src/Menu/PlaySetup.cpp:174
 msgid "The Civilization Wars mod could not be activated."
 msgstr "문명 전쟁 모드를 활성화하지 못했습니다."
 
@@ -4429,7 +4449,7 @@ msgstr "협동 진행 저장 폴더를 열지 못했습니다."
 msgid "Resume co-op progress"
 msgstr "협동 진행 이어 하기"
 
-#: src/Menu/CrossplayMenu.cpp:90 src/Menu/MainMenu.cpp:228
+#: src/Menu/CrossplayMenu.cpp:90 src/Menu/MainMenu.cpp:229
 msgid "Play Online"
 msgstr "온라인 플레이"
 
@@ -4548,7 +4568,7 @@ msgid "Public chat is unavailable."
 msgstr "공개 채팅을 사용할 수 없습니다."
 
 #: src/Menu/CrossplayMenu.cpp:188 src/Menu/CustomGameMenu.cpp:72
-#: src/Menu/CustomGamePlayers.cpp:232 src/Menu/MainMenu.cpp:219
+#: src/Menu/CustomGamePlayers.cpp:232 src/Menu/MainMenu.cpp:220
 msgid "Custom Game"
 msgstr "사용자 게임"
 
@@ -4887,7 +4907,7 @@ msgid "LAN Game"
 msgstr "LAN 게임"
 
 #: src/Menu/CustomGameMenu.cpp:77 src/Menu/CustomGamePlayers.cpp:260
-#: src/Menu/HouseChoiceMenu.cpp:544
+#: src/Menu/HouseChoiceMenu.cpp:578
 msgid "Offline"
 msgstr "오프라인"
 
@@ -4952,24 +4972,24 @@ msgstr "버전"
 msgid "Mod:"
 msgstr "모드:"
 
-#: src/Menu/CustomGameMenu.cpp:281
+#: src/Menu/CustomGameMenu.cpp:282
 msgid "Random map..."
 msgstr "무작위 맵..."
 
-#: src/Menu/CustomGameMenu.cpp:465 src/Menu/RandomSkirmishMenu.cpp:578
+#: src/Menu/CustomGameMenu.cpp:466 src/Menu/RandomSkirmishMenu.cpp:578
 #: src/Menu/RandomSkirmishMenu.cpp:747 src/Menu/RandomSkirmishMenu.cpp:847
 msgid "The chosen mod could not be activated."
 msgstr "선택한 모드를 활성화하지 못했습니다."
 
-#: src/Menu/CustomGameMenu.cpp:483
+#: src/Menu/CustomGameMenu.cpp:484
 msgid "The generated map could not be found in MP User Maps."
 msgstr "생성한 맵을 멀티 사용자 맵에서 찾을 수 없습니다."
 
-#: src/Menu/CustomGameMenu.cpp:598
+#: src/Menu/CustomGameMenu.cpp:599
 msgid " maps"
 msgstr "개 맵"
 
-#: src/Menu/CustomGameMenu.cpp:601
+#: src/Menu/CustomGameMenu.cpp:602
 msgid "No matching maps"
 msgstr "조건에 맞는 맵 없음"
 
@@ -5013,7 +5033,7 @@ msgstr ""
 msgid "Custom"
 msgstr ""
 
-#: src/Menu/CustomGamePlayers.cpp:111 src/Menu/HouseChoiceMenu.cpp:239
+#: src/Menu/CustomGamePlayers.cpp:111 src/Menu/HouseChoiceMenu.cpp:257
 msgid "Original"
 msgstr "원본"
 
@@ -5081,11 +5101,11 @@ msgstr "기술 레벨"
 msgid "The tech level every house starts at. Map uses the level the map was made for."
 msgstr "모든 하우스가 시작하는 기술 레벨입니다. 맵은 맵 제작 시 정해진 레벨을 사용합니다."
 
-#: src/Menu/CustomGamePlayers.cpp:527 src/Menu/HouseChoiceMenu.cpp:583
+#: src/Menu/CustomGamePlayers.cpp:527 src/Menu/HouseChoiceMenu.cpp:617
 msgid "Create Lobby"
 msgstr "로비 만들기"
 
-#: src/Menu/CustomGamePlayers.cpp:527 src/Menu/HouseChoiceMenu.cpp:583
+#: src/Menu/CustomGamePlayers.cpp:527 src/Menu/HouseChoiceMenu.cpp:617
 msgid "Start Campaign"
 msgstr "캠페인 시작"
 
@@ -5113,7 +5133,7 @@ msgstr "스파이스 운반 수입만: 하베스터가 하역할 때 지급되�
 msgid "Skin"
 msgstr "스킨"
 
-#: src/Menu/CustomGamePlayers.cpp:762 src/Menu/HouseChoiceMenu.cpp:256
+#: src/Menu/CustomGamePlayers.cpp:762 src/Menu/HouseChoiceMenu.cpp:274
 #: src/Menu/OptionsMenu.cpp:190 src/Menu/RandomSkirmishMenu.cpp:306
 #: src/Menu/SinglePlayerSkirmishMenu.cpp:159
 msgid "Dune2"
@@ -5428,7 +5448,7 @@ msgstr "채취 스파이스"
 msgid "Tax Collected"
 msgstr "징수 세금"
 
-#: src/Menu/DisplayMenu.cpp:36 src/Menu/MainMenu.cpp:246
+#: src/Menu/DisplayMenu.cpp:36 src/Menu/MainMenu.cpp:247
 msgid "DISPLAY"
 msgstr "디스플레이"
 
@@ -5706,7 +5726,7 @@ msgstr ""
 "뒤로 가서 Dune2R(번들)을 선택하면 클래식 스프라이트를 쓸 수 있습니다.\n"
 "로컬 아트/지형을 열어 PNG를 내보내거나 가져오세요."
 
-#: src/Menu/Dune2REditorMenu.cpp:197 src/Menu/OptionsMenu.cpp:623
+#: src/Menu/Dune2REditorMenu.cpp:197 src/Menu/OptionsMenu.cpp:635
 msgid "APPLY"
 msgstr "적용"
 
@@ -6059,9 +6079,9 @@ msgstr ""
 msgid "Select Your Dune City Campaign"
 msgstr "Dune City 캠페인 선택"
 
-#: src/Menu/HouseChoiceMenu.cpp:103 src/Menu/MainMenu.cpp:234
-msgid "Razor Missions Campaign"
-msgstr "Razor 미션 캠페인"
+#: src/Menu/HouseChoiceMenu.cpp:103 src/Menu/MainMenu.cpp:235
+msgid "Sega Campaigns"
+msgstr "세가 캠페인"
 
 #: src/Menu/HouseChoiceMenu.cpp:141
 msgid "Research new weapons and fight across three lanes."
@@ -6075,151 +6095,147 @@ msgstr "전체 캠페인"
 msgid "Single mission"
 msgstr "단일 미션"
 
-#: src/Menu/HouseChoiceMenu.cpp:225
+#: src/Menu/HouseChoiceMenu.cpp:235
 msgid "Start from"
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:234
+#: src/Menu/HouseChoiceMenu.cpp:252
 msgid "Maps"
 msgstr "맵"
 
-#: src/Menu/HouseChoiceMenu.cpp:240
+#: src/Menu/HouseChoiceMenu.cpp:258
 msgid "Reworked"
 msgstr "개편판"
 
-#: src/Menu/HouseChoiceMenu.cpp:254 src/Menu/SinglePlayerSkirmishMenu.cpp:155
+#: src/Menu/HouseChoiceMenu.cpp:272 src/Menu/SinglePlayerSkirmishMenu.cpp:155
 msgid "DuneCity skin"
 msgstr "DuneCity 스킨"
 
-#: src/Menu/HouseChoiceMenu.cpp:278
+#: src/Menu/HouseChoiceMenu.cpp:296
 msgid "Campaign mod"
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:296 src/Menu/RandomSkirmishMenu.cpp:346
+#: src/Menu/HouseChoiceMenu.cpp:314 src/Menu/RandomSkirmishMenu.cpp:346
 #: src/Menu/SinglePlayerSkirmishMenu.cpp:413
 msgid "AI partner"
 msgstr "AI 파트너"
 
-#: src/Menu/HouseChoiceMenu.cpp:312 src/Menu/SinglePlayerSkirmishMenu.cpp:109
+#: src/Menu/HouseChoiceMenu.cpp:330 src/Menu/SinglePlayerSkirmishMenu.cpp:109
 msgid "Enemy AI"
 msgstr "적 AI"
 
-#: src/Menu/HouseChoiceMenu.cpp:339
+#: src/Menu/HouseChoiceMenu.cpp:357
 msgid "Load Save"
 msgstr "세이브 불러오기"
 
-#: src/Menu/HouseChoiceMenu.cpp:439
+#: src/Menu/HouseChoiceMenu.cpp:473
 msgid "You control economy, building and combat."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:442
+#: src/Menu/HouseChoiceMenu.cpp:476
 msgid ""
 "AI builds and manages your economy.\n"
 "You command combat units."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:443
+#: src/Menu/HouseChoiceMenu.cpp:477
 msgid ""
 "AI commands your army: attacks and defends.\n"
 "You build."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:446
+#: src/Menu/HouseChoiceMenu.cpp:480
 msgid "Builds your economy and defends your base."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:447
+#: src/Menu/HouseChoiceMenu.cpp:481
 msgid "AI builds and fights alongside you."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:457
+#: src/Menu/HouseChoiceMenu.cpp:491
 msgid ""
 "Easy with smaller, later waves.\n"
 "Enemies only replace the army they start with."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:458
+#: src/Menu/HouseChoiceMenu.cpp:492
 msgid ""
 "Small waves and a limited economy.\n"
 "Enemy houses can attack at the same time."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:459
+#: src/Menu/HouseChoiceMenu.cpp:493
 msgid ""
 "Larger waves than Easy.\n"
 "Enemy houses can attack at the same time."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:460
+#: src/Menu/HouseChoiceMenu.cpp:494
 msgid ""
 "Stronger economy and capped waves.\n"
 "Enemy houses can attack at the same time."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:461
+#: src/Menu/HouseChoiceMenu.cpp:495
 msgid ""
 "Ground waves have no credit cap.\n"
 "Enemy houses can attack at the same time."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:462
+#: src/Menu/HouseChoiceMenu.cpp:496
 msgid "Builds and defends without main assaults."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:463
+#: src/Menu/HouseChoiceMenu.cpp:497
 msgid "Uses the original campaign AI behaviour."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:464
+#: src/Menu/HouseChoiceMenu.cpp:498
 msgid "Razor ROM AI on Easy (0.5x harvest, smaller waves)."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:465
+#: src/Menu/HouseChoiceMenu.cpp:499
 msgid "Razor ROM AI on Normal (1x harvest, standard waves)."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:466
+#: src/Menu/HouseChoiceMenu.cpp:500
 msgid "Razor ROM AI on Hard (2x harvest, full waves)."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:467
+#: src/Menu/HouseChoiceMenu.cpp:501
 msgid "Razor ROM AI on Brutal (3x harvest, full waves)."
 msgstr ""
 
-#: src/Menu/HouseChoiceMenu.cpp:535
+#: src/Menu/HouseChoiceMenu.cpp:569
 msgid "Level "
 msgstr "레벨 "
 
-#: src/Menu/HouseChoiceMenu.cpp:545
+#: src/Menu/HouseChoiceMenu.cpp:579
 msgid "Online co-op"
 msgstr "온라인 협동"
 
-#: src/Menu/HouseChoiceMenu.cpp:547
+#: src/Menu/HouseChoiceMenu.cpp:581
 msgid "Online faction co-op"
 msgstr "온라인 세력 협동"
 
-#: src/Menu/HouseChoiceMenu.cpp:582
+#: src/Menu/HouseChoiceMenu.cpp:616
 msgid "Choose faction co-op"
 msgstr "세력 협동 선택"
 
-#: src/Menu/HouseChoiceMenu.cpp:583
+#: src/Menu/HouseChoiceMenu.cpp:617
 msgid "Start Mission"
 msgstr "미션 시작"
 
-#: src/Menu/HouseChoiceMenu.cpp:586
+#: src/Menu/HouseChoiceMenu.cpp:620
 #, c-format
 msgid "%d missions as Atreides"
 msgstr "아트레이디스로 미션 %d개"
 
-#: src/Menu/HouseChoiceMenu.cpp:587
+#: src/Menu/HouseChoiceMenu.cpp:621 src/Menu/HouseChoiceMenu.cpp:625
 msgid "Missing mod or maps"
 msgstr "모드 또는 맵 없음"
 
-#: src/Menu/HouseChoiceMenu.cpp:591
-msgid "Missing Razor Missions maps"
-msgstr "Razor 미션 맵 없음"
-
-#: src/Menu/HouseChoiceMenu.cpp:593
+#: src/Menu/HouseChoiceMenu.cpp:627
 msgid ""
 "Play separate allied factions.\n"
 "Choose your allies and controllers in the next screen."
@@ -6227,7 +6243,7 @@ msgstr ""
 "서로 다른 동맹 세력으로 플레이합니다.\n"
 "다음 화면에서 동맹과 조작자를 고르세요."
 
-#: src/Menu/HouseChoiceMenu.cpp:595
+#: src/Menu/HouseChoiceMenu.cpp:629
 msgid ""
 "New mods use a pregame lobby.\n"
 "Players must join before the game starts."
@@ -6235,7 +6251,7 @@ msgstr ""
 "새 모드는 시작 전 로비를 사용합니다.\n"
 "플레이어들은 게임이 시작되기 전에 참가해야 합니다."
 
-#: src/Menu/HouseChoiceMenu.cpp:598
+#: src/Menu/HouseChoiceMenu.cpp:632
 msgid ""
 "Public: others can watch or ask to join.\n"
 "Choose Private for invite-only play."
@@ -6243,7 +6259,7 @@ msgstr ""
 "공개: 다른 사람이 관전하거나 참가를 요청할 수 있습니다.\n"
 "초대 전용으로 하려면 비공개를 고르세요."
 
-#: src/Menu/HouseChoiceMenu.cpp:599
+#: src/Menu/HouseChoiceMenu.cpp:633
 msgid ""
 "Play the campaign on this computer.\n"
 "Start directly with your chosen house and rules."
@@ -6251,23 +6267,23 @@ msgstr ""
 "이 컴퓨터에서 캠페인을 플레이합니다.\n"
 "고른 하우스와 규칙으로 바로 시작합니다."
 
-#: src/Menu/HouseChoiceMenu.cpp:607
+#: src/Menu/HouseChoiceMenu.cpp:641
 msgid "Choose faction co-op settings in the next screen."
 msgstr "다음 화면에서 세력 협동 설정을 고르세요."
 
-#: src/Menu/HouseChoiceMenu.cpp:608
+#: src/Menu/HouseChoiceMenu.cpp:642
 msgid "Choose your partner in the pregame lobby."
 msgstr "시작 전 로비에서 파트너를 고르세요."
 
-#: src/Menu/HouseChoiceMenu.cpp:615
+#: src/Menu/HouseChoiceMenu.cpp:649
 msgid "Selected:"
 msgstr "선택됨:"
 
-#: src/Menu/HouseChoiceMenu.cpp:653
+#: src/Menu/HouseChoiceMenu.cpp:756
 msgid "Use this mod's campaign content and rules."
 msgstr "이 모드의 캠페인 콘텐츠와 규칙을 사용합니다."
 
-#: src/Menu/HouseChoiceMenu.cpp:667
+#: src/Menu/HouseChoiceMenu.cpp:770
 msgid "Could not load that mod. The previous mod is still selected."
 msgstr "그 모드를 불러오지 못했습니다. 이전 모드가 선택된 상태로 남습니다."
 
@@ -6403,133 +6419,133 @@ msgstr ""
 msgid "HOW TO PLAY DUNE CITY"
 msgstr "DUNE CITY 플레이 방법"
 
-#: src/Menu/MainMenu.cpp:107 src/Menu/MainMenu.cpp:238
+#: src/Menu/MainMenu.cpp:108 src/Menu/MainMenu.cpp:239
 msgid "Editors"
 msgstr "에디터"
 
-#: src/Menu/MainMenu.cpp:107 src/Menu/MainMenu.cpp:240
+#: src/Menu/MainMenu.cpp:108 src/Menu/MainMenu.cpp:241
 msgid "Extras"
 msgstr "부가 기능"
 
-#: src/Menu/MainMenu.cpp:116
+#: src/Menu/MainMenu.cpp:117
 msgid "Asset Editors"
 msgstr "에셋 에디터"
 
-#: src/Menu/MainMenu.cpp:116
+#: src/Menu/MainMenu.cpp:117
 msgid "Map Editor"
 msgstr "맵 에디터"
 
-#: src/Menu/MainMenu.cpp:116 src/Menu/ModEditorMenu.cpp:49
-#: src/Menu/ModMenu.cpp:37
+#: src/Menu/MainMenu.cpp:117 src/Menu/ModEditorMenu.cpp:49
+#: src/Menu/ModMenu.cpp:36
 msgid "Mod Editor"
 msgstr "모드 에디터"
 
-#: src/Menu/MainMenu.cpp:117
+#: src/Menu/MainMenu.cpp:118
 msgid "About & Credits"
 msgstr "정보 및 제작진"
 
-#: src/Menu/MainMenu.cpp:117
+#: src/Menu/MainMenu.cpp:118
 msgid "How to Play"
 msgstr "게임 방법"
 
-#: src/Menu/MainMenu.cpp:117 src/Menu/PlaySetup.cpp:77
+#: src/Menu/MainMenu.cpp:118 src/Menu/PlaySetup.cpp:77
 msgid "Replays"
 msgstr "리플레이"
 
-#: src/Menu/MainMenu.cpp:119
+#: src/Menu/MainMenu.cpp:120
 msgid "Create and edit maps using your chosen mod."
 msgstr "선택한 모드로 맵을 만들고 편집합니다."
 
-#: src/Menu/MainMenu.cpp:120
+#: src/Menu/MainMenu.cpp:121
 msgid "Create mods and change units, buildings, rules and AI."
 msgstr "모드를 만들고 유닛, 건물, 규칙, AI를 변경합니다."
 
-#: src/Menu/MainMenu.cpp:121
+#: src/Menu/MainMenu.cpp:122
 msgid "Preview Dune2R sprites and choose animation settings."
 msgstr "Dune2R 스프라이트를 미리 보고 애니메이션 설정을 선택합니다."
 
-#: src/Menu/MainMenu.cpp:145
+#: src/Menu/MainMenu.cpp:146
 msgid "Achievements — 100%"
 msgstr "업적 — 100%"
 
-#: src/Menu/MainMenu.cpp:221 src/Menu/RandomSkirmishMenu.cpp:210
+#: src/Menu/MainMenu.cpp:222 src/Menu/RandomSkirmishMenu.cpp:210
 msgid "Random Skirmish"
 msgstr "무작위 스커미시"
 
-#: src/Menu/MainMenu.cpp:224
+#: src/Menu/MainMenu.cpp:225
 msgid "Connect Your AI"
 msgstr "AI 연결하기"
 
-#: src/Menu/MainMenu.cpp:232
+#: src/Menu/MainMenu.cpp:233
 msgid "Classic Campaign"
 msgstr "클래식 캠페인"
 
-#: src/Menu/MainMenu.cpp:236
+#: src/Menu/MainMenu.cpp:237
 msgid "Dune City Campaign"
 msgstr "Dune City 캠페인"
 
-#: src/Menu/MainMenu.cpp:242
+#: src/Menu/MainMenu.cpp:243
 msgid "DUNE2R ASSETS"
 msgstr "DUNE2R 에셋"
 
-#: src/Menu/MainMenu.cpp:244
+#: src/Menu/MainMenu.cpp:245
 msgid "Settings"
 msgstr "설정"
 
-#: src/Menu/MainMenu.cpp:248
+#: src/Menu/MainMenu.cpp:249
 msgid "HOW TO PLAY"
 msgstr "플레이 방법"
 
-#: src/Menu/MainMenu.cpp:250
+#: src/Menu/MainMenu.cpp:251
 msgid "ABOUT"
 msgstr "정보"
 
-#: src/Menu/MainMenu.cpp:252
+#: src/Menu/MainMenu.cpp:253
 msgid "QUIT"
 msgstr "종료"
 
-#: src/Menu/MainMenu.cpp:347
+#: src/Menu/MainMenu.cpp:348
 msgid "Could not save the menu skin."
 msgstr "메뉴 스킨을 저장하지 못했습니다."
 
-#: src/Menu/MainMenu.cpp:366
+#: src/Menu/MainMenu.cpp:367
 #, c-format
 msgid "Language: %s"
 msgstr "언어: %s"
 
-#: src/Menu/MainMenu.cpp:372 src/Menu/MainMenu.cpp:482
+#: src/Menu/MainMenu.cpp:373 src/Menu/MainMenu.cpp:484
 msgid "Check for updates"
 msgstr "업데이트 확인"
 
-#: src/Menu/MainMenu.cpp:480
+#: src/Menu/MainMenu.cpp:482
 msgid "Checking for updates..."
 msgstr "업데이트 확인 중..."
 
-#: src/Menu/MainMenu.cpp:481
+#: src/Menu/MainMenu.cpp:483
 msgid "Installing update..."
 msgstr "업데이트 설치 중..."
 
-#: src/Menu/MainMenu.cpp:482
+#: src/Menu/MainMenu.cpp:484
 msgid "Update available"
 msgstr "업데이트 있음"
 
-#: src/Menu/MainMenu.cpp:500
+#: src/Menu/MainMenu.cpp:502
 msgid "Dune City is up to date."
 msgstr "Dune City는 최신 버전입니다."
 
-#: src/Menu/MainMenu.cpp:539
+#: src/Menu/MainMenu.cpp:541
 msgid "Install the Windows EXE edition once to enable in-game updates. Your saves and settings will be kept."
 msgstr "게임 내 업데이트를 쓰려면 Windows EXE 버전을 한 번 설치하세요. 세이브와 설정은 유지됩니다."
 
-#: src/Menu/MainMenu.cpp:541
+#: src/Menu/MainMenu.cpp:543
 msgid "Use the AppImage edition for in-game updates. For DEB/RPM or other installations, install the new package using your usual method."
 msgstr "게임 내 업데이트는 AppImage 버전을 쓰세요. DEB/RPM 등 다른 설치 방식은 기존 방법대로 새 패키지를 설치하세요."
 
-#: src/Menu/MainMenu.cpp:548
+#: src/Menu/MainMenu.cpp:550
 msgid "Install Dune City "
 msgstr "Dune City 설치 "
 
-#: src/Menu/MainMenu.cpp:549
+#: src/Menu/MainMenu.cpp:551
 msgid ""
 " and restart?\n"
 "\n"
@@ -6539,15 +6555,15 @@ msgstr ""
 "\n"
 "세이브, 설정, 사용자 모드는 유지됩니다."
 
-#: src/Menu/MainMenu.cpp:550
+#: src/Menu/MainMenu.cpp:552
 msgid "Install update"
 msgstr "업데이트 설치"
 
-#: src/Menu/MainMenu.cpp:648
+#: src/Menu/MainMenu.cpp:650
 msgid "Welcome to Dune City!"
 msgstr "Dune City에 오신 것을 환영합니다!"
 
-#: src/Menu/MainMenu.cpp:650
+#: src/Menu/MainMenu.cpp:652
 msgid ""
 "The Dune City mod adds cities to Arrakis:\n"
 "districts, roads, power and public services."
@@ -6555,7 +6571,7 @@ msgstr ""
 "Dune City 모드는 아라키스에 도시를 더합니다:\n"
 "구역, 도로, 전력, 공공 서비스."
 
-#: src/Menu/MainMenu.cpp:652
+#: src/Menu/MainMenu.cpp:654
 msgid ""
 "To play it, start a Campaign, Custom Game or\n"
 "Random Skirmish and choose Dune City in the Mod list."
@@ -6563,7 +6579,7 @@ msgstr ""
 "플레이하려면 캠페인, 사용자 게임 또는\n"
 "무작위 스커미시를 시작하고 모드 목록에서 Dune City를 고르세요."
 
-#: src/Menu/MainMenu.cpp:654
+#: src/Menu/MainMenu.cpp:656
 msgid ""
 "Other mods, such as Tornie,\n"
 "are chosen the same way."
@@ -6680,75 +6696,75 @@ msgstr "저장하지 않은 모드 변경을 버릴까요?"
 msgid "Keep Editing"
 msgstr "계속 편집"
 
-#: src/Menu/ModMenu.cpp:38
+#: src/Menu/ModMenu.cpp:37
 msgid "Asset Editors - Choose Mod"
 msgstr "에셋 에디터 - 모드 선택"
 
-#: src/Menu/ModMenu.cpp:38
+#: src/Menu/ModMenu.cpp:37
 msgid "Map Editor - Choose Mod"
 msgstr "맵 에디터 - 모드 선택"
 
-#: src/Menu/ModMenu.cpp:43
+#: src/Menu/ModMenu.cpp:42
 msgid "Choose a draft to edit, or make a copy of any mod below."
 msgstr "편집할 초안을 고르거나, 아래 모드의 사본을 만드세요."
 
-#: src/Menu/ModMenu.cpp:45
+#: src/Menu/ModMenu.cpp:44
 msgid "Choose the units, buildings and rules to use while editing maps."
 msgstr "맵을 편집할 때 쓸 유닛, 건물, 규칙을 고르세요."
 
-#: src/Menu/ModMenu.cpp:46
+#: src/Menu/ModMenu.cpp:45
 msgid "Select Dune2R (bundled) to export classic sprites and import local art."
 msgstr "클래식 스프라이트 내보내기와 로컬 아트 가져오기는 Dune2R(번들)을 선택하세요."
 
-#: src/Menu/ModMenu.cpp:55
+#: src/Menu/ModMenu.cpp:54
 msgid "New copy name:"
 msgstr "새 사본 이름:"
 
-#: src/Menu/ModMenu.cpp:60
+#: src/Menu/ModMenu.cpp:59
 msgid "Create Copy"
 msgstr "사본 만들기"
 
-#: src/Menu/ModMenu.cpp:68
+#: src/Menu/ModMenu.cpp:67
 msgid "Edit Draft"
 msgstr "초안 편집"
 
-#: src/Menu/ModMenu.cpp:68
+#: src/Menu/ModMenu.cpp:67
 msgid "Open Editor"
 msgstr "에디터 열기"
 
-#: src/Menu/ModMenu.cpp:89
+#: src/Menu/ModMenu.cpp:88
 msgid "  (bundled)"
 msgstr "  (번들)"
 
-#: src/Menu/ModMenu.cpp:89
+#: src/Menu/ModMenu.cpp:88
 msgid "  (draft)"
 msgstr "  (초안)"
 
-#: src/Menu/ModMenu.cpp:89
+#: src/Menu/ModMenu.cpp:88
 msgid "  (shared version)"
 msgstr "  (공유 버전)"
 
-#: src/Menu/ModMenu.cpp:104
+#: src/Menu/ModMenu.cpp:103
 msgid "No compatible mods installed."
 msgstr "호환되는 모드가 설치되어 있지 않습니다."
 
-#: src/Menu/ModMenu.cpp:109
+#: src/Menu/ModMenu.cpp:108
 msgid "Shared version: inspect sprites and set render preferences. Downloads stay disabled."
 msgstr "공유 버전: 스프라이트를 살펴보고 렌더 설정을 정합니다. 다운로드는 꺼진 상태입니다."
 
-#: src/Menu/ModMenu.cpp:110
+#: src/Menu/ModMenu.cpp:109
 msgid "Preview sprites, set render preferences and download asset packs into this mod."
 msgstr "스프라이트 미리보기, 렌더 설정, 에셋 팩 다운로드를 이 모드에 적용합니다."
 
-#: src/Menu/ModMenu.cpp:114
+#: src/Menu/ModMenu.cpp:113
 msgid "Bundled and shared versions are protected. Create a copy to edit."
 msgstr "번들 및 공유 버전은 보호되어 있습니다. 편집하려면 사본을 만드세요."
 
-#: src/Menu/ModMenu.cpp:115
+#: src/Menu/ModMenu.cpp:114
 msgid "The selected mod is used only for this editor session."
 msgstr "선택한 모드는 이 에디터 세션에서만 사용됩니다."
 
-#: src/Menu/ModMenu.cpp:126
+#: src/Menu/ModMenu.cpp:125
 msgid ""
 "Enter a name using letters, numbers, spaces, - or _.\n"
 "Do not start or end with a space."
@@ -6756,23 +6772,23 @@ msgstr ""
 "이름에는 문자, 숫자, 공백, -, _만 쓸 수 있습니다.\n"
 "공백으로 시작하거나 끝낼 수 없습니다."
 
-#: src/Menu/ModMenu.cpp:130
+#: src/Menu/ModMenu.cpp:129
 msgid "A mod with that name already exists."
 msgstr "같은 이름의 모드가 이미 있습니다."
 
-#: src/Menu/ModMenu.cpp:132
+#: src/Menu/ModMenu.cpp:131
 msgid "Could not create the mod copy. Check available disk space."
 msgstr "모드 사본을 만들지 못했습니다. 남은 디스크 공간을 확인하세요."
 
-#: src/Menu/ModMenu.cpp:154
+#: src/Menu/ModMenu.cpp:153
 msgid "Could not load the selected working mod."
 msgstr "선택한 작업 모드를 불러오지 못했습니다."
 
-#: src/Menu/ModMenu.cpp:164
+#: src/Menu/ModMenu.cpp:163
 msgid "Could not open editor: "
 msgstr "에디터를 열지 못했습니다: "
 
-#: src/Menu/ModMenu.cpp:168
+#: src/Menu/ModMenu.cpp:167
 msgid ""
 "The previous game mod could not be restored.\n"
 "Choose your mod when starting the next game."
@@ -6924,7 +6940,7 @@ msgstr "플레이어 이름"
 msgid "Default Game Rules"
 msgstr "기본 게임 규칙"
 
-#: src/Menu/OptionsMenu.cpp:114 src/Menu/OptionsMenu.cpp:452
+#: src/Menu/OptionsMenu.cpp:114 src/Menu/OptionsMenu.cpp:464
 msgid "Change..."
 msgstr "변경..."
 
@@ -7028,176 +7044,184 @@ msgstr "고대비"
 msgid "UI Skin"
 msgstr "UI 스킨"
 
-#: src/Menu/OptionsMenu.cpp:365
+#: src/Menu/OptionsMenu.cpp:364
+msgid "Enable Dune 2R graphics (Beta)"
+msgstr ""
+
+#: src/Menu/OptionsMenu.cpp:366
+msgid "Show Dune 2R HD graphics in the Graphics Style picker and in-game Graphics toggle."
+msgstr ""
+
+#: src/Menu/OptionsMenu.cpp:374
 msgid "Graphics Style"
 msgstr "그래픽 스타일"
 
-#: src/Menu/OptionsMenu.cpp:370
-msgid "Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. Dune 2R: HD remastered graphics."
-msgstr "클래식: PC 듄 2. 메가 드라이브: 1993년 세가 메가 드라이브 그래픽. Dune 2R: HD 리마스터 그래픽."
+#: src/Menu/OptionsMenu.cpp:376
+msgid "Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. Enable Dune 2R Beta below to include Dune 2R HD graphics."
+msgstr ""
 
-#: src/Menu/OptionsMenu.cpp:386
+#: src/Menu/OptionsMenu.cpp:398
 msgid "Interface Size"
 msgstr "인터페이스 크기"
 
-#: src/Menu/OptionsMenu.cpp:387
+#: src/Menu/OptionsMenu.cpp:399
 msgid "Automatic"
 msgstr "자동"
 
-#: src/Menu/OptionsMenu.cpp:387 src/Menu/RandomSkirmishMenu.cpp:134
+#: src/Menu/OptionsMenu.cpp:399 src/Menu/RandomSkirmishMenu.cpp:134
 msgid "Large"
 msgstr "크게"
 
-#: src/Menu/OptionsMenu.cpp:387
+#: src/Menu/OptionsMenu.cpp:399
 msgid "Native (1:1)"
 msgstr "원본 (1:1)"
 
-#: src/Menu/OptionsMenu.cpp:387 src/Menu/RandomSkirmishMenu.cpp:134
+#: src/Menu/OptionsMenu.cpp:399 src/Menu/RandomSkirmishMenu.cpp:134
 msgid "Small"
 msgstr "작게"
 
-#: src/Menu/OptionsMenu.cpp:404
+#: src/Menu/OptionsMenu.cpp:416
 msgid "Shape"
 msgstr "형태"
 
-#: src/Menu/OptionsMenu.cpp:415
+#: src/Menu/OptionsMenu.cpp:427
 msgid "Scroll Speed"
 msgstr "스크롤 속도"
 
-#: src/Menu/OptionsMenu.cpp:436
+#: src/Menu/OptionsMenu.cpp:448
 msgid "WASD camera (W/A/S/D hotkeys then need Shift)"
 msgstr "WASD 카메라 (W/A/S/D 단축키는 Shift 필요)"
 
-#: src/Menu/OptionsMenu.cpp:437
+#: src/Menu/OptionsMenu.cpp:449
 msgid "Off: W, A, S and D are command keys (A Attack Move, S Stop, D Carryall drop). On: they scroll the map and a command on one of them needs Shift; the Hotkeys tab and the tooltips show the keys in effect."
 msgstr "끔: W, A, S, D가 명령 키입니다(A 공격 이동, S 정지, D 캐리올 하차). 켬: 이 키로 지도를 스크롤하고, 명령을 쓰려면 Shift를 누릅니다. 단축키 탭과 툴팁에 현재 적용되는 키가 표시됩니다."
 
-#: src/Menu/OptionsMenu.cpp:438
+#: src/Menu/OptionsMenu.cpp:450
 msgid "Left-click orders (drag to select, right-click cancels)"
 msgstr "왼쪽 클릭으로 명령 (드래그로 선택, 오른쪽 클릭으로 취소)"
 
-#: src/Menu/OptionsMenu.cpp:439
+#: src/Menu/OptionsMenu.cpp:451
 msgid "Invert right-drag pan"
 msgstr "오른쪽 드래그 이동 반전"
 
-#: src/Menu/OptionsMenu.cpp:440
+#: src/Menu/OptionsMenu.cpp:452
 msgid "With nothing selected, hold right mouse and drag the map. Off: grab the map, moving it with the cursor. On: scroll the view in the cursor's direction."
 msgstr "아무것도 선택하지 않은 상태에서 우클릭을 누른 채 지도를 끕니다. 끔: 지도를 잡고 끌어 움직입니다. 켬: 커서 방향으로 화면을 스크롤합니다."
 
-#: src/Menu/OptionsMenu.cpp:441
+#: src/Menu/OptionsMenu.cpp:453
 msgid "Show movement paths for selected units"
 msgstr "선택한 유닛의 이동 경로 표시"
 
-#: src/Menu/OptionsMenu.cpp:442
+#: src/Menu/OptionsMenu.cpp:454
 msgid "Move groups in formation"
 msgstr "부대를 대형으로 이동"
 
-#: src/Menu/OptionsMenu.cpp:443
+#: src/Menu/OptionsMenu.cpp:455
 #, c-format
 msgid "Two or more ground units ordered to one spot spread out in the chosen shape (Box, Combined arms, Line or Column) and keep the slowest one's pace; attack-move and patrol hunt in formation until they meet the enemy. %s switches it in game, %s picks the shape, and the unit panel shows both; picking a shape forms the selected units up in it where they stand."
 msgstr "지상 유닛 두 대 이상에게 한 지점을 명령하면 고른 형태(박스, 제병 협동, 횡대, 종대)로 펼쳐지고 가장 느린 유닛의 속도에 맞춥니다. 공격 이동과 정찰은 적을 만날 때까지 대형을 유지하며 추격합니다. 게임 중 %s로 켜고 끄며 %s로 형태를 고르고, 유닛 패널에 둘 다 표시됩니다. 형태를 고르면 선택한 유닛이 서 있는 자리에서 그 형태로 정렬됩니다."
 
-#: src/Menu/OptionsMenu.cpp:453
+#: src/Menu/OptionsMenu.cpp:465
 msgid "Press the new key for the selected command (Esc cancels). A key used by another command moves here."
 msgstr "선택한 명령에 쓸 새 키를 누르세요 (Esc 취소). 다른 명령이 쓰는 키는 이리로 옮겨집니다."
 
-#: src/Menu/OptionsMenu.cpp:455
+#: src/Menu/OptionsMenu.cpp:467
 msgid "Clear"
 msgstr "지우기"
 
-#: src/Menu/OptionsMenu.cpp:456
+#: src/Menu/OptionsMenu.cpp:468
 msgid "Remove the selected command's hotkey"
 msgstr "선택한 명령의 단축키 삭제"
 
-#: src/Menu/OptionsMenu.cpp:458
+#: src/Menu/OptionsMenu.cpp:470
 msgid "Defaults"
 msgstr "기본값"
 
-#: src/Menu/OptionsMenu.cpp:459
+#: src/Menu/OptionsMenu.cpp:471
 msgid "Restore every default hotkey (Apply keeps them)"
 msgstr "모든 단축키를 기본값으로 되돌립니다 (적용을 눌러야 유지)"
 
-#: src/Menu/OptionsMenu.cpp:472
+#: src/Menu/OptionsMenu.cpp:484
 msgid "Select a command, then Change (or double-click) and press the new key."
 msgstr "명령을 선택한 뒤 변경(또는 더블클릭)을 누르고 새 키를 누르세요."
 
-#: src/Menu/OptionsMenu.cpp:483
+#: src/Menu/OptionsMenu.cpp:495
 msgid "Play SFX"
 msgstr "효과음 재생"
 
-#: src/Menu/OptionsMenu.cpp:487
+#: src/Menu/OptionsMenu.cpp:499
 msgid "Play Music"
 msgstr "음악 재생"
 
-#: src/Menu/OptionsMenu.cpp:497
+#: src/Menu/OptionsMenu.cpp:509
 msgid "Play Credits SFX"
 msgstr "크레딧 효과음 재생"
 
-#: src/Menu/OptionsMenu.cpp:507
+#: src/Menu/OptionsMenu.cpp:519
 msgid "Alternative soundtrack"
 msgstr "대체 사운드트랙"
 
-#: src/Menu/OptionsMenu.cpp:512
+#: src/Menu/OptionsMenu.cpp:524
 msgid "Author not supplied"
 msgstr "제작자 정보 없음"
 
-#: src/Menu/OptionsMenu.cpp:513
+#: src/Menu/OptionsMenu.cpp:525
 msgid "YouTube link not supplied"
 msgstr "YouTube 링크 없음"
 
-#: src/Menu/OptionsMenu.cpp:514
+#: src/Menu/OptionsMenu.cpp:526
 msgid "Install music/dune2-remake/manifest.ini in user data."
 msgstr "사용자 데이터에 music/dune2-remake/manifest.ini를 설치하세요."
 
-#: src/Menu/OptionsMenu.cpp:526
+#: src/Menu/OptionsMenu.cpp:538
 msgid "Razor voices"
 msgstr "Razor 음성"
 
-#: src/Menu/OptionsMenu.cpp:526
+#: src/Menu/OptionsMenu.cpp:538
 msgid "Voices"
 msgstr "음성"
 
-#: src/Menu/OptionsMenu.cpp:548
+#: src/Menu/OptionsMenu.cpp:560
 msgid "Razor music"
 msgstr "Razor 음악"
 
-#: src/Menu/OptionsMenu.cpp:561
+#: src/Menu/OptionsMenu.cpp:573
 msgid "Audio unavailable. Restart the game to retry."
 msgstr "오디오를 사용할 수 없습니다. 게임을 다시 시작해 재시도하세요."
 
-#: src/Menu/OptionsMenu.cpp:566
+#: src/Menu/OptionsMenu.cpp:578
 msgid "Port"
 msgstr "포트"
 
-#: src/Menu/OptionsMenu.cpp:578
+#: src/Menu/OptionsMenu.cpp:590
 msgid "MetaServer"
 msgstr "메타서버"
 
-#: src/Menu/OptionsMenu.cpp:589
+#: src/Menu/OptionsMenu.cpp:601
 msgid "Diagnostic logs"
 msgstr "진단 로그"
 
-#: src/Menu/OptionsMenu.cpp:592
+#: src/Menu/OptionsMenu.cpp:604
 msgid "AI decision log"
 msgstr "AI 결정 로그"
 
-#: src/Menu/OptionsMenu.cpp:603
+#: src/Menu/OptionsMenu.cpp:615
 msgid "Restore Config Defaults"
 msgstr "설정 기본값 복원"
 
-#: src/Menu/OptionsMenu.cpp:611
+#: src/Menu/OptionsMenu.cpp:623
 msgid "Clear DuneCity Asset Cache"
 msgstr "DuneCity 에셋 캐시 지우기"
 
-#: src/Menu/OptionsMenu.cpp:658
+#: src/Menu/OptionsMenu.cpp:670
 msgid "Dune City"
 msgstr "Dune City"
 
-#: src/Menu/OptionsMenu.cpp:749
+#: src/Menu/OptionsMenu.cpp:774
 msgid "Please enter a Player Name."
 msgstr "플레이어 이름을 입력하세요."
 
-#: src/Menu/OptionsMenu.cpp:757
+#: src/Menu/OptionsMenu.cpp:782
 #, c-format
 msgid ""
 "Server Port must be between 1 and 65535!\n"
@@ -7206,15 +7230,15 @@ msgstr ""
 "서버 포트는 1에서 65535 사이여야 합니다!\n"
 "기본 서버 포트는 %d입니다!"
 
-#: src/Menu/OptionsMenu.cpp:764
+#: src/Menu/OptionsMenu.cpp:789
 msgid "Please enter a MetaServer."
 msgstr "메타서버를 입력하세요."
 
-#: src/Menu/OptionsMenu.cpp:804
+#: src/Menu/OptionsMenu.cpp:829
 msgid "Invalid resolution selected. Please choose a valid resolution."
 msgstr "잘못된 해상도를 선택했습니다. 올바른 해상도를 고르세요."
 
-#: src/Menu/OptionsMenu.cpp:912
+#: src/Menu/OptionsMenu.cpp:942
 msgid ""
 "Config files restored successfully!\n"
 "\n"
@@ -7232,7 +7256,7 @@ msgstr ""
 "중요: 변경 사항은 다음에 게임을 시작할 때 적용됩니다.\n"
 "게임을 다시 시작하세요."
 
-#: src/Menu/OptionsMenu.cpp:921
+#: src/Menu/OptionsMenu.cpp:951
 msgid ""
 "ERROR: Failed to restore config files!\n"
 "\n"
@@ -7242,7 +7266,7 @@ msgstr ""
 "\n"
 "자세한 내용은 로그 파일을 확인하세요."
 
-#: src/Menu/OptionsMenu.cpp:934
+#: src/Menu/OptionsMenu.cpp:964
 msgid ""
 "DuneCity graphics cache cleared.\n"
 "\n"
@@ -7254,7 +7278,7 @@ msgstr ""
 "세이브, 설정, 모드는 바뀌지 않았습니다.\n"
 "게임을 다시 시작하면 번들 에셋이 복원됩니다."
 
-#: src/Menu/OptionsMenu.cpp:939
+#: src/Menu/OptionsMenu.cpp:969
 msgid ""
 "ERROR: The DuneCity graphics cache could not be cleared.\n"
 "\n"
@@ -7264,54 +7288,54 @@ msgstr ""
 "\n"
 "자세한 내용은 로그 파일을 확인하세요."
 
-#: src/Menu/OptionsMenu.cpp:1227 src/Menu/OptionsMenu.cpp:1239
+#: src/Menu/OptionsMenu.cpp:1258 src/Menu/OptionsMenu.cpp:1270
 msgid "Select a command first."
 msgstr "먼저 명령을 선택하세요."
 
-#: src/Menu/OptionsMenu.cpp:1231
+#: src/Menu/OptionsMenu.cpp:1262
 #, c-format
 msgid "Press the new key for %s (Esc cancels)."
 msgstr "%s의 새 키를 누르세요 (Esc 취소)."
 
-#: src/Menu/OptionsMenu.cpp:1249
+#: src/Menu/OptionsMenu.cpp:1280
 msgid "Default hotkeys restored. Apply keeps them, Back discards them."
 msgstr "기본 단축키로 되돌렸습니다. 적용을 누르면 유지되고, 뒤로를 누르면 취소됩니다."
 
-#: src/Menu/OptionsMenu.cpp:1258
+#: src/Menu/OptionsMenu.cpp:1289
 #, c-format
 msgid "%s: %s."
 msgstr "%s: %s."
 
-#: src/Menu/OptionsMenu.cpp:1261
+#: src/Menu/OptionsMenu.cpp:1292
 #, c-format
 msgid "%s is unchanged."
 msgstr "%s은(는) 그대로입니다."
 
-#: src/Menu/OptionsMenu.cpp:1267
+#: src/Menu/OptionsMenu.cpp:1298
 #, c-format
 msgid "%s is now unbound."
 msgstr "%s의 단축키가 해제되었습니다."
 
-#: src/Menu/OptionsMenu.cpp:1269
+#: src/Menu/OptionsMenu.cpp:1300
 #, c-format
 msgid "%s now uses %s; %s is unbound."
 msgstr "%s은(는) 이제 %s을(를) 씁니다. %s은(는) 해제되었습니다."
 
-#: src/Menu/OptionsMenu.cpp:1272
+#: src/Menu/OptionsMenu.cpp:1303
 #, c-format
 msgid "%s now uses %s."
 msgstr "%s은(는) 이제 %s을(를) 씁니다."
 
-#: src/Menu/OptionsMenu.cpp:1287 src/Menu/OptionsMenu.cpp:1314
+#: src/Menu/OptionsMenu.cpp:1318 src/Menu/OptionsMenu.cpp:1345
 msgid "Change cancelled."
 msgstr "변경이 취소되었습니다."
 
-#: src/Menu/OptionsMenu.cpp:1291
+#: src/Menu/OptionsMenu.cpp:1322
 #, c-format
 msgid "%s. Press another key (Esc cancels)."
 msgstr "%s. 다른 키를 누르세요 (Esc 취소)."
 
-#: src/Menu/OptionsMenu.cpp:1297
+#: src/Menu/OptionsMenu.cpp:1328
 msgid "Press another key (Esc cancels)."
 msgstr "다른 키를 누르세요 (Esc 취소)."
 
@@ -7323,7 +7347,7 @@ msgstr "온라인 세이브"
 msgid "Saved games"
 msgstr "저장된 게임"
 
-#: src/Menu/PlaySetup.cpp:206
+#: src/Menu/PlaySetup.cpp:217
 msgid "No custom maps found. Create a map in Editors > Map Editor, then return here."
 msgstr "사용자 맵이 없습니다. 에디터 > 맵 에디터에서 맵을 만든 뒤 다시 오세요."
 
@@ -7511,7 +7535,7 @@ msgstr "게임 불러오기"
 msgid "LOAD REPLAY"
 msgstr "리플레이 불러오기"
 
-#: src/Menu/SinglePlayerMenu.cpp:239
+#: src/Menu/SinglePlayerMenu.cpp:240
 msgid "Load Replay"
 msgstr "리플레이 불러오기"
 
@@ -7566,7 +7590,7 @@ msgstr ""
 msgid "%d minute"
 msgstr ""
 
-#: src/MissionBriefing.cpp:34 src/misc/RazorMissionRules.cpp:166
+#: src/MissionBriefing.cpp:34 src/misc/RazorMissionRules.cpp:173
 #, c-format
 msgid "%d minutes"
 msgstr "%d분"
@@ -7615,7 +7639,7 @@ msgstr ""
 msgid ", held for %s"
 msgstr ""
 
-#: src/MissionBriefing.cpp:97 src/misc/RazorMissionRules.cpp:93
+#: src/MissionBriefing.cpp:97 src/misc/RazorMissionRules.cpp:100
 #, c-format
 msgid "hold out for %s"
 msgstr "%s 동안 버티기"
@@ -7624,15 +7648,15 @@ msgstr "%s 동안 버티기"
 msgid "destroy every enemy house"
 msgstr ""
 
-#: src/MissionBriefing.cpp:104 src/misc/RazorMissionRules.cpp:169
+#: src/MissionBriefing.cpp:104 src/misc/RazorMissionRules.cpp:176
 msgid "Goal: "
 msgstr "목표: "
 
-#: src/MissionBriefing.cpp:105 src/misc/RazorMissionRules.cpp:169
+#: src/MissionBriefing.cpp:105 src/misc/RazorMissionRules.cpp:176
 msgid "Or "
 msgstr "또는 "
 
-#: src/MissionBriefing.cpp:109 src/misc/RazorMissionRules.cpp:173
+#: src/MissionBriefing.cpp:109 src/misc/RazorMissionRules.cpp:180
 #, c-format
 msgid "Time limit: %s."
 msgstr "시간 제한: %s."
@@ -7733,7 +7757,7 @@ msgstr "%s 후 인구가 가장 많은 도시가 승리"
 msgid "Hold out: %s left"
 msgstr "버티기: %s 남음"
 
-#: src/MissionObjectives.cpp:191 src/misc/RazorMissionRules.cpp:151
+#: src/MissionObjectives.cpp:191 src/misc/RazorMissionRules.cpp:158
 #, c-format
 msgid "Time left: %s"
 msgstr "남은 시간: %s"
@@ -7920,10 +7944,10 @@ msgid "The game service did not accept the start of the match."
 msgstr ""
 
 #: src/Network/DirectRoomTransport.cpp:661
-#: src/Network/DirectRoomTransport.cpp:874
-#: src/Network/DirectRoomTransport.cpp:1058
-#: src/Network/DirectRoomTransport.cpp:1080
-#: src/Network/DirectRoomTransport.cpp:1173
+#: src/Network/DirectRoomTransport.cpp:876
+#: src/Network/DirectRoomTransport.cpp:1060
+#: src/Network/DirectRoomTransport.cpp:1082
+#: src/Network/DirectRoomTransport.cpp:1189
 #, c-format
 msgid "another player"
 msgstr ""
@@ -7945,179 +7969,179 @@ msgstr ""
 msgid "A player's identity did not match what the game service admitted."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:892
+#: src/Network/DirectRoomTransport.cpp:894
 #, c-format
 msgid "The direct connection to %s was lost."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:893
+#: src/Network/DirectRoomTransport.cpp:895
 #, c-format
 msgid "Could not open a direct connection to %s."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:895
+#: src/Network/DirectRoomTransport.cpp:897
 msgid "Connection setup did not finish exchanging details through the game service. Please try again."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:897
+#: src/Network/DirectRoomTransport.cpp:899
 msgid "The networks could not establish a direct route. A firewall or NAT may be blocking it. Try another network; this game has no relay fallback."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:898
+#: src/Network/DirectRoomTransport.cpp:900
 msgid "Connection details were exchanged, but the direct data channel did not open. Please try again or use another network."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:927
+#: src/Network/DirectRoomTransport.cpp:929
 msgid "A player sent more data than this game will accept."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:936
+#: src/Network/DirectRoomTransport.cpp:938
 msgid "A player sent something this game could not read ("
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:944
+#: src/Network/DirectRoomTransport.cpp:946
 msgid "Spectators do not start matches."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:951
+#: src/Network/DirectRoomTransport.cpp:953
 msgid "A player asked this game to pass a message to someone else."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1041
+#: src/Network/DirectRoomTransport.cpp:1043
 msgid "The direct session is not ready yet."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1058
+#: src/Network/DirectRoomTransport.cpp:1060
 #, c-format
 msgid "Still connecting directly to %s."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1063
+#: src/Network/DirectRoomTransport.cpp:1065
 #, c-format
 msgid "%s has not confirmed the same set of players yet."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1063
+#: src/Network/DirectRoomTransport.cpp:1065
 #, c-format
 msgid "Another player"
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1079
+#: src/Network/DirectRoomTransport.cpp:1081
 #, c-format
 msgid "%s is not connected to %s yet."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1079
-#: src/Network/DirectRoomTransport.cpp:1090
+#: src/Network/DirectRoomTransport.cpp:1081
+#: src/Network/DirectRoomTransport.cpp:1092
 #, c-format
 msgid "A player"
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1090
+#: src/Network/DirectRoomTransport.cpp:1092
 #, c-format
 msgid "%s has not confirmed the connection to this computer yet."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1138
+#: src/Network/DirectRoomTransport.cpp:1149
 msgid "A game message was too large to send."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1202
+#: src/Network/DirectRoomTransport.cpp:1218
 #, c-format
 msgid "The direct connection to %s could not take any more of the game's messages."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1205
+#: src/Network/DirectRoomTransport.cpp:1222
 msgid "A direct connection could not keep up with the match."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1259
+#: src/Network/DirectRoomTransport.cpp:1277
 msgid "The game service did not confirm the same players."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1267
+#: src/Network/DirectRoomTransport.cpp:1285
 msgid "A player disconnected before confirming the start."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1274
+#: src/Network/DirectRoomTransport.cpp:1292
 msgid "Only the host can start a match."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1276
+#: src/Network/DirectRoomTransport.cpp:1294
 msgid "Conflicting match starts."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1280
+#: src/Network/DirectRoomTransport.cpp:1298
 msgid "The players disagree about who is in the game."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1293
+#: src/Network/DirectRoomTransport.cpp:1311
 msgid "Unrecognized match start."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1296
+#: src/Network/DirectRoomTransport.cpp:1314
 msgid "Unexpected start acknowledgement."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1301
+#: src/Network/DirectRoomTransport.cpp:1319
 msgid "Only the host can commit a start."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1304
+#: src/Network/DirectRoomTransport.cpp:1322
 msgid "The host committed before this player confirmed the start."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1314
+#: src/Network/DirectRoomTransport.cpp:1332
 msgid "The players changed while confirming the start."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1319
+#: src/Network/DirectRoomTransport.cpp:1337
 msgid "The host could not receive the start confirmation."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1330
+#: src/Network/DirectRoomTransport.cpp:1348
 msgid "A player disconnected while starting the match."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1347
+#: src/Network/DirectRoomTransport.cpp:1365
 msgid "The match could not start: "
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1412
+#: src/Network/DirectRoomTransport.cpp:1430
 msgid "This computer could not produce usable connection details."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1430
+#: src/Network/DirectRoomTransport.cpp:1448
 msgid "A player kept sending messages this game could not accept."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1519
+#: src/Network/DirectRoomTransport.cpp:1537
 msgid "The host left the game."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1520
+#: src/Network/DirectRoomTransport.cpp:1538
 #, c-format
 msgid "The host, %s, left the game."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1526
+#: src/Network/DirectRoomTransport.cpp:1544
 msgid "A player left, so the match cannot continue."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1527
+#: src/Network/DirectRoomTransport.cpp:1545
 #, c-format
 msgid "%s left, so the match cannot continue."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1567
+#: src/Network/DirectRoomTransport.cpp:1585
 msgid "The direct session ended."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1608
+#: src/Network/DirectRoomTransport.cpp:1626
 msgid "This computer could not keep up with the match."
 msgstr ""
 
-#: src/Network/DirectRoomTransport.cpp:1716 src/Network/LateJoin.cpp:98
+#: src/Network/DirectRoomTransport.cpp:1734 src/Network/LateJoin.cpp:98
 msgid "The host cancelled the join request."
 msgstr ""
 
@@ -8238,25 +8262,25 @@ msgstr ""
 msgid "%s joined to play"
 msgstr ""
 
-#: src/Network/ObserverStream.cpp:87
+#: src/Network/ObserverStream.cpp:88
 msgid ""
 "The host did not send a fresh game state in time.\n"
 "Please try joining again."
 msgstr ""
 
-#: src/Network/ObserverStream.cpp:241
+#: src/Network/ObserverStream.cpp:248
 msgid "The game transfer could not be read. Please try joining again."
 msgstr ""
 
-#: src/Network/ObserverStream.cpp:246
+#: src/Network/ObserverStream.cpp:253
 msgid "Downloading game state"
 msgstr ""
 
-#: src/Network/ObserverStream.cpp:328
+#: src/Network/ObserverStream.cpp:335
 msgid "Synchronizing with the host"
 msgstr ""
 
-#: src/Network/ObserverStream.cpp:363
+#: src/Network/ObserverStream.cpp:373
 msgid "Connected — spectating"
 msgstr ""
 
@@ -8292,60 +8316,60 @@ msgstr ""
 msgid "The update could not be installed. Your current game has been kept. Please try again later."
 msgstr ""
 
-#: src/misc/RazorMissionRules.cpp:84
+#: src/misc/RazorMissionRules.cpp:89 src/misc/RazorMissionRules.cpp:91
 msgid "destroy every enemy building"
 msgstr "모든 적 건물 파괴"
 
-#: src/misc/RazorMissionRules.cpp:85
+#: src/misc/RazorMissionRules.cpp:90 src/misc/RazorMissionRules.cpp:94
+msgid "destroy every enemy unit"
+msgstr "모든 적 유닛 파괴"
+
+#: src/misc/RazorMissionRules.cpp:92
 msgid "destroy every enemy building and unit"
 msgstr "모든 적 건물과 유닛 파괴"
 
-#: src/misc/RazorMissionRules.cpp:86
+#: src/misc/RazorMissionRules.cpp:93
 #, c-format
 msgid "destroy every enemy building and hold %s credits"
 msgstr "모든 적 건물을 파괴하고 크레딧 %s 보유"
 
-#: src/misc/RazorMissionRules.cpp:87
-msgid "destroy every enemy unit"
-msgstr "모든 적 유닛 파괴"
-
-#: src/misc/RazorMissionRules.cpp:88
+#: src/misc/RazorMissionRules.cpp:95
 #, c-format
 msgid "destroy every enemy unit and hold %s credits"
 msgstr "모든 적 유닛을 파괴하고 크레딧 %s 보유"
 
-#: src/misc/RazorMissionRules.cpp:91
+#: src/misc/RazorMissionRules.cpp:98
 #, c-format
 msgid "destroy every building of House %s"
 msgstr "%s 하우스의 건물을 모두 파괴"
 
-#: src/misc/RazorMissionRules.cpp:92
+#: src/misc/RazorMissionRules.cpp:99
 #, c-format
 msgid "hold %s credits"
 msgstr "크레딧 %s 보유"
 
-#: src/misc/RazorMissionRules.cpp:145
+#: src/misc/RazorMissionRules.cpp:152
 msgid "Or: "
 msgstr "또는: "
 
-#: src/misc/RazorMissionRules.cpp:149
+#: src/misc/RazorMissionRules.cpp:156
 msgid "Keep your ally's base standing"
 msgstr "동맹 기지를 지켜내기"
 
-#: src/misc/RazorMissionRules.cpp:150
+#: src/misc/RazorMissionRules.cpp:157
 msgid "Keep a building of your own"
 msgstr "내 건물 하나 지키기"
 
-#: src/misc/RazorMissionRules.cpp:167
+#: src/misc/RazorMissionRules.cpp:174
 #, c-format
 msgid "%d:%02d minutes"
 msgstr "%d:%02d분"
 
-#: src/misc/RazorMissionRules.cpp:171
+#: src/misc/RazorMissionRules.cpp:178
 msgid "Your ally must keep a base."
 msgstr "동맹은 기지를 지켜야 합니다."
 
-#: src/misc/RazorMissionRules.cpp:172
+#: src/misc/RazorMissionRules.cpp:179
 msgid "You must keep a building."
 msgstr "건물을 하나 이상 지켜야 합니다."
 
@@ -8628,235 +8652,235 @@ msgstr ""
 msgid "Conflicting server version."
 msgstr ""
 
-#: src/sand.cpp:567
+#: src/sand.cpp:611
 msgid "Nuclear Plant"
 msgstr "원자력 발전소"
 
-#: src/sand.cpp:568
+#: src/sand.cpp:612
 msgid "Police Station"
 msgstr "경찰서"
 
-#: src/sand.cpp:569
+#: src/sand.cpp:613
 msgid "Residential Zone"
 msgstr "주거 구역"
 
-#: src/sand.cpp:570
+#: src/sand.cpp:614
 msgid "Commercial Zone"
 msgstr "상업 구역"
 
-#: src/sand.cpp:571
+#: src/sand.cpp:615
 msgid "Industrial Zone"
 msgstr "산업 구역"
 
-#: src/sand.cpp:572
+#: src/sand.cpp:616
 msgid "Road"
 msgstr "도로"
 
-#: src/sand.cpp:573
+#: src/sand.cpp:617
 msgid "Power Line"
 msgstr "전력선"
 
-#: src/sand.cpp:574
+#: src/sand.cpp:618
 msgid "Stadium"
 msgstr "경기장"
 
-#: src/sand.cpp:575
+#: src/sand.cpp:619
 msgid "Park"
 msgstr "공원"
 
-#: src/sand.cpp:576
+#: src/sand.cpp:620
 msgid "Airport"
 msgstr "공항"
 
-#: src/sand.cpp:577 src/sand.cpp:578 src/sand.cpp:579
+#: src/sand.cpp:621 src/sand.cpp:622 src/sand.cpp:623
 msgid "Advanced Windtrap"
 msgstr "고급 윈드트랩"
 
-#: src/sand.cpp:580
+#: src/sand.cpp:624
 msgid "Worfinery"
 msgstr "WOR 정제소"
 
-#: src/sand.cpp:581
+#: src/sand.cpp:625
 msgid "Doublefinery"
 msgstr "더블 정제소"
 
-#: src/sand.cpp:582
+#: src/sand.cpp:626
 msgid "Tech Center"
 msgstr "기술 센터"
 
-#: src/sand.cpp:584
+#: src/sand.cpp:628
 msgid "Scoutpost"
 msgstr "정찰 초소"
 
-#: src/sand.cpp:585
+#: src/sand.cpp:629
 msgid "Flamepost"
 msgstr "화염 초소"
 
-#: src/sand.cpp:586
+#: src/sand.cpp:630
 msgid "Slowpost"
 msgstr ""
 
-#: src/sand.cpp:587
+#: src/sand.cpp:631
 msgid "Chemipost"
 msgstr "케미 초소"
 
-#: src/sand.cpp:588
+#: src/sand.cpp:632
 msgid "Love Factory"
 msgstr "러브 공장"
 
-#: src/sand.cpp:589
+#: src/sand.cpp:633
 msgid "Chaos Factory"
 msgstr "혼돈 공장"
 
-#: src/sand.cpp:592
+#: src/sand.cpp:636
 msgid "Chemical Carryall"
 msgstr "케미 캐리올"
 
-#: src/sand.cpp:593
+#: src/sand.cpp:637
 msgid "Small Delivery"
 msgstr "소형 수송"
 
-#: src/sand.cpp:594
+#: src/sand.cpp:638
 msgid "Medium Delivery"
 msgstr "중형 수송"
 
-#: src/sand.cpp:595
+#: src/sand.cpp:639
 msgid "Heavy Delivery"
 msgstr "대형 수송"
 
-#: src/sand.cpp:596
+#: src/sand.cpp:640
 msgid "Support Delivery"
 msgstr "지원 수송"
 
-#: src/sand.cpp:599
+#: src/sand.cpp:643
 msgid "Frigate"
 msgstr "프리깃"
 
-#: src/sand.cpp:603
+#: src/sand.cpp:647
 msgid "Ornithopter"
 msgstr "오르니솁터"
 
-#: src/sand.cpp:614
+#: src/sand.cpp:658
 msgid "Sonic/Devast./Devia."
 msgstr "소닉/데바스/디비"
 
-#: src/sand.cpp:617
+#: src/sand.cpp:661
 msgid "Super Infantry Squad"
 msgstr "슈퍼 보병 분대"
 
-#: src/sand.cpp:618
+#: src/sand.cpp:662
 msgid "Super Heavy Trooper Squad"
 msgstr "초중량 트루퍼 분대"
 
-#: src/sand.cpp:619
+#: src/sand.cpp:663
 msgid "Elite Ornithopter"
 msgstr ""
 
-#: src/sand.cpp:620
+#: src/sand.cpp:664
 msgid "Raider Quad"
 msgstr ""
 
-#: src/sand.cpp:621
+#: src/sand.cpp:665
 msgid "Ranged Tank"
 msgstr ""
 
-#: src/sand.cpp:622
+#: src/sand.cpp:666
 msgid "Slow Tank"
 msgstr ""
 
-#: src/sand.cpp:623
+#: src/sand.cpp:667
 msgid "Capacity Harvester"
 msgstr ""
 
-#: src/sand.cpp:624
+#: src/sand.cpp:668
 msgid "Fast Harvester"
 msgstr ""
 
-#: src/sand.cpp:625
+#: src/sand.cpp:669
 msgid "Tame Sandworm"
 msgstr ""
 
-#: src/sand.cpp:626
+#: src/sand.cpp:670
 msgid "Flame Quad"
 msgstr ""
 
-#: src/sand.cpp:627
+#: src/sand.cpp:671
 msgid "Gas Infantry"
 msgstr ""
 
-#: src/sand.cpp:628
+#: src/sand.cpp:672
 msgid "Flame Trooper"
 msgstr ""
 
-#: src/sand.cpp:630
+#: src/sand.cpp:674
 msgid "City Helicopter"
 msgstr "도시 헬리콥터"
 
-#: src/sand.cpp:631
+#: src/sand.cpp:675
 msgid "Rocket Trike"
 msgstr "로켓 트라이크"
 
-#: src/sand.cpp:632
+#: src/sand.cpp:676
 msgid "Sonic Trike"
 msgstr "소닉 트라이크"
 
-#: src/sand.cpp:633
+#: src/sand.cpp:677
 msgid "Flame Tank"
 msgstr "화염 탱크"
 
-#: src/sand.cpp:634
+#: src/sand.cpp:678
 msgid "Elite Launcher"
 msgstr "엘리트 런처"
 
-#: src/sand.cpp:635
+#: src/sand.cpp:679
 msgid "Elite Siege Tank"
 msgstr "엘리트 공성 탱크"
 
-#: src/sand.cpp:636
+#: src/sand.cpp:680
 msgid "Chemical Siege Tank"
 msgstr "케미 공성 탱크"
 
-#: src/sand.cpp:637
+#: src/sand.cpp:681
 msgid "Harvestank"
 msgstr "하베스탱크"
 
-#: src/sand.cpp:842
+#: src/sand.cpp:886
 msgid "fixed tile"
 msgstr "고정 타일"
 
-#: src/sand.cpp:844
+#: src/sand.cpp:888
 msgid "top edge"
 msgstr "위쪽 끝"
 
-#: src/sand.cpp:845
+#: src/sand.cpp:889
 msgid "right edge"
 msgstr "오른쪽 끝"
 
-#: src/sand.cpp:846
+#: src/sand.cpp:890
 msgid "bottom edge"
 msgstr "아래쪽 끝"
 
-#: src/sand.cpp:847
+#: src/sand.cpp:891
 msgid "left edge"
 msgstr "왼쪽 끝"
 
-#: src/sand.cpp:848
+#: src/sand.cpp:892
 msgid "random"
 msgstr "무작위"
 
-#: src/sand.cpp:849
+#: src/sand.cpp:893
 msgid "middle"
 msgstr "가운데"
 
-#: src/sand.cpp:850
+#: src/sand.cpp:894
 msgid "enemy base"
 msgstr "적 기지"
 
-#: src/sand.cpp:851
+#: src/sand.cpp:895
 msgid "home base"
 msgstr "본진"
 
-#: src/sand.cpp:1104
+#: src/sand.cpp:1148
 msgid "Waiting for host to choose the next mission..."
 msgstr "호스트가 다음 미션을 고르기를 기다리는 중..."
 
@@ -8864,7 +8888,7 @@ msgstr "호스트가 다음 미션을 고르기를 기다리는 중..."
 msgid "Airport ornithopter reinforcements deployed"
 msgstr "공항 오르니솁터 증원 배치됨"
 
-#: src/structures/BuilderBase.cpp:527 src/structures/BuilderBase.cpp:553
+#: src/structures/BuilderBase.cpp:547 src/structures/BuilderBase.cpp:573
 #: src/structures/LoveFactory.cpp:158 src/structures/StarPort.cpp:163
 msgid "Not enough money"
 msgstr "크레딧 부족"
@@ -8902,35 +8926,35 @@ msgstr "%s을(를) 예정 부지에 배치하지 못했습니다"
 msgid "New Love Factory delivery prices"
 msgstr "러브 공장 새 납품 가격"
 
-#: src/structures/Palace.cpp:461
+#: src/structures/Palace.cpp:484
 msgid "Palace is ready"
 msgstr "궁전 준비 완료"
 
-#: src/structures/Palace.cpp:528 src/structures/Palace.cpp:597
+#: src/structures/Palace.cpp:573 src/structures/Palace.cpp:642
 msgid "Unable to spawn Fremen"
 msgstr "프레멘을 소환하지 못했습니다"
 
-#: src/structures/Palace.cpp:636
+#: src/structures/Palace.cpp:681
 msgid "No sand for the worm"
 msgstr "웜이 나올 모래가 없습니다"
 
-#: src/structures/Palace.cpp:640
+#: src/structures/Palace.cpp:685
 msgid "The worm has come"
 msgstr "웜이 왔습니다"
 
-#: src/structures/Palace.cpp:665
+#: src/structures/Palace.cpp:710
 msgid "Unable to spawn Saboteur"
 msgstr "사보투어를 소환하지 못했습니다"
 
-#: src/structures/Palace.cpp:712 src/structures/Palace.cpp:769
+#: src/structures/Palace.cpp:757 src/structures/Palace.cpp:814
 msgid "Unable to spawn vehicles"
 msgstr "차량을 소환하지 못했습니다"
 
-#: src/structures/Palace.cpp:807
+#: src/structures/Palace.cpp:852
 msgid "Three Ornithopters deployed in hunt mode"
 msgstr "오르니솁터 3대가 사냥 모드로 배치됨"
 
-#: src/structures/Palace.cpp:811
+#: src/structures/Palace.cpp:856
 msgid "Unable to deploy all three Ornithopters"
 msgstr "오르니솁터 3대를 모두 배치하지 못했습니다"
 
@@ -11578,454 +11602,6 @@ msgstr ""
 msgid "Rebels defends the final stronghold."
 msgstr ""
 
-#. REGION?.INI
-msgid "Atreides arrived first."
-msgstr ""
-
-#. REGION?.INI
-msgid "The weak Mercenary will be easy."
-msgstr ""
-
-#. REGION?.INI
-msgid "Atreides spread out strong forces."
-msgstr ""
-
-#. REGION?.INI
-msgid "Mercenary went after the Ordos."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Mercenary did not stand a chance."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Mercenary and Ordos traded land."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Ordos broke through the Mercenary."
-msgstr ""
-
-#. REGION?.INI
-msgid "Soon House Mercenary will be extinct."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Atreides crushed most of the Ordos."
-msgstr ""
-
-#. REGION?.INI
-msgid "Mercenary reclaimed its land."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Atreides devastated the Mercenary."
-msgstr ""
-
-#. REGION?.INI
-msgid "Only House Atreides will prevail."
-msgstr ""
-
-#. REGION?.INI
-msgid "Corruptique took the best land."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Fremen is nearby."
-msgstr ""
-
-#. REGION?.INI
-msgid "Corruptique advanced without a challenge."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Fremen spread too thin."
-msgstr ""
-
-#. REGION?.INI
-msgid "All attacks were directed at the Fremen."
-msgstr ""
-
-#. REGION?.INI
-msgid "Corruptique took advantage of the Fremen..."
-msgstr ""
-
-#. REGION?.INI
-msgid "Corruptique killed off most of the Fremen."
-msgstr ""
-
-#. REGION?.INI
-msgid "Corruptique conquered more Harkonnen land."
-msgstr ""
-
-#. REGION?.INI
-msgid "Soon Corruptique will control all of Dune."
-msgstr ""
-
-#. REGION?.INI
-msgid "Fremen arrived first."
-msgstr ""
-
-#. REGION?.INI
-msgid "The weak Rebels will be easy."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Corruptique are getting closer."
-msgstr ""
-
-#. REGION?.INI
-msgid "Fremen spread out strong forces."
-msgstr ""
-
-#. REGION?.INI
-msgid "Rebels went after the Corruptique."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Corruptique stole even more land."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Rebels did not stand a chance."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels and Corruptique traded land."
-msgstr ""
-
-#. REGION?.INI
-msgid "An Corruptique outpost was surrounded."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Corruptique broke through the Rebels."
-msgstr ""
-
-#. REGION?.INI
-msgid "Soon House Rebels will be extinct."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Fremen crushed most of the Corruptique."
-msgstr ""
-
-#. REGION?.INI
-msgid "Rebels reclaimed its land."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Fremen devastated the Rebels."
-msgstr ""
-
-#. REGION?.INI
-msgid "Only House Fremen will prevail."
-msgstr ""
-
-#. REGION?.INI
-msgid "Harkonnen took the best land."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Mercenary is nearby."
-msgstr ""
-
-#. REGION?.INI
-msgid "Sardaukar are a threat."
-msgstr ""
-
-#. REGION?.INI
-msgid "Harkonnen advanced without a challenge."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Sardaukar drew closer."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Mercenary spread too thin."
-msgstr ""
-
-#. REGION?.INI
-msgid "All attacks were directed at the Mercenary."
-msgstr ""
-
-#. REGION?.INI
-msgid "Harkonnen took advantage of the Mercenary..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...while they were fighting the Sardaukar."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Sardaukar had to be turned back."
-msgstr ""
-
-#. REGION?.INI
-msgid "Harkonnen killed off most of the Mercenary."
-msgstr ""
-
-#. REGION?.INI
-msgid "Harkonnen conquered more Sardaukar land."
-msgstr ""
-
-#. REGION?.INI
-msgid "Soon Harkonnen will control all of Dune."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Mercenary claimed strategic regions."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Corruptique moved in on the east."
-msgstr ""
-
-#. REGION?.INI
-msgid "Mercenary captured more territory..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...and drove the Corruptique out."
-msgstr ""
-
-#. REGION?.INI
-msgid "Corruptique headed for the Harkonnen."
-msgstr ""
-
-#. REGION?.INI
-msgid "...into the territory of the Corruptique."
-msgstr ""
-
-#. REGION?.INI
-msgid "All forces were aimed at the Corruptique."
-msgstr ""
-
-#. REGION?.INI
-msgid "Mercenary pushed the Corruptique back further."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Corruptique were nearly wiped out."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral claimed strategic regions."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Atreides moved in on the east."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels invaded from the north."
-msgstr ""
-
-#. REGION?.INI
-msgid "Neutral captured more territory..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...and drove the Atreides out."
-msgstr ""
-
-#. REGION?.INI
-msgid "Atreides headed for the Rebels."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels expanded their borders."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels borders were weak..."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels continued to retreat..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...into the territory of the Atreides."
-msgstr ""
-
-#. REGION?.INI
-msgid "All forces were aimed at the Atreides."
-msgstr ""
-
-#. REGION?.INI
-msgid "Neutral pushed the Atreides back further."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Atreides were nearly wiped out."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Ordos claimed strategic regions."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Fremen moved in on the east."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral invaded from the north."
-msgstr ""
-
-#. REGION?.INI
-msgid "Ordos captured more territory..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...and drove the Fremen out."
-msgstr ""
-
-#. REGION?.INI
-msgid "Fremen headed for the Neutral."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral expanded their borders."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral borders were weak..."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral continued to retreat..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...into the territory of the Fremen."
-msgstr ""
-
-#. REGION?.INI
-msgid "All forces were aimed at the Fremen."
-msgstr ""
-
-#. REGION?.INI
-msgid "Ordos pushed the Fremen back further."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Fremen were nearly wiped out."
-msgstr ""
-
-#. REGION?.INI
-msgid "Rebels arrived first."
-msgstr ""
-
-#. REGION?.INI
-msgid "The weak Ordos will be easy."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Sardaukar are getting closer."
-msgstr ""
-
-#. REGION?.INI
-msgid "Rebels spread out strong forces."
-msgstr ""
-
-#. REGION?.INI
-msgid "Ordos went after the Sardaukar."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Sardaukar stole even more land."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Ordos did not stand a chance."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Ordos and Sardaukar traded land."
-msgstr ""
-
-#. REGION?.INI
-msgid "An Sardaukar outpost was surrounded."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Sardaukar broke through the Ordos."
-msgstr ""
-
-#. REGION?.INI
-msgid "Soon House Ordos will be extinct."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels crushed most of the Sardaukar."
-msgstr ""
-
-#. REGION?.INI
-msgid "Ordos reclaimed its land."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Rebels devastated the Ordos."
-msgstr ""
-
-#. REGION?.INI
-msgid "Only House Rebels will prevail."
-msgstr ""
-
-#. REGION?.INI
-msgid "Sardaukar took the best land."
-msgstr ""
-
-#. REGION?.INI
-msgid "House Ordos is nearby."
-msgstr ""
-
-#. REGION?.INI
-msgid "Neutral are a threat."
-msgstr ""
-
-#. REGION?.INI
-msgid "Sardaukar advanced without a challenge."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral drew closer."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Ordos spread too thin."
-msgstr ""
-
-#. REGION?.INI
-msgid "All attacks were directed at the Ordos."
-msgstr ""
-
-#. REGION?.INI
-msgid "Sardaukar took advantage of the Ordos..."
-msgstr ""
-
-#. REGION?.INI
-msgid "...while they were fighting the Neutral."
-msgstr ""
-
-#. REGION?.INI
-msgid "The Neutral had to be turned back."
-msgstr ""
-
-#. REGION?.INI
-msgid "Sardaukar killed off most of the Ordos."
-msgstr ""
-
-#. REGION?.INI
-msgid "Sardaukar conquered more Neutral land."
-msgstr ""
-
-#. REGION?.INI
-msgid "Soon Sardaukar will control all of Dune."
-msgstr ""
-
 #. DCITY_M01.INI
 msgid "Frontier Outpost"
 msgstr ""
@@ -12298,6 +11874,478 @@ msgstr ""
 msgid "The Ordos bought the basin with your blood."
 msgstr ""
 
+#. FULLV_A01.INI
+msgid "Greetings, I am your Mentat Cyril. Together we will purge this planet of the foulness of the other houses. The high command wishes you to produce 1000 spice solaris. You may earn solaris by building a refinery and harvesting spice. First build concrete slabs, and then build a windtrap and place it upon the concrete. Do the same for a refinery, so that you can reach your quota of 1000 spice solaris."
+msgstr ""
+
+#. FULLV_A01.INI
+msgid "This is very disappointing. We had such high hopes for you. We must insist that you try again."
+msgstr ""
+
+#. FULLV_A02.INI
+msgid "Greetings, I am honored to see you again. You are now required to either produce 2700 spice solaris in a new harvesting area or remove the Harkonnen base in this region. Good luck! If you have a barracks, build an outpost in order more effectively to control your battle machines. You can produce them at your APC factory. And the outpost allow you to monitor the movements of enemy units. I would do so to provide a greater defense for your harvesting operation. The infantry from barracks can capture some enemy structures. Also, use the additional control buttons: mode, x, y, z. X (unit selected) is area guard order and x (building selected) is structure fix. Mode+a (units) is forcefire and mode+x (buildings) is structure sell. Y+a (units) is call for transport to a repair facility and y+b (buildings) is process cancel. And z is x2 scrolling."
+msgstr ""
+
+#. FULLV_A02.INI
+msgid "Well done! Our effort to maintain fair play on this planet is opposed by both the Ordos and the Harkonnen. This region will help us greatly in our efforts."
+msgstr ""
+
+#. FULLV_A02.INI
+msgid "The loss of this region to the Harkonnen will hurt House Atreides greatly. Please try harder next time. The seriousness of your mission cannot be overemphasized!"
+msgstr ""
+
+#. FULLV_A03.INI
+msgid "The battle with the other houses has intensified, and we are now forced to engage in some selected offensive maneuvers. The Ordos are being extremely troublesome in your next region, and we must ask that you remove their presence from the area. You need to build an APC factory to produce the weapons necessary to complete your mission."
+msgstr ""
+
+#. FULLV_A03.INI
+msgid "Hurrah! Although I prefer defense, a fine offensive against such a deserving foe as the Ordos is a joy to behold. House Atreides thanks you for your efforts!"
+msgstr ""
+
+#. FULLV_A03.INI
+msgid "It is a cruel world, is it not? I am not sure if I was expecting divine intervention, but as I watched your defeat I could not help thinking how unfair it was!"
+msgstr ""
+
+#. FULLV_A04.INI
+msgid "Your demonstration of military skills now forces us to assign you to another offensive campaign against House Harkonnen. According to our information, in the next hour the Fremen are preparing a raid on the Harkonnen base in this area. You need to help them assault this base. And then, perhaps, we can count on an alliance on their part. The addition of tanks in your forces is essential to your victory in this region. The mobile construction vehicle is a utility vehicle, it allows you to unpack a new construction yard at the desired location."
+msgstr ""
+
+#. FULLV_A04.INI
+msgid "Well done! No task seems too difficult for you. The Fremen accepted our proposal for the alliance."
+msgstr ""
+
+#. FULLV_A05.INI
+msgid "The rules seem to have changed. The Emperor himself has been aiding the efforts of our competitors! As a part of our new strategy, we must ask that you eliminate the treacherous Ordos forces that presently control this region. Keep to help the Fremen, and then our cooperation with them will continue and strengthen. If everything continues to go well, they will recall the sandworms away from our bases. The Fremen will help us make the victory in this region. So cover them while they build a base thanks to our technologies. Repair facility can repair your damaged vehicles. The rocket launcher is very useful in destroying enemy structures. And the production of carryalls will greatly speed up your harvesting and repairing operations."
+msgstr ""
+
+#. FULLV_A05.INI
+msgid "Congratulations again! Despite the fact that the Ordos were assisted by mercenaries. But that didn't thwart you either. There seems to be no limit to your talents. I have to think that some divine force motivated your decision to serve within House Atreides. The Fremen managed to lure the worms away from our bases, now our harvesters are not afraid of them. You saw them? The smugglers. They harvest spice illegally on Arrakis, which is quite common here."
+msgstr ""
+
+#. FULLV_A05.INI
+msgid "Maybe it's all the mercenaries fault. This defeat of yours will not look good in my reports. I am not sure how much longer we can afford to support you."
+msgstr ""
+
+#. FULLV_A06.INI
+msgid "As the battle for this planet intensifies, all efforts must be taken to ensure our success. Once again, we must call upon you to destroy our enemies in a troubled sector. House Harkonnen must be taught a lesson. You can build the IX research center, if you have an outpost and a vehicle factory. This center can produce the hover MLRS, which fires 'surface-to-air' missiles. I advise you to produce and then place gun turrets and rocket turrets at strategic defensive positions around your installation."
+msgstr ""
+
+#. FULLV_A06.INI
+msgid "Hurrah! We have them on the run now, and it is all because of you. Your successes have been remarkable! Are you sure you did not graduate from one of the intergalactic military academies?"
+msgstr ""
+
+#. FULLV_A06.INI
+msgid "There is a time for excuses, but this is not it! You have no choice, but to apply yourself more diligently during your next assignment."
+msgstr ""
+
+#. FULLV_A07.INI
+msgid "The battle goes well, but there is no time to relax. We have an urgent need for you to subdue all Ordos and mercenaries forces in this region promptly. We are counting on you. Having built an IX center and the starport, you can build the palace. Palace's special option can help for you support the Fremen. The sonic tank is a powerful ally against enemy troops and structures. The Fremen squads now have sonicweapon. Also at IX center you can produce more powerful launchers with intensified armor. And at hi-tech you can produce ornithopters."
+msgstr ""
+
+#. FULLV_A07.INI
+msgid "My goodness, what an awful defeat! If you fail at your next assignment we will have to seriously consider sending you home!"
+msgstr ""
+
+#. FULLV_A08.INI
+msgid "It's a pity that thufir hawat is no longer with us. He was a Mentat and the chief of security for House Atreides. During the Harkonnen attack on Arrakis, he was captured by the Sardaukar troopers, and then ended up with Baron Vladimir Harkonnen. After which he was poisoned. Now the Emperor, fearing a shameful defeat, has united with the Harkonnen against us. The Fremen will help us, take revenge on the Harkonnen for the death of hawat! Rocket turrets are strong only against aircraft units, they are almost useless against ground units. Do not forget to build gun turrets against ground units around your installation. The flanker-d is a good device to bombard an enemy turret or a key structure. And don't forget about the Fremen - our reliable allies in this cruel battle for independence of Arrakis."
+msgstr ""
+
+#. FULLV_A08.INI
+msgid "A masterful victory! Frankly, we would not be able to remain on Dune without your military guidance. We have come to rely completely on you, sir, and cannot imagine further success without you!"
+msgstr ""
+
+#. FULLV_A08.INI
+msgid "A defeat is never welcome, but this loss is particularly devastating! All of our efforts may soon prove futile unless you can provide a victory in your next battle!"
+msgstr ""
+
+#. FULLV_A09.INI
+msgid "Your next assignment will determine the entire outcome of our efforts here on Dune. You are instructed to subdue Emperor Shaddam's forces. All of our hopes and dreams are riding with you, and we humbly beg of you to provide one final victory for our noble House Atreides. The Fremen taught us how to deal with sandworms, there is one already. Others can be tamed, if necessary, using the IX center, but only on the condition that the Fremen have a WoR. Utilize your palace's special option whenever possible so as not to weaken the support of our allies. At starport you can purchase necessary weapons, including a formidable Ixian tank - the annihilator. This super heavy vehicle is strong against any ground target."
+msgstr ""
+
+#. FULLV_A09.INI
+msgid "Good morning, your lordship, and congratulations! You showed great compassion in dealing with a distasteful task. Together we have succeeded in purging this planet of the foulness of the other houses."
+msgstr ""
+
+#. FULLV_F01.INI
+msgid "What is your name? Paul? We'll call you Muad'Dib. My name is Syaksa, I am a Fremen reverend mother, welcome to our sietch. Your objective for a start is to capture an abandoned spice refinery, collect 1000 solaris for us, and kill all the infidels on our way. Also, the spice must be harvested by the Atreides, under the cover and with the support of which we are acting. Be mindful, the refinery can be guarded by enemies. May the Shai-Hulud help you to clear the area of the infidels."
+msgstr ""
+
+#. FULLV_F01.INI
+msgid "I knew, this mission would be very easy for you."
+msgstr ""
+
+#. FULLV_F01.INI
+msgid "No luck. So sorry."
+msgstr ""
+
+#. FULLV_F02.INI
+msgid "The region is under the Harkonnen control. We still don't have the necessary forces and technologies to act actively. But we need to help the Atreides recapture this region from the enemy. Continue to capture the enemy buildings. The Atreides need to harvest 2700 solaris, and you are required to get the same quota. Remember, the Atreides must first build a spice refinery before they can get enough of it. As well, first you should to capture a refinery. Also, use the additional control buttons: mode, x, y, z. X (unit selected) is area guard order and x (building selected) is structure fix. Mode+a (units) is forcefire and mode+x (buildings) is structure sell. Y+a (units) is call for transport to a repair facility and y+b (buildings) is process cancel. And z is x2 scrolling."
+msgstr ""
+
+#. FULLV_F02.INI
+msgid "Great! Just another region became ours."
+msgstr ""
+
+#. FULLV_F02.INI
+msgid "You didn't complete the mission. You let us down, which means you cannot be considered a Fremen."
+msgstr ""
+
+#. FULLV_F03.INI
+msgid "We need to harvest 5000 more spice solaris to build up our new technologies. The Harkonnen and the Ordos sent their mercenaries to the frontline. Our objective: to eliminate the mercenary base in this region and take over control the local spice deposits. Capture strategic necessary structures before they become to ruins, only like this you can harvest needed spice quota. And be careful, there are rumors that these Ordos are insidious and treacherous."
+msgstr ""
+
+#. FULLV_F03.INI
+msgid "And this time you did a good job. Keep it up!"
+msgstr ""
+
+#. FULLV_F03.INI
+msgid "It's been an unlucky day for you today. Try again other time."
+msgstr ""
+
+#. FULLV_F04.INI
+msgid "Your previous acts were not for nought. Thanks to the collected resources and Atreides' technologies, we can produce our own vehicles. Use new tech in the fight against the Harkonnen. As usual, you should to harvest 5000 spice solaris for the needs of our sietch. Try to add some tracked vehicles to your army, they can crush enemy infantry. As well, our sietch appreciate your capture of any enemy silos or other structures that might be salvageable. The mobile construction vehicle is a utility vehicle, it allows you to unpack a new construction yard at the desired location."
+msgstr ""
+
+#. FULLV_F04.INI
+msgid "Great results! Although the battle was not easy, the Atreides were satisfied with the work done. With such results, they intend to support us in future."
+msgstr ""
+
+#. FULLV_F04.INI
+msgid "You need to reconsider your fight resolves to avoid such failures again."
+msgstr ""
+
+#. FULLV_F05.INI
+msgid "The Atreides give us to command a base with limited resources. Your objective is to help the Atreides stop the enemies. I think, you can guess, what you need to do to harvest 5000 spice solaris. Think about the spice silos. Ordering of rocket launchers at starport is pretty limited. Repair facility can repair your damaged vehicles. You know, the production of carryalls will greatly speed up your harvesting and repairing operations."
+msgstr ""
+
+#. FULLV_F05.INI
+msgid "Once again you make me happy with your successes. I noticed that in this region the Ordos were assisted by mercenaries. But, as I see, this did not bother you. And you did badass them all!"
+msgstr ""
+
+#. FULLV_F05.INI
+msgid "Gave up so quickly? Very bad."
+msgstr ""
+
+#. FULLV_F06.INI
+msgid "The Harkonnen this time decided to hard gain a foothold in this region. We need to stop them and prevent them from deploying a serious weapon. But we are not alone on Arrakis, the Atreides are with us. They will help defeat our enemies. Capture the structures necessary for the construction of a base. Don't forget, you also need to harvest 10000 spice solaris. Hurry up and have time to establish a defense before the enemy raises the alarm at the main base and begins to attack."
+msgstr ""
+
+#. FULLV_F06.INI
+msgid "I see, a smugglers base has been giving you trouble, there are many of them on Arrakis. But i'm glad you made it through. And this didn't prevent us from breaking the plans of the Harkonnen."
+msgstr ""
+
+#. FULLV_F06.INI
+msgid "There is a defeat. Completing this mission turned out to be an impossible task for you."
+msgstr ""
+
+#. FULLV_F07.INI
+msgid "With the help of the Atreides, we started to build a base, but it has already been under attack. It is a little damaged, you should deploy your construction yard asap and continue to build the base. Thanks to the latest Atreides technologies, we can now equip our warriors with Sonic modulators. Also now and we can build the palace, it allows you to summon controlled makers. Destroy the enemies and harvest 10000 spice solaris. Use the starport to order more technological tanks, our factories capacity are highly scarce. The Sonic Fremen squads are powerful units against enemy troops and structures."
+msgstr ""
+
+#. FULLV_F07.INI
+msgid "You dealt fine with the Ordos and their mercenaries."
+msgstr ""
+
+#. FULLV_F07.INI
+msgid "It looks like the mercenaries' help affected your defeat. But this is not the time to retreat, we are already halfway to victory!"
+msgstr ""
+
+#. FULLV_F08.INI
+msgid "The defeats of the Harkonnens and the Ordos is not part of the Emperor's plans. He dispatched his additional the Sardaukar troopers to assist the Harkonnen troops. Eliminate them all. And harvest 10000 spice solaris. Rocket turrets are strong only against aircraft units, they are almost useless against ground units. Don't forget to build gun turrets against ground units around your installation. Utilize your palace's special option to eat enemy harvesters, and prevent the loss of the Atreides palace."
+msgstr ""
+
+#. FULLV_F08.INI
+msgid "You did an excellent job, despite the fact that the recent Ixian development fell into the Emperor's hands. Perhaps the Emperor will send even more of his soldiers in the tommorrow. But they too will die in sands of the Dune! He's unable to crash our unity! The victory in a battle doesn't win the war. The final battle separates us from the complete independence of Arrakis!"
+msgstr ""
+
+#. FULLV_F08.INI
+msgid "The enemies devastated us. All of our people have died. Everything is lost. How could you?"
+msgstr ""
+
+#. FULLV_F09.INI
+msgid "The final battle between goodness and neutrality. We came face to face with the imperial Sardaukar troops. Fremen have always been free people, the time has come to prove it. This is the battle for control of the planet, don't let us down. In the memory of alexey navalny, that was the most fearless and free person on earth many chiliads years ago. At the starport now we can order a formidable Ixian tank - the annihilator. The Atreides will help us resist the Emperor."
+msgstr ""
+
+#. FULLV_F09.INI
+msgid "The Emperor has been defeated! The planet has been cleared of invaders. Now we no longer need to hide in the Dune's sands. Congratulations, Muad'Dib!"
+msgstr ""
+
+#. FULLV_F09.INI
+msgid "Very sorry. But victory was so close! We will probably have to come to terms with the fact, that the rulers of Arrakis are not us."
+msgstr ""
+
+#. FULLV_H01.INI
+msgid "I am the Mentat, Radnor. It is not the war for the spice, it is just a special military operation to return our Arrakis. And for your first test you will be expected to produce 1000 solaris, and not a granule less. You may earn solaris by harvesting spice, and will need to build a refinery to convert spice to solaris. First build concrete slabs, and then build a windtrap and place it upon the concrete. Do the same for a refinery so that you can reach your quota of 1000 solaris. While your harvesters do their work, you may engage in the destroy of enemy troops."
+msgstr ""
+
+#. FULLV_H01.INI
+msgid "You are beneath my contempt. Do you know, what happens to those, who have failed House Harkonnen?"
+msgstr ""
+
+#. FULLV_H02.INI
+msgid "House Harkonnen will now allow you to take command in a more dangerous area. You will encounter the despised Ordos in this region. Whether you eliminate them or accumulate 2700 solaris in spice, that is up to you. If you have a WoR, which produces our elite troopers. Build an outpost in order to control your units more effectively and to monitor the movements of enemy units. I would do so to provide a greater defense for your harvesting operation. The infantry from WoR can capture some enemy structures. Also, use the additional control buttons: mode, x, y, z. X (unit selected) is area guard order and x (building selected) is structure fix. Mode+a (units) is forcefire and mode+x (buildings) is structure sell. Y+a (units) is call for transport to a repair facility and y+b (buildings) is process cancel. And z is x2 scrolling."
+msgstr ""
+
+#. FULLV_H02.INI
+msgid "I cannot believe that you were incapable of accumulating your quota. It was a simple task. I suggest you do not try my patience further."
+msgstr ""
+
+#. FULLV_H03.INI
+msgid "The worthless Atreides in this region are harvesting spice, that rightfully belongs to the House Harkonnen. Destroy the Atreides installations in this area and assert control in the name of House Harkonnen. You need to build an APC factory to produce the weapons necessary to complete your mission."
+msgstr ""
+
+#. FULLV_H03.INI
+msgid "Congratulations. You are making progress. Several of my associates have expressed pessimism concerning your abilities. I am glad, that you have proved them wrong."
+msgstr ""
+
+#. FULLV_H03.INI
+msgid "I knew it! Several of my associates had expressed confidence, but I knew, that you were too weak to be a Harkonnen commander!"
+msgstr ""
+
+#. FULLV_H04.INI
+msgid "One small victory does not win the war. Another region has the misfortune to be infested with vermin from House Ordos, and now you must face the disgusting Ordos again. To shoot off the infantry with tanks is so long and excessive, so you should better squash them with your tanks. The mobile construction vehicle is a utility vehicle, it allows you to unpack a new construction yard at the desired location."
+msgstr ""
+
+#. FULLV_H04.INI
+msgid "Well done. The Ordos dogs make amusing noises when they die, do they not? Indeed, what good is our life, if we cannot enjoy the simple pleasures?"
+msgstr ""
+
+#. FULLV_H04.INI
+msgid "Is this the way you repay my faith in you? Such a serious loss could only have been deliberate! You are unfit to clean our latrines, much less command our glorious troopers!"
+msgstr ""
+
+#. FULLV_H05.INI
+msgid "While you are ripping the Ordos dogs and ruin their base, the Atreides set these wild Fremen on us, who made an alliance with them. So, House Atreides must now be taught a lesson. You will remove all the Atreides and the Fremen from this region. Repair facility can repair your damaged vehicles. The rocket launcher is very useful in destroying enemy structures. And the production of carryalls will greatly speed up your harvesting and repairing operations."
+msgstr ""
+
+#. FULLV_H05.INI
+msgid "In appreciation for your recent performance, I will now allow you to resume the struggle with the Ordos. At least they will put up a fight worthy of our troopers."
+msgstr ""
+
+#. FULLV_H05.INI
+msgid "Perhaps you miss your mother? I am worried about you and cannot let you progress further, until you have proved yourself against the Atreides."
+msgstr ""
+
+#. FULLV_H06.INI
+msgid "You are to proceed into yet another region dominated by those pesky Ordos. I expect you to overcome this troublesome group. We have established a good reputation on this planet. Do not embarrass me now! You can build the IX research center, if you have an outpost and a vehicle factory. This center can produce the hover MLRS, which fires 'surface-to-air' missiles. I advise you to produce and then place gun turrets and rocket turrets at strategic defensive positions around your installation."
+msgstr ""
+
+#. FULLV_H06.INI
+msgid "The victor's laurels fit you well, my son! I may even refer other field commanders to study your tactics."
+msgstr ""
+
+#. FULLV_H06.INI
+msgid "How could you manage such a defeat? I may have to slit your throat myself just to calm down!"
+msgstr ""
+
+#. FULLV_H07.INI
+msgid "Reports of new Atreides activity require, that I send you immediately back to the front line. You do not seem to enjoy rest and relaxation anyway. I think you would prefer to crush the Atreides. Be careful - the Fremen are still helping the Atreides. The devastator is a powerful ally against enemy forces. Also at IX center you can produce more powerful launchers with intensified armor. Our high command gives permission you to build the palace, for this you need an IX center and the starport. Our palace's special option is the nuclear missile 'death hand', it deals an impressive damage to enemy bases."
+msgstr ""
+
+#. FULLV_H07.INI
+msgid "Ah, these cheesy Ordos, they are so cowardly, therefore they sent their mercenaries to an intelligence. Moreover, several of their forces have masked with our troops colours. But I knew, that the facing with them will not confuse you, and you complete your assignment."
+msgstr ""
+
+#. FULLV_H07.INI
+msgid "Your failure has caused me no end of embarrassment. It will not happen again!"
+msgstr ""
+
+#. FULLV_H08.INI
+msgid "A commander of your status may require relaxation occasionally, but I expect an even greater efficiency on your part. Both Atreides and Ordos forces exist in this region, and all must be eliminated! Rocket turrets are strong only against aircraft units, they are almost useless against ground units. Do not forget to build gun turrets against ground units around your installation. Utilize your palace's special option whenever possible, for it costs nothing and it will recharge."
+msgstr ""
+
+#. FULLV_H08.INI
+msgid "Although praise may be due, serving House Harkonnen is reward enough! We will speak fondly of you forever!"
+msgstr ""
+
+#. FULLV_H08.INI
+msgid "Guards! How did this weakling get in here? If this happens again, I will personally dissect several of you!"
+msgstr ""
+
+#. FULLV_H09.INI
+msgid "We have been deceived! All have conspired against us, and so all must die! Destroy all of the Emperor's forces. He has treated us poorly, and must not live another day! Use our palace's capabilities. At starport you can purchase necessary weapons, including a formidable Ixian tank - the annihilator. This super heavy vehicle is strong against any ground target."
+msgstr ""
+
+#. FULLV_H09.INI
+msgid "You have served me, I mean House Harkonnen, well. I am sure, Baron Vladimir Harkonnen is very glad for you. Not only have you won a great victory, but you have made our enemies suffer! Rejoice, for Dune is finally ours forever!"
+msgstr ""
+
+#. FULLV_O01.INI
+msgid "I am your Mentat, and you may call me Ammon. To be of any value to the cartel, you must provide us with a quota of 1000 spice solaris. Build a refinery to harvest the spice in the area to achieve your quota. First build concrete slabs, and then build a windtrap and place it upon the concrete. Do the same for a refinery so that you can reach your quota of 1000 spice solaris."
+msgstr ""
+
+#. FULLV_O02.INI
+msgid "Your quota is now 2700 solaris, or you may decide to destroy the Atreides forces in the area. Which ever task you choose, remember that we do not like competition, especially from the Atreides. If you have a barracks, build an outpost in order more effectively to control your battle machines. You can produce them at your APC factory. And the outpost allow you to monitor the movements of enemy units. I would do so to provide a greater defense for your harvesting operation. The infantry from barracks can capture some enemy structures. Also, use the additional control buttons: mode, x, y, z. X (unit selected) is area guard order and x (building selected) is structure fix. Mode+a (units) is forcefire and mode+x (buildings) is structure sell. Y+a (units) is call for transport to a repair facility and y+b (buildings) is process cancel. And z is x2 scrolling."
+msgstr ""
+
+#. FULLV_O02.INI
+msgid "Congratulations. The cartel is beginning to notice you. I think you will definitely have a future with us if you can continue on this track."
+msgstr ""
+
+#. FULLV_O03.INI
+msgid "We find the activities of Harkonnen troops in this region inconvenient. Please remove this obstacle. You need to use your starport to purchase the weapons necessary to complete your mission."
+msgstr ""
+
+#. FULLV_O03.INI
+msgid "Your clumsy management has cost us dearly! I suggest you rid yourself of all outside interests and devote yourself completely to your next assignment!"
+msgstr ""
+
+#. FULLV_O04.INI
+msgid "The Atreides forces in this area must be eliminated. As always, we appreciate your capture of any enemy silos or other structures that might be salvageable. The addition of tanks to your forces is essential to your victory in this region. The mobile construction vehicle is a utility vehicle, it allows you to unpack a new construction yard at the desired location."
+msgstr ""
+
+#. FULLV_O05.INI
+msgid "What? The Sardaukar troopers were aiding our enemies during your last mission? I will need to look into this. Although the Harkonnen commanders are laughably stupid, their military strength is a threat to us in this area. They must be eliminated as soon as possible. I advise you to first capture the enemy base located in the east of this region. Repair facility can repair your damaged vehicles. And the production of carryalls will greatly speed up your harvesting and repairing operations."
+msgstr ""
+
+#. FULLV_O06.INI
+msgid "The Atreides have become far too vocal in this sector, and whine constantly about their rights. We Ordos do not have the leisure of pointless conversation, and must ask that you eliminate this distraction. You can build the IX research center, if you have an outpost and a vehicle factory. This center can produce the hover MLRS, which fires 'surface-to-air' missiles. I advise you to produce and then place gun turrets and rocket turrets at strategic defensive positions around your installation."
+msgstr ""
+
+#. FULLV_O06.INI
+msgid "Do you instruct your troops to fire randomly into the air? Is there any plan to your idiotic maneuvers? I suggest that you no longer allow your dog to assist in managing your assignments!"
+msgstr ""
+
+#. FULLV_O07.INI
+msgid "Harkonnen forces continue to thwart our efforts in this region, and must be removed completely. Crush their beloved troopers, and they will run crying back to their ugly mothers! The deviator is a powerful ally against enemy troops and vehicles. Also at IX center you can produce more powerful launchers with intensified armor. And at hi-tech you can produce ornithopters. The cartel gives permission you to build the palace, for this you need an IX center and the starport. Our palace's special option is the diversionist, he can destroy units and explode structures. You can control him."
+msgstr ""
+
+#. FULLV_O07.INI
+msgid "Excellent! You have won a great victory for House Ordos. Does not inflicting such a humiliating defeat make your breakfast taste better?"
+msgstr ""
+
+#. FULLV_O08.INI
+msgid "The Harkonnen have been defeated. Both the Atreides and the Emperor forces oppose our control of this area and must therefore be destroyed. The time for cooperation and compromise has past, and all enemies of House Ordos must be eliminated! Rocket turrets are strong only against aircraft units, they are almost useless against ground units. Do not forget to build gun turrets against ground units around your installation. The flanker-d is a good device to bombard an enemy turret or a key structure. Utilize your palace's special option whenever possible, for it costs nothing and it will recharge."
+msgstr ""
+
+#. FULLV_O08.INI
+msgid "I just received the wonderful news of your stunning victory! I am very pleased, and look forward to telling my grandchildren, that it was I who served as Mentat to such a brilliant Ordos commander."
+msgstr ""
+
+#. FULLV_O08.INI
+msgid "You do not exist in a vacuum! Your ineptitude has endangered everything House Ordos has worked to create here on Arrakis!"
+msgstr ""
+
+#. FULLV_O09.INI
+msgid "Emperor Shaddam IV has joined the list of Ordos enemies, and must be punished. The Fremen were aiding the Atreides, and he was assisting the Harkonnen. We expect you to destroy all of what remains of his forces. We have risked everything on this final battle, and cannot tolerate less than your best effort. Use our palace's capabilities. At starport you can purchase necessary weapons, including a formidable Ixian tank - the annihilator. This super heavy vehicle is strong against any ground target."
+msgstr ""
+
+#. FULLV_O09.INI
+msgid "You have served House Ordos well. The cartel is pleased that you have kept our casualties at an acceptable, efficient level. Our business is so much more efficient, when we have no competition left on the planet."
+msgstr ""
+
+#. FULLV_O09.INI
+msgid "Your defects must have been inherited. Nobody could possibly learn the colossal stupidity, that you have displayed."
+msgstr ""
+
+#. FULLV_S01.INI
+msgid "Greetings to you, I am Shaddam IV, Paddishah-Emperor of the known universe. Our presence on the planet should not be recognized. For a start, harvest 1000 spice solaris to prove your loyalty to the Emperor. The climate on Arrakis is relentless to everything, therefore you should better place your structures pre-positioning the slabs. When enemies attacked, our troops attack them by approaching the base. Do not be distracted by any both."
+msgstr ""
+
+#. FULLV_S01.INI
+msgid "Does not anyone noticed you?"
+msgstr ""
+
+#. FULLV_S01.INI
+msgid "How did you managed to fail this mission? A big mistake was the appointment of you commander-in-chief."
+msgstr ""
+
+#. FULLV_S02.INI
+msgid "It looks like some houses aware that our appearance on Arrakis is not accidental. Perhaps it is the Ordos noted on this territory. You should to harvest 2700 spice solaris and leave no trace of their base, this is your assignment. Build More refineries to quickly harvest the spice. And also defend your harvesters, when you will squash an enemy infantry. Also, use the additional control buttons: mode, x, y, z. X (unit selected) is area guard order and x (building selected) is structure fix. Mode+a (units) is forcefire and mode+x (buildings) is structure sell. Y+a (units) is call for transport to a repair facility and y+b (buildings) is process cancel. And z is x2 scrolling."
+msgstr ""
+
+#. FULLV_S02.INI
+msgid "And this time you did. But that was just the beginning. Sure, your main victories are still ahead!"
+msgstr ""
+
+#. FULLV_S02.INI
+msgid "What a shame! You spoil the authority of House Corrino and will suffer deserved punishment!"
+msgstr ""
+
+#. FULLV_S03.INI
+msgid "Our intelligence reported the presence of Atreides in this area. They have not yet managed to gain a good bridghead in this region. But as in any place on Arrakis, here you may encounter the Fremen. Kill everyone who gets in your way. The quads will handy for this objective. Using them, you faster take out the enemy."
+msgstr ""
+
+#. FULLV_S03.INI
+msgid "Perfect! Another region came under our control. And all thanks to you! I know, that was hard, but you did great."
+msgstr ""
+
+#. FULLV_S03.INI
+msgid "Don't you know that the Sardaukar not losing the battle? From this moment you have no right to be called the Sardaukar!"
+msgstr ""
+
+#. FULLV_S04.INI
+msgid "Our diplomats managed to convince the Atreides that they were attacked by an absurd accident and they were mistaken for independent Fremen. Now we need to deal with these suspicious Ordos, we need to make it clear to the Atreides that we are not their enemies. To shoot off the infantry with tanks is so long and excessive, so you should better squash them with your tanks. The mobile construction vehicle is a utility vehicle, it allows you to unpack a new construction yard at the desired location."
+msgstr ""
+
+#. FULLV_S04.INI
+msgid "Where did so many Fremen come from in this sector? I am inclined to believe, that this is all the work of the Atreides. It is good that the army was under your command! Excellent work!"
+msgstr ""
+
+#. FULLV_S04.INI
+msgid "Similar unexpected presence of the Fremen has not allowed you to win. Remember: any unexpectedness can not confuse a Sardaukar warrior."
+msgstr ""
+
+#. FULLV_S05.INI
+msgid "Oh, how wily these Ordos are. They dared to gain a foothold in a region full of Fremen! Take this territory under the pretext of revenge against the Ordos. Destroy the Atreides forces there. Note, that Ordos troops are based here too. You can expect anything from them, be careful. Repair facility can repair your damaged vehicles. The rocket launcher is very useful in destroying enemy structures. And the production of carryalls will greatly speed up your harvesting and repairing operations."
+msgstr ""
+
+#. FULLV_S05.INI
+msgid "We have made an official apology to the Atreides for the caused damage, and we are ready to compensate it in case of neutrality on their part. You showed your skills as a commander very well in this battle."
+msgstr ""
+
+#. FULLV_S05.INI
+msgid "The enemies were too tough nut to crack. You are weak, and has not justified the trust. You do not deserve to be a Sardaukar of house Corrino!"
+msgstr ""
+
+#. FULLV_S06.INI
+msgid "Reports of new Fremen activity require, that I send you immediately back to the front line. I think you would prefer to crush them. Be careful - the Atreides are still helping the Fremen. Eliminate all the Fremen battlebases! And I order you to harvest 10000 solaris. First, utilize your palace's special option whenever possible, this option deploys several Sardaukar squads from ambush. You can build the IX research center, if you have an outpost and a vehicle factory. This center can produce the hover MLRS, which fires 'surface-to-air' missiles. The sandstorm is powerful unit against sandworms and enemy aircraft units. I advise you to produce and then place gun turrets and rocket turrets at strategic defensive positions around your installation at cliff areas."
+msgstr ""
+
+#. FULLV_S06.INI
+msgid "I see, a smugglers base has been giving you trouble, there are many of them on Arrakis. But i'm glad you made it through, bashar."
+msgstr ""
+
+#. FULLV_S06.INI
+msgid "Your action was not enough for victory. Apparently you sooner trust the operation of this scale."
+msgstr ""
+
+#. FULLV_S07.INI
+msgid "Both Ordos and Atreides forces oppose our control of this area, and must therefore be eliminated. Having built an IX center and the starport, you can build the palace. Palace's special option allows you to launch the death hand missile at an enemy base. Use sonic tanks against deviators, and devastators against sonic tanks. Also at IX center you can produce more powerful launchers with intensified armor. And at hi-tech you can produce ornithopters. The Emperor, he is me, gives permission you to build the palace, for this you need an IX center and the starport. Our palace's special option is a nuclear missile like the Harkonnen 'death hand', it deals an impressive damage to enemy bases."
+msgstr ""
+
+#. FULLV_S07.INI
+msgid "You make fine results. This is hell Sardaukar!"
+msgstr ""
+
+#. FULLV_S07.INI
+msgid "What a terrible result! You do not helped even the palace's superweapon. At the beginning you gave a great hope."
+msgstr ""
+
+#. FULLV_S08.INI
+msgid "The Harkonnen joined the Atreides and the Ordos. But it seems that the enemies are not even aware of the true power of the imperial troops. Show our enemies what house Corrino is capable of! Rocket turrets is a fine defense against ornithopters, as well as landing enemy troops. Utilize your palace's special option whenever possible. Vigilantly guard the approaches to your base from dangerous Fremen squads. To confuse the Fremen, destroy the Atreides' palace, this will deprive them of their command post. Utilize the starport to purchase the latest tech weapons."
+msgstr ""
+
+#. FULLV_S08.INI
+msgid "Do you think why are you still talking to me? That is because you lead the troops perfectly and have never let me down yet."
+msgstr ""
+
+#. FULLV_S08.INI
+msgid "You disappointed me. Count fenring agrees too, that you should be sent to hard labor on the salusa secundus for the failure of such an operation."
+msgstr ""
+
+#. FULLV_S09.INI
+msgid "The harmless game with spice and the Atreides on Arrakis is over. As you can see, the Harkonnen have returned to Arrakis. Since they immediately revealed betrayal on our part, they united with the other houses. Stop and destroy them! For this objective I give you an elite commando - an additionally equipped saboteur. And one more quite useful thing for the decisive battle - the new Ixian annihilator tank. Control the commando. Use our palace's capabilities. At starport you can purchase necessary weapons. The annihilator will help you clear the path to key enemy buildings, this super heavy vehicle is strong against any ground target."
+msgstr ""
+
+#. FULLV_S09.INI
+msgid "Congratulations, I am promoting your rank up in honour of this event. You demonstrated yourself excellently as a commander. The goal is reached! Our domination of the planet Arrakis and in the universe now no one dares to challenge. Glory to house Corrino!"
+msgstr ""
+
+#. FULLV_S09.INI
+msgid "It was your last defeat. We don't need some one like you. You just became the owner of a one-way ticket to salusa secundus, get lost!"
+msgstr ""
+
 #. RAZOR2_A01.INI
 msgid "Mentat Cyril greets you! The landing of the Sardaukar and their henchmen on this planet was a brazen surprise. We need time to mobilize our best trained troops. To begin with, the High Command asks you to take control of a region where the enemy has seized our spice storage. The main target is the base where the Sardaukar have dug in. Do not let them steal our spice unpunished. You can build the Barracks, Moto-Factory, War Factory, Refinery, Windtrap, Spice Silo and Outpost. The Construction Yard can power up to five buildings. Raider Squads capture half-destroyed buildings and kill infantry. Rocket Squads give fire support, and their rockets pierce tank armor while tanks struggle to hit them. The Mongoose scouts, the Badger fights infantry, and the Predator is your main battle tank. The Moto-Factory also builds Harvesters."
 msgstr ""
@@ -12518,16 +12566,8 @@ msgstr ""
 msgid "Greetings, I am your Mentat Cyril. Together we will purge this planet of the foulness of the other Houses. The High Command wishes you to defeat Ordos in the region. Available Structures: Wall, Windtrap, Refinery, Moto-Factory, Barracks, Outpost, Spice Silo. Available Units: Raider Squad, QUAD, Trike, Harvester, MCV."
 msgstr ""
 
-#. RAZORD_A01.INI
-msgid "This is very disappointing. We had such high hopes for you. We must insist that you try again."
-msgstr ""
-
 #. RAZORD_A02.INI
 msgid "Greetings, I am honored to see you again. You are now required to remove the Ordos base in this region. Good luck! New Structures: Tech Center, Repair. New Units: Carryall."
-msgstr ""
-
-#. RAZORD_A02.INI
-msgid "Well done! Our effort to maintain fair play on this planet is opposed by both the Ordos and the Harkonnen. This region will help us greatly in our efforts."
 msgstr ""
 
 #. RAZORD_A03.INI
@@ -12566,10 +12606,6 @@ msgstr ""
 msgid "The battle goes well, but there is no time to relax. We have an urgent need for you to subdue all Ordos forces in this region promptly. We are counting on you. New Units: Thopter, Wolverine."
 msgstr ""
 
-#. RAZORD_A07.INI
-msgid "My goodness, what an awful defeat! If you fail at your next assignment we will have to seriously consider sending you home!"
-msgstr ""
-
 #. RAZORD_A08.INI
 msgid "Although you have earned a well deserved rest, I'm afraid we need to send you back into the field immediately. Harkonnen forces have been spotted in this region, and now must be removed completely. New Units: Orka."
 msgstr ""
@@ -12588,10 +12624,6 @@ msgstr ""
 
 #. RAZORD_H02.INI
 msgid "House Harkonnen will now allow you to take command in a more dangerous area. You will encounter the worthless Atreides in this region. Eliminate them! New Structures: Tech Center, Repair. New Units: Carryall."
-msgstr ""
-
-#. RAZORD_H02.INI
-msgid "I cannot believe that you were incapable of accumulating your quota. It was a simple task. I suggest you do not try my patience further."
 msgstr ""
 
 #. RAZORD_H03.INI
@@ -12634,28 +12666,12 @@ msgstr ""
 msgid "The victor's laurels fit you well my son! I may even refer other aspirants to study your tactics."
 msgstr ""
 
-#. RAZORD_H06.INI
-msgid "How could you manage such a defeat? I may have to slit your throat myself just to calm down!"
-msgstr ""
-
 #. RAZORD_H07.INI
 msgid "Reports of new Atreides activity require that I send you immediately back to the front line. You do not seem to enjoy rest and relaxation anyway. I think you would prefer to crush the Atreides. New Units: Wolverine."
 msgstr ""
 
-#. RAZORD_H07.INI
-msgid "Your failure has caused me no end of embarrassment. It will not happen again!"
-msgstr ""
-
 #. RAZORD_H08.INI
 msgid "A commander of your status may require relaxation occasionally, but I expect an even greater efficiency on your part. Ordos forces exist in this region, and all must be eliminated! New Units: Orka."
-msgstr ""
-
-#. RAZORD_H08.INI
-msgid "Although praise may be due, serving House Harkonnen is reward enough! We will speak fondly of you forever!"
-msgstr ""
-
-#. RAZORD_H08.INI
-msgid "Guards! How did this weakling get in here? If this happens again, I will personally dissect several of you!"
 msgstr ""
 
 #. RAZORD_H09.INI
@@ -12678,10 +12694,6 @@ msgstr ""
 msgid "We find the activities of Atreides troops in this region inconvenient. Please remove this obstacle. We cannot allow the mythical value of fair play to impede our progress. New Structures: Turret. New Units: Pitbull."
 msgstr ""
 
-#. RAZORD_O03.INI
-msgid "Your clumsy management has cost us dearly! I suggest you rid yourself of all outside interests and devote yourself completely to your next assignment!"
-msgstr ""
-
 #. RAZORD_O04.INI
 msgid "The Atreides forces in this area must be eliminated. As always, we appreciate your capture of any enemy silos or other structures that might be salvageable. New Structures: R-Turret. New Units: Rhino."
 msgstr ""
@@ -12694,20 +12706,12 @@ msgstr ""
 msgid "The Atreides have become far too vocal in this sector, and whine constantly about their rights. We Ordos do not have the leisure of pointless conversation, and must ask that you eliminate this distraction. New Structures: Starport, Palace. New Units: Stingray."
 msgstr ""
 
-#. RAZORD_O06.INI
-msgid "Do you instruct your troops to fire randomly into the air? Is there any plan to your idiotic maneuvers? I suggest that you no longer allow your dog to assist in managing your assignments!"
-msgstr ""
-
 #. RAZORD_O07.INI
 msgid "Harkonnen forces continue to thwart our efforts in this region, and must be removed completely. Crush their beloved Wolverines and they will run crying back to their ugly mothers! New Units: Thopter, Wolverine."
 msgstr ""
 
 #. RAZORD_O08.INI
 msgid "Atreides forces oppose our control of this area and must therefore be destroyed. The time for cooperation and compromise has past, and all enemies of House Ordos must be eliminated! New Units: Orka."
-msgstr ""
-
-#. RAZORD_O08.INI
-msgid "You do not exist in a vacuum! Your ineptitude has endangered everything House Ordos has worked to create here on Arrakis!"
 msgstr ""
 
 #. RAZORD_O09.INI
@@ -13670,10 +13674,6 @@ msgstr ""
 msgid "ArcaKev: normal, green and blue spice; custom units and buildings; distinct faction campaigns."
 msgstr ""
 
-#. mods/ArcaKevLite/mod.ini
-msgid "ArcaKev Lite: normal, green and blue spice; custom units and buildings; distinct faction campaigns."
-msgstr ""
-
 #. mods/CivWars/mod.ini
 msgid "Dune City with Research Lab tech progression. Every other rule is Dune City's. Play on any scenario; map and lobby tech levels are unchanged."
 msgstr ""
@@ -13682,12 +13682,12 @@ msgstr ""
 msgid "Optional compact and enhanced graphics modernization layer for DuneCity."
 msgstr ""
 
+#. mods/FullVersion/mod.ini
+msgid "The Mega Drive hack \"Dune 2 Alternate: Full Version\" (R82c): its own balance, factories that need upgrades, squads and single men, new units such as the Annihilator, the Sandstorm and the SU-33, and five campaigns with 45 missions."
+msgstr "메가 드라이브 롬핵 \"Dune 2 Alternate: Full Version\" (R82c): 독자적 밸런스, 업그레이드 공장, 분대와 단독 보병, 어나이얼레이터·샌드스톰·SU-33 등 신규 유닛, 5개 캠페인 45개 미션."
+
 #. mods/Jericho/mod.ini
 msgid "Jericho: twelve factions with its own unit and building rules, two coloured spices and a campaign plan distinct from Tornie."
-msgstr ""
-
-#. mods/JerichoLite/mod.ini
-msgid "Jericho Lite: Tornie Lite units, buildings and six factions, Jericho coloured spices and a distinct campaign plan."
 msgstr ""
 
 #. mods/Razor/mod.ini
@@ -13698,9 +13698,9 @@ msgstr ""
 msgid "Tornie: twelve factions with expanded units and buildings, two coloured spices and balanced campaign opponent roles."
 msgstr ""
 
-#. mods/TornieLite/mod.ini
-msgid "Tornie Lite: six factions with Lite units and buildings, two coloured spices and its own balanced campaigns."
-msgstr ""
+#. mods/TournamentEdition/mod.ini
+msgid "The Mega Drive hack \"Dune 2: Tournament Edition\": three evenly matched houses, one factory for all vehicles, quick duels from a single Construction Yard, and its 25 duel maps."
+msgstr "메가 드라이브 롬핵 \"Dune 2: Tournament Edition\": 균형 잡힌 3대 가문, 단일 차량 공장, 건설소 1개로 시작하는 빠른 결투와 25개의 결투 맵."
 
 #. mods/new/mod.ini
 msgid "Custom mod based on vanilla, specifically aiming for the more retro Dune logic, e.g rocket turret shoot speed."
