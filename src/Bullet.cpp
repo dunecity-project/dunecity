@@ -45,7 +45,18 @@
 
 namespace {
 DynastyProjectile::Parameters flight(int bulletID) {
-    return DynastyProjectile::parameters(bulletID, currentGame->usesRazorUnitRules());
+    if(currentGame->usesRazorUnitRules()) {
+        const MegaDriveRules& rules = currentGame->megaDriveRules();
+        switch(bulletID) {
+            case Bullet_Rocket:         return rules.rocket;
+            case Bullet_DRocket:        return rules.gasRocket;
+            case Bullet_TurretRocket:   return rules.turretRocket;
+            case Bullet_SmallRocket:    return rules.smallRocket;
+            case Bullet_LargeRocket:    return rules.deathHand;
+            default: break;
+        }
+    }
+    return DynastyProjectile::parameters(bulletID);
 }
 }
 
@@ -113,8 +124,8 @@ Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestinati
         FixPoint ratio = (weaponrange*TILESIZE)/square_root;
         destination.x = newRealLocation->x + floor(diffX*ratio);
         destination.y = newRealLocation->y + floor(diffY*ratio);
-    } else if((bulletID == Bullet_Rocket || bulletID == Bullet_DRocket) && !currentGame->usesRazorUnitRules()) {
-        // (The Razor hack's rockets are aimed at the target's middle and never stray.)
+    } else if((bulletID == Bullet_Rocket || bulletID == Bullet_DRocket) && (!currentGame->usesRazorUnitRules() || currentGame->megaDriveRules().rocketsStray)) {
+        // (Razor's and Full Version's rockets are aimed at the target's middle and never stray.)
         const int tiles = DynastyProjectile::distance(*newRealLocation, *newRealDestination) / TILESIZE;
         const int limit = currentGame->randomGen.rand(0, 15) != 0
             ? tiles + 8 : currentGame->randomGen.rand(0, 255) + 8;
@@ -548,7 +559,8 @@ void Bullet::updateDynastyProjectile()
             }
             const bool tracks = tracksTrooperTarget || tracksPlane;
             const Coord goal = tracksPlane ? meetingPoint : destination*4;
-            const auto step = std::min(parameters.step, DynastyProjectile::distance(previous, goal)+16);
+            const int slack = razor ? currentGame->megaDriveRules().stepSlack : 16;
+            const auto step = std::min(parameters.step, DynastyProjectile::distance(previous, goal)+slack);
             const auto position = DynastyProjectile::move(previous, projectileHeading, step);
             xSpeed = FixPoint(position.x-previous.x)*0.08_fix;
             ySpeed = FixPoint(position.y-previous.y)*0.08_fix;
@@ -667,12 +679,14 @@ bool Bullet::razorWave() const {
 /// foe, with a quarter of the weapon's damage, less one for every step before it. It passes over walls.
 void Bullet::updateRazorWave()
 {
+    const MegaDriveRules& rules = currentGame->megaDriveRules();
+    const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
     for(int elapsed = 0; elapsed < 48; ++elapsed) {
         const bool stepNow = projectileClock % 150 == 0;
         projectileClock = (projectileClock+1) % 600;
         if(!stepNow) continue;
         const Coord previous(lround(realX*4), lround(realY*4));
-        const int step = std::min(192, DynastyProjectile::distance(previous, destination*4)+16);
+        const int step = std::min(rules.sonicStep, DynastyProjectile::distance(previous, destination*4)+rules.sonicStepSlack);
         const Coord position = DynastyProjectile::move(previous, projectileHeading, step);
         realX = FixPoint(position.x)/4;
         realY = FixPoint(position.y)/4;
@@ -685,8 +699,9 @@ void Bullet::updateRazorWave()
         Tile* tile = currentGameMap->getTile(location);
         ObjectBase* hit = tile->hasAGroundObject() ? tile->getGroundObject() : nullptr;
         if(hit != nullptr && hit->isAUnit()) {
-            hit->handleDamage(RazorMissionRules::scaleUnitDamage(strength, bulletID, Unit_SonicTank, *static_cast<UnitBase*>(hit)),
-                              shooterID, owner, provenance);
+            if(!hackUnitResistsSonic(hack, hit->getItemID()))
+                hit->handleDamage(RazorMissionRules::scaleUnitDamage(strength, bulletID, Unit_SonicTank, *static_cast<UnitBase*>(hit)),
+                                  shooterID, owner, provenance);
         } else if(hit != nullptr && hit->getItemID() != Structure_Wall) {
             hit->handleDamage(strength, shooterID, owner, provenance);
         }
@@ -1094,7 +1109,10 @@ void Bullet::detonateDeathHand(Uint32 shooterID, House* owner, const Coord& impa
                              impact.y + DynastyProjectile::deathHandBlastY[i]);
         if(position.x < 0 || position.y < 0 || position.x >= currentGameMap->getSizeX()*TILESIZE
            || position.y >= currentGameMap->getSizeY()*TILESIZE) continue;
-        currentGameMap->damage(shooterID, owner, position, Bullet_LargeRocket, damage, deathHandBlastRadius,
+        // The Mega Drive hacks' Death Hand has one strong blast in the middle.
+        const int blast = i > 0 && currentGame->usesRazorUnitRules() ? damage*currentGame->megaDriveRules().deathHandOthers
+                                                                          /currentGame->megaDriveRules().deathHandCentre : damage;
+        currentGameMap->damage(shooterID, owner, position, Bullet_LargeRocket, blast, deathHandBlastRadius,
                                air, true, NONE_ID, provenance);
         const auto explosionID = currentGame->randomGen.getRandOf({Explosion_Large1,Explosion_Large2});
         currentGame->getExplosionList().push_back(new Explosion(explosionID,position,houseID));

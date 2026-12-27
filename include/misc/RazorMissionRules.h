@@ -3,6 +3,7 @@
 #define RAZORMISSIONRULES_H
 
 #include <SDL2/SDL_stdinc.h>
+#include <players/DeviationReward.h>
 #include <fixmath/FixPoint.h>
 #include <string>
 #include <utility>
@@ -51,12 +52,18 @@ std::vector<std::pair<std::string, bool>> describe(const Game& game);
 /// The goals as the Mentat tells them, from the mission file. Empty for any other map.
 std::vector<std::string> briefing(const INIFile& inifile);
 
-/// Razor Missions R82 V25 weapon-vs-unit-class damage multiplier (ROM table 0x25C3A,
-/// 8.8 fixed point, 256 = 100%). Strict no-op outside the Razor mod.
-int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target);
+/// The Mega Drive hack's damage multiplier of a weapon against a class of units (ROM table 0x25C3A, 8.8 fixed point,
+/// 256 = 100%). Strict no-op outside those mods.
+/// \param openSand  the shot burst on sand with nothing on it (Full Version's rockets are weaker or stronger there)
+int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target, bool openSand = false);
+
+/// Whether this unit takes its surroundings with it when it dies, as the hack's rules say, and the blast itself
+/// (MegaDriveRules::WreckBlast). Razor's Devastator keeps DuneCity's own.
+bool wreckBlows(int itemID);
+void blowUpWreck(const UnitBase& wreck, const DeviationReward::Provenance& provenance);
 
 /// Whether a Deviator's gas can turn \a target at all, and how likely one cloud does (ROM 0x1D664, table 0x252D6).
-/// The hack turns a computer's unit nearly always and a human's one time in three. Games without its unit rules
+/// Razor turns a computer's unit nearly always and a human's one time in three. Games without its unit rules
 /// use GasDeviationPolicy.
 bool gasCanConvert(const UnitBase& target);
 FixPoint gasChance(const UnitBase& target);

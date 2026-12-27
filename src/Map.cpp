@@ -335,6 +335,7 @@ void Map::loadMegaDriveMetatiles(const INIFile& inifile) {
 void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Uint32 bulletID, FixPoint damage, int damageRadius, bool air, bool affectTerrain, Uint32 interceptedAirUnit,
                  const DeviationReward::Provenance& provenance, const QuantBotMissionAuthority::Origin& captureOrigin) {
     const bool dynastyBlast = DynastyProjectile::parameters(bulletID).step != 0
+        || (bulletID == Unit_Devastator && currentGame->usesRazorUnitRules() && RazorMissionRules::wreckBlows(Unit_Devastator))
         || (bulletID == Bullet_ShellTurret && air);
     const auto blastDistance = [&](Coord point) {
         return dynastyBlast ? DynastyProjectile::distance(point*4, realPos*4)/4
@@ -361,6 +362,8 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
     // under. Only ordinary ground damage reads it.
     const auto ordinaryDamageMode = currentGame->ordinaryDamageMode();
     const auto location = Coord(realPos.x/TILESIZE, realPos.y/TILESIZE);
+    const auto* burstTile = getTile_internal(location.x, location.y);
+    const bool openSand = burstTile != nullptr && burstTile->getType() == Terrain_Sand && !burstTile->hasAGroundObject();
 
     std::set<Uint32>    affectedAirUnits;
     std::set<Uint32>    affectedGroundAndUndergroundUnits;
@@ -432,7 +435,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                     } else {
                         const int baseScaled = lround(damage) >> (ordinaryDamageMode == OrdinaryDamagePolicy::Mode::Razor
                             ? OrdinaryDamagePolicy::razorBand(distance) : distance/(TILESIZE/4));
-                        const int scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pAirUnit);
+                        const int scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pAirUnit, openSand);
                         const auto healthBefore = pAirUnit->getHealth();
                         pAirUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         
@@ -526,7 +529,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                         } else if(ordinaryGroundBlast) {
                             const auto baseScaled = OrdinaryDamagePolicy::damageAt(
                                 ordinaryDamageMode, bulletID, ordinarySourceItemID, lround(damage), distance);
-                            const auto scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pUnit);
+                            const auto scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pUnit, openSand);
                             pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         } else if(bulletID == Bullet_Bomb && damageRadius > TILESIZE/2) {
                             // The city airplane's heavy bomb: full damage within half a tile, halved
@@ -535,7 +538,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                                                 damagerID, damagerOwner, provenance);
                         } else {
                             const auto baseScaled = lround(damage) >> (distance/(TILESIZE/4) + (dynastyBlast ? 0 : 1));
-                            const auto scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pUnit);
+                            const auto scaledDamage = RazorMissionRules::scaleUnitDamage(baseScaled, bulletID, damageSourceItemID, *pUnit, openSand);
                             pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         }
                         if(InfantryBalance::deathObserver && healthBefore > 0 && pUnit->getHealth() <= 0)

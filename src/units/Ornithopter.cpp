@@ -82,7 +82,9 @@ void Ornithopter::init(int unitType) {
     numImagesY = 3;
 
     numWeapons = 1;
-    bulletType = Bullet_SmallRocket;
+    // Full Version's Ornithopter fires the anti-aircraft rocket and its SU-33 the Launcher's.
+    bulletType = ModManager::instance().getMegaDriveHack() != MegaDriveHack::FullVersion ? Bullet_SmallRocket
+               : itemID == Unit_EliteOrnithopter ? Bullet_Rocket : Bullet_TurretRocket;
 
     currentMaxSpeed = currentGame->objectData.data[itemID][getProductionHouseID()].maxspeed;
 }
@@ -150,6 +152,8 @@ void Ornithopter::checkPos() {
 
 bool Ornithopter::canAttack(const ObjectBase* object) const {
     if ((object != nullptr) && allowsMissionTarget(*object) && !object->isAFlyingUnit()
+        // Both of Full Version's planes only go for buildings (M3tro's unit table).
+        && (object->isAStructure() || ModManager::instance().getMegaDriveHack() != MegaDriveHack::FullVersion)
         && ((object->getOwner()->getTeamID() != owner->getTeamID()) || object->isWildSandworm())
         && object->isVisible(getOwner()->getTeamID()))
         return true;

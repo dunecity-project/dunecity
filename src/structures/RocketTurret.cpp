@@ -161,8 +161,11 @@ int RocketTurret::closeCannonReloadTime() const {
     // 240-cycle reload. Scale the configured Gun-Turret value by 128/240 so a mod
     // that retunes the gun turret still moves this cannon with it.
     const int gunTurretReload = currentGame->objectData.data[Structure_GunTurret][getTechnologyHouseID()].weaponreloadtime;
-    // Razor Missions gives both turrets the same cannon.
-    if(ModManager::instance().isMegaDriveContentActive()) return gunTurretReload;
+    // Razor Missions gives both turrets the same cannon, another hack has one for each.
+    if(ModManager::instance().isMegaDriveContentActive()) {
+        const int own = currentGame->megaDriveRules().closeTurretReload;
+        return own > 0 ? own : gunTurretReload;
+    }
     return std::max(1, gunTurretReload * closeCannonReloadNumerator / closeCannonReloadDenominator);
 }
 
@@ -177,10 +180,11 @@ void RocketTurret::attack() {
         // gets the rocket, which flies to where it will be.
         const bool rocketOnly = pObject->getItemID() == Unit_AmbientAirplane
             && currentGame->getGameInitSettings().getGameOptions().cityPlaneDefence;
+        const MegaDriveRules* rules = ModManager::instance().isMegaDriveContentActive() ? &currentGame->megaDriveRules() : nullptr;
         const bool closeRange = !rocketOnly && distanceFrom(centerPoint, targetCenterPoint)
-            < (ModManager::instance().isMegaDriveContentActive() ? 4 : 3) * TILESIZE;
-        const int baseDamage = currentGame->objectData.data[
-            closeRange ? Structure_GunTurret : itemID][technology].weapondamage;
+            < (rules != nullptr ? rules->closeTurretTiles : 3) * TILESIZE;
+        const int baseDamage = closeRange && rules != nullptr && rules->closeTurretDamage > 0 ? rules->closeTurretDamage
+            : currentGame->objectData.data[closeRange ? Structure_GunTurret : itemID][technology].weapondamage;
         const int damage = ModManager::instance().isTornieFamilyContentActive()
             ? owner->radarAttackDamage(itemID, baseDamage) : baseDamage;
 

@@ -3,13 +3,16 @@
 
 #include <DataTypes.h>
 #include <fixmath/FixPoint.h>
+#include <mod/ModManager.h>
+#include <units/FullVersionMovementRomData.h>
 #include <units/RazorMovementRomData.h>
+#include <units/TournamentRomData.h>
 
 #include <algorithm>
 #include <array>
 
 /**
-    How long the Mega Drive hack's ground units take for a tile, in its frames (1/60 s).
+    How long the Mega Drive hacks' ground units take for a tile, in its frames (1/60 s).
 
     The hack multiplies speed and throttle (landscape, movement class) and moves a unit by 1/8 of a tile, or 1/9 of a
     diagonal one, whenever an accumulator that grows every third frame overflows (ROM 0x1BA30). The unit's script looks
@@ -20,15 +23,30 @@ namespace RazorMovement {
 
 namespace Data = RazorMovementRomData;
 
-/// The ROM's entry for a ground unit, or nullptr: aircraft, worms and everything the hack does not have.
+using UnitTable = std::array<const Data::Unit*, Num_ItemID>;
+
+template<size_t N>
+constexpr UnitTable unitTable(const Data::Unit (&units)[N]) {
+    UnitTable table{};
+    for(const auto& unit : units) table[unit.item] = &unit;
+    return table;
+}
+
+/// The running hack's entry for a ground unit, or nullptr: aircraft, worms and everything the hack does not have.
 inline const Data::Unit* unit(int item) {
-    static constexpr auto index = [] {
-        std::array<signed char, Num_ItemID> table{};
-        for(auto& entry : table) entry = -1;
-        for(size_t i = 0; i < std::size(Data::kUnits); ++i) table[Data::kUnits[i].item] = static_cast<signed char>(i);
-        return table;
-    }();
-    return item >= 0 && item < Num_ItemID && index[item] >= 0 ? &Data::kUnits[index[item]] : nullptr;
+    static constexpr UnitTable kTables[kNumMegaDriveHacks] = {
+        unitTable(Data::kUnits), unitTable(FullVersionMovementRomData::kUnits), unitTable(Tournament::kUnits)};
+    const int hack = std::max(0, static_cast<int>(ModManager::instance().getMegaDriveHack()));
+    return item >= 0 && item < Num_ItemID ? kTables[hack][item] : nullptr;
+}
+
+/// The running hack's throttle of 256 for a landscape and column; 0 is impassable.
+inline int throttleOf(Data::Landscape landscape, int column) {
+    switch(ModManager::instance().getMegaDriveHack()) {
+        case MegaDriveHack::FullVersion:        return FullVersionMovementRomData::kThrottle[landscape][column];
+        case MegaDriveHack::TournamentEdition:  return Tournament::kThrottle[landscape][column];
+        default:                                return Data::kThrottle[landscape][column];
+    }
 }
 
 inline Data::Landscape landscape(TERRAINTYPE terrain) {
@@ -48,9 +66,9 @@ inline Data::Landscape landscape(TERRAINTYPE terrain) {
 inline int tileFrames(int item, TERRAINTYPE terrain, bool diagonal, bool damaged) {
     const Data::Unit* data = unit(item);
     if(data == nullptr) return 0;
-    int throttle = Data::kThrottle[landscape(terrain)][data->column];
+    int throttle = throttleOf(landscape(terrain), data->column);
     // Closed to this class in the hack; the unit is here all the same, so it drives as on sand.
-    if(throttle == 0) throttle = Data::kThrottle[Data::Sand][data->column];
+    if(throttle == 0) throttle = throttleOf(Data::Sand, data->column);
     if(damaged) throttle -= throttle/4;
     const int speed = (data->speed*throttle + 0x50) / 256;
     const int increment = speed >= 16 ? 255 : std::max(1, speed*16);
@@ -59,7 +77,7 @@ inline int tileFrames(int item, TERRAINTYPE terrain, bool diagonal, bool damaged
     return (3*moves + 14)/15*15 + (waits ? 5 : 0);
 }
 
-/// Frames on rock, which MaxSpeed in mods/Razor/ObjectData.ini stands for.
+/// Frames on rock, which MaxSpeed in mods/<hack>/ObjectData.ini stands for.
 inline int referenceFrames(int item) {
     return tileFrames(item, Terrain_Rock, false, false);
 }

@@ -16,14 +16,8 @@ inline constexpr int deathHandBlastX[deathHandBlastCentres] =
 inline constexpr int deathHandBlastY[deathHandBlastCentres] =
     {0, -64, -50, 0, 50, 64, 50, 0, -50, -128, -100, 0, 100, 128, 100, 0, -100};
 struct Parameters { int step, turn, delay; };
-/// \param razor  the Mega Drive hack's rockets: slower than Dynasty's, and the heavy one flies straight.
-inline Parameters parameters(int id, bool razor = false) {
-    if(razor) switch(id) {
-        case Bullet_Rocket: return {96, 0, 8};
-        case Bullet_DRocket: return {144, 4, 7};
-        case Bullet_SmallRocket: return {144, 20, 3};
-        default: break;
-    }
+/// Dune Dynasty's rockets. The Mega Drive hacks have their own (MegaDriveRules).
+inline Parameters parameters(int id) {
     switch(id) {
         case Bullet_Rocket: return {192, 8, 8};
         case Bullet_DRocket: return {192, 8, 7};

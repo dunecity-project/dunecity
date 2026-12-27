@@ -686,6 +686,10 @@ bool Game::usesRazorUnitRules() const {
             || objectData.data[Unit_Soldier][HOUSE_HARKONNEN].price == objectData.data[Unit_Infantry][HOUSE_HARKONNEN].price);
 }
 
+const MegaDriveRules& Game::megaDriveRules() const {
+    return megaDriveRulesOf(ModManager::instance().getMegaDriveHack());
+}
+
 bool Game::fieldsSquads() const {
     return ModManager::instance().isMegaDriveContentActive() && !ModManager::instance().isRazorContentActive();
 }
@@ -700,7 +704,7 @@ int Game::menPerOrder(Uint32 item) const {
 }
 
 OrdinaryDamagePolicy::Mode Game::ordinaryDamageMode() const {
-    return usesRazorUnitRules() ? OrdinaryDamagePolicy::Mode::Razor
+    return usesRazorUnitRules() ? (megaDriveRules().wideBlast ? OrdinaryDamagePolicy::Mode::Razor : OrdinaryDamagePolicy::Mode::MegaDrive)
         : OrdinaryDamagePolicy::modeOf(gameInitSettings.getGameOptions().originalUnitDamage);
 }
 

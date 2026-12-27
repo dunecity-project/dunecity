@@ -53,6 +53,8 @@ public:
 
     /// ROM 0x25368 harvest credit rate (tenths of normal; player = 10).
     int getHarvestRateTenths() const;
+    /// The rate of any house, whoever plays it.
+    static int harvestRateTenths(const House& house);
 
     static int romUnitIdForItem(Uint32 itemID);
     static Uint32 itemForRomUnitId(int romId);

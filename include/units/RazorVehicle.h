@@ -4,8 +4,8 @@
 #include <units/TankBase.h>
 #include <units/TrackedUnit.h>
 
-/// The Razor mod's three new turreted tanks: Rhino, Wolverine and Eradicator.
-/// They reuse the object IDs isRazorUnit() lists, and in Classic graphics Tornie's sprites; all numbers come from mods/Razor/ObjectData.ini.
+/// The Mega Drive mods' new tanks with a turret: Razor's Rhino, Wolverine and Eradicator, Full Version's Heavy MLRS.
+/// They reuse the object IDs isRazorUnit() lists, and in Classic graphics Tornie's sprites; all numbers come from mods/<hack>/ObjectData.ini.
 class RazorTank final : public TankBase
 {
 public:
@@ -20,7 +20,8 @@ public:
     void playAttackSound() override;
 };
 
-/// The Razor mod's rocket vehicles without a turret: Hurricane, Stingray and Pitbull.
+/// The Mega Drive mods' rocket vehicles without a turret: Razor's Hurricane, Stingray and Pitbull, Full Version's
+/// Sandstorm and Annihilator.
 class RazorVehicle final : public TrackedUnit
 {
 public:
@@ -38,6 +39,8 @@ public:
     void playAttackSound() override;
 
 private:
+    bool crushes() const;
+
     zoomable_texture turretGraphic{};   ///< the launcher, or in Mega Drive graphics the whole vehicle
     int gunGraphicID = -1;              ///< none on the Pitbull, which is one picture in every style
 };

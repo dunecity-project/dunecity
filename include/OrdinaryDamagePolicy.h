@@ -76,6 +76,8 @@ enum class Mode {
     Original,
     /// The Razor mod: the whole payload up to 13/16 of a tile from the impact (Game::usesRazorUnitRules).
     Razor,
+    /// The other Mega Drive hacks: Dune II's bands, and the whole payload at the centre (MegaDriveRules::wideBlast).
+    MegaDrive,
 };
 
 inline Mode modeOf(bool originalUnitDamage) {

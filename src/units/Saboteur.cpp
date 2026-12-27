@@ -26,6 +26,7 @@
 #include <House.h>
 #include <Map.h>
 #include <Game.h>
+#include <mod/ModManager.h>
 #include <ScreenBorder.h>
 #include <Explosion.h>
 #include <SoundPlayer.h>
@@ -64,7 +65,9 @@ void Saboteur::init()
 
     // The hack's Saboteur also carries a gun for enemy units; buildings it still blows up.
     numWeapons = currentGame->usesRazorUnitRules() ? 1 : 0;
-    bulletType = Bullet_ShellSmall;
+    // Full Version's Commando has the anti-aircraft rocket.
+    antiAircraft = numWeapons > 0 && hackUnitHitsAircraft(ModManager::instance().getMegaDriveHack(), itemID);
+    bulletType = antiAircraft ? Bullet_TurretRocket : Bullet_ShellSmall;
 }
 
 Saboteur::~Saboteur() = default;
@@ -256,6 +259,14 @@ bool Saboteur::update() {
                             armyOrders, armyOverwrites, armyRefused,
                             missionTargetSearchScoped() ? -1 : garrisonOf(pObject),
                             pObject->getObjectID() == ownPick ? 1 : 0);
+                    const int blast = currentGame->usesRazorUnitRules() ? currentGame->megaDriveRules().commandoBlast : 0;
+                    if(blast > 0 && pObject->getHealth() > blast) {
+                        // The hack's charge has a strength of its own; a building stronger than it stays.
+                        detonated = true;
+                        pObject->handleDamage(blast, getObjectID(), getOwner());
+                        destroy();
+                        return false;
+                    }
                     detonated = true;
                     if (AITelemetry::log().enabled()) {
                         const int price = currentGame->objectData.data[pObject->getItemID()][pObject->getProductionHouseID()].price;
@@ -320,7 +331,8 @@ void Saboteur::deploy(const Coord& newLocation) {
 
 bool Saboteur::canAttack(const ObjectBase* object) const {
     if(object != nullptr && allowsMissionTarget(*object)){
-        if((object->isAStructure() || (object->isAGroundUnit() && (!object->isInfantry() || numWeapons > 0) && object->getItemID() != Unit_Sandworm)) /* allow attack tanks*/
+        if((object->isAStructure() || (object->isAGroundUnit() && (!object->isInfantry() || numWeapons > 0) && object->getItemID() != Unit_Sandworm)
+                || (antiAircraft && object->isAFlyingUnit())) /* allow attack tanks*/
             && (object->getOwner()->getTeamID() != owner->getTeamID())
             && object->isVisible(getOwner()->getTeamID())
             && !(ownSearch && !missionTargetSearchScoped() && passesOver(object))){

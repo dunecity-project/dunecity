@@ -26,6 +26,7 @@
 #include <ObjectData.h>
 #include <OrdinaryDamagePolicy.h>
 #include <mod/ChaosMode.h>
+#include <mod/MegaDriveRules.h>
 #include <ObjectManager.h>
 #include <CommandManager.h>
 #include <Network/MatchControlState.h>
@@ -424,6 +425,8 @@ public:
         of the squad's price, and it plays on under the rules it was started with.
     */
     bool usesRazorUnitRules() const;
+    /// The numbers of the running Mega Drive hack for those rules.
+    const MegaDriveRules& megaDriveRules() const;
     /// Game cycles a factory needs for an item with this BuildTime: 15 for each unit of it, half a second in the hack.
     int productionCycles(int buildTime) const { return usesRazorUnitRules() ? buildTime*125/4 : buildTime*15; }
     /// How many units one order of \a item puts on the map; 0 for anything but infantry.

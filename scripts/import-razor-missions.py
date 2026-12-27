@@ -102,7 +102,7 @@ GROUND_UNITS = {
     14: ("Unit_FlameTank",), 15: ("Unit_Quad",), 16: ("Unit_Harvester",), 17: ("Unit_MCV",),
     27: ("Unit_EliteLauncher",), 28: ("Unit_RocketTrike",), 29: ("Unit_ChemicalSiegeTank",), 30: ("Unit_SonicTrike",),
 }
-MOVEMENT_LANDSCAPES = (("Sand", 0), ("Dunes", 2), ("Rock", 1), ("Slab", 10), ("Mountain", 15), ("Spice", 8), ("Bloom", 14))
+MOVEMENT_LANDSCAPES = (("Sand", 0), ("Dunes", 2), ("Rock", 5), ("Slab", 10), ("Mountain", 15), ("Spice", 8), ("Bloom", 14))
 TEXT_ORDER = (2, 0, 1, 3, 4)                 # the texts are stored Atreides, Ordos, Harkonnen, Fremen, Sardaukar
 HOUSE_SECTIONS = {2: 0, 3: 1, 4: 2, 11: 3, 5: 4}
 UNITS = {
@@ -162,7 +162,7 @@ FULL_VERSION = Hack(
                     30: ("Unit_ChemicalSiegeTank",)},
     # Rockets that hit open sand use other rows (0x1D2C2): the anti-air rocket's is the cannon shell's.
     (("SmallArms", 0), ("LightRocket", 2), ("HeavyRocket", 3), ("CannonShell", 1), ("SonicWave", 20),
-     ("HeavyRocketOnSand", 8), ("AntiAirRocket", 5), ("DeathHand", 11)))
+     ("HeavyRocketOnSand", 8), ("AntiAirRocket", 5), ("DeathHand", 11), ("Wreck", 6)))
 
 
 class Rom:
@@ -445,6 +445,23 @@ def turret_reload_cycles(delay: int) -> int:
 AIR_TILES_PER_FRAME = {"Carryall": 0.133, "Ornithopter": 0.057, "Elite Ornithopter": 0.0727, "Frigate": 0.135}
 
 
+# Full Version's vehicles whose crew may get out (UNIT_INFO + 0x0E: who, + 0x0F: the chance of 256). Devastator, Heavy
+# MLRS and Annihilator have the bytes too, but blow up instead, as M3tro's unit table says.
+WRECKS_LEAVE_MEN = (7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 28, 29)
+
+
+def house_troopers(rom: Rom, single: bool) -> dict:
+    """Full Version's Troopers of the Fremen and the Sardaukar have weapons of their own (0x25D8A; code 0x1B026)."""
+    found = {}
+    for k, letter in enumerate("FS"):
+        entry = 2 * k + single
+        found |= {f"WeaponRange({letter})": rom.u16(rom.at(0x25D8A) + 2 * entry),
+                  f"WeaponDamage({letter})": rom.u16(rom.at(0x25D92) + 2 * entry),
+                  f"WeaponReloadTime({letter})": reload_cycles(rom.u16(rom.at(0x25D9A) + 2 * entry)),
+                  f"ViewRange({letter})": rom.u16(rom.at(0x25DAA) + 2 * entry)}
+    return found
+
+
 def object_data(rom: Rom) -> str:
     """mods/<the hack's>/ObjectData.ini: its numbers in DuneCity's units."""
     razor = rom.hack is RAZOR
@@ -511,12 +528,15 @@ def object_data(rom: Rom) -> str:
             "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": reload_cycles(rom.u16(a + 0x50)),
             # Ground units: the speed on rock (RazorMovement.h does the rest); 61.44 = 64 units per tile, 16 ms per
             # cycle, 60 frames a second. Aircraft: their mean way over all directions on a running ROM.
-            "MaxSpeed": round(61.44 / tile_frames(rom, i, 1) if ground else 61.44 * AIR_TILES_PER_FRAME.get(name, 0.1), 4),
+            "MaxSpeed": round(61.44 / tile_frames(rom, i, 5) if ground else 61.44 * AIR_TILES_PER_FRAME.get(name, 0.1), 4),
             # Every second frame a unit turns by its turn speed * 4 of 256; on foot and on tracks it also
             # turns with each movement tick, every third frame.
             "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
             "BuildTime": rom.u16(a + 0x18),
-            "InfSpawnProp": 100 if name == "MCV" else 0,      # its crew: one squad of Rocket Troopers
+            # Razor: the MCV's crew, one squad of Rocket Troopers. Full Version: the chance in percent of the man or squad
+            # that MegaDriveRules::wreckLeaves() names.
+            "InfSpawnProp": (100 if name == "MCV" else 0) if razor else
+                            round(rom.u8(a + 0x0F) * 100 / 256) if i in WRECKS_LEAVE_MEN else 0,
             "Builder": factory.get(i, "Invalid"),
             # The hack counts missions from 0 for units and from 1 for buildings (0xA50C, 0xA580), as M3tro's own tables
             # say. The Razor mod has always read both from 1.
@@ -529,6 +549,8 @@ def object_data(rom: Rom) -> str:
             entry |= {"WeaponDamage": 5000, "WeaponRange": 0, "WeaponReloadTime": 60, "MaxSpeed": WORM_SPEED}
         if name == "Frigate":
             entry |= {"HitPoints": 10000, "Price": 0}
+        if not razor and i in (3, 5):
+            entry |= house_troopers(rom, single=i == 5)
         if built:
             entry |= barred(a)
         if razor and name in squads:
@@ -858,53 +880,62 @@ def export_icons(rom: Rom, out: Path, art: Art, palette: list[int]) -> None:
 
 
 def export_movement_header(roms: list[Rom]) -> str:
-    """include/units/RazorMovementRomData.h: speed, movement class and landscape throttles of the ground units."""
+    """include/units/RazorMovementRomData.h: speed, movement class and landscape throttles of the ground units.
+    Another hack gets the same tables in a header and namespace of its own."""
     rom = roms[0]
+    razor, ground = rom.hack is RAZOR, rom.hack.ground
+    space = f"{rom.hack.mod}MovementRomData"
+    guard = "RAZOR_MOVEMENT_ROM_DATA_H" if razor else f"{rom.hack.mod.upper()}_MOVEMENT_ROM_DATA_H"
+    source = f"Razor Missions ({ROM_VERSION})" if razor else rom.hack.credits
     speed = lambda r, unit: r.u16(r.u32(r.at(UNIT_INFO) + 4 * unit) + 0x42)
     twice = lambda r, unit: "true" if r.u16(r.u32(r.at(UNIT_INFO) + 4 * unit) + 0x38) & 0x400 else "false"
-    data = lambda r: ([(speed(r, unit), movement_class(r, unit), twice(r, unit)) for unit in GROUND_UNITS],
+    data = lambda r: ([(speed(r, unit), movement_class(r, unit), twice(r, unit)) for unit in ground],
                       [r.bytes(r.at(LANDSCAPES) + 28 * landscape, 5) for _, landscape in MOVEMENT_LANDSCAPES])
     if any(data(r) != data(rom) for r in roms):
         raise SystemExit("the ROMs no longer share their movement tables")
     out = [
         "// SPDX-License-Identifier: GPL-2.0-or-later",
-        f"// Generated by scripts/import-razor-missions.py from Razor Missions ({ROM_VERSION}).",
+        f"// Generated by scripts/import-razor-missions.py from {source}.",
         "// Do not edit by hand.",
-        "#ifndef RAZOR_MOVEMENT_ROM_DATA_H", "#define RAZOR_MOVEMENT_ROM_DATA_H", "",
-        "#include <data.h>", "", "namespace RazorMovementRomData {", "",
-        "struct Unit { int item; int speed; int column; bool firesTwice; };", "",
-        "// ROM 0x82494: movement speed, throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover) and whether",
+        f"#ifndef {guard}", f"#define {guard}", "",
+        "#include <data.h>" if razor else "#include <units/RazorMovementRomData.h>", "", f"namespace {space} {{", "",
+        "struct Unit { int item; int speed; int column; bool firesTwice; };" if razor else "using RazorMovementRomData::Unit;", "",
+        f"// ROM 0x{rom.at(UNIT_INFO):05X}: movement speed, throttle column (0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 hover) and whether",
         "// the unit fires a second shot right after the first (flag 0x400).",
         "inline constexpr Unit kUnits[] = {",
-        *(f"    {{ {item}, {speed(rom, unit)}, {movement_class(rom, unit)}, {twice(rom, unit)} }}," for unit, items in GROUND_UNITS.items() for item in items),
+        *(f"    {{ {item}, {speed(rom, unit)}, {movement_class(rom, unit)}, {twice(rom, unit)} }}," for unit, items in ground.items() for item in items),
         "};", "",
-        "enum Landscape { " + ", ".join(name for name, _ in MOVEMENT_LANDSCAPES) + " };", "",
-        "// ROM 0x240A0: throttle of 256 per landscape and column. 0 is impassable.",
+        *(("enum Landscape { " + ", ".join(name for name, _ in MOVEMENT_LANDSCAPES) + " };", "") if razor else ()),
+        f"// ROM 0x{rom.at(LANDSCAPES):05X}: throttle of 256 per landscape and column. 0 is impassable.",
         f"inline constexpr int kThrottle[{len(MOVEMENT_LANDSCAPES)}][5] = {{",
         *("    { " + ", ".join(f"{v:3}" for v in rom.bytes(rom.at(LANDSCAPES) + 28 * landscape, 5)) + f" }},  // {name}"
           for name, landscape in MOVEMENT_LANDSCAPES),
-        "};", "", "} // namespace RazorMovementRomData", "", "#endif", "",
+        "};", "", f"}} // namespace {space}", "", "#endif", "",
     ]
     return "\n".join(out)
 
 
 def export_ai_header(roms: list[Rom]) -> str:
-    """include/players/RazorAIRomData.h: exact AI tables decoded from the ROMs. The last three tables differ per ROM."""
-    rom, t = roms[0], AI_TABLES
+    """include/players/RazorAIRomData.h: exact AI tables decoded from the ROMs. The last three tables differ per ROM.
+    Another hack gets the same tables in a header and namespace of its own."""
+    rom, t = roms[0], {key: roms[0].at(at) for key, at in AI_TABLES.items()}
+    razor, space = rom.hack is RAZOR, f"{rom.hack.mod}AIRomData"
+    guard = "RAZOR_AI_ROM_DATA_H" if razor else f"{rom.hack.mod.upper()}_AI_ROM_DATA_H"
+    source = f"Razor Missions ({ROM_VERSION})" if razor else rom.hack.credits
     shared = lambda r: [r.bytes(t[key], size) for key, size in (
         ("UNIT_BUILD_PRIO", 32), ("UNIT_TARGET_PRIO", 64), ("STRUCT_TARGET_PRIO", 38), ("TEAM_EXCLUDED", 32),
         ("TEAM_ANY_MOVE", 2), ("PLAYER_HARVEST_RATE", 1), ("PALACE_RELOAD", 10), ("AIR_LIMITS", 4))]
     if any(shared(r) != shared(rom) for r in roms):
         raise SystemExit("the ROMs no longer share their AI tables")
 
-    unit_build = [rom.u8(rom.at(t["UNIT_BUILD_PRIO"]) + i) for i in range(32)]
-    unit_target = [rom.u16(rom.at(t["UNIT_TARGET_PRIO"]) + 2 * i) for i in range(32)]
-    struct_target = [rom.u16(rom.at(t["STRUCT_TARGET_PRIO"]) + 2 * i) for i in range(19)]
-    team_excl = [rom.u8(rom.at(t["TEAM_EXCLUDED"]) + i) for i in range(32)]
-    team_any = rom.u16(rom.at(t["TEAM_ANY_MOVE"])) != 0
-    player_harv = rom.u8(rom.at(t["PLAYER_HARVEST_RATE"]))
-    palace_reload = [rom.u16(rom.at(t["PALACE_RELOAD"]) + 2 * h) for h in range(5)]
-    air_limits = [rom.u8(rom.at(t["AIR_LIMITS"]) + i) for i in range(4)]
+    unit_build = [rom.u8(t["UNIT_BUILD_PRIO"] + i) for i in range(32)]
+    unit_target = [rom.u16(t["UNIT_TARGET_PRIO"] + 2 * i) for i in range(32)]
+    struct_target = [rom.u16(t["STRUCT_TARGET_PRIO"] + 2 * i) for i in range(19)]
+    team_excl = [rom.u8(t["TEAM_EXCLUDED"] + i) for i in range(32)]
+    team_any = rom.u16(t["TEAM_ANY_MOVE"]) != 0
+    player_harv = rom.u8(t["PLAYER_HARVEST_RATE"])
+    palace_reload = [rom.u16(t["PALACE_RELOAD"] + 2 * h) for h in range(5)]
+    air_limits = [rom.u8(t["AIR_LIMITS"] + i) for i in range(4)]
 
     def fmt_1d(vals: list[int], per_line: int = 16) -> str:
         lines = []
@@ -914,22 +945,22 @@ def export_ai_header(roms: list[Rom]) -> str:
 
     out = [
         "// SPDX-License-Identifier: GPL-2.0-or-later",
-        f"// Generated by scripts/import-razor-missions.py from Razor Missions ({ROM_VERSION}).",
+        f"// Generated by scripts/import-razor-missions.py from {source}.",
         "// Do not edit by hand.",
-        "#ifndef RAZOR_AI_ROM_DATA_H",
-        "#define RAZOR_AI_ROM_DATA_H",
+        f"#ifndef {guard}",
+        f"#define {guard}",
         "",
         "#include <array>",
         "#include <cstdint>",
         "",
-        "namespace RazorAIRomData {",
+        f"namespace {space} {{",
         "",
         "inline constexpr int kNumRomUnits = 32;",
         "inline constexpr int kNumRomStructures = 19;",
         "inline constexpr int kNumHouses = 5;",
         "inline constexpr int kNumMissions = 9;",
         "inline constexpr int kNumDifficulties = 4;",
-        f"inline constexpr int kNumSets = {len(roms)};                    // RazorMissionsCampaign::kSets",
+        f"inline constexpr int kNumSets = {len(roms)};                    // {'RazorMissionsCampaign::kSets' if razor else 'its one campaign'}",
         "inline constexpr int kRebuildQueueSize = 50;          // ROM 0x09EE6 / 0x12FFA",
         "inline constexpr int kBuildCreditsMin = 200;          // ROM 0x0766E ($c8)",
         "inline constexpr int kProduceCreditsMin = 330;        // ROM 0x076A6 ($14a)",
@@ -939,7 +970,11 @@ def export_ai_header(roms: list[Rom]) -> str:
         f"inline constexpr int kMaxCombatAir = {air_limits[2]};              // ROM 0x{t['AIR_LIMITS'] + 2:05X}",
         f"inline constexpr int kCarryallAirOffset = {air_limits[3]};         // ROM 0x{t['AIR_LIMITS'] + 3:05X}",
         f"inline constexpr bool kTeamAllowsAnyMoveType = {'true' if team_any else 'false'};  // ROM 0x{t['TEAM_ANY_MOVE']:05X}",
-        f"inline constexpr std::uint8_t kPlayerHarvestRate = {player_harv}; // ROM 0x{t['PLAYER_HARVEST_RATE']:05X}",
+        *((f"inline constexpr std::uint8_t kPlayerHarvestRate = {player_harv}; // ROM 0x{t['PLAYER_HARVEST_RATE']:05X}",) if razor else (
+            "", f"// ROM 0x{t['PLAYER_HARVEST_RATE']:05X}: a human's refinery credits per spice unit [mission 0..8][diff 0..3].",
+            "inline constexpr std::array<std::array<std::uint8_t, kNumDifficulties>, kNumMissions> kPlayerHarvestRates = {{",
+            *("    {{" + ", ".join(f"{v:2d}" for v in rom.bytes(t["PLAYER_HARVEST_RATE"] + 4 * m, 4)) + f"}}}}, // M{m + 1}" for m in range(9)),
+            "}};")),
         "",
         f"// ROM 0x{t['UNIT_BUILD_PRIO']:05X}: AI factory unit build priorities (index = ROM unit ID 0..31).",
         "inline constexpr std::array<std::uint8_t, kNumRomUnits> kUnitBuildPriority = {{",
@@ -966,13 +1001,13 @@ def export_ai_header(roms: list[Rom]) -> str:
         "    " + ", ".join(str(v) for v in palace_reload),
         "}};",
         "",
-        f"// ROM 0x{t['AI_HARVEST_RATE']:05X}: AI refinery credits per spice unit [set][mission 0..8][diff 0..3] (player = 10).",
+        f"// ROM 0x{t['AI_HARVEST_RATE']:05X}: AI refinery credits per spice unit [set][mission 0..8][diff 0..3]{' (player = 10)' if razor else ''}.",
         "inline constexpr std::array<std::array<std::array<std::uint8_t, kNumDifficulties>, kNumMissions>, kNumSets> kAiHarvestRate = {{",
     ]
     for r in roms:
         out.append("    {{")
         for m in range(9):
-            vals = [r.u8(r.at(t["AI_HARVEST_RATE"]) + m * 4 + d) for d in range(4)]
+            vals = [r.u8(t["AI_HARVEST_RATE"] + m * 4 + d) for d in range(4)]
             out.append("        {{" + ", ".join(f"{v:2d}" for v in vals) + f"}}}}, // M{m + 1}")
         out.append("    }},")
     out += [
@@ -986,7 +1021,7 @@ def export_ai_header(roms: list[Rom]) -> str:
         for ph in range(5):
             out.append("        {{")
             for ah in range(5):
-                vals = struct.unpack(">9b", r.bytes(r.at(t["HARV_BONUS"]) + ph * 45 + ah * 9, 9))
+                vals = struct.unpack(">9b", r.bytes(t["HARV_BONUS"] + ph * 45 + ah * 9, 9))
                 out.append("            {{" + ", ".join(f"{v:2d}" for v in vals) + "}},")
             out.append("        }},")
         out.append("    }},")
@@ -1003,7 +1038,7 @@ def export_ai_header(roms: list[Rom]) -> str:
             for ph in range(5):
                 out.append("            {{")
                 for ah in range(5):
-                    vals = r.bytes(r.at(t["ATTACK_WAVES"]) + d * 225 + ph * 45 + ah * 9, 9)
+                    vals = r.bytes(t["ATTACK_WAVES"] + d * 225 + ph * 45 + ah * 9, 9)
                     out.append("                {{" + ", ".join(f"{v:2d}" for v in vals) + "}},")
                 out.append("            }},")
             out.append("        }},")
@@ -1011,9 +1046,9 @@ def export_ai_header(roms: list[Rom]) -> str:
     out += [
         "}};",
         "",
-        "} // namespace RazorAIRomData",
+        f"}} // namespace {space}",
         "",
-        "#endif // RAZOR_AI_ROM_DATA_H",
+        f"#endif // {guard}",
         "",
     ]
     return "\n".join(out)
@@ -1046,6 +1081,8 @@ def main() -> None:
     (ROOT / "mods/FullVersion/ObjectData.ini").write_text(object_data(full_version))
     (ROOT / "include/players/RazorAIRomData.h").write_text(export_ai_header(roms))
     (ROOT / "include/units/RazorMovementRomData.h").write_text(export_movement_header(roms))
+    (ROOT / "include/players/FullVersionAIRomData.h").write_text(export_ai_header([full_version]))
+    (ROOT / "include/units/FullVersionMovementRomData.h").write_text(export_movement_header([full_version]))
     sprites = ROOT / "imported_sprites/megadrive/razor"
     export_sprites(roms[0], sprites)
     export_metatiles(roms[3], sprites / "metatiles_dynasty.png")      # the one ROM with its own tileset

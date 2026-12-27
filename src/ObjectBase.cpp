@@ -1144,8 +1144,8 @@ int ObjectBase::getWeaponRangeAgainst(const ObjectBase* object) const {
 }
 
 int ObjectBase::antiAircraftRange() const {
-    if(itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank && itemID != Unit_RocketTrike && itemID != Unit_SonicTrike) return 0;
-    return currentGame->usesRazorUnitRules() ? 3*getWeaponRange() : 0;
+    if(!currentGame->usesRazorUnitRules() || !hackUnitHitsAircraft(ModManager::instance().getMegaDriveHack(), itemID)) return 0;
+    return 3*getWeaponRange();
 }
 
 int ObjectBase::getWeaponReloadTime() const {
@@ -1165,6 +1165,8 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
     }
 
     const bool razor = ModManager::instance().isMegaDriveContentActive();
+    // Full Version puts the turret on the other one of these two (units/RazorVehicle.h).
+    const bool fullVersion = ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion;
     ObjectBase* newObject = nullptr;
     switch(itemID) {
         case Structure_Barracks:            newObject = new Barracks(Owner); break;
@@ -1246,9 +1248,9 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
         case Unit_FlameTrooper:             newObject = new Trooper(Owner, Unit_FlameTrooper); break;
         case Unit_SonicTrike:               if(razor) newObject = new RazorVehicle(Owner, Unit_SonicTrike); else newObject = new SonicTrike(Owner); break;
         case Unit_FlameTank:                if(razor) newObject = new RazorTank(Owner, Unit_FlameTank); else newObject = new FlameTank(Owner); break;
-        case Unit_EliteLauncher:            if(razor) newObject = new RazorVehicle(Owner, Unit_EliteLauncher); else newObject = new EliteLauncher(Owner); break;
+        case Unit_EliteLauncher:            if(fullVersion) newObject = new RazorTank(Owner, Unit_EliteLauncher); else if(razor) newObject = new RazorVehicle(Owner, Unit_EliteLauncher); else newObject = new EliteLauncher(Owner); break;
         case Unit_EliteSiegeTank:           if(razor) newObject = new RazorTank(Owner, Unit_EliteSiegeTank); else newObject = new EliteSiegeTank(Owner); break;
-        case Unit_ChemicalSiegeTank:        if(razor) newObject = new RazorTank(Owner, Unit_ChemicalSiegeTank); else newObject = new ChemicalSiegeTank(Owner); break;
+        case Unit_ChemicalSiegeTank:        if(fullVersion) newObject = new RazorVehicle(Owner, Unit_ChemicalSiegeTank); else if(razor) newObject = new RazorTank(Owner, Unit_ChemicalSiegeTank); else newObject = new ChemicalSiegeTank(Owner); break;
         case Unit_Special: {
             const bool modInitialized = ModManager::instance().isInitialized();
             const bool tornieActive = modInitialized && ModManager::instance().isTornieFamilyContentActive();
@@ -1322,6 +1324,8 @@ ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objec
         return nullptr;
     }
     const bool razor = ModManager::instance().isMegaDriveContentActive();
+    // Full Version puts the turret on the other one of these two (units/RazorVehicle.h).
+    const bool fullVersion = ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion;
     ObjectBase* newObject = nullptr;
     switch(itemID) {
         case Structure_Barracks:            newObject = new Barracks(stream); break;
@@ -1400,9 +1404,9 @@ ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objec
         case Unit_FlameTrooper:             newObject = new Trooper(stream, Unit_FlameTrooper); break;
         case Unit_SonicTrike:               if(razor) newObject = new RazorVehicle(stream, Unit_SonicTrike); else newObject = new SonicTrike(stream); break;
         case Unit_FlameTank:                if(razor) newObject = new RazorTank(stream, Unit_FlameTank); else newObject = new FlameTank(stream); break;
-        case Unit_EliteLauncher:            if(razor) newObject = new RazorVehicle(stream, Unit_EliteLauncher); else newObject = new EliteLauncher(stream); break;
+        case Unit_EliteLauncher:            if(fullVersion) newObject = new RazorTank(stream, Unit_EliteLauncher); else if(razor) newObject = new RazorVehicle(stream, Unit_EliteLauncher); else newObject = new EliteLauncher(stream); break;
         case Unit_EliteSiegeTank:           if(razor) newObject = new RazorTank(stream, Unit_EliteSiegeTank); else newObject = new EliteSiegeTank(stream); break;
-        case Unit_ChemicalSiegeTank:        if(razor) newObject = new RazorTank(stream, Unit_ChemicalSiegeTank); else newObject = new ChemicalSiegeTank(stream); break;
+        case Unit_ChemicalSiegeTank:        if(fullVersion) newObject = new RazorVehicle(stream, Unit_ChemicalSiegeTank); else if(razor) newObject = new RazorTank(stream, Unit_ChemicalSiegeTank); else newObject = new ChemicalSiegeTank(stream); break;
 
         default:                            newObject = nullptr;
                                             SDL_Log("ObjectBase::loadObject(): %d is no valid ItemID!",itemID);

@@ -23,6 +23,7 @@
 #include <Game.h>
 #include <House.h>
 #include <SoundPlayer.h>
+#include <mod/ModManager.h>
 
 Soldier::Soldier(House* newOwner, int unitType) : InfantryBase(newOwner) {
     Soldier::init(unitType);
@@ -39,7 +40,9 @@ void Soldier::init(int unitType) {
     registerUnit();
 
     numWeapons = 1;
-    bulletType = Bullet_ShellSmall;
+    // Full Version's Sonic Fremen carry the Sonic Tank's weapon.
+    const bool sonic = itemID == Unit_GasInfantry && ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion;
+    bulletType = sonic ? Bullet_Sonic : Bullet_ShellSmall;
 
     // In the Razor mod the Soldier is a whole squad.
     const bool squad = itemID == Unit_Infantry
@@ -69,5 +72,5 @@ bool Soldier::canAttack(const ObjectBase* object) const {
 
 
 void Soldier::playAttackSound() {
-    soundPlayer->playSoundAt(Sound_Gun,location);
+    soundPlayer->playSoundAt(bulletType == Bullet_Sonic ? Sound_Sonic : Sound_Gun, location);
 }

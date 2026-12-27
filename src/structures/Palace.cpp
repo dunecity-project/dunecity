@@ -96,6 +96,11 @@ Palace::Palace(House* newOwner) : StructureBase(newOwner) {
 
     setHealth(getMaxHealth());
     specialWeaponTimer = getMaxSpecialWeaponTimer();
+    if(ModManager::instance().isMegaDriveContentActive()) {
+        const auto& waits = currentGame->megaDriveRules().palaceFirstWait;
+        if(const int seconds = waits[std::clamp(owner->getHouseID(), 0, static_cast<int>(waits.size()) - 1)])
+            specialWeaponTimer = MILLI2CYCLES(seconds*1000);
+    }
 
     // TODO: Special weapon is available immediately but AI uses it only after first visual contact
     //specialTimer = 1; // we want the special weapon to be immediately ready
@@ -161,6 +166,10 @@ void Palace::handleDeathhandClick(int xPos, int yPos) {
 int Palace::getSpecialWeaponCooldownForHouse(int houseID) {
     const auto house = static_cast<HOUSETYPE>(houseID);
     const bool tornie = ModManager::instance().isTornieFamilyContentActive();
+    if(ModManager::instance().isMegaDriveContentActive()) {
+        const auto& waits = currentGame->megaDriveRules().palaceWait;
+        if(const int seconds = waits[std::clamp(houseID, 0, static_cast<int>(waits.size()) - 1)]) return MILLI2CYCLES(seconds*1000);
+    }
     if (tornie && !ModManager::instance().isTornieFamilyLiteContentActive()
         && getHouseFactionIdentity(house) == HOUSE_REBELS)
         return MILLI2CYCLES(7*60*1000 + 30*1000);
@@ -260,9 +269,9 @@ int Palace::countPalaceWorms(const House* house) {
 int Palace::wormsPerPalace(const House* house) {
     if(!ModManager::instance().isMegaDriveContentActive()) return PalaceWorm::kWormsPerPalace;
     if(!currentGame->usesRazorUnitRules()) return 3;
-    // Fewer the more worms the house has already (ROM 0x252ED).
-    const int owned = house->getNumItems(Unit_TameSandworm);
-    return owned < 2 ? 3 : owned < 4 ? 2 : 1;
+    // Fewer the more worms the house has already.
+    const auto& worms = currentGame->megaDriveRules().palaceWorms;
+    return worms[std::min<size_t>(house->getNumItems(Unit_TameSandworm), worms.size() - 1)];
 }
 
 bool Palace::palaceWormsAllOut(const House* house) {
@@ -417,7 +426,7 @@ void Palace::doLaunchDeathhand(int x, int y) {
             .set("destination_x_pixels", dest.x).set("destination_y_pixels", dest.y));
     const bool napalm = usesKleshmershNapalm();
     int damage = napalm ? PALACE_DEATHHAND_WEAPONDAMAGE/2 : PALACE_DEATHHAND_WEAPONDAMAGE;
-    if(ModManager::instance().isMegaDriveContentActive()) damage = 5000;   // the hack's own Death Hand
+    if(ModManager::instance().isMegaDriveContentActive()) damage = currentGame->megaDriveRules().deathHandCentre;
     if(ModManager::instance().isTornieFamilyContentActive()) damage = owner->radarAttackDamage(Structure_Palace, damage);
     bulletList.push_back(new Bullet(objectID, &centerPoint, &dest, napalm ? Bullet_Napalm : Bullet_LargeRocket, damage, false, nullptr));
     AchievementEvents::missile(getOwner());
@@ -503,17 +512,24 @@ static void sendSummoned(const Palace* palace, Trooper* fighter, const QuantBot:
     recordPalaceSpawn(palace, fighter, palaceSpawnTarget(fighter, valuedTarget));
 }
 
-/// Razor Missions (ROM 0x12A1C): four Rocket Troopers squads round a random sand tile, each with ten times its hit points.
+/// The Mega Drive hacks (ROM 0x12A1C): Rocket Troopers squads round a random sand tile with several times their hit points.
+/// Razor sends four; the others fewer the more Fremen there are, and now and then a single man instead of a squad.
 /// They belong to the Atreides' Fremen allies and no unit limit holds them back; on a map without those, to the owner.
 bool Palace::callRazorSquads() {
     const Coord spot = randomFreeSand();
     const auto valuedTarget = palaceControllerTarget(getOwner());
     House* fremen = currentGame->getHouse(HOUSE_FREMEN);
     if(fremen != nullptr && (fremen == getOwner() || fremen->getTeamID() != getOwner()->getTeamID())) fremen = nullptr;
+    const MegaDriveRules& rules = currentGame->megaDriveRules();
+    const House* called = fremen != nullptr ? fremen : getOwner();
+    const int here = called->getNumItems(Unit_Trooper) + called->getNumItems(Unit_Troopers);
+    const int squads = rules.palaceSquads[std::min<size_t>(here, rules.palaceSquads.size() - 1)];
     int spawned = 0;
-    for(int i = 0; i < 4 && spot.isValid() && (fremen != nullptr || !getOwner()->isUnitLimitReached(Unit_Trooper)); ++i) {
-        auto* squad = static_cast<Trooper*>(fremen != nullptr ? fremen->createUnit(Unit_Trooper)
-                                                              : getOwner()->createUnit(Unit_Trooper, false, getTechnologyHouseID()));
+    for(int i = 0; i < squads && spot.isValid() && (fremen != nullptr || !getOwner()->isUnitLimitReached(Unit_Trooper)); ++i) {
+        // Where a squad is a unit of its own, one call in four brings a single man (0x252F6).
+        const int item = currentGame->fieldsSquads() && currentGame->randomGen.rand(0, 3) != 1 ? Unit_Troopers : Unit_Trooper;
+        auto* squad = static_cast<Trooper*>(fremen != nullptr ? fremen->createUnit(item)
+                                                              : getOwner()->createUnit(item, false, getTechnologyHouseID()));
         const Coord around(spot.x + currentGame->randomGen.rand(-1, 1), spot.y + currentGame->randomGen.rand(-1, 1));
         const Coord place = currentGameMap->findDeploySpot(squad, around, currentGame->randomGen);
         if(place.isInvalid() || !currentGameMap->tileExists(place)) {
@@ -521,7 +537,7 @@ bool Palace::callRazorSquads() {
             break;
         }
         squad->deploy(place);
-        squad->multiplyHealth(10);
+        squad->multiplyHealth(rules.palaceSquadHealth);
         sendSummoned(this, squad, valuedTarget);
         ++spawned;
     }

@@ -611,6 +611,26 @@ void InfantryBase::checkPos() {
     }
 }
 
+void InfantryBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
+                                const DeviationReward::Provenance& provenance) {
+    GroundUnit::handleDamage(damage, damagerID, damagerOwner, provenance);
+    breakUpSquad();
+}
+
+void InfantryBase::breakUpSquad() {
+    if((itemID != Unit_Infantry && itemID != Unit_Troopers) || !currentGame->fieldsSquads()
+       || !currentGame->megaDriveRules().squadsBreakUp || getHealth() <= 0 || getHealth()*2 >= getMaxHealth()) return;
+    // The same object goes on under the single man's item, with its orders. Nobody is counted as lost.
+    House* original = currentGame->getHouse(originalHouseID);
+    original->cancelCreatedUnit(itemID);
+    itemID = itemID == Unit_Infantry ? Unit_Soldier : Unit_Trooper;
+    original->incrementUnits(itemID, false);
+    graphicID = itemID == Unit_Soldier ? ObjPic_Soldier : ObjPic_Trooper;
+    graphic = pGFXManager->getObjPic(graphicID, getOwner()->getHouseID());
+    numImagesY = 3;
+    setHealth(getMaxHealth());
+}
+
 void InfantryBase::destroy() {
     // Zone Garrisons: a soldier killed on its way into a zone (the match log accounts for every order).
     if(attackMode == CAPTURE && ZoneStructure::garrisonsEnabled()) {

@@ -409,11 +409,20 @@ bool UnitBase::canFireSecondaryWeapon() const {
 
 namespace {
 /// The Razor mod's Trooper and Wolverine have two weapons: a gun up close and mini-rockets, which hit as hard, beyond
-/// 2 tiles and 6 tiles. Distance alone decides, for aircraft as well (ROM 0x1B00A, table 0x25DD8).
+/// 2 tiles and 6 tiles. Distance alone decides, for aircraft as well (ROM 0x1B00A, table 0x25DD8). In the other hacks
+/// the Troopers have them, squad and single man; Full Version's Fremen carry a cannon and the anti-aircraft rocket.
 /// \return the projectile, or -1 for every other unit and mod
-int razorBulletByDistance(int itemID, FixPoint distance) {
-    if((itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank) || !ModManager::instance().isMegaDriveContentActive()) return -1;
+int razorBulletByDistance(int itemID, int houseID, FixPoint distance) {
+    const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
+    if(hack == MegaDriveHack::None) return -1;
     const bool trooper = itemID == Unit_Trooper;
+    if(hack != MegaDriveHack::Razor) {
+        if(!trooper && itemID != Unit_Troopers) return -1;
+        const bool fullVersion = hack == MegaDriveHack::FullVersion;
+        if(fullVersion && houseID == HOUSE_FREMEN) return distance > 2*TILESIZE ? Bullet_TurretRocket : Bullet_ShellMedium;
+        return distance > (fullVersion ? 3 : 2)*TILESIZE ? Bullet_SmallRocket : Bullet_ShellSmall;
+    }
+    if(!trooper && itemID != Unit_EliteSiegeTank) return -1;
     if(distance > (trooper ? 2 : 6)*TILESIZE) return Bullet_SmallRocket;
     return trooper ? Bullet_ShellSmall : Bullet_ShellLarge;
 }
@@ -448,7 +457,7 @@ bool UnitBase::attack() {
                 currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
             }
 
-            if(const int razorBullet = razorBulletByDistance(itemID, distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
+            if(const int razorBullet = razorBulletByDistance(itemID, getProductionHouseID(), distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
                 currentBulletType = razorBullet;
             } else if(getItemID() == Unit_Trooper && !bAirBullet
                && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {
@@ -786,10 +795,10 @@ void UnitBase::destroy() {
         }
     } else if(isVisible()) {
         if(currentGame->randomGen.rand(1,100) <= getInfSpawnProp()) {
-            // The hack's MCV leaves its crew, a whole squad of Rocket Troopers; nothing else leaves anybody.
+            // The Mega Drive hacks say who gets out; in Razor only the MCV leaves its crew, a whole squad of Rocket Troopers.
             const bool crew = currentGame->usesRazorUnitRules();
             UnitBase* pNewUnit = currentGame->getHouse(originalHouseID)->createUnit(
-                crew ? Unit_Trooper : Unit_Soldier, false, getProductionHouseID());
+                crew ? hackWreckLeaves(ModManager::instance().getMegaDriveHack(), itemID) : Unit_Soldier, false, getProductionHouseID());
             if(!crew) pNewUnit->setHealth(pNewUnit->getMaxHealth()/2);
             pNewUnit->deploy(location);
 
@@ -2560,7 +2569,7 @@ bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, 
         currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
     }
     // As attack(): a Trooper uses its gun up close and loses a quarter of its rocket's damage further out.
-    if(const int razorBullet = razorBulletByDistance(itemID, distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
+    if(const int razorBullet = razorBulletByDistance(itemID, getProductionHouseID(), distanceFrom(centerPoint, targetCenterPoint)); razorBullet >= 0) {
         currentBulletType = razorBullet;
     } else if(getItemID() == Unit_Trooper && !bAirBullet
        && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {

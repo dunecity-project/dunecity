@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <players/RazorAIPlayer.h>
-#include <players/RazorAIRomData.h>
+#include <players/MegaDriveAITables.h>
 
 #include <Game.h>
 #include <GameInitSettings.h>
@@ -111,7 +111,28 @@ int RazorAIPlayer::romHouseIndex(HOUSETYPE houseID) {
     }
 }
 
+namespace {
+MegaDriveHack hackNow() { return ModManager::instance().getMegaDriveHack(); }
+
+/// The ROM units of Full Version and Tournament Edition that are other units than Razor's.
+struct RomSlot { int romId; Uint32 item; };
+constexpr RomSlot kFullVersionSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {14, Unit_RaiderTrike},
+    {28, Unit_GasInfantry}, {29, Unit_SonicTrike}, {30, Unit_ChemicalSiegeTank}};
+constexpr RomSlot kTournamentSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {14, Unit_RaiderTrike},
+    {27, ItemID_Invalid}, {29, ItemID_Invalid}, {30, ItemID_Invalid}};
+
+std::pair<const RomSlot*, const RomSlot*> ownSlots() {
+    switch(hackNow()) {
+        case MegaDriveHack::FullVersion:       return {std::begin(kFullVersionSlots), std::end(kFullVersionSlots)};
+        case MegaDriveHack::TournamentEdition: return {std::begin(kTournamentSlots), std::end(kTournamentSlots)};
+        default:                               return {nullptr, nullptr};
+    }
+}
+}
+
 int RazorAIPlayer::romUnitIdForItem(Uint32 itemID) {
+    for(auto [slot, end] = ownSlots(); slot != end; ++slot)
+        if(slot->item == itemID) return slot->romId;
     switch(itemID) {
         case Unit_Carryall:          return 0;
         case Unit_Ornithopter:       return 1;
@@ -147,6 +168,8 @@ int RazorAIPlayer::romUnitIdForItem(Uint32 itemID) {
 }
 
 Uint32 RazorAIPlayer::itemForRomUnitId(int romId) {
+    for(auto [slot, end] = ownSlots(); slot != end; ++slot)
+        if(slot->romId == romId) return slot->item;
     switch(romId) {
         case 0:  return Unit_Carryall;
         case 1:  return Unit_Ornithopter;
@@ -217,7 +240,32 @@ int RazorAIPlayer::campaignSet() const {
 int RazorAIPlayer::getHarvestRateTenths() const {
     const int m = effectiveMissionIndex();
     const int d = std::clamp(static_cast<int>(difficulty), 0, RazorAIRomData::kNumDifficulties - 1);
-    return RazorAIRomData::kAiHarvestRate[campaignSet()][m][d];
+    return MegaDriveAITables::computerHarvestRate(hackNow(), campaignSet(), m, d);
+}
+
+int RazorAIPlayer::harvestRateTenths(const House& house) {
+    const auto playerOf = [](const House& of) -> const RazorAIPlayer* {
+        for(const auto& player : of.getPlayerList())
+            if(const auto* razorAI = dynamic_cast<const RazorAIPlayer*>(player.get())) return razorAI;
+        return nullptr;
+    };
+    if(const auto* own = playerOf(house)) return own->getHarvestRateTenths();
+    const MegaDriveHack hack = hackNow();
+    if(hack != MegaDriveHack::FullVersion) return MegaDriveAITables::humanHarvestRate(hack, 0, 0);
+    // Full Version pays a human by the mission and by its one difficulty, which here is that of its computer players.
+    Difficulty level = Difficulty::Normal;
+    const auto& init = currentGame->getGameInitSettings();
+    if(init.isRazorMissionsCampaign()) {
+        for(int h = 0; h < NUM_HOUSES; ++h) {
+            const House* other = currentGame->getHouse(h);
+            if(const auto* razorAI = other != nullptr ? playerOf(*other) : nullptr) {
+                level = razorAI->getDifficulty();
+                break;
+            }
+        }
+    }
+    const int mission = init.isRazorMissionsCampaign() && init.getMission() > 0 ? init.getMission() : currentGame->techLevel;
+    return MegaDriveAITables::humanHarvestRate(hack, std::clamp(mission - 1, 0, RazorAIRomData::kNumMissions - 1), static_cast<int>(level));
 }
 
 int RazorAIPlayer::waveThreshold() const {
@@ -225,7 +273,7 @@ int RazorAIPlayer::waveThreshold() const {
     const int pHouse = romHouseIndex(getGameInitSettings().getHouseID());
     const int aiHouse = romHouseIndex(static_cast<HOUSETYPE>(getHouse()->getHouseID()));
     const int m = effectiveMissionIndex();
-    const int threshold = RazorAIRomData::kAttackWaveThreshold[campaignSet()][d][pHouse][aiHouse][m];
+    const int threshold = MegaDriveAITables::attackWave(hackNow(), campaignSet(), d, pHouse, aiHouse, m);
     return std::max(1, threshold);
 }
 
@@ -237,7 +285,7 @@ int RazorAIPlayer::harvesterTarget() const {
     const int m = effectiveMissionIndex();
     int bonus = 0;
     if(getGameInitSettings().isRazorMissionsCampaign()) {
-        bonus = RazorAIRomData::kHarvesterBonus[campaignSet()][pHouse][aiHouse][m];
+        bonus = MegaDriveAITables::harvesterBonus(hackNow(), campaignSet(), pHouse, aiHouse, m);
     }
     return std::max(1, 2 * refineries + bonus);
 }
@@ -256,8 +304,12 @@ bool RazorAIPlayer::needsCoreBaseFunds() const {
     if(house->getNumItems(Structure_ConstructionYard) <= 0) return false;
     // Save for Refinery #1, Windtrap #1, Light Factory, Refinery #2, or Heavy Factory when missing.
     if(house->getNumItems(Structure_Refinery) < 1) return true;
-    if(getTechLevel() >= 2 && house->getNumItems(Structure_WindTrap) < 1) return true;
-    if(getTechLevel() >= 3 && house->getNumItems(Structure_HeavyFactory) < 1) return true;
+    const auto due = [&](int structure, int razorLevel) {
+        const int level = hackNow() == MegaDriveHack::Razor ? razorLevel
+            : currentGame->objectData.data[structure][house->getHouseID()].techLevel;
+        return getTechLevel() >= level && house->getNumItems(structure) < 1;
+    };
+    if(due(Structure_WindTrap, 2) || due(Structure_HeavyFactory, 3)) return true;
     return false;
 }
 
@@ -820,7 +872,8 @@ void RazorAIPlayer::updateFactory(const BuilderBase* pBuilder) {
     // While still missing Refinery #1 / Windtrap #1 / Heavy Factory #1, only allow Harvesters
     // (or infantry at tech < 3) if credits are tight so the CY never stalls on Heavy Factory.
     if(needsCoreBaseFunds() && itemID != Unit_Harvester && credits < 1200) {
-        if(!(getTechLevel() < 3 && (itemID == Unit_Infantry || itemID == Unit_Troopers || itemID == Unit_GasInfantry))) {
+        if(!(getTechLevel() < 3 && (itemID == Unit_Infantry || itemID == Unit_Troopers || itemID == Unit_GasInfantry
+                                  || itemID == Unit_Soldier || itemID == Unit_Trooper))) {
             return;
         }
     }
@@ -862,10 +915,12 @@ Uint32 RazorAIPlayer::pickNextUnitToBuild(const BuilderBase* pBuilder) {
         }
     }
 
-    // ROM 0x0A39E + 0x13074: air caps (Carryalls <= min(4, max(1, numRefineries)), CombatAir <= 2).
-    const int carryallCap = std::clamp(std::max(1, numRefineries), 1, RazorAIRomData::kMaxCarryallsFromM6);
+    // ROM 0x0A39E + 0x13074: air caps (in Razor Carryalls <= min(4, max(1, numRefineries)), CombatAir <= 2).
+    const auto& tables = MegaDriveAITables::of(hackNow());
+    const int carryallCap = std::clamp(std::max(1, numRefineries), 1,
+        effectiveMissionIndex() < 5 ? tables.carryallsBeforeM6 : tables.carryallsFromM6);
     const bool allowCarryall = (numCarryalls < carryallCap);
-    const bool allowCombatAir = (numCombatAir < RazorAIRomData::kMaxCombatAir);
+    const bool allowCombatAir = (numCombatAir < tables.combatAir);
 
     // ROM 0x13164..0x1319A: reverse scan from ROM unit ID 31 down to 0.
     // 25% chance to pick immediately; otherwise keep the highest kUnitBuildPriority.
@@ -873,9 +928,9 @@ Uint32 RazorAIPlayer::pickNextUnitToBuild(const BuilderBase* pBuilder) {
     int bestPriority = -1;
 
     for(int romId = RazorAIRomData::kNumRomUnits - 1; romId >= 0; --romId) {
-        if(romId == 16 || romId == 17 || romId == 6 || romId == 18 || romId == 25 || romId == 26) {
-            continue;  // Harvester/MCV handled above; Saboteur/DeathHand/Worm/Frigate not factory-built
-        }
+        // Harvester/MCV handled above; Saboteur/DeathHand/Frigate not factory-built, the worm only in Full Version
+        if(romId == 16 || romId == 17 || romId == 6 || romId == 18 || romId == 26) continue;
+        if(romId == 25 && hackNow() != MegaDriveHack::FullVersion) continue;
         if(romId == 0 && !allowCarryall) continue;
         if((romId == 1 || romId == 31) && !allowCombatAir) continue;
 
@@ -887,7 +942,7 @@ Uint32 RazorAIPlayer::pickNextUnitToBuild(const BuilderBase* pBuilder) {
         if(getRandomGen().rand(0, 3) == 0) {
             return itemID;
         }
-        const int prio = RazorAIRomData::kUnitBuildPriority[romId];
+        const int prio = (*tables.unitBuildPriority)[romId];
         if(bestItem == ItemID_Invalid || prio > bestPriority) {
             bestItem = itemID;
             bestPriority = prio;
@@ -906,12 +961,12 @@ int RazorAIPlayer::scoreTarget(const UnitBase* pUnit, const ObjectBase* pTarget)
     if(pTarget->isAUnit()) {
         const int romId = romUnitIdForItem(pTarget->getItemID());
         if(romId >= 0 && romId < RazorAIRomData::kNumRomUnits) {
-            prio = RazorAIRomData::kUnitTargetPriority[romId];
+            prio = (*MegaDriveAITables::of(hackNow()).unitTargetPriority)[romId];
         }
     } else if(pTarget->isAStructure()) {
         const int romId = romStructureIdForItem(pTarget->getItemID());
         if(romId >= 0 && romId < RazorAIRomData::kNumRomStructures) {
-            prio = RazorAIRomData::kStructureTargetPriority[romId];
+            prio = (*MegaDriveAITables::of(hackNow()).structureTargetPriority)[romId];
         }
     }
     if(prio <= 0) return 0;

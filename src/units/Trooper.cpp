@@ -91,6 +91,8 @@ void Trooper::setProductionHouseID(int houseID) {
 bool Trooper::canAttack(const ObjectBase* object) const {
     if ((object != nullptr)
         && allowsMissionTarget(*object)
+        // Where squads are units of their own, only the single man fires at aircraft.
+        && !(object->isAFlyingUnit() && itemID == Unit_Troopers)
         && ((object->getOwner()->getTeamID() != owner->getTeamID()) || (object->isWildSandworm()))
         && object->isVisible(getOwner()->getTeamID()))
     {

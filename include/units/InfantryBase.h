@@ -58,6 +58,8 @@ public:
     void assignToMap(const Coord& pos) override;
     void blitToScreen() override;
     void checkPos() override;
+    void handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
+                      const DeviationReward::Provenance& provenance = DeviationReward::Provenance()) override;
     void destroy() override;
     void move() override;
 
@@ -76,6 +78,9 @@ public:
     inline int getTilePosition() const { return tilePosition; }
 
 protected:
+    /// A Mega Drive squad below half its hit points becomes the single man of its kind, fresh (MegaDriveRules::squadsBreakUp).
+    void breakUpSquad();
+
     void setSpeeds() override;
     Coord movementEndpoint() const override;
 

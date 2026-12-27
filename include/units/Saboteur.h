@@ -110,6 +110,7 @@ private:
     bool dropUngarrisonedZone();
     void showTargetToOwner(const Coord& targetTile);
 
+    bool antiAircraft = false;  ///< its weapon reaches aircraft (Full Version's Commando); from the rules, never saved
     bool detonated = false;     ///< Set as it blows up its target; never saved, it is gone that cycle.
     /// The target its own search last chose; a different target is its owner's order. Never
     /// saved: after a load the target it holds counts as an order until it picks again.

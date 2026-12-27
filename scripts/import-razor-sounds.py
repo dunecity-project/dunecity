@@ -130,13 +130,13 @@ class Rom:
 
 
 # --- Recording ------------------------------------------------------------------------------------
-def patched(rom: Rom) -> bytes:
+def patched(rom: Rom, start: int = DRIVER_START, play: int = DRIVER_PLAY, bank: int = GAME_BANK) -> bytes:
     """The ROM with a start-up routine that runs its sound driver and plays what we ask for at 0xFF0000."""
     code = bytes.fromhex(
         "46fc2700" "103900a10001" "0200000f" "670a" "23fc5345474100a14000"        # interrupts off, unlock the VDP
-        "41f9" + f"{GAME_BANK:08x}" + "2f18" * 4 + "2079" + f"{DRIVER_START:08x}" "4e90" "4fef0010")
+        "41f9" + f"{bank:08x}" + "2f18" * 4 + "2079" + f"{start:08x}" "4e90" "4fef0010")
     loop = bytes.fromhex("303900ff0000" "67f8" "427900ff0000" "5340" "48c0" "2f00"
-                         "2079" + f"{DRIVER_PLAY:08x}" "4e90" "588f")
+                         "2079" + f"{play:08x}" "4e90" "588f")
     code += loop + b"\x60" + bytes([-(len(loop) + 2) & 0xFF])
     data = bytearray(rom.data)
     data[0x200:0x200 + len(code)] = code
@@ -273,17 +273,16 @@ def write(path: Path, samples: np.ndarray, rate: float, quality: float) -> None:
             file.write(samples[at:at + 65536])
 
 
-def sound(job: tuple[str, str, int, str]) -> str:
-    core, rom_file, sequence, name = job
+def sound(job: tuple[str, str, int, Path]) -> str:
+    core, rom_file, sequence, path = job
     samples, rate, _ = record(core, rom_file, sequence, 10)
-    write(DATA / name, samples.mean(1), rate, 0.4)
-    return f"sound {name}: {len(samples) / rate:.2f} s, peak {np.abs(samples).max() * GAIN:.2f}"
+    write(path, samples.mean(1), rate, 0.4)
+    return f"sound {path.name}: {len(samples) / rate:.2f} s, peak {np.abs(samples).max() * GAIN:.2f}"
 
 
-def song(job: tuple[str, str, int]) -> str:
-    core, rom_file, sequence = job
+def song(job: tuple[str, str, int, Path]) -> str:
+    core, rom_file, sequence, path = job
     samples, rate, ended = record(core, rom_file, sequence, 300)
-    path = DATA / "music" / f"song_{sequence:03d}.ogg"
     how = "ends"
     if not ended:
         samples, likeness = one_round(samples, rate)
@@ -406,9 +405,9 @@ def main() -> None:
         core = str(options.core.resolve())
         # The emulator holds one machine per process, and a second sound in the same one could hear the first.
         with ProcessPoolExecutor(options.jobs, mp_context=get_context("spawn"), max_tasks_per_child=1) as pool:
-            work = [pool.submit(song, (core, files["march"], q)) for q in sorted(songs)
-                    if not (DATA / "music" / f"song_{q:03d}.ogg").exists()]
-            work += [pool.submit(sound, (core, files[source], q, name)) for name, (source, q) in sorted(sounds.items())
+            work = [pool.submit(song, (core, files["march"], q, path)) for q in sorted(songs)
+                    if not (path := DATA / "music" / f"song_{q:03d}.ogg").exists()]
+            work += [pool.submit(sound, (core, files[source], q, DATA / name)) for name, (source, q) in sorted(sounds.items())
                      if not (DATA / name).exists()]
             work += [pool.submit(cd_track, (str(image), n, *places[n])) for n in sorted(chosen)
                      if not (DATA / "music_cd" / f"track_{n:02d}.ogg").exists()]

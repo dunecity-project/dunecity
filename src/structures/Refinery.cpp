@@ -334,18 +334,10 @@ void Refinery::updateStructureSpecificStuff() {
             // exactly the delivered cargo times the factor.
             FixPoint delivered = harvesterExtractSpice(pHarvester, extractionSpeed);
             delivered *= static_cast<int>(owner->getSpiceIncomeMultiplier());
-            // Razor ROM 0x25368: apply the ROM's difficulty harvest scaling exclusively to
-            // RazorAIPlayer houses in the Razor mod. Leaves QuantBot and all other mods untouched.
+            // What a unit of spice pays in the Mega Drive hacks (ROM 0x25344 for a human, 0x25368 for a computer).
             if(ModManager::instance().isMegaDriveContentActive()) {
-                for(const auto& player : owner->getPlayerList()) {
-                    if(const auto* razorAI = dynamic_cast<const RazorAIPlayer*>(player.get())) {
-                        const int tenths = razorAI->getHarvestRateTenths();
-                        if(tenths != RazorAIRomData::kPlayerHarvestRate) {
-                            delivered = (delivered * tenths) / static_cast<int>(RazorAIRomData::kPlayerHarvestRate);
-                        }
-                        break;
-                    }
-                }
+                const int tenths = RazorAIPlayer::harvestRateTenths(*owner);
+                if(tenths != 10) delivered = (delivered * tenths) / 10;
             }
             owner->addCredits(delivered, true);
         } else {

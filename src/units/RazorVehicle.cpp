@@ -26,6 +26,9 @@
 #include <Explosion.h>
 #include <ScreenBorder.h>
 #include <SoundPlayer.h>
+#include <misc/RazorMissionRules.h>
+#include <mod/MegaDriveRules.h>
+#include <mod/ModManager.h>
 
 namespace {
 // Classic graphics put the turret on a vanilla hull, at the offsets of the Launcher and of the Siege Tank.
@@ -61,6 +64,12 @@ void RazorTank::init(int unitType) {
             numWeapons = 2;
             graphicID = ObjPic_WolverineBase;
             gunGraphicID = ObjPic_EliteSiegeTankGunTornie;
+            break;
+        case Unit_EliteLauncher:        // Full Version's Heavy MLRS
+            numWeapons = 1;
+            bulletType = Bullet_Rocket;
+            graphicID = ObjPic_WolverineBase;
+            gunGraphicID = ObjPic_EliteLauncherGunTornie;
             break;
         case Unit_ChemicalSiegeTank:    // Eradicator
             numWeapons = 1;
@@ -102,7 +111,9 @@ bool RazorTank::canAttack(const ObjectBase* object) const {
 }
 
 void RazorTank::destroy() {
-    if(currentGameMap->tileExists(location) && isVisible()) {
+    if(currentGameMap->tileExists(location) && isVisible() && RazorMissionRules::wreckBlows(itemID)) {
+        RazorMissionRules::blowUpWreck(*this, DeviationReward::liveProvenance(this, getOwner()));
+    } else if(currentGameMap->tileExists(location) && isVisible()) {
         Coord realPos(lround(realX), lround(realY));
         Uint32 explosionID = currentGame->randomGen.getRandOf({Explosion_Medium1, Explosion_Medium2});
         currentGame->getExplosionList().push_back(new Explosion(explosionID, realPos, owner->getHouseID()));
@@ -117,7 +128,7 @@ void RazorTank::destroy() {
 }
 
 void RazorTank::playAttackSound() {
-    soundPlayer->playSoundAt(Sound_ExplosionSmall, location);
+    soundPlayer->playSoundAt(bulletType == Bullet_Rocket ? Sound_Rocket : Sound_ExplosionSmall, location);
 }
 
 RazorVehicle::RazorVehicle(House* newOwner, int unitType) : TrackedUnit(newOwner) {
@@ -145,6 +156,10 @@ void RazorVehicle::init(int unitType) {
         case Unit_SonicTrike:           // Stingray
             bulletType = Bullet_TurretRocket;
             gunGraphicID = ObjPic_SonicTrike;           // mods/Razor/data has its own sheet for this
+            break;
+        case Unit_ChemicalSiegeTank:    // Full Version's Annihilator
+            bulletType = Bullet_SmallRocket;
+            gunGraphicID = ObjPic_ChemicalSiegeTankGunTornie;
             break;
         default:                        // Pitbull, on wheels
             tracked = false;
@@ -184,16 +199,24 @@ void RazorVehicle::blitToScreen() {
 }
 
 void RazorVehicle::checkPos() {
-    if(itemID == Unit_RocketTrike) GroundUnit::checkPos();     // wheels crush nobody
+    if(!crushes()) GroundUnit::checkPos();
     else TrackedUnit::checkPos();
 }
 
 bool RazorVehicle::canPass(int xPos, int yPos) const {
-    return itemID == Unit_RocketTrike ? GroundUnit::canPass(xPos, yPos) : TrackedUnit::canPass(xPos, yPos);
+    return crushes() ? TrackedUnit::canPass(xPos, yPos) : GroundUnit::canPass(xPos, yPos);
+}
+
+bool RazorVehicle::crushes() const {
+    // Wheels crush nobody, nor does Full Version's Sandstorm (flag 0x20 of UNIT_INFO + 0x38).
+    return itemID != Unit_RocketTrike
+        && !(itemID == Unit_SonicTrike && ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion);
 }
 
 void RazorVehicle::destroy() {
-    if(currentGameMap->tileExists(location) && isVisible()) {
+    if(currentGameMap->tileExists(location) && isVisible() && RazorMissionRules::wreckBlows(itemID)) {
+        RazorMissionRules::blowUpWreck(*this, DeviationReward::liveProvenance(this, getOwner()));
+    } else if(currentGameMap->tileExists(location) && isVisible()) {
         Coord realPos(lround(realX), lround(realY));
         const Uint32 explosionID = itemID == Unit_RocketTrike ? static_cast<Uint32>(Explosion_SmallUnit)
             : currentGame->randomGen.getRandOf({Explosion_Medium1, Explosion_Medium2, Explosion_Flames});
@@ -207,14 +230,14 @@ void RazorVehicle::destroy() {
 }
 
 bool RazorVehicle::canAttack(const ObjectBase* object) const {
-    // The hack lets the Pitbull and the Stingray fire at aircraft, the Hurricane only at the ground.
+    // Razor lets the Pitbull and the Stingray fire at aircraft, the Hurricane only at the ground.
     if(object != nullptr && object->isAFlyingUnit()) {
-        return itemID != Unit_EliteLauncher && object->getOwner()->getTeamID() != owner->getTeamID()
+        return hackUnitHitsAircraft(ModManager::instance().getMegaDriveHack(), itemID) && object->getOwner()->getTeamID() != owner->getTeamID()
             && object->isVisible(getOwner()->getTeamID());
     }
     return TrackedUnit::canAttack(object);
 }
 
 void RazorVehicle::playAttackSound() {
-    soundPlayer->playSoundAt(itemID == Unit_RocketTrike ? Sound_RocketSmall : Sound_Rocket, location);
+    soundPlayer->playSoundAt(bulletType == Bullet_SmallRocket ? Sound_RocketSmall : Sound_Rocket, location);
 }

@@ -104,7 +104,7 @@ void TankBase::blitRazorTank() {
     SDL_Texture* turret = turretGraphic[currentZoomlevel];
     // The turret sheet's second row is the recoil after a shell has left the gun. The hack shows it until it
     // next turns the tank, two to four of its frames; its mini-rockets have none.
-    const bool recoil = lastFiredBulletType != Bullet_SmallRocket
+    const bool recoil = lastFiredBulletType != Bullet_SmallRocket && lastFiredBulletType != Bullet_Rocket
         && currentGame->getGameTime() - enhancedCombatAnimationStartMs < 4*GAMESPEED_DEFAULT;
     const SDL_Rect hullSource = calcSpriteSourceRect(hull, drawnAngle, numImagesX);
     const SDL_Rect hullDest = calcSpriteDrawingRect(hull, x, y, numImagesX, 1, HAlign::Center, VAlign::Center);

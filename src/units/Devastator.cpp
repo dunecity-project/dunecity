@@ -26,12 +26,18 @@
 #include <Explosion.h>
 #include <Map.h>
 #include <SoundPlayer.h>
+#include <misc/RazorMissionRules.h>
 #include <mod/ModManager.h>
 
 #include <players/HumanPlayer.h>
 
 
-Devastator::Devastator(House* newOwner) : TankBase(newOwner, ModManager::instance().isMegaDriveContentActive())
+namespace {
+/// Razor's Devastator has a turret that turns. Everywhere else, in the other Mega Drive hacks too, it is one piece.
+bool hasTurret() { return ModManager::instance().isRazorContentActive(); }
+}
+
+Devastator::Devastator(House* newOwner) : TankBase(newOwner, hasTurret())
 {
     Devastator::init();
     if(turreted) turretAngle = drawnTurretAngle = currentGame->randomGen.rand(0, 7);
@@ -42,8 +48,8 @@ Devastator::Devastator(House* newOwner) : TankBase(newOwner, ModManager::instanc
 }
 
 Devastator::Devastator(InputStream& stream)
-    : TankBase(stream, ModManager::instance().isMegaDriveContentActive(),
-               ModManager::instance().isMegaDriveContentActive()
+    : TankBase(stream, hasTurret(),
+               hasTurret()
                    && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_RAZOR_MOVEMENT)
 {
     Devastator::init();
@@ -172,7 +178,9 @@ void Devastator::doStartDevastate()
 
 void Devastator::destroy()
 {
-    if(currentGameMap->tileExists(location) && isVisible()) {
+    if(currentGameMap->tileExists(location) && isVisible() && RazorMissionRules::wreckBlows(itemID)) {
+        RazorMissionRules::blowUpWreck(*this, armed ? armedProvenance : DeviationReward::liveProvenance(this, getOwner()));
+    } else if(currentGameMap->tileExists(location) && isVisible()) {
         for(int i = 0; i < 3; i++) {
             for(int j = 0; j < 3; j++) {
                 Coord realPos(lround(realX) + (i - 1)*TILESIZE, lround(realY) + (j - 1)*TILESIZE);

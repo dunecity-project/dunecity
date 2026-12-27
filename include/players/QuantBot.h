@@ -3067,6 +3067,8 @@ private:
     /// Factory, then refineries, Radar, Repair Yard and Hi-Tech as the army grows. Light vehicles used to
     /// eat every credit above 700, so the 1,000-credit Heavy Factory was never affordable.
     void planCostlyOpening(BuildPass& pass);
+    /// costlyEconomy(): the factory of this house that makes its harvesters, or ItemID_Invalid if it has none.
+    int harvesterFactory() const;
     void chooseYardCostlyOpening(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// Opening refineries and wind traps go on bare rock: the engine repairs a building of more than 512
     /// hit points for free, and their concrete left the house a few credits short of its next building,

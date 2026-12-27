@@ -166,17 +166,19 @@ public:
     // Weapon classes: 0=SmallArms, 1=LightRocket, 2=HeavyRocket, 3=CannonShell, 4=StingrayOrka, 5=SonicWave.
     // Target classes: 0=Foot, 1=Tracked, 2=Harvester, 3=Wheeled, 4=Air, 5=Sandworm.
     // Loaded from optional [RazorDamageMultipliers] in ObjectData.ini; never serialized in saves.
-    static constexpr int kRazorWeaponClasses = 6;
+    // Razor uses the first six rows, Full Version all but StingrayOrka.
+    static constexpr int kRazorWeaponClasses = 10;
+    static constexpr const char* kRazorWeaponKeys[kRazorWeaponClasses] = {
+        "SmallArms", "LightRocket", "HeavyRocket", "CannonShell", "StingrayOrka", "SonicWave",
+        "HeavyRocketOnSand", "AntiAirRocket", "DeathHand", "Wreck"
+    };
     static constexpr int kRazorTargetClasses = 6;
     bool hasRazorDamageMultipliers = false;
-    std::array<std::array<int, kRazorTargetClasses>, kRazorWeaponClasses> razorDamageMultipliers{{
-        {{256, 256, 256, 256, 256, 256}},
-        {{256, 256, 256, 256, 256, 256}},
-        {{256, 256, 256, 256, 256, 256}},
-        {{256, 256, 256, 256, 256, 256}},
-        {{256, 256, 256, 256, 256, 256}},
-        {{256, 256, 256, 256, 256, 256}},
-    }};
+    std::array<std::array<int, kRazorTargetClasses>, kRazorWeaponClasses> razorDamageMultipliers = [] {
+        std::array<std::array<int, kRazorTargetClasses>, kRazorWeaponClasses> rows{};
+        for(auto& row : rows) row.fill(256);
+        return rows;
+    }();
 
 private:
     int loadedItemCount = Num_ItemID; ///< runtime only, never saved

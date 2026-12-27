@@ -3,11 +3,15 @@
 
 #include <FileClasses/INIFile.h>
 #include <FileClasses/TextManager.h>
+#include <Explosion.h>
 #include <Game.h>
 #include <GasDeviationPolicy.h>
 #include <House.h>
+#include <Map.h>
 #include <MissionObjectives.h>
 #include <ObjectData.h>
+#include <ScreenBorder.h>
+#include <SoundPlayer.h>
 #include <globals.h>
 #include <misc/format.h>
 #include <mod/ModManager.h>
@@ -174,61 +178,70 @@ std::vector<std::string> briefing(const INIFile& inifile) {
     return lines;
 }
 
-int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target) {
-    if(damage <= 0 || !ModManager::instance().isMegaDriveContentActive()) return damage;
+namespace {
 
-    // Map projectile + shooter to the exact Razor Missions R82 V25 damage table row (ROM 0x25C3A):
-    // 0=SmallArms (row 0), 1=LightRocket (row 2), 2=HeavyRocket (row 3),
-    // 3=CannonShell (row 16), 4=StingrayOrka and Rocket Turret (row 17), 5=SonicWave (row 20).
-    int weaponClass = -1;
+/// Razor's rows of its damage table (ObjectData::kRazorWeaponKeys), by projectile and shooter; -1 for full damage.
+int razorWeaponClass(Uint32 bulletID, Uint32 sourceItemID) {
     if(sourceItemID == Unit_SonicTrike || sourceItemID == Unit_EliteOrnithopter
-       || (bulletID == Bullet_TurretRocket && currentGame && currentGame->usesRazorUnitRules())) {    // the turret's rocket, too
-        weaponClass = 4;
-    } else {
-        switch(bulletID) {
-            case Bullet_ShellSmall:
-                weaponClass = 0;
-                break;
-            case Bullet_SmallRocket:
-            case Bullet_TurretRocket:
-                weaponClass = 1;
-                break;
-            case Bullet_Rocket:
-                weaponClass = 2;
-                break;
-            case Bullet_ShellMedium:
-            case Bullet_ShellLarge:
-            case Bullet_ShellTurret:
-                weaponClass = 3;
-                break;
-            case Bullet_Sonic:
-            case Bullet_SonicTrike:
-                weaponClass = 5;
-                break;
-            default:
-                return damage;
-        }
+       || (bulletID == Bullet_TurretRocket && currentGame && currentGame->usesRazorUnitRules())) return 4;   // the turret's rocket, too
+    switch(bulletID) {
+        case Bullet_ShellSmall:     return 0;
+        case Bullet_SmallRocket:
+        case Bullet_TurretRocket:   return 1;
+        case Bullet_Rocket:         return 2;
+        case Bullet_ShellMedium:
+        case Bullet_ShellLarge:
+        case Bullet_ShellTurret:    return 3;
+        case Bullet_Sonic:
+        case Bullet_SonicTrike:     return 5;
+        default:                    return -1;
     }
+}
 
-    // Map target unit to the exact 6 Mega Drive movement classes (UNIT_INFO + 0x3E):
-    // 0=Foot, 1=Tracked, 2=Harvester, 3=Wheeled, 4=Air, 5=Sandworm.
-    int targetClass = 1;
+/// Full Version's. The projectile alone decides, and for the two big rockets whether they burst on open sand (ROM 0x1C6AA).
+int fullVersionWeaponClass(Uint32 bulletID, bool openSand) {
+    switch(bulletID) {
+        case Bullet_ShellSmall:     return 0;
+        case Bullet_SmallRocket:    return 1;
+        case Bullet_Rocket:         return openSand ? 6 : 2;
+        case Bullet_TurretRocket:   return openSand ? 3 : 7;
+        case Bullet_ShellMedium:
+        case Bullet_ShellLarge:
+        case Bullet_ShellTurret:    return 3;
+        case Bullet_Sonic:          return 5;
+        case Bullet_LargeRocket:    return 8;
+        case Unit_Devastator:       return 9;       // what is left of a wreck going up (blowUpWreck)
+        default:                    return -1;
+    }
+}
+
+/// The six Mega Drive movement classes (UNIT_INFO + 0x3E): 0 foot, 1 tracked, 2 harvester, 3 wheeled, 4 air, 5 sandworm.
+int targetClassOf(const UnitBase& target, MegaDriveHack hack) {
     const Uint32 itemID = target.getItemID();
-    if(target.isAFlyingUnit()) {
-        targetClass = 4;
-    } else if(target.isInfantry()) {
-        targetClass = 0;
-    } else if(itemID == Unit_Harvester) {
-        targetClass = 2;
-    } else if(itemID == Unit_Sandworm || itemID == Unit_TameSandworm) {
-        targetClass = 5;
-    } else if(itemID == Unit_Trike || itemID == Unit_RaiderTrike || itemID == Unit_Quad
-              || itemID == Unit_MCV || itemID == Unit_RocketTrike) {
-        targetClass = 3;
-    }
+    if(target.isAFlyingUnit()) return 4;
+    if(target.isInfantry()) return 0;
+    if(itemID == Unit_Harvester) return 2;
+    if(itemID == Unit_Sandworm || itemID == Unit_TameSandworm) return 5;
+    if(hack == MegaDriveHack::FullVersion) return itemID == Unit_ChemicalSiegeTank ? 2 : itemID == Unit_SonicTrike ? 3 : 1;
+    return itemID == Unit_Trike || itemID == Unit_RaiderTrike || itemID == Unit_Quad
+        || itemID == Unit_MCV || itemID == Unit_RocketTrike ? 3 : 1;
+}
 
-    // Default V25 ROM 0x25C3A multipliers (used if an older Razor save was loaded without INI).
-    static constexpr int kDefaultV25[ObjectData::kRazorWeaponClasses][ObjectData::kRazorTargetClasses] = {
+} // namespace
+
+int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target, bool openSand) {
+    const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
+    if(damage <= 0 || hack == MegaDriveHack::None) return damage;
+    const bool loaded = currentGame && currentGame->objectData.hasRazorDamageMultipliers;
+    if(!loaded && hack != MegaDriveHack::Razor) return damage;      // this hack has no such table
+
+    const int weaponClass = hack == MegaDriveHack::Razor ? razorWeaponClass(bulletID, sourceItemID)
+                                                         : fullVersionWeaponClass(bulletID, openSand);
+    if(weaponClass < 0) return damage;
+    const int targetClass = targetClassOf(target, hack);
+
+    // Razor's V25 multipliers (ROM 0x25C3A), for an older Razor save that was loaded without its INI.
+    static constexpr int kDefaultV25[6][ObjectData::kRazorTargetClasses] = {
         { 1536,  64, 256, 256,   16, 256 }, // SmallArms    (row  0)
         {   64, 512, 256, 256, 1280, 256 }, // LightRocket  (row  2)
         {  192, 192, 256, 192,   16, 256 }, // HeavyRocket  (row  3)
@@ -236,12 +249,46 @@ int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const Unit
         {  256, 256, 256, 256,  128, 256 }, // StingrayOrka (row 17)
         {   64, 144, 144, 101,  144, 256 }, // SonicWave    (row 20)
     };
-    int mult = kDefaultV25[weaponClass][targetClass];
-    if(currentGame && currentGame->objectData.hasRazorDamageMultipliers) {
-        mult = currentGame->objectData.razorDamageMultipliers[weaponClass][targetClass];
-    }
+    const int mult = loaded ? currentGame->objectData.razorDamageMultipliers[weaponClass][targetClass]
+                            : kDefaultV25[weaponClass][targetClass];
     if(mult == 256) return damage;
     return static_cast<int>((static_cast<long long>(damage) * mult) >> 8);
+}
+
+bool wreckBlows(int itemID) {
+    if(!currentGame->usesRazorUnitRules() || currentGame->megaDriveRules().wreckBlast.count == 0) return false;
+    // M3tro's unit table names all three.
+    return itemID == Unit_Devastator || (ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion
+                                         && (itemID == Unit_EliteLauncher || itemID == Unit_ChemicalSiegeTank));
+}
+
+void blowUpWreck(const UnitBase& wreck, const DeviationReward::Provenance& provenance) {
+    const auto& blast = currentGame->megaDriveRules().wreckBlast;
+    House* owner = currentGame->getHouse(wreck.getOwner()->getHouseID());
+    const Coord middle = wreck.getCenterPoint();
+    auto& random = currentGame->randomGen;
+    const auto offset = [&] {
+        const int far = random.rand(blast.offsetMin, blast.offsetMax)*TILESIZE/256;
+        return random.rand(0, 1) != 0 ? far : -far;
+    };
+    for(int i = 0; i <= blast.count; ++i) {
+        Coord at = middle;
+        if(i > 0) {
+            at.x += offset();
+            at.y += offset();
+        }
+        const int damage = i == 0 ? random.rand(blast.centreMin, blast.centreMax) : random.rand(blast.min, blast.max);
+        const auto picture = random.getRandOf({Explosion_Large1, Explosion_Large2});
+        if(at.x < 0 || at.y < 0 || at.x >= currentGameMap->getSizeX()*TILESIZE || at.y >= currentGameMap->getSizeY()*TILESIZE) continue;
+        // The middle one is the Death Hand's kind and reaches two tiles, the others reach one.
+        currentGameMap->damage(wreck.getObjectID(), owner, at, i == 0 ? Uint32{Bullet_LargeRocket} : Uint32{Unit_Devastator}, damage,
+                               i == 0 ? 2*TILESIZE : TILESIZE, false, true, NONE_ID, provenance);
+        currentGame->getExplosionList().push_back(new Explosion(picture, at, owner->getHouseID()));
+    }
+    if(wreck.isVisible(owner->getTeamID())) {
+        screenborder->shakeScreen(18);
+        soundPlayer->playSoundAt(Sound_ExplosionLarge, wreck.getLocation());
+    }
 }
 
 static bool humanHouse(const House& house) {
@@ -253,15 +300,19 @@ bool gasCanConvert(const UnitBase& target) {
     const Uint32 itemID = target.getItemID();
     if(!GasDeviationPolicy::eligibleTarget(itemID)) return false;
     if(!currentGame->usesRazorUnitRules()) return true;
-    if(target.wasDeviated() || itemID == Unit_Carryall || itemID == Unit_Deviator || itemID == Unit_ChemicalSiegeTank) return false;
+    const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
+    if(target.wasDeviated() || hackUnitResistsGas(hack, itemID)) return false;
+    const bool troopers = itemID == Unit_Trooper || itemID == Unit_Troopers;
     // The squads an Atreides Palace calls are Fremen in the hack: the only Rocket Troopers that take no orders.
-    if(itemID == Unit_Trooper && !target.isRespondable()) return false;
-    return target.getOwner()->getHouseID() != HOUSE_FREMEN || (itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank);
+    if(troopers && !target.isRespondable()) return false;
+    return target.getOwner()->getHouseID() != HOUSE_FREMEN || (!troopers && itemID != Unit_EliteSiegeTank);
 }
 
 FixPoint gasChance(const UnitBase& target) {
     if(!currentGame->usesRazorUnitRules()) return GasDeviationPolicy::conversionChance();
-    return FixPoint(humanHouse(*target.getOwner()) ? 85 : 255)/256;
+    const MegaDriveRules& rules = currentGame->megaDriveRules();
+    const auto& chance = humanHouse(*target.getOwner()) ? rules.gasOnHuman : rules.gasOnComputer;
+    return FixPoint(chance[std::clamp<int>(target.getOwner()->getHouseID(), 0, static_cast<int>(chance.size()) - 1)])/256;
 }
 
 } // namespace RazorMissionRules

@@ -349,12 +349,9 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
     hasRazorDamageMultipliers = false;
     for(auto& row : razorDamageMultipliers) row.fill(256);
     if(objectDataFile->hasSection("RazorDamageMultipliers")) {
-        static constexpr const char* kWeaponKeys[kRazorWeaponClasses] = {
-            "SmallArms", "LightRocket", "HeavyRocket", "CannonShell", "StingrayOrka", "SonicWave"
-        };
         bool anyLoaded = false;
         for(int w = 0; w < kRazorWeaponClasses; ++w) {
-            const std::string raw = objectDataFile->getStringValue("RazorDamageMultipliers", kWeaponKeys[w], "");
+            const std::string raw = objectDataFile->getStringValue("RazorDamageMultipliers", kRazorWeaponKeys[w], "");
             if(raw.empty()) continue;
             const auto parts = splitStringToStringVector(raw);
             if(parts.size() == kRazorTargetClasses) {
@@ -705,8 +702,10 @@ std::string ObjectData::getEffectiveHash() const {
     if(hasRazorDamageMultipliers) {
         dataStr += ":RazorDamageMultipliers=";
         for(int w = 0; w < kRazorWeaponClasses; ++w)
-            for(int t = 0; t < kRazorTargetClasses; ++t)
-                dataStr += std::to_string(razorDamageMultipliers[w][t]) + ",";
+            // Rows after Razor's six count only where a mod has them, so Razor's hash stays what it was.
+            if(w < 6 || std::any_of(razorDamageMultipliers[w].begin(), razorDamageMultipliers[w].end(), [](int m) { return m != 256; }))
+                for(int t = 0; t < kRazorTargetClasses; ++t)
+                    dataStr += std::to_string(razorDamageMultipliers[w][t]) + ",";
     }
     
     // FNV-1a hash (consistent across platforms)
