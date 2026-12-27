@@ -520,6 +520,7 @@ void Tile::blitGround(int xPos, int yPos) {
         if (groundObject != nullptr && groundObject->isAStructure()
             && !hasCityZone()
             && pGFXManager->getDune2RVisualBlend() == 0
+            && GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES
             && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
             return;
         }
@@ -732,6 +733,7 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
         if(groundObject != nullptr && groundObject->isAStructure()
            && !hasCityZone()
            && dune2rBlend == 0
+           && GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES
            && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
             return;
         }

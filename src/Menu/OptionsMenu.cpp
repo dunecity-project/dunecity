@@ -373,7 +373,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     graphicsStyleHBox.addWidget(Spacer::create(), 0.5);
     graphicsStyleHBox.addWidget(optionLabel(_("Graphics Style")), 140);
     rebuildGraphicsStyleChoices(validatedGraphicsStyle(settings.video.graphicsStyle, settings.video.dune2rBeta));
-    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. Enable Dune 2R Beta below to include Dune 2R HD graphics."));
+    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. High Res: 3D-rendered sprites, lighting, shadows, effects, and blended terrain."));
     graphicsStyleDropDownBox.setOnSelectionChange([this](bool interactive) {
         updateGraphicsStylePreview();
         onChangeOption(interactive);
@@ -676,6 +676,7 @@ void OptionsMenu::rebuildGraphicsStyleChoices(int preferredStyle) {
     graphicsStyleDropDownBox.clearAllEntries();
     graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
     graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
+    graphicsStyleDropDownBox.addEntry(_("High Res"), GRAPHICS_STYLE_HIGHRES);
     if(allowDune2R) {
         graphicsStyleDropDownBox.addEntry(_("Dune 2R"), GRAPHICS_STYLE_DUNE2R);
     }

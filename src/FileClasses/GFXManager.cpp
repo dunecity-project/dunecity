@@ -4951,6 +4951,7 @@ void GFXManager::invalidateAllSpriteTextures() {
             for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
                 objPicTex[id][h][z].reset();
                 megaDriveObjPicTex[id][h][z].reset();
+                highResObjPicTex[id][h][z].reset();
                 if(h != HOUSE_HARKONNEN && !keepAllHouseSurfaces(id)) {
                     objPic[id][h][z].reset();
                 }
@@ -6548,6 +6549,38 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
         }
     }
 
+    if(activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
+        ensureHighResSpritesLoaded();
+        const int targetSlot = highResHasHouseMask[id] ? house : HOUSE_HARKONNEN;
+        if(highResBaseSurface[id] != nullptr) {
+            ensureHighResHouseVariant(id, targetSlot);
+        }
+        if(highResObjPic[id][targetSlot][z] != nullptr) {
+            if(highResObjPicTex[id][targetSlot][z] == nullptr) {
+                if(id == ObjPic_Windtrap) {
+                    highResObjPicTex[id][targetSlot][z] = convertSurfaceToTexture(
+                        generateWindtrapAnimationFrames(highResObjPic[id][targetSlot][z].get()));
+                } else {
+                    highResObjPicTex[id][targetSlot][z] = convertSurfaceToTexture(highResObjPic[id][targetSlot][z].get());
+                }
+                if(highResObjPicTex[id][targetSlot][z]) {
+                    const bool packedOpaqueAtlas =
+                        id == ObjPic_Terrain
+                        || id == ObjPic_Terrain_GreenSpice
+                        || id == ObjPic_Terrain_RedSpice
+                        || id == ObjPic_Terrain_PaleLilacSpice
+                        || id == ObjPic_Terrain_WhiteSpice
+                        || id == ObjPic_Wall;
+                    SDL_SetTextureBlendMode(highResObjPicTex[id][targetSlot][z].get(),
+                                            packedOpaqueAtlas ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(highResObjPicTex[id][targetSlot][z].get(),
+                                            packedOpaqueAtlas ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+                }
+            }
+            return highResObjPicTex[id][targetSlot][z].get();
+        }
+    }
+
     if(objPic[id][house][z] == nullptr) {
         // remap to this color
         if(objPic[id][HOUSE_HARKONNEN][z] == nullptr) {
@@ -6775,6 +6808,26 @@ zoomable_texture GFXManager::getObjPic(unsigned int id, int house, bool greenWin
                 megaDriveObjPicTex[id][visualHouse][0].get(),
                 megaDriveObjPicTex[id][visualHouse][1].get(),
                 megaDriveObjPicTex[id][visualHouse][2].get()
+            };
+        }
+    }
+
+    if(activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
+        ensureHighResSpritesLoaded();
+        const int targetSlot = highResHasHouseMask[id] ? visualHouse : HOUSE_HARKONNEN;
+        if(highResBaseSurface[id] != nullptr) {
+            ensureHighResHouseVariant(id, targetSlot);
+        }
+        if(highResObjPic[id][targetSlot][0] != nullptr) {
+            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                if(highResObjPicTex[id][targetSlot][z] == nullptr) {
+                    getZoomedObjPic(id, requestedHouse, z);
+                }
+            }
+            return zoomable_texture{
+                highResObjPicTex[id][targetSlot][0].get(),
+                highResObjPicTex[id][targetSlot][1].get(),
+                highResObjPicTex[id][targetSlot][2].get()
             };
         }
     }
@@ -7965,6 +8018,404 @@ SDL_Texture* GFXManager::getMegaDriveMetatilesTex(unsigned int zoomlevel, int sh
     return texture.get();
 }
 
+namespace {
+
+SDL_Color highResHouseColor(int slot) {
+    switch(slot) {
+        case HOUSE_HARKONNEN: return SDL_Color{216,  42,  36, 255};
+        case HOUSE_ATREIDES:  return SDL_Color{ 44, 122, 232, 255};
+        case HOUSE_ORDOS:     return SDL_Color{ 44, 190, 110, 255};
+        case HOUSE_FREMEN:    return SDL_Color{222, 174,  58, 255};
+        case HOUSE_SARDAUKAR: return SDL_Color{156,  64, 214, 255};
+        case HOUSE_MERCENARY: return SDL_Color{230, 148,  42, 255};
+        default:              return getHouseColorSDL(slot, 1);
+    }
+}
+
+sdl2::surface_ptr convertToRGBA32(SDL_Surface* src) {
+    if(!src) return nullptr;
+    sdl2::surface_ptr rgba{ SDL_CreateRGBSurface(0, src->w, src->h,
+                                                 SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+    if(!rgba) return nullptr;
+    SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
+    SDL_SetSurfaceBlendMode(rgba.get(), SDL_BLENDMODE_NONE);
+    SDL_BlitSurface(src, nullptr, rgba.get(), nullptr);
+    return rgba;
+}
+
+// Per-cell premultiplied box/bilinear downsampler so adjacent frames in a sprite
+// sheet never bleed across cell boundaries and transparent edges never darken.
+sdl2::surface_ptr downsampleHighResSheet(SDL_Surface* src, int cols, int rows, int dstW, int dstH) {
+    if(!src || dstW <= 0 || dstH <= 0) return nullptr;
+    cols = std::max(1, cols);
+    rows = std::max(1, rows);
+    const int srcCellW = src->w / cols;
+    const int srcCellH = src->h / rows;
+    const int dstCellW = dstW / cols;
+    const int dstCellH = dstH / rows;
+    if(srcCellW <= 0 || srcCellH <= 0 || dstCellW <= 0 || dstCellH <= 0
+       || srcCellW * cols != src->w || srcCellH * rows != src->h
+       || dstCellW * cols != dstW || dstCellH * rows != dstH) {
+        // Fallback: whole-surface smooth downsample
+        cols = 1;
+        rows = 1;
+    }
+
+    sdl2::surface_ptr dst{ SDL_CreateRGBSurface(0, dstW, dstH,
+                                                SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+    if(!dst) return nullptr;
+    SDL_SetSurfaceBlendMode(dst.get(), SDL_BLENDMODE_BLEND);
+
+    sdl2::surface_lock srcLock{ src };
+    sdl2::surface_lock dstLock{ dst.get() };
+    const SDL_PixelFormat* sfmt = src->format;
+    const SDL_PixelFormat* dfmt = dst->format;
+
+    const int scW = src->w / cols;
+    const int scH = src->h / rows;
+    const int dcW = dstW / cols;
+    const int dcH = dstH / rows;
+
+    for(int cr = 0; cr < rows; ++cr) {
+        const int syOff = cr * scH;
+        const int dyOff = cr * dcH;
+        for(int cc = 0; cc < cols; ++cc) {
+            const int sxOff = cc * scW;
+            const int dxOff = cc * dcW;
+            for(int dy = 0; dy < dcH; ++dy) {
+                const float y0 = (static_cast<float>(dy) * scH) / dcH;
+                const float y1 = (static_cast<float>(dy + 1) * scH) / dcH;
+                const int iy0 = std::max(0, static_cast<int>(std::floor(y0)));
+                const int iy1 = std::min(scH, static_cast<int>(std::ceil(y1)));
+                Uint32* dRow = reinterpret_cast<Uint32*>(
+                    static_cast<Uint8*>(dst->pixels) + (dyOff + dy) * dst->pitch);
+                for(int dx = 0; dx < dcW; ++dx) {
+                    const float x0 = (static_cast<float>(dx) * scW) / dcW;
+                    const float x1 = (static_cast<float>(dx + 1) * scW) / dcW;
+                    const int ix0 = std::max(0, static_cast<int>(std::floor(x0)));
+                    const int ix1 = std::min(scW, static_cast<int>(std::ceil(x1)));
+
+                    float sumR = 0.0f, sumG = 0.0f, sumB = 0.0f, sumA = 0.0f, sumW = 0.0f;
+                    for(int sy = iy0; sy < iy1; ++sy) {
+                        const float wy = std::min(static_cast<float>(sy + 1), y1) - std::max(static_cast<float>(sy), y0);
+                        if(wy <= 0.0f) continue;
+                        const Uint32* sRow = reinterpret_cast<const Uint32*>(
+                            static_cast<const Uint8*>(src->pixels) + (syOff + sy) * src->pitch);
+                        for(int sx = ix0; sx < ix1; ++sx) {
+                            const float wx = std::min(static_cast<float>(sx + 1), x1) - std::max(static_cast<float>(sx), x0);
+                            const float w = wx * wy;
+                            if(w <= 0.0f) continue;
+                            Uint8 r, g, b, a;
+                            SDL_GetRGBA(sRow[sxOff + sx], sfmt, &r, &g, &b, &a);
+                            const float af = a / 255.0f;
+                            sumR += r * af * w;
+                            sumG += g * af * w;
+                            sumB += b * af * w;
+                            sumA += a * w;
+                            sumW += w;
+                        }
+                    }
+
+                    if(sumW > 0.0f && sumA > 0.5f) {
+                        const float outA = std::clamp(sumA / sumW, 0.0f, 255.0f);
+                        const float invAlphaSum = 255.0f / sumA;
+                        const Uint8 outR = static_cast<Uint8>(std::clamp(sumR * invAlphaSum, 0.0f, 255.0f));
+                        const Uint8 outG = static_cast<Uint8>(std::clamp(sumG * invAlphaSum, 0.0f, 255.0f));
+                        const Uint8 outB = static_cast<Uint8>(std::clamp(sumB * invAlphaSum, 0.0f, 255.0f));
+                        dRow[dxOff + dx] = SDL_MapRGBA(dfmt, outR, outG, outB, static_cast<Uint8>(std::lround(outA)));
+                    } else {
+                        dRow[dxOff + dx] = SDL_MapRGBA(dfmt, 0, 0, 0, 0);
+                    }
+                }
+            }
+        }
+    }
+    return dst;
+}
+
+sdl2::surface_ptr tintHighResHouseSurface(SDL_Surface* baseRGBA, SDL_Surface* maskRGBA, SDL_Color houseColor) {
+    if(!baseRGBA) return nullptr;
+    if(!maskRGBA || maskRGBA->w != baseRGBA->w || maskRGBA->h != baseRGBA->h) {
+        return copySurface(baseRGBA);
+    }
+
+    sdl2::surface_ptr out{ SDL_CreateRGBSurface(0, baseRGBA->w, baseRGBA->h,
+                                                SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+    if(!out) return nullptr;
+    SDL_SetSurfaceBlendMode(out.get(), SDL_BLENDMODE_BLEND);
+
+    sdl2::surface_lock baseLock{ baseRGBA };
+    sdl2::surface_lock maskLock{ maskRGBA };
+    sdl2::surface_lock outLock{ out.get() };
+
+    const SDL_PixelFormat* bfmt = baseRGBA->format;
+    const SDL_PixelFormat* mfmt = maskRGBA->format;
+    const SDL_PixelFormat* ofmt = out->format;
+
+    for(int y = 0; y < baseRGBA->h; ++y) {
+        const Uint32* bRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(baseRGBA->pixels) + y * baseRGBA->pitch);
+        const Uint32* mRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(maskRGBA->pixels) + y * maskRGBA->pitch);
+        Uint32* oRow = reinterpret_cast<Uint32*>(static_cast<Uint8*>(out->pixels) + y * out->pitch);
+        for(int x = 0; x < baseRGBA->w; ++x) {
+            Uint8 br, bg, bb, ba;
+            SDL_GetRGBA(bRow[x], bfmt, &br, &bg, &bb, &ba);
+            if(ba == 0) {
+                oRow[x] = SDL_MapRGBA(ofmt, 0, 0, 0, 0);
+                continue;
+            }
+            Uint8 mr, mg, mb, ma;
+            SDL_GetRGBA(mRow[x], mfmt, &mr, &mg, &mb, &ma);
+            const Uint8 maskVal = std::max({mr, mg, mb});
+            if(maskVal == 0) {
+                oRow[x] = SDL_MapRGBA(ofmt, br, bg, bb, ba);
+                continue;
+            }
+
+            const float t = maskVal / 255.0f;
+            const float lum = (0.299f * br + 0.587f * bg + 0.114f * bb) / 255.0f;
+            const float litScale = 1.18f;
+            float tr = houseColor.r * lum * litScale;
+            float tg = houseColor.g * lum * litScale;
+            float tb = houseColor.b * lum * litScale;
+            // Preserve glossy specular highlights on sunlit painted metal.
+            if(lum > 0.78f) {
+                const float spec = ((lum - 0.78f) / 0.22f) * 0.55f;
+                tr = tr + (255.0f - tr) * spec;
+                tg = tg + (255.0f - tg) * spec;
+                tb = tb + (255.0f - tb) * spec;
+            }
+            const Uint8 outR = static_cast<Uint8>(std::clamp(br * (1.0f - t) + tr * t, 0.0f, 255.0f));
+            const Uint8 outG = static_cast<Uint8>(std::clamp(bg * (1.0f - t) + tg * t, 0.0f, 255.0f));
+            const Uint8 outB = static_cast<Uint8>(std::clamp(bb * (1.0f - t) + tb * t, 0.0f, 255.0f));
+            oRow[x] = SDL_MapRGBA(ofmt, outR, outG, outB, ba);
+        }
+    }
+    return out;
+}
+
+sdl2::surface_ptr makeHighResAircraftShadow(SDL_Surface* src) {
+    if(!src) return nullptr;
+    sdl2::surface_ptr shadow{ SDL_CreateRGBSurface(0, src->w, src->h,
+                                                   SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+    if(!shadow) return nullptr;
+    SDL_SetSurfaceBlendMode(shadow.get(), SDL_BLENDMODE_BLEND);
+    sdl2::surface_lock srcLock{ src };
+    sdl2::surface_lock dstLock{ shadow.get() };
+    for(int y = 0; y < src->h; ++y) {
+        const Uint32* sRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(src->pixels) + y * src->pitch);
+        Uint32* dRow = reinterpret_cast<Uint32*>(static_cast<Uint8*>(shadow->pixels) + y * shadow->pitch);
+        for(int x = 0; x < src->w; ++x) {
+            Uint8 r, g, b, a;
+            SDL_GetRGBA(sRow[x], src->format, &r, &g, &b, &a);
+            const Uint8 sa = static_cast<Uint8>((static_cast<int>(a) * 112) / 255);
+            dRow[x] = SDL_MapRGBA(shadow->format, 14, 18, 34, sa);
+        }
+    }
+    return shadow;
+}
+
+} // namespace
+
+std::string GFXManager::findHighResDirectory() {
+    char* sdlBasePath = SDL_GetBasePath();
+    std::string binDir = sdlBasePath ? sdlBasePath : "./";
+    if(sdlBasePath) SDL_free(sdlBasePath);
+
+    std::vector<std::string> searchDirs = {
+        getDuneLegacyDataDir() + "imported_sprites/highres/",
+        binDir + "imported_sprites/highres/",
+        binDir + "../../imported_sprites/highres/",
+        binDir + "../../../../../imported_sprites/highres/",
+    };
+    const char* srcDirEnv = SDL_getenv("DUNE_CITY_SOURCE_DIR");
+    if(srcDirEnv && srcDirEnv[0]) {
+        std::string srcDir = srcDirEnv;
+        if(srcDir.back() != '/' && srcDir.back() != '\\') srcDir += '/';
+        searchDirs.push_back(srcDir + "imported_sprites/highres/");
+    }
+
+    for(const auto& dir : searchDirs) {
+        if(std::filesystem::is_regular_file(dir + "terrain.png")
+           || std::filesystem::is_regular_file(dir + "tank_base.png")) {
+            return dir;
+        }
+    }
+    return {};
+}
+
+void GFXManager::ensureHighResSpritesLoaded() {
+    if(highResLoaded) {
+        return;
+    }
+    loadHighResSpriteOverrides();
+}
+
+void GFXManager::ensureHighResHouseVariant(unsigned int id, int house) {
+    if(id >= NUM_OBJPICS || !isValidHouseColorSlot(house)) return;
+    const int slot = highResHasHouseMask[id] ? house : HOUSE_HARKONNEN;
+    if(highResObjPic[id][slot][2] != nullptr) return;
+    SDL_Surface* base = highResBaseSurface[id].get();
+    if(!base) return;
+
+    sdl2::surface_ptr zoom2 = highResHasHouseMask[id]
+        ? tintHighResHouseSurface(base, highResMaskSurface[id].get(), highResHouseColor(slot))
+        : copySurface(base);
+    if(!zoom2) return;
+
+    int cols = objPicTiles[id].x;
+    int rows = objPicTiles[id].y;
+    if(id == ObjPic_Radar) {
+        cols = 6;
+    } else if(id == ObjPic_Infantry || id == ObjPic_Troopers) {
+        rows = 4;
+    }
+    const int w2 = zoom2->w;
+    const int h2 = zoom2->h;
+    const int w1 = std::max(cols, (w2 * 2) / 3);
+    const int h1 = std::max(rows, (h2 * 2) / 3);
+    const int w0 = std::max(cols, w2 / 3);
+    const int h0 = std::max(rows, h2 / 3);
+
+    highResObjPic[id][slot][1] = downsampleHighResSheet(zoom2.get(), cols, rows, w1, h1);
+    highResObjPic[id][slot][0] = downsampleHighResSheet(zoom2.get(), cols, rows, w0, h0);
+    highResObjPic[id][slot][2] = std::move(zoom2);
+    for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+        if(highResObjPic[id][slot][z]) {
+            SDL_SetSurfaceBlendMode(highResObjPic[id][slot][z].get(), SDL_BLENDMODE_BLEND);
+        }
+        highResObjPicTex[id][slot][z].reset();
+    }
+}
+
+void GFXManager::loadHighResSpriteOverrides() {
+    if(highResLoaded) {
+        return;
+    }
+    highResLoaded = true;
+
+    const std::string hrDir = findHighResDirectory();
+    if(hrDir.empty()) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "GFXManager: High Res graphics selected, but imported_sprites/highres/ was not found");
+        return;
+    }
+
+    struct HighResSheetSpec {
+        unsigned int id;
+        const char* stem;
+        bool houseColored;
+    };
+
+    static const HighResSheetSpec specs[] = {
+        // Terrain & ground overlays
+        { ObjPic_Terrain,                 "terrain",                 false },
+        { ObjPic_Terrain_GreenSpice,      "terrain_green_spice",     false },
+        { ObjPic_Terrain_RedSpice,        "terrain_red_spice",       false },
+        { ObjPic_Terrain_PaleLilacSpice,  "terrain_palelilac_spice", false },
+        { ObjPic_Terrain_WhiteSpice,      "terrain_white_spice",     false },
+        { ObjPic_RockDamage,              "rock_damage",             false },
+        { ObjPic_SandDamage,              "sand_damage",             false },
+        { ObjPic_Terrain_Hidden,          "terrain_hidden",          false },
+        { ObjPic_Terrain_HiddenFog,       "terrain_hiddenfog",       false },
+        { ObjPic_Terrain_Tracks,          "terrain_tracks",          false },
+        { ObjPic_DestroyedStructure,      "destroyed_structure",     false },
+        // Structures & turrets
+        { ObjPic_Wall,                    "wall",                    false },
+        { ObjPic_Palace,                  "palace",                  true  },
+        { ObjPic_LightFactory,            "light_factory",           true  },
+        { ObjPic_HeavyFactory,            "heavy_factory",           true  },
+        { ObjPic_HighTechFactory,         "hightech_factory",        true  },
+        { ObjPic_IX,                      "ix",                      true  },
+        { ObjPic_WOR,                     "wor",                     true  },
+        { ObjPic_ConstructionYard,        "construction_yard",       true  },
+        { ObjPic_Barracks,                "barracks",                true  },
+        { ObjPic_Windtrap,                "windtrap",                true  },
+        { ObjPic_Starport,                "starport",                true  },
+        { ObjPic_Refinery,                "refinery",                true  },
+        { ObjPic_RepairYard,              "repair_yard",             true  },
+        { ObjPic_GunTurret,               "gun_turret",              true  },
+        { ObjPic_RocketTurret,            "rocket_turret",           true  },
+        { ObjPic_Silo,                    "silo",                    true  },
+        { ObjPic_Radar,                   "radar",                   true  },
+        // Ground & air units
+        { ObjPic_Tank_Base,               "tank_base",               true  },
+        { ObjPic_Tank_Gun,                "tank_gun",                true  },
+        { ObjPic_Siegetank_Base,          "siegetank_base",          true  },
+        { ObjPic_Siegetank_Gun,           "siegetank_gun",           true  },
+        { ObjPic_Devastator_Base,         "devastator_base",         true  },
+        { ObjPic_Devastator_Gun,          "devastator_gun",          true  },
+        { ObjPic_Sonictank_Gun,           "sonictank_gun",           true  },
+        { ObjPic_Launcher_Gun,            "launcher_gun",            true  },
+        { ObjPic_DeviatorGunTornie,       "deviator_gun",            true  },
+        { ObjPic_Quad,                    "quad",                    true  },
+        { ObjPic_Trike,                   "trike",                   true  },
+        { ObjPic_Harvester,               "harvester",               true  },
+        { ObjPic_MCV,                     "mcv",                     true  },
+        { ObjPic_Carryall,                "carryall",                true  },
+        { ObjPic_Frigate,                 "frigate",                 true  },
+        { ObjPic_Ornithopter,             "ornithopter",             true  },
+        { ObjPic_Soldier,                 "soldier",                 true  },
+        { ObjPic_Trooper,                 "trooper",                 true  },
+        { ObjPic_Saboteur,                "saboteur",                true  },
+        { ObjPic_Infantry,                "infantry",                true  },
+        { ObjPic_Troopers,                "troopers",                true  },
+        // Sandworm, explosions, smoke & rockets
+        { ObjPic_Sandworm,                "sandworm",                false },
+        { ObjPic_Smoke,                   "smoke",                   false },
+        { ObjPic_ExplosionSmall,          "explosion_small",         false },
+        { ObjPic_ExplosionMedium1,        "explosion_medium1",       false },
+        { ObjPic_ExplosionMedium2,        "explosion_medium2",       false },
+        { ObjPic_ExplosionLarge1,         "explosion_large1",        false },
+        { ObjPic_ExplosionLarge2,         "explosion_large2",        false },
+        { ObjPic_ExplosionSpiceBloom,     "explosion_spicebloom",    false },
+        { ObjPic_Hit_Gas,                 "hit_gas",                 false },
+        { ObjPic_Bullet_SmallRocket,      "bullet_small_rocket",     false },
+        { ObjPic_Bullet_MediumRocket,     "bullet_medium_rocket",    false },
+        { ObjPic_Bullet_LargeRocket,      "bullet_large_rocket",     false },
+    };
+
+    int loadedCount = 0;
+    for(const auto& spec : specs) {
+        const std::string pngPath = hrDir + spec.stem + ".png";
+        auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(pngPath.c_str(), "rb") };
+        if(!rw) continue;
+        auto raw = LoadPNG_RW(rw.get());
+        if(!raw) continue;
+        auto baseRGBA = convertToRGBA32(raw.get());
+        if(!baseRGBA) continue;
+
+        highResBaseSurface[spec.id] = std::move(baseRGBA);
+        highResHasHouseMask[spec.id] = false;
+        highResMaskSurface[spec.id].reset();
+
+        if(spec.houseColored) {
+            const std::string maskPath = hrDir + spec.stem + "_mask.png";
+            if(auto mrw = sdl2::RWops_ptr{ SDL_RWFromFile(maskPath.c_str(), "rb") }) {
+                if(auto mraw = LoadPNG_RW(mrw.get())) {
+                    if(auto maskRGBA = convertToRGBA32(mraw.get())) {
+                        highResMaskSurface[spec.id] = std::move(maskRGBA);
+                        highResHasHouseMask[spec.id] = true;
+                    }
+                }
+            }
+        }
+        ++loadedCount;
+    }
+
+    // Build soft truecolor shadows for High Res aircraft.
+    for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 3>{{
+            { ObjPic_Carryall,    ObjPic_CarryallShadow    },
+            { ObjPic_Frigate,     ObjPic_FrigateShadow     },
+            { ObjPic_Ornithopter, ObjPic_OrnithopterShadow }}}) {
+        if(highResBaseSurface[srcId]) {
+            highResBaseSurface[shadowId] = makeHighResAircraftShadow(highResBaseSurface[srcId].get());
+            highResHasHouseMask[shadowId] = false;
+        }
+    }
+
+    SDL_Log("GFXManager: Loaded %d High Res sprite sheets from %s", loadedCount, hrDir.c_str());
+}
+
 void GFXManager::loadDuneCitySkinOverrides() {
     static const std::array<unsigned int, 3> zoneObjPics = {
         ObjPic_ZoneResidential, ObjPic_ZoneCommercial, ObjPic_ZoneIndustrial
@@ -8502,7 +8953,7 @@ bool GFXManager::isDune2RGraphicsActive() {
     if(style == GRAPHICS_STYLE_DUNE2R) {
         return true;
     }
-    if(style == GRAPHICS_STYLE_MEGADRIVE) {
+    if(style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES) {
         return false;
     }
     if(ModManager::instance().isInitialized()
@@ -8515,7 +8966,7 @@ bool GFXManager::isDune2RGraphicsActive() {
 
 Uint8 GFXManager::getDune2RVisualBlend() {
     const int style = activeGraphicsStyle();
-    if(style == GRAPHICS_STYLE_MEGADRIVE) {
+    if(style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES) {
         return 0;
     }
     const bool dune2rMod = ModManager::instance().isInitialized()

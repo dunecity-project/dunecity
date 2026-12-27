@@ -1,0 +1,31 @@
+High Res 3D-Rendered Sprites for DuneCity
+==========================================
+
+License: GNU General Public License, version 2 or later (GPL-2.0-or-later).
+
+Attribution & Provenance
+------------------------
+All 3D unit, turret, structure, wall, and sandworm sprite sheets in this
+directory (along with their corresponding `*_mask.png` house-color masks)
+were rendered from procedural Three.js 3D models adapted from:
+
+  crocone/dune-arrakis
+  https://github.com/crocone/dune-arrakis
+  License: GPL-2.0-or-later
+
+Rendering Pipeline
+------------------
+Generated at native zoom-2 resolution (48 px/tile) via:
+  scripts/render-highres-sprites.mjs
+
+Each house-colored asset consists of:
+  - `<name>.png`      : Full-color PBR render with house-painted surfaces
+                        rendered in shaded white (#ffffff) to preserve
+                        lighting, panel grooves, ambient occlusion, and
+                        specular highlights.
+  - `<name>_mask.png` : 8-bit grayscale occlusion-accurate house-color mask
+                        used by DuneCity's GFXManager to tint any house slot
+                        at runtime without baking a single house palette.
+
+Projectiles (rockets), explosions, gas clouds, and smoke effects were
+procedurally rendered in the same script at native zoom-2 resolution.

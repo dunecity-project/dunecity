@@ -1,0 +1,509 @@
+/*
+ *  This file is part of Dune Legacy.
+ *
+ *  Dune Legacy is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  Dune Legacy is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with Dune Legacy.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include <HighResTerrain.h>
+
+#include <Map.h>
+#include <ScreenBorder.h>
+#include <Tile.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+inline Uint32 hashCoords(int x, int y, Uint32 salt) noexcept {
+    Uint32 h = static_cast<Uint32>(x) * 374761393u
+             + static_cast<Uint32>(y) * 668265263u
+             + salt * 2147483647u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+inline float hash01(int x, int y, Uint32 salt) noexcept {
+    return static_cast<float>(hashCoords(x, y, salt) & 0x00FFFFFFu) / 16777216.0f;
+}
+
+inline float smoothstep(float e0, float e1, float x) noexcept {
+    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+inline float lerp(float a, float b, float t) noexcept {
+    return a + (b - a) * t;
+}
+
+float valueNoise(float u, float v, int freq, Uint32 seed) noexcept {
+    const float gx = u * static_cast<float>(freq);
+    const float gy = v * static_cast<float>(freq);
+    const int x0 = static_cast<int>(std::floor(gx));
+    const int y0 = static_cast<int>(std::floor(gy));
+    const float fx = gx - static_cast<float>(x0);
+    const float fy = gy - static_cast<float>(y0);
+    const float sx = fx * fx * (3.0f - 2.0f * fx);
+    const float sy = fy * fy * (3.0f - 2.0f * fy);
+
+    const float c00 = hash01(x0,     y0,     seed);
+    const float c10 = hash01(x0 + 1, y0,     seed);
+    const float c01 = hash01(x0,     y0 + 1, seed);
+    const float c11 = hash01(x0 + 1, y0 + 1, seed);
+
+    return lerp(lerp(c00, c10, sx), lerp(c01, c11, sx), sy);
+}
+
+float fbmNoise(float u, float v, Uint32 seed) noexcept {
+    return 0.55f * valueNoise(u, v, 3, seed)
+         + 0.30f * valueNoise(u, v, 6, seed + 131u)
+         + 0.15f * valueNoise(u, v, 12, seed + 317u);
+}
+
+/// Smoothly fades to 0 near tile borders so variation decals never introduce grid seams.
+inline float interiorFade(float u, float v, float margin = 0.18f) noexcept {
+    const float fx = smoothstep(0.0f, margin, u) * smoothstep(0.0f, margin, 1.0f - u);
+    const float fy = smoothstep(0.0f, margin, v) * smoothstep(0.0f, margin, 1.0f - v);
+    return fx * fy;
+}
+
+sdl2::texture_ptr createTextureFromRGBA(SDL_Renderer* renderer,
+                                        int width,
+                                        int height,
+                                        const std::vector<Uint8>& rgba) {
+    sdl2::surface_ptr surface{
+        SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32)
+    };
+    if(!surface) {
+        return nullptr;
+    }
+
+    {
+        sdl2::surface_lock lock(surface.get());
+        auto* dst = static_cast<Uint8*>(lock.pixels());
+        const int rowBytes = width * 4;
+        for(int y = 0; y < height; ++y) {
+            std::copy_n(rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(rowBytes),
+                        rowBytes,
+                        dst + static_cast<size_t>(y) * static_cast<size_t>(surface->pitch));
+        }
+    }
+
+    sdl2::texture_ptr tex{ SDL_CreateTextureFromSurface(renderer, surface.get()) };
+    if(!tex) {
+        return nullptr;
+    }
+
+    SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(tex.get(), SDL_ScaleModeLinear);
+    return tex;
+}
+
+sdl2::texture_ptr buildSandVariantTexture(SDL_Renderer* renderer, int size, int variant) {
+    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+    const Uint32 seed = 0x5A1D0001u + static_cast<Uint32>(variant) * 977u;
+
+    // Pick subtle desert feature flavor per variant: wind-scour drifts, soft sunlit crest,
+    // faint pebble cluster, or warm tonal sand patch.
+    const bool hasPebbles = (variant % 3 == 0);
+    const bool warmPatch = (variant % 2 == 0);
+    const float driftAngle = (0.55f + 0.25f * static_cast<float>(variant % 4)) * kPi;
+    const float ca = std::cos(driftAngle);
+    const float sa = std::sin(driftAngle);
+
+    struct Pebble { float cx, cy, r; };
+    std::array<Pebble, 5> pebbles{};
+    if(hasPebbles) {
+        for(int i = 0; i < 5; ++i) {
+            pebbles[static_cast<size_t>(i)] = {
+                0.22f + 0.56f * hash01(i, variant, seed + 19u),
+                0.22f + 0.56f * hash01(variant, i, seed + 53u),
+                0.022f + 0.022f * hash01(i + 7, variant + 3, seed + 91u)
+            };
+        }
+    }
+
+    for(int y = 0; y < size; ++y) {
+        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
+        for(int x = 0; x < size; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
+            const float border = interiorFade(u, v, 0.20f);
+            if(border <= 0.001f) continue;
+
+            const float n = fbmNoise(u, v, seed);
+            const float du = u - 0.5f;
+            const float dv = v - 0.5f;
+            const float proj = du * ca + dv * sa;
+            const float ripple = 0.5f + 0.5f * std::sin((proj * 5.0f + n * 1.4f) * kPi);
+
+            float r = warmPatch ? 168.0f : 244.0f;
+            float g = warmPatch ? 124.0f : 214.0f;
+            float b = warmPatch ? 68.0f  : 152.0f;
+            float a = (0.35f + 0.65f * ripple) * smoothstep(0.28f, 0.78f, n) * border * 0.78f;
+
+            if(hasPebbles) {
+                for(const auto& p : pebbles) {
+                    const float dx = u - p.cx;
+                    const float dy = v - p.cy;
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    if(d < p.r * 1.55f) {
+                        const float core = 1.0f - smoothstep(p.r * 0.55f, p.r * 1.15f, d);
+                        // Sunlit NW pebble edge vs shaded SE underside
+                        const float side = (dx + dy) / std::max(p.r, 0.001f);
+                        const float pr = side < 0.0f ? 192.0f : 108.0f;
+                        const float pg = side < 0.0f ? 164.0f : 86.0f;
+                        const float pb = side < 0.0f ? 122.0f : 58.0f;
+                        const float pa = core * border * 0.92f;
+                        if(pa > a) {
+                            r = lerp(r, pr, pa);
+                            g = lerp(g, pg, pa);
+                            b = lerp(b, pb, pa);
+                            a = pa;
+                        }
+                    }
+                }
+            }
+
+            const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
+            rgba[idx + 0] = static_cast<Uint8>(std::clamp(r, 0.0f, 255.0f));
+            rgba[idx + 1] = static_cast<Uint8>(std::clamp(g, 0.0f, 255.0f));
+            rgba[idx + 2] = static_cast<Uint8>(std::clamp(b, 0.0f, 255.0f));
+            rgba[idx + 3] = static_cast<Uint8>(std::clamp(a * 255.0f, 0.0f, 255.0f));
+        }
+    }
+
+    return createTextureFromRGBA(renderer, size, size, rgba);
+}
+
+sdl2::texture_ptr buildRockVariantTexture(SDL_Renderer* renderer, int size, int variant) {
+    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+    const Uint32 seed = 0xB0C40001u + static_cast<Uint32>(variant) * 1301u;
+
+    // Alternate between hairline fractures, mineral veins, weathered shadow pockets,
+    // and wind-blown sand-dust crevices.
+    const int mode = variant % 4;
+    const float crackAng = (0.15f + 0.22f * static_cast<float>(variant)) * kPi;
+    const float ca = std::cos(crackAng);
+    const float sa = std::sin(crackAng);
+    const float ox = 0.34f + 0.32f * hash01(variant, 1, seed);
+    const float oy = 0.34f + 0.32f * hash01(variant, 2, seed);
+
+    for(int y = 0; y < size; ++y) {
+        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
+        for(int x = 0; x < size; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
+            const float border = interiorFade(u, v, 0.16f);
+            if(border <= 0.001f) continue;
+
+            const float n = fbmNoise(u, v, seed);
+            const float warp = (valueNoise(u, v, 5, seed + 41u) - 0.5f) * 0.16f;
+
+            float r = 72.0f, g = 56.0f, b = 42.0f, a = 0.0f;
+
+            if(mode == 0 || mode == 1) {
+                // Weathered rock fissure / hairline fracture with subtle lit edge
+                const float dx = u - ox;
+                const float dy = v - oy;
+                const float along = dx * ca + dy * sa;
+                const float perp = -dx * sa + dy * ca + warp;
+                const float lenMask = 1.0f - smoothstep(0.14f, 0.34f, std::abs(along));
+                const float crack = (1.0f - smoothstep(0.006f, 0.028f, std::abs(perp))) * lenMask;
+                const float hiLip = (1.0f - smoothstep(0.015f, 0.045f, std::abs(perp - 0.022f))) * lenMask * 0.55f;
+
+                if(mode == 0) {
+                    // Dark fracture + sunlit lip
+                    r = lerp(56.0f, 184.0f, hiLip);
+                    g = lerp(44.0f, 158.0f, hiLip);
+                    b = lerp(32.0f, 122.0f, hiLip);
+                    a = std::max(crack, hiLip * 0.7f) * border;
+                } else {
+                    // Pale desert mineral/quartz vein
+                    r = 188.0f;
+                    g = 166.0f;
+                    b = 132.0f;
+                    a = crack * border * 0.78f;
+                }
+            } else if(mode == 2) {
+                // Soft wind-blown sand dust pocket resting in a bedrock hollow
+                const float patch = smoothstep(0.42f, 0.80f, n);
+                r = 212.0f;
+                g = 176.0f;
+                b = 114.0f;
+                a = patch * border * 0.76f;
+            } else {
+                // Dark weathered mineral patch / shadowed sandstone depression
+                const float patch = smoothstep(0.38f, 0.78f, n);
+                r = 66.0f;
+                g = 52.0f;
+                b = 38.0f;
+                a = patch * border * 0.78f;
+            }
+
+            const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
+            rgba[idx + 0] = static_cast<Uint8>(std::clamp(r, 0.0f, 255.0f));
+            rgba[idx + 1] = static_cast<Uint8>(std::clamp(g, 0.0f, 255.0f));
+            rgba[idx + 2] = static_cast<Uint8>(std::clamp(b, 0.0f, 255.0f));
+            rgba[idx + 3] = static_cast<Uint8>(std::clamp(a * 255.0f, 0.0f, 255.0f));
+        }
+    }
+
+    return createTextureFromRGBA(renderer, size, size, rgba);
+}
+
+sdl2::texture_ptr buildSpiceVariantTexture(SDL_Renderer* renderer, int size, int variant) {
+    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+    const Uint32 seed = 0x5B1CE001u + static_cast<Uint32>(variant) * 1733u;
+    const bool brightDrift = (variant % 2 == 0);
+
+    for(int y = 0; y < size; ++y) {
+        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
+        for(int x = 0; x < size; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
+            const float border = interiorFade(u, v, 0.20f);
+            if(border <= 0.001f) continue;
+
+            const float wu = u + (valueNoise(u, v, 3, seed + 17u) - 0.5f) * 0.25f;
+            const float wv = v + (valueNoise(u, v, 3, seed + 71u) - 0.5f) * 0.25f;
+            const float swirl = fbmNoise(wu, wv, seed);
+            const float speck = valueNoise(u, v, 16, seed + 199u);
+
+            // Neutral bright-warm / deep-shadow modulation so it works harmoniously
+            // across standard orange spice AND Tornie green/red/lilac/white spice!
+            const float r = brightDrift ? 248.0f : 42.0f;
+            const float g = brightDrift ? 236.0f : 28.0f;
+            const float b = brightDrift ? 218.0f : 20.0f;
+            const float a = smoothstep(0.35f, 0.82f, swirl) * (0.65f + 0.35f * speck) * border * 0.72f;
+
+            const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
+            rgba[idx + 0] = static_cast<Uint8>(r);
+            rgba[idx + 1] = static_cast<Uint8>(g);
+            rgba[idx + 2] = static_cast<Uint8>(b);
+            rgba[idx + 3] = static_cast<Uint8>(std::clamp(a * 255.0f, 0.0f, 255.0f));
+        }
+    }
+
+    return createTextureFromRGBA(renderer, size, size, rgba);
+}
+
+enum class CliffShadowKind {
+    SouthEdge,       // Rock is North of this tile -> shadow along top edge
+    EastEdge,        // Rock is West of this tile  -> shadow along left edge
+    SouthEastCorner  // Rock is NW of this tile    -> soft rounded corner shadow at top-left
+};
+
+sdl2::texture_ptr buildCliffShadowTexture(SDL_Renderer* renderer, int size, CliffShadowKind kind) {
+    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+
+    for(int y = 0; y < size; ++y) {
+        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
+        for(int x = 0; x < size; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
+
+            float shadow = 0.0f;
+            if(kind == CliffShadowKind::SouthEdge) {
+                // Organic subtle waviness matching the rock mesa cliff edge
+                const float wave = 0.03f * std::sin(u * 2.0f * kPi) + 0.015f * std::cos(u * 4.0f * kPi);
+                const float reach = 0.24f + wave;
+                const float t = std::clamp(v / reach, 0.0f, 1.0f);
+                shadow = 0.5f * (1.0f + std::cos(kPi * t));
+                shadow = shadow * shadow * 0.34f;
+            } else if(kind == CliffShadowKind::EastEdge) {
+                const float wave = 0.03f * std::sin(v * 2.0f * kPi) + 0.015f * std::cos(v * 4.0f * kPi);
+                const float reach = 0.24f + wave;
+                const float t = std::clamp(u / reach, 0.0f, 1.0f);
+                shadow = 0.5f * (1.0f + std::cos(kPi * t));
+                shadow = shadow * shadow * 0.34f;
+            } else {
+                const float d = std::sqrt(u * u + v * v);
+                const float t = std::clamp(d / 0.26f, 0.0f, 1.0f);
+                shadow = 0.5f * (1.0f + std::cos(kPi * t));
+                shadow = shadow * shadow * 0.28f;
+            }
+
+            const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
+            // Warm deep desert umber shadow (never muddy cold gray)
+            rgba[idx + 0] = 48;
+            rgba[idx + 1] = 32;
+            rgba[idx + 2] = 18;
+            rgba[idx + 3] = static_cast<Uint8>(std::clamp(shadow * 255.0f, 0.0f, 255.0f));
+        }
+    }
+
+    return createTextureFromRGBA(renderer, size, size, rgba);
+}
+
+} // namespace
+
+void HighResTerrain::reset() {
+    for(auto& tex : sandOverlays_) tex.reset();
+    for(auto& tex : rockOverlays_) tex.reset();
+    for(auto& tex : spiceOverlays_) tex.reset();
+    cliffShadowSouth_.reset();
+    cliffShadowEast_.reset();
+    cliffShadowSouthEastCorner_.reset();
+    cachedRenderer_ = nullptr;
+}
+
+bool HighResTerrain::ensureTextures(SDL_Renderer* renderer) {
+    if(renderer == nullptr) {
+        return false;
+    }
+
+    if(cachedRenderer_ == renderer && cliffShadowSouth_ != nullptr) {
+        return true;
+    }
+
+    reset();
+    cachedRenderer_ = renderer;
+
+    for(int i = 0; i < kNumSandVariants; ++i) {
+        sandOverlays_[static_cast<size_t>(i)] = buildSandVariantTexture(renderer, kTilePixels, i);
+        if(!sandOverlays_[static_cast<size_t>(i)]) {
+            reset();
+            return false;
+        }
+    }
+
+    for(int i = 0; i < kNumRockVariants; ++i) {
+        rockOverlays_[static_cast<size_t>(i)] = buildRockVariantTexture(renderer, kTilePixels, i);
+        if(!rockOverlays_[static_cast<size_t>(i)]) {
+            reset();
+            return false;
+        }
+    }
+
+    for(int i = 0; i < kNumSpiceVariants; ++i) {
+        spiceOverlays_[static_cast<size_t>(i)] = buildSpiceVariantTexture(renderer, kTilePixels, i);
+        if(!spiceOverlays_[static_cast<size_t>(i)]) {
+            reset();
+            return false;
+        }
+    }
+
+    cliffShadowSouth_ = buildCliffShadowTexture(renderer, kTilePixels, CliffShadowKind::SouthEdge);
+    cliffShadowEast_ = buildCliffShadowTexture(renderer, kTilePixels, CliffShadowKind::EastEdge);
+    cliffShadowSouthEastCorner_ = buildCliffShadowTexture(renderer, kTilePixels, CliffShadowKind::SouthEastCorner);
+
+    if(!cliffShadowSouth_ || !cliffShadowEast_ || !cliffShadowSouthEastCorner_) {
+        reset();
+        return false;
+    }
+
+    return true;
+}
+
+void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
+                                          const Map* map,
+                                          const ScreenBorder* screenborder,
+                                          int x1, int y1, int x2, int y2,
+                                          int drawnTileSize,
+                                          bool observing,
+                                          int localTeam) {
+    if(!renderer || !map || !screenborder || drawnTileSize <= 0) {
+        return;
+    }
+    if(!ensureTextures(renderer)) {
+        return;
+    }
+
+    const int minX = std::max(0, x1);
+    const int minY = std::max(0, y1);
+    const int maxX = std::min(map->getSizeX(), x2);
+    const int maxY = std::min(map->getSizeY(), y2);
+
+    for(int tx = minX; tx < maxX; ++tx) {
+        const int screenX = screenborder->world2screenX(tx * TILESIZE);
+
+        for(int ty = minY; ty < maxY; ++ty) {
+            const Tile* tile = map->getTile(tx, ty);
+            if(!tile) {
+                continue;
+            }
+
+            if(!observing && localTeam >= 0 && !tile->isExploredByTeam(localTeam)) {
+                continue;
+            }
+
+            // Skip tiles covered by concrete slabs, roads, or destroyed rubble so those stay crisp.
+            if(tile->isRoad() || tile->getDestroyedStructureTile() != DestroyedStructure_None) {
+                continue;
+            }
+
+            const int screenY = screenborder->world2screenY(ty * TILESIZE);
+            const SDL_Rect dest = { screenX, screenY, drawnTileSize, drawnTileSize };
+
+            const Uint32 h = hashCoords(tx, ty, 0x9E3779B9u);
+            const int coverageRoll = static_cast<int>(h % 100u);
+
+            // Deterministic flip gives 4x visual variety per overlay texture with zero extra VRAM.
+            const Uint32 flipBits = (h >> 16) & 3u;
+            const SDL_RendererFlip flip = static_cast<SDL_RendererFlip>(
+                ((flipBits & 1u) ? SDL_FLIP_HORIZONTAL : 0)
+                | ((flipBits & 2u) ? SDL_FLIP_VERTICAL : 0)
+            );
+
+            // 1. Subtle anti-repetition micro-detail overlays (~65% coverage on sand/rock, ~60% on spice)
+            const int tileType = tile->getType();
+            if(tileType == Terrain_Sand) {
+                if(coverageRoll < 65) {
+                    const size_t variant = static_cast<size_t>((h >> 8) % static_cast<Uint32>(kNumSandVariants));
+                    const Uint8 alpha = static_cast<Uint8>(20u + ((h >> 20) % 29u)); // 20..48
+                    SDL_Texture* tex = sandOverlays_[variant].get();
+                    SDL_SetTextureAlphaMod(tex, alpha);
+                    SDL_RenderCopyEx(renderer, tex, nullptr, &dest, 0.0, nullptr, flip);
+                }
+            } else if(tileType == Terrain_Rock && !tile->hasAStructure()) {
+                // Interior flat rock tiles only (avoid stamping across plateau cliff borders)
+                if(coverageRoll < 65 && tile->getTerrainTile() == Tile::TerrainTile_RockFull) {
+                    const size_t variant = static_cast<size_t>((h >> 8) % static_cast<Uint32>(kNumRockVariants));
+                    const Uint8 alpha = static_cast<Uint8>(22u + ((h >> 20) % 27u)); // 22..48
+                    SDL_Texture* tex = rockOverlays_[variant].get();
+                    SDL_SetTextureAlphaMod(tex, alpha);
+                    SDL_RenderCopyEx(renderer, tex, nullptr, &dest, 0.0, nullptr, flip);
+                }
+            } else if(tile->isSpice()) {
+                if(coverageRoll < 60) {
+                    const size_t variant = static_cast<size_t>((h >> 8) % static_cast<Uint32>(kNumSpiceVariants));
+                    const Uint8 alpha = static_cast<Uint8>(18u + ((h >> 20) % 25u)); // 18..42
+                    SDL_Texture* tex = spiceOverlays_[variant].get();
+                    SDL_SetTextureAlphaMod(tex, alpha);
+                    SDL_RenderCopyEx(renderer, tex, nullptr, &dest, 0.0, nullptr, flip);
+                }
+            }
+
+            // 2. Directional rock/mountain plateau cliff drop-shadows onto adjacent sand/spice/dunes
+            //    (top-left Arrakis sun casts soft shadows South, East, and South-East!)
+            if(!tile->isRock()) {
+                const bool rockNorth = map->tileExists(tx, ty - 1) && map->getTile(tx, ty - 1)->isRock();
+                const bool rockWest  = map->tileExists(tx - 1, ty) && map->getTile(tx - 1, ty)->isRock();
+
+                if(rockNorth) {
+                    SDL_RenderCopy(renderer, cliffShadowSouth_.get(), nullptr, &dest);
+                }
+                if(rockWest) {
+                    SDL_RenderCopy(renderer, cliffShadowEast_.get(), nullptr, &dest);
+                }
+                if(!rockNorth && !rockWest
+                   && map->tileExists(tx - 1, ty - 1)
+                   && map->getTile(tx - 1, ty - 1)->isRock()) {
+                    SDL_RenderCopy(renderer, cliffShadowSouthEastCorner_.get(), nullptr, &dest);
+                }
+            }
+        }
+    }
+}

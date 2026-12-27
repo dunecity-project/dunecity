@@ -184,10 +184,43 @@ int runMenuSkinProbe() {
     settings.video.graphicsStyle = GRAPHICS_STYLE_DUNE2R;
     if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_CLASSIC)
         throw std::runtime_error("Dune 2R style activated while Dune 2R Beta is disabled");
-    if(nextGraphicsStyle(GRAPHICS_STYLE_MEGADRIVE, false) != GRAPHICS_STYLE_CLASSIC)
+    if(nextGraphicsStyle(GRAPHICS_STYLE_MEGADRIVE, false) != GRAPHICS_STYLE_HIGHRES)
+        throw std::runtime_error("Graphics toggle skipped High Res after Mega Drive");
+    if(nextGraphicsStyle(GRAPHICS_STYLE_HIGHRES, false) != GRAPHICS_STYLE_CLASSIC)
         throw std::runtime_error("Graphics toggle offered Dune 2R while Dune 2R Beta is disabled");
-    if(nextGraphicsStyle(GRAPHICS_STYLE_MEGADRIVE, true) != GRAPHICS_STYLE_DUNE2R)
+    if(nextGraphicsStyle(GRAPHICS_STYLE_HIGHRES, true) != GRAPHICS_STYLE_DUNE2R)
         throw std::runtime_error("Graphics toggle skipped Dune 2R while Dune 2R Beta is enabled");
+
+    // Verify High Res mode activates independently of Dune 2R and loads 3D-rendered assets + terrain + soft fog.
+    settings.video.graphicsStyle = GRAPHICS_STYLE_HIGHRES;
+    if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES)
+        throw std::runtime_error("High Res graphics style failed to activate");
+    if(mdGfx->isDune2RGraphicsActive() || mdGfx->getDune2RVisualBlend() != 0)
+        throw std::runtime_error("High Res graphics style must remain distinct from Dune 2R");
+    mdGfx->ensureHighResSpritesLoaded();
+    for(unsigned int hrId : {ObjPic_Terrain, ObjPic_Terrain_Hidden, ObjPic_Terrain_HiddenFog,
+                             ObjPic_RockDamage, ObjPic_SandDamage, ObjPic_ConstructionYard,
+                             ObjPic_Tank_Base, ObjPic_Tank_Gun, ObjPic_Siegetank_Base, ObjPic_Siegetank_Gun,
+                             ObjPic_Harvester, ObjPic_Palace, ObjPic_ExplosionLarge1}) {
+        if(!mdGfx->highResBaseSurface[hrId])
+            throw std::runtime_error("High Res sprite sheet missing for ObjPic " + std::to_string(hrId));
+    }
+    mdGfx->ensureHighResHouseVariant(ObjPic_Tank_Base, HOUSE_HARKONNEN);
+    mdGfx->ensureHighResHouseVariant(ObjPic_Tank_Base, HOUSE_ATREIDES);
+    SDL_Surface* hrHark = mdGfx->highResObjPic[ObjPic_Tank_Base][HOUSE_HARKONNEN][2].get();
+    SDL_Surface* hrAtr  = mdGfx->highResObjPic[ObjPic_Tank_Base][HOUSE_ATREIDES][2].get();
+    if(!hrHark || !hrAtr || hrHark->w != hrAtr->w || hrHark->h != hrAtr->h)
+        throw std::runtime_error("High Res per-house tank sheets failed to generate");
+    int houseDiffPx = 0;
+    for(int y = 0; y < hrHark->h; ++y) {
+        const auto* rH = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(hrHark->pixels) + y * hrHark->pitch);
+        const auto* rA = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(hrAtr->pixels) + y * hrAtr->pitch);
+        for(int x = 0; x < hrHark->w; ++x) {
+            if(rH[x] != rA[x]) ++houseDiffPx;
+        }
+    }
+    if(houseDiffPx < 100)
+        throw std::runtime_error("High Res house tinting produced identical Harkonnen and Atreides tank sheets");
 
     // Verify Dune 2R style activates cleanly once Dune 2R Beta is enabled (no Dune2R mod required).
     settings.video.dune2rBeta = true;

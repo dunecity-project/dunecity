@@ -20,6 +20,7 @@
 #include <globals.h>
 
 #include <FileClasses/GFXManager.h>
+#include <misc/MegaDriveGraphics.h>
 #include <House.h>
 #include <Game.h>
 #include <Map.h>
@@ -82,9 +83,10 @@ void SiegeTank::blitToScreen() {
 
     SDL_Texture* pTurretGraphic = turretGraphic[currentZoomlevel];
     SDL_Rect source2 = calcSpriteSourceRect(pTurretGraphic, drawnTurretAngle, NUM_ANGLES);
+    const bool highRes = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES;
     SDL_Rect dest2 = calcSpriteDrawingRect( pTurretGraphic,
-                                            screenborder->world2screenX(realX + siegeTankTurretOffset[drawnTurretAngle].x),
-                                            screenborder->world2screenY(realY + siegeTankTurretOffset[drawnTurretAngle].y),
+                                            highRes ? x1 : screenborder->world2screenX(realX + siegeTankTurretOffset[drawnTurretAngle].x),
+                                            highRes ? y1 : screenborder->world2screenY(realY + siegeTankTurretOffset[drawnTurretAngle].y),
                                             NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
 
     SDL_RenderCopy(renderer, pTurretGraphic, &source2, &dest2);

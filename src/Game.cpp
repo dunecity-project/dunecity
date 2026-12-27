@@ -106,6 +106,9 @@ std::mutex Game::performanceLogMutex;
 #include <misc/RazorMissionsCampaign.h>
 
 #include <House.h>
+#include <HighResEffects.h>
+#include <HighResLighting.h>
+#include <HighResTerrain.h>
 #include <Map.h>
 #include <SpatialGrid.h>
 #include <Bullet.h>
@@ -2804,6 +2807,15 @@ void Game::drawScreen()
                                  zoomedTileSize, drawnTileSize);
     if(animateTerrain) pGFXManager->endEnhancedTerrainFrame();
 
+    const bool highRes = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+    if(highRes) {
+        if(!highResTerrain) highResTerrain = std::make_unique<HighResTerrain>();
+        if(!highResLighting) highResLighting = std::make_unique<HighResLighting>();
+        if(!highResEffects) highResEffects = std::make_unique<HighResEffects>();
+        highResTerrain->drawGroundDetailPass(renderer, currentGameMap, screenborder,
+                                             x1, y1, x2, y2, drawnTileSize, observing, localTeam);
+    }
+
     /* draw city overlay */
     if (currentCityOverlay_ != DuneCity::CityOverlayMode::None && citySimulation_) {
         drawCityOverlay(x1, y1, x2, y2);
@@ -2811,6 +2823,11 @@ void Game::drawScreen()
 
     /* draw placeholder road visuals */
     drawCityRoads(x1, y1, x2, y2);
+
+    if(highRes) {
+        highResLighting->drawStructureShadows(renderer, screenborder, drawLists.nonInfantryTiles,
+                                              observing, localTeam, debug);
+    }
 
     /* draw structures */
     for(Tile* pTile : drawLists.nonInfantryTiles) {
@@ -2833,6 +2850,15 @@ void Game::drawScreen()
     /* draw dead objects */
     for(Tile* pTile : drawLists.deadUnitTiles) {
         pTile->blitDeadUnits(0, 0);
+    }
+
+    if(highRes) {
+        highResEffects->update(currentGameMap, screenborder, drawLists.nonInfantryTiles,
+                               drawLists.deadUnitTiles, explosionList, gameCycleCount,
+                               isGamePaused(), observing, localTeam, debug);
+        highResEffects->drawGroundEffects(renderer, screenborder);
+        highResLighting->drawGroundUnitShadows(renderer, screenborder, drawLists.infantryTiles,
+                                               drawLists.nonInfantryTiles, observing, localTeam, debug);
     }
 
     /* draw infantry */
@@ -2863,6 +2889,14 @@ void Game::drawScreen()
     /* draw air units */
     for(Tile* pTile : drawLists.airUnitTiles) {
         pTile->blitAirUnits(0, 0);
+    }
+
+    if(highRes) {
+        highResEffects->drawAirEffects(renderer, screenborder);
+        highResLighting->drawLightingPass(renderer, screenborder, currentGameMap,
+                                          x1, y1, x2, y2, drawLists.nonInfantryTiles,
+                                          bulletList, explosionList, citySimActive,
+                                          gameCycleCount, observing, localTeam, debug);
     }
 
     if(settings.general.showMovementPaths)drawMovementPaths();
@@ -5420,6 +5454,9 @@ void Game::applyGraphicsStyle(int style, bool announce) {
         if(nextStyle == GRAPHICS_STYLE_MEGADRIVE) {
             pGFXManager->ensureMegaDriveSpritesLoaded();
             pGFXManager->setDune2RVisualsEnabled(false, true);
+        } else if(nextStyle == GRAPHICS_STYLE_HIGHRES) {
+            pGFXManager->ensureHighResSpritesLoaded();
+            pGFXManager->setDune2RVisualsEnabled(false, true);
         } else if(nextStyle == GRAPHICS_STYLE_DUNE2R) {
             pGFXManager->setDune2RVisualsEnabled(true, false);
             pGFXManager->prepareMissionGraphics();
@@ -5431,6 +5468,9 @@ void Game::applyGraphicsStyle(int style, bool announce) {
     if(screenborder) {
         screenborder->setPresentationScale(1);
     }
+
+    if(highResLighting) highResLighting->reset();
+    if(highResEffects) highResEffects->reset();
 
     refreshLiveGraphics();
 

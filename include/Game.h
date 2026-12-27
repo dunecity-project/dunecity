@@ -83,6 +83,9 @@ class ConstructionYard;
 class MetaServerClient;
 class Sandworm;
 struct GroundRenderLists;
+class HighResTerrain;
+class HighResLighting;
+class HighResEffects;
 
 
 #define END_WAIT_TIME               (6*1000)
@@ -1409,6 +1412,9 @@ private:
         SDL_Rect dest;
     };
     std::unique_ptr<GroundRenderLists> groundRenderLists;
+    std::unique_ptr<HighResTerrain> highResTerrain;
+    std::unique_ptr<HighResLighting> highResLighting;
+    std::unique_ptr<HighResEffects> highResEffects;
     bool shimmerBatchActive = false;
     int shimmerTargetW = 0;
     int shimmerTargetH = 0;

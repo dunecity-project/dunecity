@@ -774,6 +774,7 @@ public:
     void             setDune2RVisualsEnabled(bool enabled, bool immediate = false);
     void             toggleDune2RVisuals();
     void             ensureMegaDriveSpritesLoaded();
+    void             ensureHighResSpritesLoaded();
     SDL_Texture*     getMegaDriveMetatilesTex(unsigned int zoomlevel, int sheet);
     static int       activeGraphicsStyle();
     /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
@@ -845,6 +846,8 @@ private:
     void                loadCompactObjPicOverrides();
     void                loadDuneCitySkinOverrides();
     void                loadMegaDriveSpriteOverrides();
+    void                loadHighResSpriteOverrides();
+    void                ensureHighResHouseVariant(unsigned int id, int house);
     bool                loadHDObjPicOverride(unsigned int id);
     void                loadEnhancedUnitManifests();
     void                loadEnhancedWorldManifests();
@@ -1050,6 +1053,15 @@ private:
     SDL_Texture* getRazorDetailPic(unsigned int id, int house = -1);
     SDL_Texture* getMegaDriveCityDetailPic(unsigned int id);
     static std::string findMegaDriveDirectory();
+    static std::string findHighResDirectory();
+    // Separate High Res mode (3D-rendered sprites, blended terrain, craters, soft fog)
+    // cached lazily per house so toggling Classic / Mega Drive / High Res is instant.
+    std::array<sdl2::surface_ptr, NUM_OBJPICS> highResBaseSurface;
+    std::array<sdl2::surface_ptr, NUM_OBJPICS> highResMaskSurface;
+    std::array<bool, NUM_OBJPICS> highResHasHouseMask{};
+    std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPic;
+    std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPicTex;
+    bool highResLoaded = false;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 6> duneCitySimCityBuildingPic;
