@@ -491,6 +491,7 @@ target_sources(dunecity
         misc/Scaler.cpp
         misc/TouchGestures.cpp
         misc/TouchInput.cpp
+        misc/StartLink.cpp
         misc/WebRuntime.cpp
 )
 

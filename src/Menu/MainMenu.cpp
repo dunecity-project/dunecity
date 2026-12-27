@@ -58,6 +58,7 @@
 #include <GUI/QstBox.h>
 #include <GUI/dune/LanguageWindow.h>
 #include <misc/DiscordManager.h>
+#include <misc/StartLink.h>
 #include <misc/fnkdat.h>
 #include <mod/ModManager.h>
 #include <mod/ModInfo.h>
@@ -454,6 +455,7 @@ int MainMenu::showMenu()
         if (updater.state() == DesktopUpdater::State::Idle) updater.check();
 #endif
 
+        StartLink::open();
         menuResult = MenuBase::showMenu();
     } catch(const std::exception& e) {
         SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,

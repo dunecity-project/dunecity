@@ -58,6 +58,7 @@
 #include <misc/RendererInitialization.h>
 #include <misc/md5.h>
 #include <misc/AnalyticsInstallID.h>
+#include <misc/StartLink.h>
 #include <misc/WebRuntime.h>
 #include <misc/MacTrackpad.h>
 
@@ -162,7 +163,8 @@ void realign_buttons();
 
 static void printUsage() {
     fprintf(stderr, "Usage:\n\tdunecity [--showlog] [--non-interactive] [--fullscreen|--window] [--PlayerName=X] [--ServerPort=X]\n"
-                    "\t         [--RelayEndpoint=HTTPS_URL] [--RelayDevEndpoint=LOOPBACK_URL] [--RelayDev]\n");
+                    "\t         [--RelayEndpoint=HTTPS_URL] [--RelayDevEndpoint=LOOPBACK_URL] [--RelayDev]\n"
+                    "\t         [--Open=campaign|dunecity|razor|fullversion|tournament|custom|online] [--Language=CODE, for a first start]\n");
 }
 
 // Keeps a windowed size inside the usable desktop area (the display minus menu
@@ -1156,11 +1158,15 @@ int main(int argc, char *argv[]) {
                       || parameter == "--RelayDev") {
                 // normal parameter for overwriting settings
                 // handle later
+            } else if(StartLink::readParameter(parameter)) {
+                // The screen to open, and the language of a first start.
             } else {
                 printUsage();
                 exit(EXIT_FAILURE);
             }
         }
+
+        StartLink::readPageAddress();
 
         // Read an existing preference before redirecting/logging startup output.
         // Missing keys use the platform default, including older browser profiles.
@@ -1286,7 +1292,10 @@ int main(int argc, char *argv[]) {
             // check if configfile exists
             std::string configfilepath = getConfigFilepath();
             if(existsFile(configfilepath) == false) {
-                std::string userLanguage = getUserLanguage();
+                std::string userLanguage = StartLink::firstLanguage();
+                if(userLanguage.empty()) {
+                    userLanguage = getUserLanguage();
+                }
                 if(userLanguage.empty()) {
                     userLanguage = "en";
                 }
