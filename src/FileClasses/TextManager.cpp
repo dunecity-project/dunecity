@@ -763,9 +763,10 @@ std::vector<MentatTextFile::MentatEntry> TextManager::getAllMentatEntries(int ho
         const std::string filename = strToLower(entry.filename);
         const auto name = modLocalizedString.find("MentatName." + filename);
         if(name != modLocalizedString.end()) entry.title = entry.name = name->second;
-        if(modLocalizedString.count("MentatHouse." + filename)) {
-            entry.content = getBriefingText(0, MISSION_DESCRIPTION, house);
-            entry.title = entry.name = getLocalized(getHouseNameByNumber(static_cast<HOUSETYPE>(house)));
+        const auto topic = modLocalizedString.find("MentatHouse." + filename);
+        if(topic != modLocalizedString.end()) {
+            entry.content = getBriefingText(0, MISSION_DESCRIPTION, getHouseByName(topic->second));
+            entry.title = entry.name = getLocalized(topic->second);
         }
     }
 
