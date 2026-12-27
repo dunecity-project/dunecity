@@ -622,7 +622,7 @@ class Art(NamedTuple):
     foot: dict[str, int]
     buildings: dict[str, tuple[int, int, int, range]]
     unit_icons: dict[int, str]
-    orka: str | None = "orka"                    # sheet of the second aircraft, sprite 372
+    orka: str = "orka"                           # sheet of the second aircraft, sprite 372
     ornithopter: Callable[[int, int], int] = lambda view, frame: 419 + view + 3 * frame    # sprite per direction, wings
     own_tiles: Callable[[int], bool] = lambda source: source != 1 and source >> 24 != 0x7F     # or else they are in the video memory
     recoil: Callable[[Rom, int], int] = lambda rom, sid: rom.sprite(sid + 1)       # the frames of a gun going off
@@ -655,12 +655,12 @@ def tiles_and_palette(rom: Rom) -> tuple[dict, list[int]]:
     return tiles, palette
 
 
-def export_metatiles(rom: Rom, path: Path) -> None:
-    """All 256 raw metatiles (16x16 of 32x32), for the exact terrain of maps with [MEGADRIVE_TILES]."""
+def export_metatiles(rom: Rom, path: Path, count: int = 256) -> None:
+    """The first raw metatiles (16 in a row, of 32x32), for the exact terrain of maps with [MEGADRIVE_TILES]."""
     tiles, palette = tiles_and_palette(rom)
-    sheet = Image.new("P", (16 * 32, 16 * 32), 0)
+    sheet = Image.new("P", (16 * 32, count // 16 * 32), 0)
     sheet.putpalette(palette)
-    for mid in range(256):
+    for mid in range(count):
         bx, by = (mid % 16) * 32, (mid // 16) * 32
         for k in range(16):
             word = rom.u16(rom.at(METATILES) + mid * 32 + 2 * k)
@@ -754,8 +754,7 @@ def export_sprites(rom: Rom, out: Path, art: Art = RAZOR_ART) -> None:
     sheet("harvester_sand", [[pixels(*load(223 + layer, rom.u32(rom.at(HARVEST_DUST) + 32 * layer + 4 * ((2 - angle) % 8))), house=False)
                               for angle in range(8)] for layer in range(3)])
     sheet("ornithopter", [sheets.facing(lambda view: art.ornithopter(view, frame)) for frame in range(3)])      # wing frames
-    if art.orka:
-        sheet(art.orka, [facing(372)] * 3)
+    sheet(art.orka, [facing(372)] * 3)
     for name, sid in art.foot.items():                           # columns E, N, W, S; rows are the walk frames
         sheet(name, [[pixels(*load(sid + 3 * v + frame), fx) for v, fx in ((1, 0), (0, 0), (1, 1), (2, 0))]
                      for frame in ((0, 1, 2, 1) if name in SQUADS else (0, 1, 2))], 20)      # DuneCity's squads have 4
