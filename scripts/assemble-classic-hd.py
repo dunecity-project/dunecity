@@ -709,9 +709,147 @@ def build_contact_sheets(buildings: Dict[str, Tuple[Image.Image, Image.Image]],
     print("Saved previews to", PREVIEW_DIR)
 
 
+def apply_docked_and_active_overlays() -> None:
+    """
+    Composite Classic Dune II active/docked building states onto the assembled
+    144 px/tile building sheets (and their Gray8 house masks):
+    - Refinery frames 8-9: docked Classic HD Harvester visibly offloading in bay
+    - Heavy Factory frames 4-7: emerald active light + emerging tank chassis on rails
+    - Light Factory frames 4-5: emerald active status beacon
+    - Repair Yard frames 8-9: glowing open arched repair hangar doorway
+    - Starport frames 8-9: rising riveted house-colored orbital cargo crate
+    """
+    def composite_with_mask(bg_b, bg_m, fg_b, fg_m, x, y, clip_x0=0, add_shadow=True):
+        out_b = bg_b.copy()
+        out_m = bg_m.copy()
+        if add_shadow:
+            sh_a = fg_b.split()[3].filter(ImageFilter.GaussianBlur(radius=4))
+            sh = Image.new("RGBA", fg_b.size, (18, 14, 10, 0))
+            sh.putalpha(Image.fromarray(np.clip(np.asarray(sh_a, dtype=np.float32) * 0.52, 0, 255).astype(np.uint8)))
+            if clip_x0 > x:
+                cut = clip_x0 - x
+                out_b.alpha_composite(sh.crop((cut, 0, sh.width, sh.height)), (clip_x0 + 4, y + 5))
+            else:
+                out_b.alpha_composite(sh, (x + 4, y + 5))
+        fb, fm, px, py = fg_b, fg_m, x, y
+        if clip_x0 > x:
+            cut = clip_x0 - x
+            if cut >= fb.width:
+                return out_b, out_m
+            fb = fb.crop((cut, 0, fb.width, fb.height))
+            fm = fm.crop((cut, 0, fm.width, fm.height))
+            px = clip_x0
+        out_b.alpha_composite(fb, (px, py))
+        fa = np.asarray(fb.split()[3], dtype=np.float32) / 255.0
+        fm_arr = np.asarray(fm, dtype=np.float32)
+        om_arr = np.asarray(out_m, dtype=np.float32)
+        x0, y0 = max(0, px), max(0, py)
+        x1, y1 = min(out_m.width, px + fb.width), min(out_m.height, py + fb.height)
+        if x1 > x0 and y1 > y0:
+            a_s = fa[y0 - py : y1 - py, x0 - px : x1 - px]
+            om_arr[y0:y1, x0:x1] = om_arr[y0:y1, x0:x1] * (1.0 - a_s) + fm_arr[y0 - py : y1 - py, x0 - px : x1 - px] * a_s
+        return out_b, Image.fromarray(np.clip(np.rint(om_arr), 0, 255).astype(np.uint8), mode="L")
+
+    # 1. Refinery frames 8-9: docked Harvester
+    harv_b = Image.open(OUT_DIR / "harvester.png").convert("RGBA")
+    harv_m = Image.open(OUT_DIR / "harvester_mask.png").convert("L")
+    hb_n = harv_b.crop((2 * 198, 0, 3 * 198, 198))
+    hm_n = harv_m.crop((2 * 198, 0, 3 * 198, 198))
+    hb_c, hm_c = hb_n.crop(hb_n.getbbox()), hm_n.crop(hb_n.getbbox())
+    scl = min(118.0 / hb_c.width, 184.0 / hb_c.height)
+    nw, nh = int(round(hb_c.width * scl)), int(round(hb_c.height * scl))
+    harv_dock_b, harv_dock_m = hb_c.resize((nw, nh), Image.LANCZOS), hm_c.resize((nw, nh), Image.LANCZOS)
+
+    ref_b = Image.open(OUT_DIR / "refinery.png").convert("RGBA")
+    ref_m = Image.open(OUT_DIR / "refinery_mask.png").convert("L")
+    rf2_b, rf2_m = ref_b.crop((2 * 432, 0, 3 * 432, 288)), ref_m.crop((2 * 432, 0, 3 * 432, 288))
+    for f, dy, gs in [(8, 0, 0.34), (9, -4, 0.48)]:
+        fb = add_glow_pulse(rf2_b, [(0.64, 0.34, 0.80, 0.66)], (255, 145, 38), gs)
+        fb, fm = composite_with_mask(fb, rf2_m, harv_dock_b, harv_dock_m, 356 - nw // 2, 144 - nh // 2 + dy)
+        ref_b.paste(fb, (f * 432, 0)); ref_m.paste(fm, (f * 432, 0))
+    save_png(ref_b, OUT_DIR / "refinery.png"); save_png(ref_m, OUT_DIR / "refinery_mask.png")
+
+    # 2. Repair Yard frames 8-9: glowing open arched bay
+    rep_b = Image.open(OUT_DIR / "repair_yard.png").convert("RGBA")
+    rep_f2 = rep_b.crop((2 * 432, 0, 3 * 432, 288))
+    arr_r = np.asarray(rep_f2, dtype=np.float32)
+    yy, xx = np.mgrid[0:288, 0:432]
+    lum_r = 0.299 * arr_r[..., 0] + 0.587 * arr_r[..., 1] + 0.114 * arr_r[..., 2]
+    dx, dy = (xx - 310.0) / 76.0, (yy - 252.0) / 58.0
+    in_arch = (dx * dx + dy * dy <= 1.0) & (yy <= 253) & (yy >= 186) & (lum_r < 82.0)
+    arch_f = np.asarray(Image.fromarray(in_arch.astype(np.uint8) * 255, mode="L").filter(ImageFilter.GaussianBlur(radius=1.5)), dtype=np.float32) / 255.0
+    for f, inten in [(8, 0.86), (9, 1.0)]:
+        out = arr_r.copy()
+        core = np.clip(1.0 - np.sqrt(dx * dx + dy * dy), 0.0, 1.0)
+        a = arch_f * 0.92
+        out[..., 0] = out[..., 0] * (1 - a) + 255.0 * a
+        out[..., 1] = out[..., 1] * (1 - a) + (115.0 + 125.0 * (core ** 0.7) * inten) * a
+        out[..., 2] = out[..., 2] * (1 - a) + (22.0 + 118.0 * (core ** 1.4) * inten) * a
+        fb = add_glow_pulse(Image.fromarray(np.clip(np.rint(out), 0, 255).astype(np.uint8), mode="RGBA"),
+                            [(0.54, 0.68, 0.90, 0.92)], (255, 165, 42), 0.28 * inten)
+        rep_b.paste(fb, (f * 432, 0))
+    save_png(rep_b, OUT_DIR / "repair_yard.png")
+
+    # 3. Heavy Factory frames 4-7: green beacon + rolling vehicle
+    hf_b = Image.open(OUT_DIR / "heavy_factory.png").convert("RGBA")
+    hf_m = Image.open(OUT_DIR / "heavy_factory_mask.png").convert("L")
+    hf2_b, hf2_m = hf_b.crop((2 * 432, 0, 3 * 432, 288)), hf_m.crop((2 * 432, 0, 3 * 432, 288))
+    tb0 = Image.open(OUT_DIR / "tank_base.png").convert("RGBA").crop((0, 0, 144, 144))
+    tm0 = Image.open(OUT_DIR / "tank_base_mask.png").convert("L").crop((0, 0, 144, 144))
+    tb_c, tm_c = tb0.crop(tb0.getbbox()), tm0.crop(tb0.getbbox())
+    tnw, tnh = int(round(tb_c.width * 0.78)), int(round(tb_c.height * 0.78))
+    roll_b, roll_m = tb_c.resize((tnw, tnh), Image.LANCZOS), tm_c.resize((tnw, tnh), Image.LANCZOS)
+    for idx, f in enumerate([4, 5, 6, 7]):
+        fb = hf2_b.copy()
+        ov = Image.new("RGBA", (432, 288), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(ov)
+        dr.ellipse((171, 154, 197, 180), fill=(48, 238, 86, 235))
+        dr.ellipse((176, 159, 191, 174), fill=(180, 255, 190, 245))
+        fb.alpha_composite(ov.filter(ImageFilter.GaussianBlur(radius=1.5)))
+        fb = add_glow_pulse(fb, [(0.38, 0.50, 0.47, 0.65)], (60, 245, 95), 0.35)
+        fb, fm = composite_with_mask(fb, hf2_m, roll_b, roll_m, 192 + idx * 34, 237 - tnh // 2, clip_x0=224)
+        hf_b.paste(fb, (f * 432, 0)); hf_m.paste(fm, (f * 432, 0))
+    save_png(hf_b, OUT_DIR / "heavy_factory.png"); save_png(hf_m, OUT_DIR / "heavy_factory_mask.png")
+
+    # 4. Light Factory frames 4-5: emerald green active beacon
+    lf_b = Image.open(OUT_DIR / "light_factory.png").convert("RGBA")
+    arr_l = np.asarray(lf_b.crop((2 * 288, 0, 3 * 288, 288)), dtype=np.float32)
+    ly, lx = np.mgrid[0:288, 0:288]
+    is_red = (lx >= 218) & (lx <= 248) & (ly >= 178) & (ly <= 214) & ((arr_l[..., 0] - np.maximum(arr_l[..., 1], arr_l[..., 2])) > 24.0)
+    lamp_f = np.asarray(Image.fromarray(is_red.astype(np.uint8) * 255, mode="L").filter(ImageFilter.GaussianBlur(radius=1.0)), dtype=np.float32) / 255.0
+    for f, inten in [(4, 0.88), (5, 1.0)]:
+        out = arr_l.copy()
+        r0, g0, b0 = out[..., 0], out[..., 1], out[..., 2]
+        out[..., 0] = r0 * (1 - lamp_f) + (g0 * 0.55 + 22.0) * lamp_f
+        out[..., 1] = g0 * (1 - lamp_f) + np.clip(r0 * 1.15 * inten + 28.0, 0, 255) * lamp_f
+        out[..., 2] = b0 * (1 - lamp_f) + (b0 * 0.70 + 30.0) * lamp_f
+        fb = add_glow_pulse(Image.fromarray(np.clip(np.rint(out), 0, 255).astype(np.uint8), mode="RGBA"),
+                            [(0.74, 0.61, 0.88, 0.75)], (60, 250, 95), 0.35 * inten)
+        lf_b.paste(fb, (f * 288, 0))
+    save_png(lf_b, OUT_DIR / "light_factory.png")
+
+    # 5. Starport frames 8-9: orbital cargo crate
+    sp_b = Image.open(OUT_DIR / "starport.png").convert("RGBA")
+    sp_m = Image.open(OUT_DIR / "starport_mask.png").convert("L")
+    sp2_b, sp2_m = sp_b.crop((2 * 432, 0, 3 * 432, 432)), sp_m.crop((2 * 432, 0, 3 * 432, 432))
+    crate_b = Image.new("RGBA", (116, 124), (0, 0, 0, 0))
+    crate_m = Image.new("L", (116, 124), 0)
+    cd, md = ImageDraw.Draw(crate_b), ImageDraw.Draw(crate_m)
+    cd.rounded_rectangle((4, 4, 111, 119), radius=8, fill=(138, 142, 148, 255), outline=(42, 46, 52, 255), width=3)
+    for y0, y1 in [(16, 54), (68, 106)]:
+        cd.rounded_rectangle((16, y0, 99, y1), radius=4, fill=(178, 178, 178, 255), outline=(54, 58, 64, 255), width=2)
+        md.rounded_rectangle((17, y0 + 1, 98, y1 - 1), radius=3, fill=245)
+    cd.rectangle((10, 56, 105, 66), fill=(96, 100, 106, 255), outline=(42, 46, 52, 255), width=1)
+    for f, dy in [(8, 2), (9, -3)]:
+        fb, fm = composite_with_mask(sp2_b, sp2_m, crate_b, crate_m, 138 - 58, 292 - 62 + dy)
+        sp_b.paste(fb, (f * 432, 0)); sp_m.paste(fm, (f * 432, 0))
+    save_png(sp_b, OUT_DIR / "starport.png"); save_png(sp_m, OUT_DIR / "starport_mask.png")
+
+
 def main() -> None:
     buildings = build_all_buildings()
     units = build_all_units()
+    apply_docked_and_active_overlays()
     build_contact_sheets(buildings, units)
 
 
