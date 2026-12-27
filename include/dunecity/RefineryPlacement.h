@@ -30,12 +30,12 @@ inline bool refinery(int item) {
     return item == Structure_Refinery || item == Structure_Doublefinery || item == Structure_Worfinery;
 }
 
-// The Mega Drive packs' rock edge, half sand and closed to buildings, belongs to the desert it touches:
-// no buildable tile there has open sand beside it.
+// The Mega Drive packs' rock edge, half sand and closed to buildings, belongs to the desert behind it:
+// the edge is up to two tiles deep and no buildable tile there has open sand beside it.
 template<class Map>
 bool rockEdgeAtSand(const Map& map, int x, int y) {
     if (!map.getTile(x, y)->isRock() || map.getTile(x, y)->isMountain() || map.isBuildableRock(x, y)) return false;
-    for (int ny = y - 1; ny <= y + 1; ++ny) for (int nx = x - 1; nx <= x + 1; ++nx) {
+    for (int ny = y - 2; ny <= y + 2; ++ny) for (int nx = x - 2; nx <= x + 2; ++nx) {
         if (!map.tileExists(nx, ny)) continue;
         const auto* tile = map.getTile(nx, ny);
         if (tile->isSand() || tile->isDunes() || tile->hasSpice()) return true;
