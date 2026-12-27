@@ -159,6 +159,14 @@ SettingsClass::GameOptionsClass initialCustomGameRules() {
     return effectiveGameOptions;
 }
 
+int firstDuelMap(const std::vector<std::string>& maps) {
+    if(!ModManager::instance().isTournamentEditionContentActive()) return -1;
+    const auto found = std::find_if(maps.begin(), maps.end(), [](const std::string& path) {
+        return getBasename(path).find(" - TE - ") != std::string::npos;
+    });
+    return found == maps.end() ? -1 : static_cast<int>(found - maps.begin());
+}
+
 void playCustomGame(bool online, bool publicGame, bool randomMap, bool civilizationWars,
                     const SettingsClass::GameOptionsClass* initialRules) {
     civilizationWars = civilizationWars || (randomMap && ModManager::instance().getActiveModName() == "CivWars");
@@ -202,6 +210,9 @@ void playCustomGame(bool online, bool publicGame, bool randomMap, bool civilizat
         } else setup.map = static_cast<int>(found - setup.maps.begin());
         setup.mapCategory = 3;
         chooseMap = false;
+    } else if(const int duel = firstDuelMap(setup.maps); duel >= 0) {
+        setup.map = duel;
+        setup.mapCategory = 2;
     }
     if(setup.maps.empty()) { PlayError(_("No custom maps found. Create a map in Editors > Map Editor, then return here.")).showMenu(); return; }
     for(;;) {

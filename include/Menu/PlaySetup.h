@@ -42,6 +42,9 @@ void rememberPlayMode(PlayModeScope scope, bool online);
 // restarts. Mods activated automatically (a save, a join, a campaign) do not change it.
 void rememberCustomGameMod(const std::string& modName);
 SettingsClass::GameOptionsClass initialCustomGameRules();
+/// The Tournament Edition is played on its own duel maps ("2P - 64x64 - TE - <name>.ini"): the first of them while
+/// that mod is active, or -1. The player can still choose any other map.
+int firstDuelMap(const std::vector<std::string>& maps);
 // A generated-map start skips the map browser. Civilization Wars uses its fixed three-lane
 // generator and CivWars mod; randomMap otherwise uses Random Skirmish for the active mod.
 // Cancelling either generator leaves without opening a connection.

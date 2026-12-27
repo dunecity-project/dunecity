@@ -65,8 +65,8 @@ private:
     void onMapListSelectionChange(bool bInteractive);
     /// Host: generate a Random Skirmish map with open starts, then continue with it as the chosen map.
     void onRandomMap();
-    /// Show MP User Maps with every filter cleared and select the map at @a path; false if not listed.
-    bool selectUserMap(const std::string& path);
+    /// Show a map category with every filter cleared and select the map at @a path; false if not listed.
+    bool selectMap(const std::string& path, int category);
 
     /// Full path of the selected local or downloaded map; empty until downloaded.
     std::string getSelectedMapPath() const;

@@ -9,10 +9,14 @@ Game data is bundled. You don't need to download Dune II separately.
 ## Start a game
 
 - **Classic Campaign** opens with the Vanilla mod selected. Choose a house or switch mods to try a different campaign.
-- **Dune City Campaign** combines city building with combat. **Razor Missions Campaign** brings all 17 campaigns of the Mega Drive mod to DuneCity, with their maps, terrain graphics, enemy AI, sounds and music.
+- **Dune City Campaign** combines city building with combat.
+- **Sega Campaigns** plays the ROM hacks of the Mega Drive's Dune: all 17 campaigns of the Razor Missions series and the five of M3tro's Full Version, with their own units, maps, terrain graphics, enemy AI, sounds and music.
+- The **Tournament Edition** mod brings the Mega Drive's player-versus-player hack by r57shell and Slava, with its 25 duel maps. Pick it in **Custom Game**, online or against the computer.
 - **Random Skirmish** generates a map. **Custom Game** lets you pick one, set up teams and choose who controls each house. You can also spectate a match between [computer players](AI_BOTS_GUIDE.md).
 - **Play Online** lets you host or join a game. In **Classic Campaign**, choose **Online co-op** to share a house. Tornie, Jericho and ArcaKev also offer **Online faction co-op**, where allies command separate bases.
 - Open **Editors** to make maps and edit game assets, including [Dune2R artwork](docs/dune2r-local-art.md).
+
+A link can open one of these screens directly: `https://dunelegacy.com/play/?open=razor`, `fullversion`, `tournament`, `dunecity`, `campaign`, `custom` or `online`. Add `&lang=ru` (or `de`, `fr`, `es`, `en`) to set the language of someone who has not played before. On the desktop, start the game with `--Open=razor`.
 
 ## Try city building
 

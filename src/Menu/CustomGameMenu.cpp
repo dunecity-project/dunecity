@@ -248,6 +248,7 @@ CustomGameMenu::CustomGameMenu(bool multiplayer, bool LANServer, CustomPlaySetup
             currentGameOptions.startTechLevel = chosenTechLevel;
             allowJoinAfterStartCheckbox.setEnabled(connectionChoice.getSelectedIndex() == 1 && OnlineModPolicy::approved());
             if(!OnlineModPolicy::approved()) allowJoinAfterStartCheckbox.setChecked(false);
+            if(const int duel = firstDuelMap(setup->maps); duel >= 0) selectMap(setup->maps[duel], 2);
         } else {
             for(size_t i = 0; i < availableMods.size(); ++i)
                 if(availableMods[i].matchesSelectionName(previous)) modDropDown.setSelectedItem(static_cast<int>(i));
@@ -479,7 +480,7 @@ void CustomGameMenu::onRandomMap()
     }
     if(path.empty()) return;
     if(setup) setup->rules = currentGameOptions;
-    if(!selectUserMap(path)) {
+    if(!selectMap(path, 3)) {
         openWindow(MsgBox::create(_("The generated map could not be found in MP User Maps.")));
         return;
     }
@@ -487,14 +488,14 @@ void CustomGameMenu::onRandomMap()
     onNext();
 }
 
-bool CustomGameMenu::selectUserMap(const std::string& path)
+bool CustomGameMenu::selectMap(const std::string& path, int category)
 {
     // The offline/online setup offers a fixed list of maps; a new file joins it.
     if(setup && std::none_of(setup->maps.begin(), setup->maps.end(),
                              [&](const std::string& known) { return strToLower(known) == strToLower(path); }))
         setup->maps.push_back(path);
     for(auto* filter : {&mapModFilter, &mapSizeFilter, &mapPlayersFilter}) filter->setSelectedItem(0);
-    onMapTypeChange(3);
+    onMapTypeChange(category);
     for(int i = 0; i < mapList.getNumEntries() && i < static_cast<int>(visibleMaps.size()); ++i) {
         if(strToLower(mapEntries[visibleMaps[i]].path) == strToLower(path)) {
             mapList.setSelectedItem(i);
