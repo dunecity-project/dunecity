@@ -230,7 +230,7 @@ bool Palace::usesKleshmershNapalm() const {
 bool Palace::usesPalaceWorm() const {
     if(currentGame == nullptr) return false;
     // Razor Missions: the Fremen palace always calls three worms the house commands.
-    if(ModManager::instance().isRazorContentActive()) return getTechnologyHouseID() == HOUSE_FREMEN;
+    if(ModManager::instance().isMegaDriveContentActive()) return getTechnologyHouseID() == HOUSE_FREMEN;
     if(!currentGame->getGameInitSettings().getGameOptions().fremenPalaceWorm) return false;
     // The Tornie family keeps its own Palace rules (and has its own tame worm).
     if(ModManager::instance().isTornieFamilyContentActive()) return false;
@@ -247,7 +247,7 @@ Sandworm* Palace::findPalaceWorm(const House* house) {
 }
 
 int Palace::countPalaceWorms(const House* house) {
-    if(ModManager::instance().isRazorContentActive()) return house->getNumItems(Unit_TameSandworm);
+    if(ModManager::instance().isMegaDriveContentActive()) return house->getNumItems(Unit_TameSandworm);
     int out = 0;
     for(const auto* unit : unitList) {
         if(unit->getItemID() != Unit_Sandworm || unit->getOwner() != house) continue;
@@ -258,7 +258,7 @@ int Palace::countPalaceWorms(const House* house) {
 }
 
 int Palace::wormsPerPalace(const House* house) {
-    if(!ModManager::instance().isRazorContentActive()) return PalaceWorm::kWormsPerPalace;
+    if(!ModManager::instance().isMegaDriveContentActive()) return PalaceWorm::kWormsPerPalace;
     if(!currentGame->usesRazorUnitRules()) return 3;
     // Fewer the more worms the house has already (ROM 0x252ED).
     const int owned = house->getNumItems(Unit_TameSandworm);
@@ -417,7 +417,7 @@ void Palace::doLaunchDeathhand(int x, int y) {
             .set("destination_x_pixels", dest.x).set("destination_y_pixels", dest.y));
     const bool napalm = usesKleshmershNapalm();
     int damage = napalm ? PALACE_DEATHHAND_WEAPONDAMAGE/2 : PALACE_DEATHHAND_WEAPONDAMAGE;
-    if(ModManager::instance().isRazorContentActive()) damage = 5000;   // the hack's own Death Hand
+    if(ModManager::instance().isMegaDriveContentActive()) damage = 5000;   // the hack's own Death Hand
     if(ModManager::instance().isTornieFamilyContentActive()) damage = owner->radarAttackDamage(Structure_Palace, damage);
     bulletList.push_back(new Bullet(objectID, &centerPoint, &dest, napalm ? Bullet_Napalm : Bullet_LargeRocket, damage, false, nullptr));
     AchievementEvents::missile(getOwner());
@@ -614,7 +614,7 @@ bool Palace::summonPalaceWorm() {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("The worm is still out"));
         return false;
     }
-    const bool razor = ModManager::instance().isRazorContentActive();
+    const bool razor = ModManager::instance().isMegaDriveContentActive();
     const auto summonOne = [&]() -> Sandworm* {
         const Coord spot = randomFreeSand();
         if(spot.isInvalid()) return nullptr;

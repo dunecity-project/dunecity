@@ -115,7 +115,7 @@ SinglePlayerSkirmishMenu::SinglePlayerSkirmishMenu(bool campaignCoop) : MenuBase
 
     // Opponents own their houses, so they always build and fight.
     enemySelector.setShowRole(false);
-    enemySelector.setFamilies(ModManager::instance().isRazorContentActive()
+    enemySelector.setFamilies(ModManager::instance().isMegaDriveContentActive()
         ? std::vector<std::string>{"QuantBot", "Razor AI"}
         : std::vector<std::string>{"QuantBot", "Campaign AI"});
     enemySelector.selectPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy);

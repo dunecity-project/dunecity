@@ -336,7 +336,7 @@ void Refinery::updateStructureSpecificStuff() {
             delivered *= static_cast<int>(owner->getSpiceIncomeMultiplier());
             // Razor ROM 0x25368: apply the ROM's difficulty harvest scaling exclusively to
             // RazorAIPlayer houses in the Razor mod. Leaves QuantBot and all other mods untouched.
-            if(ModManager::instance().isRazorContentActive()) {
+            if(ModManager::instance().isMegaDriveContentActive()) {
                 for(const auto& player : owner->getPlayerList()) {
                     if(const auto* razorAI = dynamic_cast<const RazorAIPlayer*>(player.get())) {
                         const int tenths = razorAI->getHarvestRateTenths();

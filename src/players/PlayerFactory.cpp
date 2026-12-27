@@ -165,7 +165,7 @@ bool PlayerFactory::isRazorModName(const std::string& modName) {
     if(modName == "Razor") return true;
     auto& mods = ModManager::instance();
     if(mods.isInitialized()) {
-        if(modName.empty()) return mods.isRazorContentActive();
+        if(modName.empty()) return mods.isMegaDriveContentActive();
         return mods.getContentBase(modName) == "Razor";
     }
     return false;

@@ -262,9 +262,9 @@ void UnitBase::setProductionHouseID(int houseID) {
 }
 
 bool UnitBase::canCaptureStructures() const {
-    return itemID == Unit_Soldier || itemID == Unit_Trooper
+    return itemID == Unit_Soldier || itemID == Unit_Trooper || itemID == Unit_Infantry || itemID == Unit_Troopers
         || (ModManager::instance().isTornieFamilyContentActive() && itemID == Unit_FlameTrooper)
-        || (itemID == Unit_GasInfantry && ModManager::instance().isRazorContentActive());
+        || (itemID == Unit_GasInfantry && ModManager::instance().isMegaDriveContentActive());
 }
 
 UnitBase::~UnitBase() {
@@ -412,7 +412,7 @@ namespace {
 /// 2 tiles and 6 tiles. Distance alone decides, for aircraft as well (ROM 0x1B00A, table 0x25DD8).
 /// \return the projectile, or -1 for every other unit and mod
 int razorBulletByDistance(int itemID, FixPoint distance) {
-    if((itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank) || !ModManager::instance().isRazorContentActive()) return -1;
+    if((itemID != Unit_Trooper && itemID != Unit_EliteSiegeTank) || !ModManager::instance().isMegaDriveContentActive()) return -1;
     const bool trooper = itemID == Unit_Trooper;
     if(distance > (trooper ? 2 : 6)*TILESIZE) return Bullet_SmallRocket;
     return trooper ? Bullet_ShellSmall : Bullet_ShellLarge;
@@ -1134,14 +1134,14 @@ void UnitBase::engageTarget() {
 namespace {
 /// The Razor mod's ground units take the hack's own time for each tile (units/RazorMovement.h).
 bool usesRazorGroundTiming(int itemID) {
-    return ModManager::instance().isRazorContentActive() && RazorMovement::unit(itemID) != nullptr;
+    return ModManager::instance().isMegaDriveContentActive() && RazorMovement::unit(itemID) != nullptr;
 }
 
 /// The match's movement rule (GameOptionsClass::continuousGroundSteps): every peer runs the same.
 /// The Razor mod's tiles always follow each other without a pause.
 bool continuousGroundSteps() {
     return currentGame->getGameInitSettings().getGameOptions().continuousGroundSteps
-        || ModManager::instance().isRazorContentActive();
+        || ModManager::instance().isMegaDriveContentActive();
 }
 }
 

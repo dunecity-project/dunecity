@@ -41,8 +41,9 @@ void Soldier::init(int unitType) {
     numWeapons = 1;
     bulletType = Bullet_ShellSmall;
 
-    // In the Razor mod this is a whole squad.
-    const bool squad = itemID == Unit_Soldier && currentGame->usesRazorUnitRules();
+    // In the Razor mod the Soldier is a whole squad.
+    const bool squad = itemID == Unit_Infantry
+        || (itemID == Unit_Soldier && currentGame->usesRazorUnitRules() && !currentGame->fieldsSquads());
     graphicID = itemID == Unit_GasInfantry ? ObjPic_GasInfantry : squad ? ObjPic_Infantry : ObjPic_Soldier;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
 

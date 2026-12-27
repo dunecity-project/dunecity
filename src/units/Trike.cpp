@@ -41,7 +41,7 @@ void Trike::init() {
     itemID = Unit_Trike;
     registerUnit();
 
-    numWeapons = ModManager::instance().isRazorContentActive() ? 1 : 2;       // the Mongoose has one gun
+    numWeapons = ModManager::instance().isMegaDriveContentActive() ? 1 : 2;       // the Mongoose has one gun
     bulletType = Bullet_ShellSmall;
 
     graphicID = ObjPic_Trike;

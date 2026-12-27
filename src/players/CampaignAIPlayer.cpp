@@ -176,7 +176,7 @@ const ItemArray<int, Num_ItemID> targetPriorityMap = []() {
 
 /// The Razor mod's units rank as the Dune II unit each one resembles.
 inline int priorityItem(int itemID) {
-    if(!ModManager::instance().isRazorContentActive()) return itemID;
+    if(!ModManager::instance().isMegaDriveContentActive()) return itemID;
     switch(itemID) {
         case Unit_RocketTrike: case Unit_SonicTrike:            return Unit_Quad;
         case Unit_FlameTank:                                    return Unit_Tank;

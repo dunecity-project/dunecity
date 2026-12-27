@@ -54,8 +54,9 @@ void Trooper::init(int product) {
     numWeapons = 1;
     setProductionHouseID(getProductionHouseID());
 
-    // In the Razor mod this is a whole squad.
-    const bool squad = itemID == Unit_Trooper && currentGame->usesRazorUnitRules();
+    // In the Razor mod the Trooper is a whole squad.
+    const bool squad = itemID == Unit_Troopers
+        || (itemID == Unit_Trooper && currentGame->usesRazorUnitRules() && !currentGame->fieldsSquads());
     graphicID = squad ? ObjPic_Troopers : ObjPic_Trooper;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
 

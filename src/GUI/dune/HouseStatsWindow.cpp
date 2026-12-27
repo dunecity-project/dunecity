@@ -74,7 +74,7 @@ constexpr int kHiddenUnitTypes[] = {
 /// True for a type the unit table never lists, whatever its counters say.
 bool isHiddenFromUnitTable(int itemID) {
     // In Razor these two are the Pitbull and the Hurricane, which its houses build.
-    if((itemID == Unit_RocketTrike || itemID == Unit_EliteLauncher) && ModManager::instance().isRazorContentActive()) return false;
+    if((itemID == Unit_RocketTrike || itemID == Unit_EliteLauncher) && ModManager::instance().isMegaDriveContentActive()) return false;
     return std::find(std::begin(kHiddenUnitTypes), std::end(kHiddenUnitTypes), itemID)
            != std::end(kHiddenUnitTypes);
 }
@@ -554,8 +554,8 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
 
 std::string HouseStatsWindow::unitName(int itemID) {
     if(itemID == Unit_AmbientAirplane) return _("City Airplane");
-    if(ModManager::instance().isRazorContentActive())
-        if(const char* name = razorItemName(itemID)) return name;
+    if(ModManager::instance().isMegaDriveContentActive())
+        if(const char* name = megaDriveHackItemName(ModManager::instance().getMegaDriveHack(), itemID)) return name;
     return getItemNameByID(itemID);
 }
 

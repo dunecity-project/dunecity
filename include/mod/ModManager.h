@@ -18,6 +18,7 @@
 #ifndef MODMANAGER_H
 #define MODMANAGER_H
 
+#include <mod/MegaDriveHack.h>
 #include <mod/ModInfo.h>
 #include <DataTypes.h>
 #include <data.h>
@@ -93,12 +94,18 @@ public:
     bool isRazorContentActive() const {
         return initialized && activeContentBase == "Razor";
     }
+    bool isFullVersionContentActive() const { return initialized && activeContentBase == "FullVersion"; }
+    bool isTournamentEditionContentActive() const { return initialized && activeContentBase == "TournamentEdition"; }
+    /// Which ROM hack of the Mega Drive game the active mod is, or is based on.
+    MegaDriveHack getMegaDriveHack() const { return initialized ? megaDriveHackOf(activeContentBase) : MegaDriveHack::None; }
+    /// Any of them: the rules of the Mega Drive game's engine, which the hacks share.
+    bool isMegaDriveContentActive() const { return getMegaDriveHack() != MegaDriveHack::None; }
     /// Mods whose rosters use object IDs above Unit_LastID.
-    bool usesExtendedUnits() const { return activeTornieFamily || isRazorContentActive(); }
+    bool usesExtendedUnits() const { return activeTornieFamily || isMegaDriveContentActive(); }
     /// False for a mod-only item the active mod does not have.
     bool supportsItem(int itemID) const {
         return !isTornieExclusiveItem(itemID) || activeTornieFamily
-            || (isRazorContentActive() && isRazorUnit(itemID));
+            || isMegaDriveHackUnit(getMegaDriveHack(), itemID);
     }
     const std::string& getActiveContentBase() const {
         return activeContentBase;

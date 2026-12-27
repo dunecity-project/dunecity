@@ -37,7 +37,7 @@ class HouseChoiceMenu : public MenuBase {
 public:
     enum class CampaignMode { Classic, RazorMissions, DuneCity };
 
-    /// City and Razor Missions campaigns are offline on their dedicated campaign maps.
+    /// City and Sega campaigns are offline on their dedicated campaign maps.
     explicit HouseChoiceMenu(bool online = true, bool keepRules = false, bool showLobby = false,
                              CampaignMode mode = CampaignMode::Classic);
     HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bool duneCity)
@@ -63,8 +63,10 @@ public:
     static bool isReworkedMaps() { return s_reworkedMaps && s_campaignMode == CampaignMode::Classic; }
     static const DuneCityCampaign::Campaign& cityCampaign() { return DuneCityCampaign::campaigns[s_cityIndex]; }
     static bool isDuneCityCampaign() { return s_campaignMode == CampaignMode::DuneCity; }
-    /// The place in RazorMissionsCampaign::kSets of the chosen Razor Missions campaigns.
+    /// The place in RazorMissionsCampaign::kSets of the chosen Sega campaigns.
     static int getRazorSet() { return s_razorSet; }
+    /// Opens the Sega Campaigns screen on this set (a one-click link).
+    static void setRazorSet(int set) { s_razorSet = set; }
     static bool isRazorMissionsCampaign() { return s_campaignMode == CampaignMode::RazorMissions; }
     static const SettingsClass::GameOptionsClass& getGameOptions() { return s_currentGameOptions; }
 
@@ -81,7 +83,9 @@ private:
     bool reworkedMapsAllowed() const;
     bool duneCityCampaignAllowed() const;
     bool razorMissionsCampaignAllowed() const;
-    /// DuneCity and Razor Missions screens: the start mission's name and goals for the enemy AI chosen.
+    void populateSegaSets();
+    void selectSegaSet(int set);
+    /// DuneCity and Sega Campaigns screens: the start mission's name and goals for the enemy AI chosen.
     void updateMissionDescription();
     bool showsRemasteredWatermark() const override { return s_reworkedMaps && campaignMode == CampaignMode::Classic; }
 
@@ -111,6 +115,7 @@ private:
     DropDownBox     startLevelDropDown;
     DropDownBox     campaignSkinDropDown;
     DropDownBox     campaignMapsDropDown;
+    DropDownBox     segaHackDropDown;   ///< Sega Campaigns: which ROM hack
     DropDownBox     modDropDown;
     TextView        modDescription;
     Label           missionLabel;
@@ -127,7 +132,7 @@ private:
     bool showLobby;
     CampaignMode campaignMode;
     bool duneCityOnly; ///< the DuneCity Campaign screen
-    bool razorOnly;    ///< the Razor Missions Campaign screen
+    bool razorOnly;    ///< the Sega Campaigns screen
     CustomGamePlayerPolicy::HouseRoster houseChoices;
     std::vector<int> reworkedHouses; ///< houses with all 22 reworked missions
     int currentHouseChoiceScrollPos;

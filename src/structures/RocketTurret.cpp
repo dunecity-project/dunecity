@@ -162,7 +162,7 @@ int RocketTurret::closeCannonReloadTime() const {
     // that retunes the gun turret still moves this cannon with it.
     const int gunTurretReload = currentGame->objectData.data[Structure_GunTurret][getTechnologyHouseID()].weaponreloadtime;
     // Razor Missions gives both turrets the same cannon.
-    if(ModManager::instance().isRazorContentActive()) return gunTurretReload;
+    if(ModManager::instance().isMegaDriveContentActive()) return gunTurretReload;
     return std::max(1, gunTurretReload * closeCannonReloadNumerator / closeCannonReloadDenominator);
 }
 
@@ -178,7 +178,7 @@ void RocketTurret::attack() {
         const bool rocketOnly = pObject->getItemID() == Unit_AmbientAirplane
             && currentGame->getGameInitSettings().getGameOptions().cityPlaneDefence;
         const bool closeRange = !rocketOnly && distanceFrom(centerPoint, targetCenterPoint)
-            < (ModManager::instance().isRazorContentActive() ? 4 : 3) * TILESIZE;
+            < (ModManager::instance().isMegaDriveContentActive() ? 4 : 3) * TILESIZE;
         const int baseDamage = currentGame->objectData.data[
             closeRange ? Structure_GunTurret : itemID][technology].weapondamage;
         const int damage = ModManager::instance().isTornieFamilyContentActive()

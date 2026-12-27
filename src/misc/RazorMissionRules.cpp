@@ -175,7 +175,7 @@ std::vector<std::string> briefing(const INIFile& inifile) {
 }
 
 int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const UnitBase& target) {
-    if(damage <= 0 || !ModManager::instance().isRazorContentActive()) return damage;
+    if(damage <= 0 || !ModManager::instance().isMegaDriveContentActive()) return damage;
 
     // Map projectile + shooter to the exact Razor Missions R82 V25 damage table row (ROM 0x25C3A):
     // 0=SmallArms (row 0), 1=LightRocket (row 2), 2=HeavyRocket (row 3),

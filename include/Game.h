@@ -428,6 +428,11 @@ public:
     int productionCycles(int buildTime) const { return usesRazorUnitRules() ? buildTime*125/4 : buildTime*15; }
     /// How many units one order of \a item puts on the map; 0 for anything but infantry.
     int menPerOrder(Uint32 item) const;
+    /// A squad is a unit of its own, sold beside the single man: the Mega Drive game, but not Razor's hack of it,
+    /// which has squads only and keeps them as Unit_Soldier and Unit_Trooper.
+    bool fieldsSquads() const;
+    /// What an order puts on the map: a squad's single man, unless squads are units (fieldsSquads).
+    Uint32 fieldedItem(Uint32 ordered) const;
     /// How many foot units stand on one tile.
     int infantryPerTile() const { return usesRazorUnitRules() ? 1 : NUM_INFANTRY_PER_TILE; }
     /// What an ordinary shot does to the ground units around its impact in this match.

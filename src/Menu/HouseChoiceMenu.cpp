@@ -78,7 +78,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
     for(const int house : {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_MERCENARY, HOUSE_FREMEN, HOUSE_SARDAUKAR}) {
         if(ReworkedCampaign::isAvailableForHouse(static_cast<HOUSETYPE>(house))) reworkedHouses.push_back(house);
     }
-    // DuneCity and Razor Missions campaigns are offline only for now.
+    // DuneCity and Sega campaigns are offline only for now.
     s_online = online && !duneCityOnly && !razorOnly;
     s_campaignMode = mode;
     currentHouseChoiceScrollPos = 0;
@@ -100,7 +100,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
 
     const int titleWidth = duneCityOnly ? 544 : razorOnly ? 260 : 174;
     titleLabel.setText(duneCityOnly ? _("Select Your Dune City Campaign")
-                       : razorOnly ? _("Razor Missions Campaign") : _("Campaign"));
+                       : razorOnly ? _("Sega Campaigns") : _("Campaign"));
     titleLabel.setTextColor(COLOR_WHITE);
     int titleSize = 20;
     while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > titleWidth) --titleSize;
@@ -160,19 +160,22 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         });
         windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
     } else if(razorOnly) {
-        for(size_t set = 0; set < RazorMissionsCampaign::kSets.size(); ++set)
-            campaignMapsDropDown.addEntry(_(RazorMissionsCampaign::kSets[set].menuName), static_cast<int>(set));
-        campaignMapsDropDown.setSelectedItem(s_razorSet);
-        campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
-            if(!interactive) return;
-            s_razorSet = campaignMapsDropDown.getSelectedEntryIntData();
-            s_startLevel = 1;
-            currentHouseChoiceScrollPos = 0;
-            refreshHouseChoices();      // each set has its own houses
-            populateLevels();
-            updateConnection();
+        // The hack on the left; a hack with several sets of campaigns shows them on the right.
+        const auto& sets = RazorMissionsCampaign::kSets;
+        for(size_t set = 0; set < sets.size(); ++set) {
+            if(set > 0 && std::string(sets[set].mod) == sets[set - 1].mod) continue;
+            segaHackDropDown.addEntry(_(sets[set].menuName), static_cast<int>(set));
+            if(std::string(sets[set].mod) == sets[s_razorSet].mod) segaHackDropDown.setSelectedItem(segaHackDropDown.getNumEntries() - 1);
+        }
+        segaHackDropDown.setOnSelectionChange([this](bool interactive) {
+            if(interactive) selectSegaSet(segaHackDropDown.getSelectedEntryIntData());
         });
-        windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
+        windowWidget.addWidget(&segaHackDropDown, Point(48,30), Point(174,24));
+        populateSegaSets();
+        campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
+            if(interactive) selectSegaSet(campaignMapsDropDown.getSelectedEntryIntData());
+        });
+        windowWidget.addWidget(&campaignMapsDropDown, Point(416,30), Point(176,24));
     } else {
         windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
     }
@@ -382,7 +385,33 @@ bool HouseChoiceMenu::duneCityCampaignAllowed() const {
 }
 
 bool HouseChoiceMenu::razorMissionsCampaignAllowed() const {
-    return ModManager::instance().getActiveModName() == RazorMissionsCampaign::kMod && RazorMissionsCampaign::available(s_razorSet);
+    return ModManager::instance().getActiveModName() == RazorMissionsCampaign::kSets[s_razorSet].mod && RazorMissionsCampaign::available(s_razorSet);
+}
+
+void HouseChoiceMenu::populateSegaSets() {
+    const auto& sets = RazorMissionsCampaign::kSets;
+    campaignMapsDropDown.clearAllEntries();
+    for(size_t set = 0; set < sets.size(); ++set) {
+        if(std::string(sets[set].mod) != sets[s_razorSet].mod) continue;
+        campaignMapsDropDown.addEntry(_(sets[set].menuName), static_cast<int>(set));
+        if(static_cast<int>(set) == s_razorSet) campaignMapsDropDown.setSelectedItem(campaignMapsDropDown.getNumEntries() - 1);
+    }
+    campaignMapsDropDown.setVisible(campaignMapsDropDown.getNumEntries() > 1);
+    campaignMapsDropDown.setEnabled(campaignMapsDropDown.getNumEntries() > 1);
+}
+
+void HouseChoiceMenu::selectSegaSet(int set) {
+    const std::string mod = RazorMissionsCampaign::kSets[set].mod;
+    s_razorSet = set;
+    s_startLevel = 1;
+    currentHouseChoiceScrollPos = 0;
+    // Each hack has its own units and rules. A mod that is missing leaves the start button off.
+    if(ModManager::instance().getActiveModName() != mod && RandomSkirmish::activateMod(mod))
+        s_currentGameOptions = effectiveGameOptions;
+    populateSegaSets();
+    refreshHouseChoices();      // each set has its own houses
+    populateLevels();
+    updateConnection();
 }
 
 bool HouseChoiceMenu::reworkedMapsAllowed() const {
@@ -401,7 +430,7 @@ void HouseChoiceMenu::refreshHouseChoices() {
             if(houseChoices[i] == DuneCityCampaign::kHouse) atreides.houses[atreides.count++] = houseChoices[i];
         houseChoices = atreides;
     } else if(razorOnly) {
-        // Each set of Razor Missions has campaigns for some of the five classic houses.
+        // Each set has campaigns for some of the five classic houses.
         CustomGamePlayerPolicy::HouseRoster razor;
         for(HOUSETYPE h : RazorMissionsCampaign::kSets[s_razorSet].houses) {
             if(h != HOUSE_INVALID && houseChoices.contains(h)) razor.houses[razor.count++] = h;
@@ -551,7 +580,7 @@ void HouseChoiceMenu::populateConnections() {
 }
 
 void HouseChoiceMenu::populateEnemies() {
-    const bool razor = razorOnly || ModManager::instance().isRazorContentActive();
+    const bool razor = razorOnly || ModManager::instance().isMegaDriveContentActive();
     std::string& activeEnemy = razorOnly ? s_razorEnemyClass : s_enemyClass;
     enemySelector.setFamilies(razor ? std::vector<std::string>{"QuantBot", "Razor AI"}
                                     : std::vector<std::string>{"QuantBot", "Campaign AI"});
@@ -567,7 +596,7 @@ void HouseChoiceMenu::populateEnemies() {
 }
 
 void HouseChoiceMenu::populatePartners() {
-    const bool razor = razorOnly || ModManager::instance().isRazorContentActive();
+    const bool razor = razorOnly || ModManager::instance().isMegaDriveContentActive();
     // Agent profiles play only in local non-Razor games; Razor offers only QuantBot and Razor AI.
     std::vector<std::string> partners{"QuantBot"};
     if(!s_online && !razor) for(const auto& profile : AgentSeat::profiles()) partners.push_back(profile.label);
@@ -588,7 +617,7 @@ void HouseChoiceMenu::updateConnection() {
     else if(razorOnly)
         onlineDescription.setText(razorMissionsCampaignAllowed()
             ? std::string(_(RazorMissionsCampaign::kSets[s_razorSet].description))
-            : _("Missing Razor Missions maps"));
+            : _("Missing mod or maps"));
     else if(separate)
         onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
     else if(s_online && !OnlineModPolicy::approved())

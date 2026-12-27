@@ -18,6 +18,7 @@
 #ifndef SAND_H
 #define SAND_H
 
+#include <mod/MegaDriveHack.h>
 #include <misc/SDL2pp.h>
 #include <fixmath/FixPoint.h>
 #include <DataTypes.h>
@@ -33,7 +34,7 @@ extern SDL_Renderer* renderer;
 
 std::string     resolveItemName(int itemID);
 /// The name Razor Missions gives a unit or building, or nullptr where it keeps Dune II's.
-const char*     razorItemName(int itemID);
+const char*     megaDriveHackItemName(MegaDriveHack hack, int itemID);
 
 int             getAnimByFilename(const std::string& filename);
 

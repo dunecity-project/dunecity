@@ -138,7 +138,7 @@ ReinforcementsWindow::ReinforcementsWindow(MapEditor* pMapEditor, HOUSETYPE curr
     };
     for(int itemID : reinforcementUnits) {
         if(isTornieExclusiveItem(itemID) && !ModManager::instance().isTornieCustomUnitsAndBuildingsEnabled()
-           && !(ModManager::instance().isRazorContentActive() && isRazorUnit(itemID))) {
+           && !isMegaDriveHackUnit(ModManager::instance().getMegaDriveHack(), itemID)) {
             continue;
         }
         if(itemID == Unit_Carryall || itemID == Unit_Ornithopter || itemID == Unit_Frigate) {

@@ -33,9 +33,9 @@
 ChoamWindow::ChoamWindow(MapEditor* pMapEditor, HOUSETYPE currentHouse) : Window(0,0,0,0), pMapEditor(pMapEditor), house(currentHouse) {
 
     const bool customUnitsEnabled = ModManager::instance().isTornieCustomUnitsAndBuildingsEnabled();
-    const bool razor = ModManager::instance().isRazorContentActive();
+    const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
     for(const ItemID_enum itemID : allChoamUnits) {
-        if(customUnitsEnabled || !isTornieExclusiveItem(itemID) || (razor && isRazorUnit(itemID))) {
+        if(customUnitsEnabled || !isTornieExclusiveItem(itemID) || isMegaDriveHackUnit(hack, itemID)) {
             choamUnits_.push_back(itemID);
         }
     }

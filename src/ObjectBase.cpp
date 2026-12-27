@@ -1164,7 +1164,7 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
         return nullptr;
     }
 
-    const bool razor = ModManager::instance().isRazorContentActive();
+    const bool razor = ModManager::instance().isMegaDriveContentActive();
     ObjectBase* newObject = nullptr;
     switch(itemID) {
         case Structure_Barracks:            newObject = new Barracks(Owner); break;
@@ -1216,6 +1216,9 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
         case Unit_FastHarvester:            newObject = new Harvester(Owner, Unit_FastHarvester); break;
         case Unit_RebelHarvester:           newObject = new RebelHarvester(Owner); break;
         case Unit_Soldier:                  newObject = new Soldier(Owner); break;
+        // Squads are units of their own only where Game::fieldsSquads() says so.
+        case Unit_Infantry:                 if(currentGame->fieldsSquads()) newObject = new Soldier(Owner, Unit_Infantry); break;
+        case Unit_Troopers:                 if(currentGame->fieldsSquads()) newObject = new Trooper(Owner, Unit_Troopers); break;
         case Unit_Launcher:                 newObject = new Launcher(Owner); break;
         case Unit_MCV:                      newObject = new MCV(Owner); break;
         case Unit_Ornithopter:              newObject = new Ornithopter(Owner); break;
@@ -1318,7 +1321,7 @@ ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objec
         SDL_Log("ObjectBase::loadObject(): rejected ItemID %d: the active mod does not have it", itemID);
         return nullptr;
     }
-    const bool razor = ModManager::instance().isRazorContentActive();
+    const bool razor = ModManager::instance().isMegaDriveContentActive();
     ObjectBase* newObject = nullptr;
     switch(itemID) {
         case Structure_Barracks:            newObject = new Barracks(stream); break;
@@ -1370,6 +1373,8 @@ ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objec
         case Unit_FastHarvester:            newObject = new Harvester(stream, Unit_FastHarvester); break;
         case Unit_RebelHarvester:           newObject = new RebelHarvester(stream); break;
         case Unit_Soldier:                  newObject = new Soldier(stream); break;
+        case Unit_Infantry:                 if(currentGame->fieldsSquads()) newObject = new Soldier(stream, Unit_Infantry); break;
+        case Unit_Troopers:                 if(currentGame->fieldsSquads()) newObject = new Trooper(stream, Unit_Troopers); break;
         case Unit_Launcher:                 newObject = new Launcher(stream); break;
         case Unit_MCV:                      newObject = new MCV(stream); break;
         case Unit_Ornithopter:              newObject = new Ornithopter(stream); break;

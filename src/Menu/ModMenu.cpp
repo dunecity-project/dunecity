@@ -23,7 +23,7 @@ bool bundledMod(const std::string& name) {
     return name == "vanilla" || name == "dunecity" || name == "Dune2R"
         || name == "Tornie" || name == "TornieLite" || name == "Jericho"
         || name == "JerichoLite" || name == "ArcaKev" || name == "ArcaKevLite" || name == "CivWars"
-        || name == "Razor";
+        || megaDriveHackOf(name) != MegaDriveHack::None;
 }
 }
 

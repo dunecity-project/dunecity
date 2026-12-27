@@ -66,7 +66,7 @@ bool bundledMod(const std::string& modName) {
     return modName=="vanilla"||modName=="dunecity"||modName=="Tornie"||modName=="Dune2R"
         ||modName=="TornieLite"||modName=="Jericho"||modName=="JerichoLite"
         ||modName=="ArcaKev"||modName=="ArcaKevLite"||modName=="CivWars"
-        ||modName=="Razor";
+        ||megaDriveHackOf(modName)!=MegaDriveHack::None;
 }
 }
 Store& store() { static Store value(userPath("workshop")); return value; }

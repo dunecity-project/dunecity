@@ -231,8 +231,8 @@ MainMenu::MainMenu()
     loadButton.setOnClick([]() { showGameLibrary(); });
     campaignButton.setText(_("Classic Campaign"));
     campaignButton.setOnClick([]() { SinglePlayerMenu::playCampaign(); });
-    razorMissionsCampaignButton.setText(_("Razor Missions Campaign"));
-    razorMissionsCampaignButton.setOnClick([]() { SinglePlayerMenu::playRazorMissionsCampaign(); });
+    segaCampaignsButton.setText(_("Sega Campaigns"));
+    segaCampaignsButton.setOnClick([]() { SinglePlayerMenu::playSegaCampaigns(); });
     duneCityCampaignButton.setText(_("Dune City Campaign"));
     duneCityCampaignButton.setOnClick([]() { SinglePlayerMenu::playDuneCityCampaign(); });
     editorsButton.setText(_("Editors"));
@@ -253,7 +253,7 @@ MainMenu::MainMenu()
     quitButton.setOnClick(std::bind(&MainMenu::onQuit, this));
 
     // Only visible destinations participate in keyboard navigation, in screen order.
-    TextButton* allButtons[] = {&onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
+    TextButton* allButtons[] = {&onlineButton, &campaignButton, &segaCampaignsButton, &duneCityCampaignButton,
                                 &customButton, &randomSkirmishButton,
 #ifdef DUNECITY_AGENT_SEAT
                                 &aiButton,
@@ -383,7 +383,7 @@ void MainMenu::handleInput(SDL_Event& event)
                        || event.type == SDL_MOUSEBUTTONDOWN)) {
         const bool keyboard = event.type == SDL_KEYDOWN;
         for(auto* button : std::initializer_list<TextButton*>{
-                &onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
+                &onlineButton, &campaignButton, &segaCampaignsButton, &duneCityCampaignButton,
                 &customButton, &randomSkirmishButton, &aiButton, &loadButton, &optionsButton,
                 &editorsButton, &modesButton, &quitButton, &skinButton, &languageButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
@@ -485,7 +485,7 @@ void MainMenu::update()
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.
     for (auto* button : std::initializer_list<TextButton*>{
-            &onlineButton, &campaignButton, &razorMissionsCampaignButton, &duneCityCampaignButton,
+            &onlineButton, &campaignButton, &segaCampaignsButton, &duneCityCampaignButton,
             &customButton, &randomSkirmishButton, &aiButton, &loadButton, &optionsButton,
             &editorsButton, &modesButton, &skinButton}) {
         button->setEnabled(!updater.busy());

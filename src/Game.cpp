@@ -680,8 +680,19 @@ void Game::reconcileTransportContainment() {
     The destructor frees up all the used memory.
 */
 bool Game::usesRazorUnitRules() const {
-    return ModManager::instance().isRazorContentActive()
-        && objectData.data[Unit_Soldier][HOUSE_HARKONNEN].price == objectData.data[Unit_Infantry][HOUSE_HARKONNEN].price;
+    // Only Razor has saves from before these rules: its squads then cost more than a single man.
+    return ModManager::instance().isMegaDriveContentActive()
+        && (!ModManager::instance().isRazorContentActive()
+            || objectData.data[Unit_Soldier][HOUSE_HARKONNEN].price == objectData.data[Unit_Infantry][HOUSE_HARKONNEN].price);
+}
+
+bool Game::fieldsSquads() const {
+    return ModManager::instance().isMegaDriveContentActive() && !ModManager::instance().isRazorContentActive();
+}
+
+Uint32 Game::fieldedItem(Uint32 ordered) const {
+    if(!DuneCity::InfantrySquad::threeManSquad(ordered) || fieldsSquads()) return ordered;
+    return ordered == Unit_Infantry ? Unit_Soldier : Unit_Trooper;
 }
 
 int Game::menPerOrder(Uint32 item) const {
@@ -6028,7 +6039,7 @@ bool Game::loadSaveGame(InputStream& stream) {
             SDL_Log("Game::loadSaveGame(): no ObjectData.ini for items added after this save (%s); they stay disabled", e.what());
         }
     }
-    if(savegameVersion < SAVEGAMEVERSION_RAZOR_MOVEMENT && ModManager::instance().isRazorContentActive()) {
+    if(savegameVersion < SAVEGAMEVERSION_RAZOR_MOVEMENT && ModManager::instance().isMegaDriveContentActive()) {
         // MaxSpeed stands for the hack's own movement since 9928 (units/RazorMovement.h). An older save brings the
         // mod's older numbers with it, and so does the mod revision it was made with.
         for(const auto& unit : RazorMovementRomData::kUnits) {
@@ -6194,7 +6205,7 @@ bool Game::loadSaveGame(InputStream& stream) {
     currentGameMap->load(stream);
     // The raw Mega Drive terrain art is not in the save; the mission's map file has it. Presentation
     // only: without the file the game draws the normal Mega Drive terrain.
-    if(ModManager::instance().isRazorContentActive()) {
+    if(ModManager::instance().isMegaDriveContentActive()) {
         try {
             const std::string& mapData = gameInitSettings.getFiledata();
             sdl2::RWops_ptr source;

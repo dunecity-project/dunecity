@@ -69,6 +69,8 @@ static const char* CIVWARS_MOD_NAME = "CivWars";
 static const char* TORNIE_MOD_NAME = "Tornie";
 static const char* DUNE2R_MOD_NAME = "Dune2R";
 static const char* RAZOR_MOD_NAME = "Razor";
+static const char* FULL_VERSION_MOD_NAME = "FullVersion";
+static const char* TOURNAMENT_EDITION_MOD_NAME = "TournamentEdition";
 static const char* MANAGED_MOD_STAMP = ".dunecity-managed";
 static const char* TORNIE_ENGINE_COMPATIBILITY = "dunecity-tornie-engine/2-save9878-protocol108";
 static constexpr const char* TORNIE_FAMILY_MOD_NAMES[] = {
@@ -505,7 +507,7 @@ ModManager::~ModManager() = default;
 
 std::string ModManager::installerContentHash(const std::string& name) const {
     namespace fs = std::filesystem;
-    if(name != VANILLA_MOD_NAME && name != DUNECITY_MOD_NAME && name != CIVWARS_MOD_NAME && name != RAZOR_MOD_NAME
+    if(name != VANILLA_MOD_NAME && name != DUNECITY_MOD_NAME && name != CIVWARS_MOD_NAME && megaDriveHackOf(name) == MegaDriveHack::None
        && !isTornieFamilyBase(name) && name != DUNE2R_MOD_NAME) return {};
     try {
         // Cache individual file digests, not approval: every check enumerates the
@@ -657,8 +659,8 @@ void ModManager::initialize() {
     }
 
     // Rules-only mods. CivWars derives from DuneCity: arbitrary scenarios retain their authored
-    // starts and tech. Razor is the Mega Drive hack "Razor Missions".
-    for(const char* name : {CIVWARS_MOD_NAME, RAZOR_MOD_NAME}) {
+    // starts and tech. The others are ROM hacks of the Mega Drive game (mod/MegaDriveHack.h).
+    for(const char* name : {CIVWARS_MOD_NAME, RAZOR_MOD_NAME, FULL_VERSION_MOD_NAME, TOURNAMENT_EDITION_MOD_NAME}) {
         const auto bundle = findBundledModPath(name);
         if(seedOtherMods && (!modExists(name) || managedModNeedsRefresh(getModPath(name), bundle)))
             refreshManagedMod(name, getModPath(name), bundle);
@@ -730,7 +732,7 @@ void ModManager::initialize() {
     const bool activeManagedModInvalid =
         (isTornieFamilyBase(activeMod) && tornieFamilyNeedsReseed(activeMod))
         || (activeMod == DUNE2R_MOD_NAME && dune2rNeedsReseed())
-        || ((activeMod == CIVWARS_MOD_NAME || activeMod == RAZOR_MOD_NAME)
+        || ((activeMod == CIVWARS_MOD_NAME || megaDriveHackOf(activeMod) != MegaDriveHack::None)
             && managedModNeedsRefresh(getModPath(activeMod), findBundledModPath(activeMod)));
 
     // Verify the selected mod before any of its metadata or assets are read.
@@ -1044,14 +1046,16 @@ std::vector<ModInfo> ModManager::listMods() const {
         }
     }
 
-    // Keep Vanilla, Razor, Dune City, and Tornie at the top of every mod selection list,
+    // Keep Vanilla, the Mega Drive hacks, Dune City, and Tornie at the top of every mod selection list,
     // followed by remaining mods sorted case-insensitively by display name.
     const auto priorityRank = [](const ModInfo& mod) -> int {
         if(mod.name == VANILLA_MOD_NAME) return 0;
         if(mod.name == RAZOR_MOD_NAME) return 1;
-        if(mod.name == DUNECITY_MOD_NAME) return 2;
-        if(mod.name == TORNIE_MOD_NAME) return 3;
-        return 4;
+        if(mod.name == FULL_VERSION_MOD_NAME) return 2;
+        if(mod.name == TOURNAMENT_EDITION_MOD_NAME) return 3;
+        if(mod.name == DUNECITY_MOD_NAME) return 4;
+        if(mod.name == TORNIE_MOD_NAME) return 5;
+        return 6;
     };
     const auto lowerStr = [](std::string s) {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
@@ -1063,7 +1067,7 @@ std::vector<ModInfo> ModManager::listMods() const {
         const int rankA = priorityRank(a);
         const int rankB = priorityRank(b);
         if(rankA != rankB) return rankA < rankB;
-        if(rankA < 4) return false;
+        if(rankA < 6) return false;
         const std::string nameA = lowerStr(a.displayName.empty() ? a.name : a.displayName);
         const std::string nameB = lowerStr(b.displayName.empty() ? b.name : b.displayName);
         if(nameA != nameB) return nameA < nameB;
@@ -1082,7 +1086,8 @@ std::string ModManager::shippedModOfSnapshot(const Workshop::Revision& revision,
     manifest.replace(field + 4, revision.id.size(), std::string(32, '0'));
     if(Workshop::hashBytes(manifest).substr(0,32) != revision.id) return {};   // an authored mod
     std::string byBase;
-    for(const char* shipped : {VANILLA_MOD_NAME, DUNECITY_MOD_NAME, CIVWARS_MOD_NAME, TORNIE_MOD_NAME, DUNE2R_MOD_NAME, RAZOR_MOD_NAME}) {
+    for(const char* shipped : {VANILLA_MOD_NAME, DUNECITY_MOD_NAME, CIVWARS_MOD_NAME, TORNIE_MOD_NAME, DUNE2R_MOD_NAME, RAZOR_MOD_NAME,
+                               FULL_VERSION_MOD_NAME, TOURNAMENT_EDITION_MOD_NAME}) {
         if(!modExists(shipped) || resolveContentBase(shipped) != revision.base) continue;
         const std::string displayName = readModIni(getModPath(shipped)).displayName;
         if(revision.name == (displayName.empty() ? std::string(shipped) : displayName)) return shipped;

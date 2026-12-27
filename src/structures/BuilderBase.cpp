@@ -86,7 +86,7 @@ bool isAlternateTornieBuilder(Uint32 builderID, Uint32 itemID) {
 
 /// Razor Missions lists three items in two factories; ObjectData.ini names the first one.
 bool isRazorSecondBuilder(Uint32 builderID, Uint32 itemID) {
-    if(!ModManager::instance().isRazorContentActive()) return false;
+    if(!ModManager::instance().isMegaDriveContentActive()) return false;
     return (itemID == Unit_MCV && builderID == Structure_LightFactory)
         || (itemID == Unit_Infantry && builderID == Structure_WOR)
         || (itemID == Unit_Troopers && builderID == Structure_Barracks);
@@ -967,10 +967,10 @@ bool BuilderBase::update() {
             int num2Place = 1;
 
             if(finishedItemID == Unit_Infantry) {
-                finishedItemID = Unit_Soldier;
+                finishedItemID = currentGame->fieldedItem(Unit_Infantry);
                 num2Place = currentGame->menPerOrder(Unit_Infantry);
             } else if(finishedItemID == Unit_Troopers) {
-                finishedItemID = Unit_Trooper;
+                finishedItemID = currentGame->fieldedItem(Unit_Troopers);
                 num2Place = currentGame->menPerOrder(Unit_Troopers);
             } else if(finishedItemID == Unit_Infantry5) {
                 finishedItemID = Unit_Soldier;

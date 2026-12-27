@@ -31,7 +31,7 @@
 #include <players/HumanPlayer.h>
 
 
-Devastator::Devastator(House* newOwner) : TankBase(newOwner, ModManager::instance().isRazorContentActive())
+Devastator::Devastator(House* newOwner) : TankBase(newOwner, ModManager::instance().isMegaDriveContentActive())
 {
     Devastator::init();
     if(turreted) turretAngle = drawnTurretAngle = currentGame->randomGen.rand(0, 7);
@@ -42,8 +42,8 @@ Devastator::Devastator(House* newOwner) : TankBase(newOwner, ModManager::instanc
 }
 
 Devastator::Devastator(InputStream& stream)
-    : TankBase(stream, ModManager::instance().isRazorContentActive(),
-               ModManager::instance().isRazorContentActive()
+    : TankBase(stream, ModManager::instance().isMegaDriveContentActive(),
+               ModManager::instance().isMegaDriveContentActive()
                    && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_RAZOR_MOVEMENT)
 {
     Devastator::init();

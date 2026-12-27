@@ -74,7 +74,7 @@ private:
 
     MenuAction customButton, randomSkirmishButton, onlineButton, loadButton;
     MenuAction aiButton;       ///< Connect Your AI: the AI Models screen (agent seat builds only).
-    MenuAction campaignButton, razorMissionsCampaignButton, duneCityCampaignButton;
+    MenuAction campaignButton, segaCampaignsButton, duneCityCampaignButton;
     MenuAction modesButton, editorsButton, optionsButton, quitButton;
     TextButton dune2rEditorButton, displayButton, howToPlayButton, aboutButton;
     TextButton skinButton, languageButton;

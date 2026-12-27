@@ -1139,7 +1139,7 @@ std::string MapEditor::getItemCategory(int itemID) {
         return MapMetadata::ModDuneCity;
     }
 
-    if(isTornieExclusiveItem(itemID) && !(ModManager::instance().isRazorContentActive() && isRazorUnit(itemID))) {
+    if(isTornieExclusiveItem(itemID) && !isMegaDriveHackUnit(ModManager::instance().getMegaDriveHack(), itemID)) {
         return MapMetadata::ModTornie;
     }
 

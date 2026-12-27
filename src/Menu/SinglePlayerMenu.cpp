@@ -125,8 +125,9 @@ void SinglePlayerMenu::playCampaign(bool showLobby) {
     runCampaign(showLobby, HouseChoiceMenu::CampaignMode::Classic);
 }
 
-void SinglePlayerMenu::playRazorMissionsCampaign() {
-    RandomSkirmish::activateMod(RazorMissionsCampaign::kMod);
+void SinglePlayerMenu::playSegaCampaigns() {
+    // The screen opens on the hack chosen last and switches to its mod; every hack is its own mod.
+    RandomSkirmish::activateMod(RazorMissionsCampaign::kSets[HouseChoiceMenu::getRazorSet()].mod);
     runCampaign(false, HouseChoiceMenu::CampaignMode::RazorMissions);
 }
 

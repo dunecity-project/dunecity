@@ -293,7 +293,7 @@ void TankBase::turn() {
 FixPoint TankBase::turretTurnStep() const {
     const FixPoint bodyTurnSpeed = currentGame->objectData.data[itemID][getProductionHouseID()].turnspeed;
     // The hack turns hull and turret alike every second frame, and the hull also with every movement tick.
-    if(ModManager::instance().isRazorContentActive()) return bodyTurnSpeed*0.6_fix;
+    if(ModManager::instance().isMegaDriveContentActive()) return bodyTurnSpeed*0.6_fix;
     return itemID==Unit_Tank || itemID==Unit_SiegeTank ? bodyTurnSpeed : turretTurnSpeed;
 }
 

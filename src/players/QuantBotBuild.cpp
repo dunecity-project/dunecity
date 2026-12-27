@@ -5437,7 +5437,7 @@ size_t QuantBot::compositionSlot(Uint32 item) {
     case Unit_FlameQuad: case Unit_RaiderQuad: return UnitMixPolicy::kQuadSlot;
     case Unit_RocketTrike: return UnitMixPolicy::kFirstLightSlot;
     // Razor's Stingray is a Heavy Factory unit beside the Sonic Tank.
-    case Unit_SonicTrike: return ModManager::instance().isRazorContentActive()
+    case Unit_SonicTrike: return ModManager::instance().isMegaDriveContentActive()
         ? UnitMixPolicy::kFirstSpecialSlot + 1 : UnitMixPolicy::kFirstLightSlot;
     case Unit_RangedTank: case Unit_SlowTank: return 0;
     case Unit_FlameTank: case Unit_EliteSiegeTank: case Unit_ChemicalSiegeTank: return 1;

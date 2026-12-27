@@ -337,7 +337,7 @@ static std::unique_ptr<Animation> loadPngStripAnimation(const std::string& filen
 /// sheets are recomposed from the original art: a second yard beside the light plant, and a Hi-Tech Factory
 /// whose landing pad is cut away. Every zoom level is recomposed from its own sheets, because the detail that the
 /// HD scaler lays over the zoomed sheets is drawn for the original footprints.
-static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, sdl2::surface_ptr& highTech, int scale) {
+static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, sdl2::surface_ptr& highTech, int scale, bool shrinkHighTech) {
     const int T = D2_TILESIZE * scale;
     constexpr int buildFrames = 2, lightFrames = 6, highTechFrames = 8;
     const auto sheet = [&](int width) {
@@ -377,7 +377,7 @@ static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, 
         }
     }
     light = std::move(wide);
-    highTech = std::move(small);
+    if(shrinkHighTech) highTech = std::move(small);
 }
 
 GFXManager::GFXManager() {
@@ -494,7 +494,7 @@ GFXManager::GFXManager() {
     objPic[ObjPic_Silo][HOUSE_HARKONNEN][0] = icon->getPictureArray(25);
     objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN][0] = icon->getPictureArray(13);
     objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0] = icon->getPictureArray(14);
-    if(ModManager::instance().isInitialized() && ModManager::instance().isRazorContentActive()) {
+    if(ModManager::instance().isInitialized() && ModManager::instance().isMegaDriveContentActive()) {
         auto& light = objPic[ObjPic_LightFactory][HOUSE_HARKONNEN];
         auto& heavy = objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN];
         auto& highTech = objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN];
@@ -502,7 +502,8 @@ GFXManager::GFXManager() {
             objPic[id][HOUSE_HARKONNEN][1] = generateDoubledObjPic(id, HOUSE_HARKONNEN);
             objPic[id][HOUSE_HARKONNEN][2] = generateTripledObjPic(id, HOUSE_HARKONNEN);
         }
-        for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) swapRazorFactorySizes(light[zoom], heavy[zoom].get(), highTech[zoom], zoom + 1);
+        for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) swapRazorFactorySizes(light[zoom], heavy[zoom].get(), highTech[zoom], zoom + 1,
+                                                                               ModManager::instance().isRazorContentActive());
     }
     objPic[ObjPic_IX][HOUSE_HARKONNEN][0] = icon->getPictureArray(15);
     objPic[ObjPic_Palace][HOUSE_HARKONNEN][0] = icon->getPictureArray(11);
@@ -907,7 +908,7 @@ GFXManager::GFXManager() {
     auto openTornieAsset = [&](const char* filename, const char* label) -> sdl2::RWops_ptr {
         // The Razor mod borrows Tornie's sprites for its new units in Classic graphics.
         const bool tornieActive = ModManager::instance().isInitialized()
-            && (ModManager::instance().isTornieFamilyContentActive() || ModManager::instance().isRazorContentActive());
+            && (ModManager::instance().isTornieFamilyContentActive() || ModManager::instance().isMegaDriveContentActive());
 
         // Research Labs share this authored building/portrait in every content family.
         const std::string_view asset(filename);
@@ -5667,7 +5668,7 @@ void GFXManager::reloadModDependentObjectGraphics() {
 
     const bool tornieGraphicsVisible = torniePostsActive;
     auto openTornieAsset = [&](const char* filename, const char*) -> sdl2::RWops_ptr {
-        return (tornieGraphicsVisible || ModManager::instance().isRazorContentActive()) && pFileManager->exists(filename)
+        return (tornieGraphicsVisible || ModManager::instance().isMegaDriveContentActive()) && pFileManager->exists(filename)
             ? pFileManager->openFile(filename) : nullptr;
     };
     // Supplied 543 sprites: preserve the PNG files; normalize their contact-sheet
@@ -5993,7 +5994,7 @@ void GFXManager::reloadRuntimeModPortraits() {
     }
 
     // The Razor mod uses these for its own new units.
-    const bool newUnitArt = tornieContentActive || ModManager::instance().isRazorContentActive();
+    const bool newUnitArt = tornieContentActive || ModManager::instance().isMegaDriveContentActive();
     loadPortrait(Picture_RocketTrike, "RocketTrikeIcon.png", "TRIKE.WSA", newUnitArt);
     loadPortrait(Picture_SonicTrike, "SonicTrikeIcon.png", "TRIKE.WSA", newUnitArt);
     loadPortrait(Picture_FlameTank, "FlameTankIcon.png", "HTANK.WSA", newUnitArt);
@@ -6303,7 +6304,7 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
     megaDriveMetatiles = std::move(refreshedGraphics->megaDriveMetatiles);
     megaDriveMetatilesTex = std::move(refreshedGraphics->megaDriveMetatilesTex);
     megaDriveLoaded = refreshedGraphics->megaDriveLoaded;
-    megaDriveRazorSheets = refreshedGraphics->megaDriveRazorSheets;
+    megaDriveSheets = refreshedGraphics->megaDriveSheets;
     greenWindtrapTex = std::move(refreshedGraphics->greenWindtrapTex);
     factionTrooperProductionPortraits = std::move(refreshedGraphics->factionTrooperProductionPortraits);
     factionTrooperSelectionPortraits = std::move(refreshedGraphics->factionTrooperSelectionPortraits);
@@ -7365,11 +7366,11 @@ int GFXManager::activeGraphicsStyle() {
 }
 
 bool GFXManager::usesRazorSheets() {
-    return ModManager::instance().isRazorContentActive() && activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
+    return ModManager::instance().isMegaDriveContentActive() && activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
 }
 
 void GFXManager::ensureMegaDriveSpritesLoaded() {
-    if(megaDriveLoaded && megaDriveRazorSheets == ModManager::instance().isRazorContentActive()) {
+    if(megaDriveLoaded && megaDriveSheets == ModManager::instance().getMegaDriveHack()) {
         return;
     }
     megaDriveLoaded = false;
@@ -7405,7 +7406,9 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
     if(!usesRazorSheets() || HeadlessAssets::enabled()) return nullptr;
     int house = currentGame != nullptr ? currentGame->getInterfaceHouseID() : HOUSE_HARKONNEN;
     if(house < HOUSE_HARKONNEN || house > HOUSE_MERCENARY) house = HOUSE_HARKONNEN;
-    const auto key = std::make_pair(id, house);
+    const auto hack = static_cast<size_t>(ModManager::instance().getMegaDriveHack());
+    const std::string hackFolder = kMegaDriveHacks[hack].spriteFolder;
+    const auto key = std::make_pair(id, house + static_cast<int>(hack) * NUM_HOUSES);
     if(const auto it = razorDetailPicTex.find(key); it != razorDetailPicTex.end()) return it->second.get();
 
     static const std::map<unsigned int, const char*> icons = {
@@ -7431,7 +7434,7 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
     auto& texture = razorDetailPicTex[key];
     const auto icon = icons.find(id);
     if(icon == icons.end()) return nullptr;
-    const std::string path = findMegaDriveDirectory() + "razor/icon_" + icon->second + ".png";
+    const std::string path = findMegaDriveDirectory() + hackFolder + "/icon_" + icon->second + ".png";
     const auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") };
     if(!rw) return nullptr;
     const auto indexed = LoadPNG_RW(rw.get());
@@ -7464,7 +7467,7 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
     }
     megaDriveLoaded = true;
 
-    megaDriveRazorSheets = ModManager::instance().isRazorContentActive();
+    megaDriveSheets = ModManager::instance().getMegaDriveHack();
 
     const std::string mdDir = findMegaDriveDirectory();
     if(mdDir.empty()) {
@@ -7625,7 +7628,8 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_Bullet_LargeRocket,   "bullet_large_rocket.png",  true,  false },
     };
 
-    // The Razor mod's units. Its other sheets (razor/<name>) replace the ones above.
+    // The hacks' own units. Their other sheets (razor/<name> and so on) replace the ones above; a hack has a file
+    // only for the units it adds.
     static const MegaDriveSheetSpec razorSpecs[] = {
         { ObjPic_RhinoBase,                   "rhino_base.png",      true, true  },
         { ObjPic_FlameTankGunTornie,          "rhino_gun.png",       true, true  },
@@ -7643,7 +7647,9 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
     };
     std::vector<MegaDriveSheetSpec> sheets(std::begin(specs), std::end(specs));
-    if(megaDriveRazorSheets) {
+    const std::string hackDir = megaDriveSheets == MegaDriveHack::None ? std::string()
+        : mdDir + kMegaDriveHacks[static_cast<size_t>(megaDriveSheets)].spriteFolder + "/";
+    if(!hackDir.empty()) {
         sheets.insert(sheets.end(), std::begin(razorSpecs), std::end(razorSpecs));
     } else {
         // Back from the Razor mod: only its own sheets above are loaded anew.
@@ -7657,8 +7663,8 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
     sdl2::surface_ptr terrainIndexed;
     for(const auto& spec : sheets) {
         std::string path = mdDir + spec.file;
-        if(megaDriveRazorSheets && std::filesystem::is_regular_file(mdDir + "razor/" + spec.file)) {
-            path = mdDir + "razor/" + spec.file;
+        if(!hackDir.empty() && std::filesystem::is_regular_file(hackDir + spec.file)) {
+            path = hackDir + spec.file;
         }
         auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") };
         if(!rw) continue;
@@ -7736,14 +7742,14 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         }
     }
 
-    constexpr std::array<const char*, 2> metatileSheets = {"razor/metatiles.png", "razor/metatiles_dynasty.png"};
+    constexpr std::array<const char*, 2> metatileSheets = {"metatiles.png", "metatiles_dynasty.png"};
     for(size_t sheet = 0; sheet < metatileSheets.size(); ++sheet) {
         for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
             megaDriveMetatiles[sheet][z].reset();
             megaDriveMetatilesTex[sheet][z].reset();
         }
-        const std::string metaPath = mdDir + metatileSheets[sheet];
-        if(!megaDriveRazorSheets || !std::filesystem::is_regular_file(metaPath)) continue;
+        const std::string metaPath = hackDir + metatileSheets[sheet];
+        if(hackDir.empty() || !std::filesystem::is_regular_file(metaPath)) continue;
         if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(metaPath.c_str(), "rb") }) {
             if(auto indexed = LoadPNG_RW(rw.get())) {
                 auto zooms = buildZooms(indexedToRGBA(indexed.get(), false, nullptr));

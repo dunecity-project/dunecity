@@ -61,7 +61,7 @@ SDL_Texture* resolveItemPicture(int itemID, HOUSETYPE house) {
            && isHouseFaction(house, HOUSE_KLESHMERSH))
             return pGFXManager->getSmallDetailPic(Picture_FlameTrooper, house);
     }
-    if(ModManager::instance().isRazorContentActive()) {
+    if(ModManager::instance().isMegaDriveContentActive()) {
         if(itemID == Unit_Trooper || itemID == Unit_Troopers) return pGFXManager->getSmallDetailPic(Picture_Trooper);
         if(itemID == Unit_EliteOrnithopter && GFXManager::usesRazorSheets()) return pGFXManager->getSmallDetailPic(Picture_Orka);
     }
@@ -255,10 +255,10 @@ Coord getStructureSize(int itemID) {
         case Structure_ConstructionYard:    return Coord(2,2); break;
         case Structure_GunTurret:           return Coord(1,1); break;
         case Structure_HeavyFactory:        return Coord(3,2); break;
-        // The Razor Missions ROM swaps these two: its Moto-Factory is 3x2 and its Hi-Tech 2x2.
+        // Every Mega Drive game has a 3x2 Light Factory; Razor Missions also has a 2x2 Hi-Tech Factory.
         case Structure_HighTechFactory:     return ModManager::instance().isRazorContentActive() ? Coord(2,2) : Coord(3,2); break;
         case Structure_IX:                  return Coord(2,2); break;
-        case Structure_LightFactory:        return ModManager::instance().isRazorContentActive() ? Coord(3,2) : Coord(2,2); break;
+        case Structure_LightFactory:        return ModManager::instance().isMegaDriveContentActive() ? Coord(3,2) : Coord(2,2); break;
         case Structure_Palace:              return Coord(3,3); break;
         case Structure_Radar:               return Coord(2,2); break;
         case Structure_Refinery:            return Coord(3,2); break;
@@ -535,15 +535,45 @@ const char* razorItemName(int itemID) {
     }
 }
 
+const char* fullVersionItemName(int itemID) {
+    switch(itemID) {
+        case Unit_Infantry:             return "Infantry Squad";
+        case Unit_Troopers:             return "Trooper Squad";
+        case Unit_Saboteur:             return "Commando";
+        case Unit_EliteLauncher:        return "Heavy MLRS";
+        case Unit_GasInfantry:          return "Sonic Fremen";
+        case Unit_SonicTrike:           return "Sandstorm";
+        case Unit_ChemicalSiegeTank:    return "Annihilator";
+        case Unit_EliteOrnithopter:     return "SU-33";
+        default:                        return nullptr;
+    }
+}
+
+const char* tournamentEditionItemName(int itemID) {
+    switch(itemID) {
+        case Unit_Infantry:             return "Infantry Squad";
+        case Unit_Troopers:             return "Trooper Squad";
+        default:                        return nullptr;
+    }
+}
+
+/// The hack's own name of an item, or nullptr where it keeps Dune II's.
+const char* megaDriveHackItemName(MegaDriveHack hack, int itemID) {
+    switch(hack) {
+        case MegaDriveHack::Razor:              return razorItemName(itemID);
+        case MegaDriveHack::FullVersion:        return fullVersionItemName(itemID);
+        case MegaDriveHack::TournamentEdition:  return tournamentEditionItemName(itemID);
+        default:                                return nullptr;
+    }
+}
+
 /**
     This function resolves the name corresponding to one item id.
     \param itemID   the id of the item to resolve (e.g. Unit_Quad)
     \return the string corresponding.
 */
 std::string resolveItemName(int itemID) {
-    if(ModManager::instance().isRazorContentActive()) {
-        if(const char* name = razorItemName(itemID)) return name;
-    }
+    if(const char* name = megaDriveHackItemName(ModManager::instance().getMegaDriveHack(), itemID)) return name;
     switch(itemID) {
         case Structure_Barracks:            return _("@DUNE.ENG|253#Barracks");            break;
         case Structure_ConstructionYard:    return _("@DUNE.ENG|249#Construction Yard");   break;

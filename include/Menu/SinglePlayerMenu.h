@@ -45,8 +45,8 @@ private:
     // Shared entry point for the opening menu and Single Player menu.
 public:
     static void playCampaign(bool showLobby = false);
-    /// Play Razor Missions: five houses, nine missions each, on the Razor mod.
-    static void playRazorMissionsCampaign();
+    /// Play the Mega Drive hacks: the Razor Missions series and the Full Version, each on its own mod.
+    static void playSegaCampaigns();
     /// Select a city campaign on the DuneCity mod.
     static void playDuneCityCampaign();
 private:

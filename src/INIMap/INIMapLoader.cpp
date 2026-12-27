@@ -1034,10 +1034,10 @@ void INIMapLoader::loadUnits()
                 Num2Place = 5;
             } else if(itemID == Unit_Infantry) {
                 Num2Place = pGame->menPerOrder(itemID);
-                itemID = Unit_Soldier;
+                itemID = pGame->fieldedItem(itemID);
             } else if(itemID == Unit_Troopers) {
                 Num2Place = pGame->menPerOrder(itemID);
-                itemID = Unit_Trooper;
+                itemID = pGame->fieldedItem(itemID);
             } else if(itemID == Unit_Special) {
                 itemID = chooseSpecialVehicle(pGame, houseID);
                 if(itemID == ItemID_Invalid) {
@@ -1491,10 +1491,10 @@ void INIMapLoader::loadReinforcements()
             Num2Drop = 5;
         } else if(itemID == Unit_Infantry) {
             Num2Drop = pGame->menPerOrder(itemID);
-            itemID = Unit_Soldier;
+            itemID = pGame->fieldedItem(itemID);
         } else if(itemID == Unit_Troopers) {
             Num2Drop = pGame->menPerOrder(itemID);
-            itemID = Unit_Trooper;
+            itemID = pGame->fieldedItem(itemID);
         }
 
         const auto& context = pGame->getCoopCampaignContext();

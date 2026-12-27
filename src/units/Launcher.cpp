@@ -116,7 +116,7 @@ void Launcher::destroy() {
 bool Launcher::canAttack(const ObjectBase* object) const {
     // Only the Razor mod keeps launchers from firing at aircraft.
     return ((object != nullptr)
-            && !(object->isAFlyingUnit() && ModManager::instance().isRazorContentActive())
+            && !(object->isAFlyingUnit() && ModManager::instance().isMegaDriveContentActive())
             && ((object->getOwner()->getTeamID() != owner->getTeamID()) || object->isWildSandworm())
             && object->isVisible(getOwner()->getTeamID()));
 }

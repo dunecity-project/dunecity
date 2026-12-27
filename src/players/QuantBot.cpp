@@ -1676,7 +1676,7 @@ int QuantBot::militaryUnitValue() const {
             const Uint32 last = ModManager::instance().usesExtendedUnits() ? ItemID_LastID : Unit_LastID;
             for (Uint32 i = Unit_FirstID; i <= last; i++) {
                 if (i <= Unit_LastID ? i != Unit_Carryall && i != Unit_Harvester && i != Unit_MCV && i != Unit_Sandworm
-                                     : isRazorUnit(i))
+                                     : isMegaDriveHackUnit(ModManager::instance().getMegaDriveHack(), i))
                     militaryValue += getHouse()->getNumItems(i) * currentGame->objectData.data[i][getHouse()->getHouseID()].price;
             }
         }

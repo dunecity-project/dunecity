@@ -1713,7 +1713,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.zoneCaptureChain = iniFile.getBoolValue("Force Concentration", "ZoneCaptureChain", force.zoneCaptureChain);
     // The Razor mod sells infantry only by the squad.
     force.squadOrders = iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders)
-        || ModManager::instance().isRazorContentActive();
+        || ModManager::instance().isMegaDriveContentActive();
     force.infantryLanes = iniFile.getBoolValue("Force Concentration", "InfantryLanes", force.infantryLanes);
     force.infantryInMix = iniFile.getBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
     force.infantryCap = iniFile.getBoolValue("Force Concentration", "InfantryCap", force.infantryCap);

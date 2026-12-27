@@ -22,6 +22,7 @@
 #include "Shpfile.h"
 #include "Wsafile.h"
 #include <DataTypes.h>
+#include <mod/MegaDriveHack.h>
 #include <FileClasses/TerrainAnimationScheduler.h>
 #include <mod/Dune2RTerrainOptions.h>
 
@@ -1041,7 +1042,7 @@ private:
     std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, 2> megaDriveMetatiles;   // by Map::getMegaDriveMetatileSheet()
     std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, 2> megaDriveMetatilesTex;
     bool megaDriveLoaded = false;
-    bool megaDriveRazorSheets = false;      ///< the loaded sheets include the Razor mod's own
+    MegaDriveHack megaDriveSheets = MegaDriveHack::None;     ///< the loaded sheets include this hack's own
     std::map<std::pair<unsigned int, int>, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id and player's house
     SDL_Texture* getRazorDetailPic(unsigned int id);
     static std::string findMegaDriveDirectory();
