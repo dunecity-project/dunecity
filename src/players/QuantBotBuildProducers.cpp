@@ -116,11 +116,27 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     case Structure_Barracks: buildBarracks(pass, turn); break;
     case Structure_HighTechFactory: buildHighTechFactory(pass, turn); break;
     case Structure_HeavyFactory: buildHeavyFactory(pass, turn); break;
+    case Structure_IX:                      // a factory in Full Version, of vehicles of the same kinds
+        if (buildFreeWorm(pass, turn)) break;
+        buildHeavyFactory(pass, turn);
+        break;
     case Structure_StarPort: buildStarPort(pass, turn); break;
     case Structure_ConstructionYard: buildConstructionYard(pass, turn); break;
     }
 }
 
+
+// Full Version's House IX raises a worm for nothing but the time. The mix weighs what credits buy, so it has no
+// place for one; a few at a time keep the factory free for the vehicles.
+bool QuantBot::buildFreeWorm(BuildPass& pass, BuilderTurn& turn) {
+    constexpr int kWorms = 3;
+    if (turn.pBuilder->isUpgrading() || turn.pBuilder->isOnHold() || turn.pBuilder->getProductionQueueSize() != 0
+        || pass.itemCount[Unit_TameSandworm] >= kWorms || purchasePrice(turn.pBuilder, Unit_TameSandworm) > 0
+        || !campaignAvailableToBuild(turn.pBuilder, Unit_TameSandworm)
+        || !produceItemWithLogging(pass, turn, Unit_TameSandworm, __LINE__, "free_worm")) return false;
+    ++pass.itemCount[Unit_TameSandworm];
+    return true;
+}
 
 bool QuantBot::buildRushArmy(BuildPass& pass, BuilderTurn& turn) {
     const Uint32 producer = turn.pBuilder->getItemID();
@@ -1378,7 +1394,7 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
     // The opening's harvesters come first, its next building second, everything else after both.
     if (producer == Structure_ConstructionYard && pass.costlyStep != NONE_ID) protectedCash = 0;
     else if (pass.costlyReserve > 0) {
-        const bool worker = producer == Structure_LightFactory && pass.itemCount[Unit_Harvester] < pass.costlyWorkers;
+        const bool worker = int(producer) == harvesterFactory() && pass.itemCount[Unit_Harvester] < pass.costlyWorkers;
         protectedCash = worker ? 0 : std::max(protectedCash, pass.costlyReserve);
     }
     turn.reserve.reserved = pass.money - QuantBotBuildPolicy::spendableCredits(pass.money,protectedCash);

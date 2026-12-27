@@ -425,6 +425,9 @@ public:
         of the squad's price, and it plays on under the rules it was started with.
     */
     bool usesRazorUnitRules() const;
+    /// Whether a house may have only one of these buildings: the Palace by game option, and in Tournament Edition the
+    /// Starport too (ROM 0xACC6).
+    bool limitedToOne(int itemID) const;
     /// The numbers of the running Mega Drive hack for those rules.
     const MegaDriveRules& megaDriveRules() const;
     /// Game cycles a factory needs for an item with this BuildTime: 15 for each unit of it, half a second in the hack.

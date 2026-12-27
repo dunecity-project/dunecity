@@ -51,8 +51,6 @@ struct MegaDriveRules {
 
     /// A squad below half its hit points becomes the single man of its kind at full health (0x25DC6).
     bool squadsBreakUp;
-    /// Heavy Factory stands in for a Light Factory, and either infantry building for the other, as a requirement (0xA09E).
-    bool factoriesStandIn;
     /// A house may use what its ally has built as a requirement, but for the Palace (0x25342).
     bool allyMeetsRequirements;
     /// The factories each make a list of their own (0x25E90), some units in several.
@@ -72,7 +70,7 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
             {3, 3, 2, 2, 1, 1, 1, 1, 1},
             {4, 4, 4, 4, 4, 4, 4, 4}, 10,
             {85, 85, 85, 85, 85}, {255, 255, 255, 255, 255},
-            false, false, false, false,
+            false, false, false,
         },
         // Full Version R82c. Bullets: speed & ~15, turn * 4, delay (0x82494, units 18 to 22 and 24).
         {
@@ -82,23 +80,23 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
             {19000, 20000, 9, 15000, 17000, 72, 240},
             2, 50, 86,
             {600, 240, 150, 180, 600}, {180, 180, 180, 180, 190},
-            {2, 2, 2, 1, 1, 1, 1, 1, 0},
-            {5, 5, 4, 4, 3, 2, 1, 1}, 2,
+            {3, 3, 3, 2, 2, 2, 2, 2, 1},
+            {6, 6, 5, 5, 4, 3, 2, 2}, 2,
             {200, 200, 175, 127, 200}, {240, 200, 200, 127, 240},
-            true, true, true, true,
+            true, true, true,
         },
         // Tournament Edition 2.1.2 (its own ROM layout: scripts/import-tournament-edition.py)
         {
-            {192, 8, 8}, {192, 8, 7}, {144, 32, 60}, {176, 20, 3}, {240, 8, 15},
+            {192, 8, 8}, {192, 8, 7}, {160, 32, 60}, {176, 20, 3}, {240, 8, 15},
             16, 192, 16, true, false,
             600, 300, 1900,
             {255, 255, 8, 255, 255, 128, 192},
             3, 0, 0,
-            {600, 480, 400, 0, 600}, {600, 480, 400, 0, 600},
+            {600, 480, 400, 600, 400}, {600, 480, 400, 600, 400},
             {3, 3, 2, 2, 1, 1, 1, 1, 1},
-            {4, 4, 4, 4, 4, 4, 4, 4}, 2,
-            {85, 85, 85, 85, 85}, {255, 255, 255, 255, 255},
-            true, true, false, false,
+            {6, 6, 5, 5, 4, 3, 2, 2}, 2,
+            {225, 225, 225, 225, 225}, {225, 225, 225, 225, 225},
+            true, false, false,
         },
     }};
     return kRules[std::max(0, static_cast<int>(hack))];
@@ -109,6 +107,8 @@ inline bool hackUnitHitsAircraft(MegaDriveHack hack, int itemID) {
     switch(hack) {
         case MegaDriveHack::FullVersion:
             return itemID == Unit_Trooper || itemID == Unit_Saboteur || itemID == Unit_SonicTrike;
+        case MegaDriveHack::TournamentEdition:
+            return itemID == Unit_Trooper || itemID == Unit_Troopers || itemID == Unit_RocketTrike;
         default:
             return itemID == Unit_Trooper || itemID == Unit_EliteSiegeTank || itemID == Unit_RocketTrike || itemID == Unit_SonicTrike;
     }
@@ -119,6 +119,8 @@ inline bool hackUnitResistsGas(MegaDriveHack hack, int itemID) {
     switch(hack) {
         case MegaDriveHack::FullVersion:
             return itemID == Unit_Carryall || itemID == Unit_Saboteur || itemID == Unit_GasInfantry || itemID == Unit_ChemicalSiegeTank;
+        case MegaDriveHack::TournamentEdition:
+            return itemID == Unit_Carryall || itemID == Unit_Saboteur;
         default:
             return itemID == Unit_Carryall || itemID == Unit_Deviator || itemID == Unit_ChemicalSiegeTank;
     }
@@ -126,7 +128,8 @@ inline bool hackUnitResistsGas(MegaDriveHack hack, int itemID) {
 
 /// Units a sonic wave passes without harm (flag 0x0008 of UNIT_INFO + 0x38).
 inline bool hackUnitResistsSonic(MegaDriveHack hack, int itemID) {
-    return hack == MegaDriveHack::FullVersion && (itemID == Unit_SonicTank || itemID == Unit_GasInfantry);
+    return hack != MegaDriveHack::Razor
+        && (itemID == Unit_SonicTank || (hack == MegaDriveHack::FullVersion && itemID == Unit_GasInfantry));
 }
 
 /// Who gets out of a destroyed vehicle, at full health; ObjectData's InfSpawnProp has the chance (UNIT_INFO + 0x0E).

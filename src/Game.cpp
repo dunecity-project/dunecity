@@ -686,6 +686,11 @@ bool Game::usesRazorUnitRules() const {
             || objectData.data[Unit_Soldier][HOUSE_HARKONNEN].price == objectData.data[Unit_Infantry][HOUSE_HARKONNEN].price);
 }
 
+bool Game::limitedToOne(int itemID) const {
+    return (itemID == Structure_Palace && gameInitSettings.getGameOptions().onlyOnePalace)
+        || (itemID == Structure_StarPort && ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition);
+}
+
 const MegaDriveRules& Game::megaDriveRules() const {
     return megaDriveRulesOf(ModManager::instance().getMegaDriveHack());
 }
@@ -7498,6 +7503,11 @@ void Game::runHotkeyAction(Hotkeys::Action action, bool extraShift) {
             selectNextStructureOfType({Structure_ConstructionYard});
             break;
         case Action::NextFactory:
+            if(ModManager::instance().isMegaDriveContentActive() && megaDriveRules().ownFactoryLists) {
+                selectNextStructureOfType({Structure_Barracks, Structure_WOR, Structure_LightFactory,
+                                           Structure_HeavyFactory, Structure_HighTechFactory, Structure_IX, Structure_StarPort});
+                break;
+            }
             selectNextStructureOfType({Structure_Barracks, Structure_WOR, Structure_LightFactory,
                                        Structure_HeavyFactory, Structure_HighTechFactory, Structure_StarPort});
             break;

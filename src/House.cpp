@@ -568,6 +568,12 @@ bool House::hasRefinery() const {
 bool House::isAlive() const {
     // Walls and parks alone do not keep a house in the game.
     if(teamID == 0 || isNatives() || numStructures - numItem[Structure_Wall] - numItem[Structure_Park] > 0) return true;
+    // Tournament Edition: a player whose last building falls has lost, whatever units are left. One that has yet to
+    // deploy its MCV plays on.
+    if(ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition
+       && (numBuiltStructures > 0 || std::any_of(numItemLosses + Structure_FirstID, numItemLosses + Structure_LastID + 1,
+                                                  [](int lost) { return lost > 0; })))
+        return false;
     const int fightingUnits = numUnits - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall]
         - getNumHarvesters() - numItem[Unit_Frigate] - numItem[Unit_Sandworm]
         - numItem[Unit_AmbientAirplane] - numItem[Unit_AmbientHelicopter];
@@ -583,12 +589,20 @@ bool House::isAlive() const {
     return fightingUnits > sheltered;
 }
 
+namespace {
+/// Called worms take no place in the unit limit, but those Full Version's House IX makes do.
+int uncountedWorms(const House& house) {
+    return ModManager::instance().isMegaDriveContentActive() && currentGame->megaDriveRules().ownFactoryLists
+        ? 0 : house.getNumItems(Unit_TameSandworm);
+}
+}
+
 bool House::isGroundUnitLimitReached() const {
     const int limit = getMaxUnits();
     if(limit == 0) return false;
     int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
         - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
-    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
+    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + uncountedWorms(*this);
     const int squad = currentGame->menPerOrder(Unit_Infantry);
     return ground + (numItem[Unit_Soldier] + squad - 1) / squad + (numItem[Unit_Trooper] + squad - 1) / squad >= limit;
 }
@@ -598,7 +612,7 @@ bool House::isInfantryUnitLimitReached() const {
     if(limit == 0) return false;
     int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
         - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
-    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
+    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + uncountedWorms(*this);
     const int squad = currentGame->menPerOrder(Unit_Infantry);
     return ground + numItem[Unit_Soldier] / squad + numItem[Unit_Trooper] / squad >= limit;
 }
@@ -1024,8 +1038,11 @@ void House::updateAutoUpgrades() {
 }
 
 void House::updateBuildLists() {
+    // Full Version: an ally's building meets a requirement too (BuilderBase::meetsRequirement).
+    const bool allies = ModManager::instance().isMegaDriveContentActive() && currentGame->megaDriveRules().allyMeetsRequirements;
     for(StructureBase* pStructure : structureList) {
-        if(pStructure->isABuilder() && (pStructure->getOwner() == this)) {
+        if(pStructure->isABuilder() && (pStructure->getOwner() == this
+                                        || (allies && pStructure->getOwner()->getTeamID() == getTeamID()))) {
             static_cast<BuilderBase*>(pStructure)->updateBuildList();
         }
     }
@@ -1685,7 +1702,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
 
     BuilderBase* pBuilder = (builderID == NONE_ID) ? nullptr : dynamic_cast<BuilderBase*>(currentGame->getObjectManager().getObject(builderID));
 
-    if(currentGame->getGameInitSettings().getGameOptions().onlyOnePalace && pBuilder != nullptr && itemID == Structure_Palace && getNumItems(Structure_Palace) > 0) {
+    if(pBuilder != nullptr && currentGame->limitedToOne(itemID) && getNumItems(itemID) > 0) {
         if(this == pLocalHouse && pBuilder->isSelected() && !currentGame->isPlanningPlacement()) {
             currentGame->setCursorMode(Game::CursorMode_Normal);
         }
@@ -1925,13 +1942,13 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                         currentGame->getGameCycleCount(), pBuilder->getProductionProgress().getRawValue());
                 pBuilder->unSetWaitingToPlace();
 
-                if(itemID == Structure_Palace && currentGame->getGameInitSettings().getGameOptions().onlyOnePalace) {
-                    // Enforce the optional one-palace limit across all yards.
+                if(currentGame->limitedToOne(itemID)) {
+                    // Enforce the limit across all yards.
                     for(StructureBase* pStructure : structureList) {
                         if(pStructure->getOwner() == this && pStructure->getItemID() == Structure_ConstructionYard) {
                             ConstructionYard* pConstructionYard = static_cast<ConstructionYard*>(pStructure);
                             if(pBuilder != pConstructionYard) {
-                                pConstructionYard->doCancelItem(Structure_Palace, false);
+                                pConstructionYard->doCancelItem(itemID, false);
                             }
                         }
                     }
@@ -2020,7 +2037,10 @@ UnitBase* House::placeUnit(int itemID, int xPos, int yPos, bool byScenario) {
 
     if (newUnit) {
         Coord pos = Coord(xPos, yPos);
-        if (newUnit->canPass(xPos, yPos)) {
+        // Full Version starts a few vehicles on mountains, which they can only drive off.
+        const Tile* pTile = currentGameMap->getTile(xPos, yPos);
+        if (newUnit->canPass(xPos, yPos) || (byScenario && pTile->isMountain() && !pTile->hasAGroundObject()
+                && ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion)) {
             // A scenario's own unit is already there when the map starts (keeps a bloom intact).
             if(byScenario) newUnit->deployAtMapStart(pos);
             else newUnit->deploy(pos);

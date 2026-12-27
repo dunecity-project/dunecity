@@ -180,6 +180,12 @@ bool QuantBot::rushThirdRefineryInteriorSite(Uint32 item) const {
         && initialItemCount[Structure_Refinery] == 2 && getHouse()->getNumItems(Structure_Refinery) < 3;
 }
 
+int QuantBot::harvesterFactory() const {
+    const int factory = ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition
+        ? Structure_HeavyFactory : Structure_LightFactory;
+    return getHouse()->getNumItems(factory) > 0 ? factory : ItemID_Invalid;
+}
+
 void QuantBot::planCostlyOpening(BuildPass& pass) {
     // The campaign rebuild list (buildCampaignYard) keeps its own order, and an early mission without a
     // Heavy Factory has no base to save for: everything goes into its light army.
@@ -213,7 +219,7 @@ void QuantBot::planCostlyOpening(BuildPass& pass) {
             }
         }
         if (!offered || !findPlaceLocation(step.item).isValid()) continue;
-        const bool workerFactory = getHouse()->getNumItems(Structure_LightFactory) > 0 && lastCalculatedSpice > 0;
+        const bool workerFactory = harvesterFactory() != ItemID_Invalid && lastCalculatedSpice > 0;
         if (workerFactory && pass.militaryValue >= step.army / 2)
             pass.costlyWorkers = std::min(step.workers, pass.spiceHarvesterTarget);
         // Under attack with next to no army, units come first.
@@ -677,7 +683,7 @@ QuantBot::PalaceGoal QuantBot::palaceValueTarget(bool useKnowledge) const {
 void QuantBot::firePalaceWeapon(const Palace* pPalace) {
     if (!pPalace->isSpecialWeaponReady() || !palaceWeaponDue()) return;
     const int houseID = getHouse()->getHouseID();
-    if (houseID != HOUSE_HARKONNEN && houseID != HOUSE_SARDAUKAR) {
+    if (houseID != HOUSE_HARKONNEN && houseID != HOUSE_SARDAUKAR && !pPalace->sendsFremen()) {
         doSpecialWeapon(pPalace);
         placementCache.clear(); // Palace summons can occupy previously free sites.
         return;
@@ -2106,7 +2112,7 @@ void QuantBot::planStrategicReserve(BuildPass& pass) {
         && reserveArmyStands(Structure_Palace)
         && palaceAllowedNow
         && pass.itemCount[Structure_HeavyFactory] > 0
-        && pass.itemCount[Structure_LightFactory] > 0
+        && (pass.itemCount[Structure_LightFactory] > 0 || data[Structure_LightFactory][houseID].builder == ItemID_Invalid)
         && anyConstructionYardCanBuildPalace;
 
     auto updateEligibilityTimer = [&](bool eligible, Uint32& eligibleSinceCycle) {
@@ -3514,7 +3520,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         const auto* builder = dynamic_cast<const BuilderBase*>(structure);
         if (!builder || builder->getOwner() != getHouse()
             || (builder->getItemID() != Structure_LightFactory && builder->getItemID() != Structure_HeavyFactory
-                && builder->getItemID() != Structure_HighTechFactory
+                && builder->getItemID() != Structure_HighTechFactory && builder->getItemID() != Structure_IX
                 && builder->getItemID() != Structure_StarPort)) continue;
         for (size_t i=0; i<kSlots; ++i) {
             for (const Uint32 item : mixSlotItems(i)) {
@@ -3679,6 +3685,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     const int tech = getHouse()->getTechLevel();
     const auto unitReady = [&](Uint32 item) {
         const auto& spec = data[item][houseID];
+        // Full Version: Atreides have no Troopers and Harkonnen and Fremen no Infantry, whatever building they put up.
+        if (spec.builder == ItemID_Invalid && currentGame->fieldsSquads()) return false;
         return spec.enabled && spec.price > 0 && spec.techLevel <= tech;
     };
     const bool hasWOR = getHouse()->getNumItems(Structure_WOR) > 0

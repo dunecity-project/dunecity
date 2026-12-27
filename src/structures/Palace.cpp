@@ -205,6 +205,12 @@ Palace::TornieRebelsSpecialWeapon Palace::getTornieMainRebelsSpecialWeapon() con
     return static_cast<TornieRebelsSpecialWeapon>(encodedWeapon);
 }
 
+/// Tournament Edition's Fremen go where the player points (ROM 0x13E76).
+bool Palace::sendsFremen() const {
+    return ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition
+        && getHouseFallbackHouse(static_cast<HOUSETYPE>(getTechnologyHouseID())) == HOUSE_ATREIDES;
+}
+
 bool Palace::usesTargetedSpecialWeapon() const {
     if(usesKleshmershNapalm()) return true;
     if(usesTornieMainRebelsRandomSpecial()) {
@@ -212,7 +218,7 @@ bool Palace::usesTargetedSpecialWeapon() const {
     }
 
     const HOUSETYPE palaceHouse = getHouseFallbackHouse(static_cast<HOUSETYPE>(getTechnologyHouseID()));
-    return palaceHouse == HOUSE_HARKONNEN || palaceHouse == HOUSE_SARDAUKAR;
+    return palaceHouse == HOUSE_HARKONNEN || palaceHouse == HOUSE_SARDAUKAR || sendsFremen();
 }
 
 void Palace::selectTornieMainRebelsSpecialWeapon() {
@@ -406,6 +412,14 @@ void Palace::doLaunchDeathhand(int x, int y) {
         return;
     }
 
+    if(sendsFremen()) {
+        if(callRazorSquads(Coord(x, y))) {
+            specialWeaponTimer = getMaxSpecialWeaponTimer();
+            AchievementEvents::palace(getOwner());
+        }
+        return;
+    }
+
     // Dynasty scatters by up to ten tiles, rejects out-of-map scatter, then
     // encodes the chosen tile (so the final destination is its centre).
     int radius = currentGame->randomGen.rand(0, 255);
@@ -492,7 +506,7 @@ static Coord randomFreeSand() {
 }
 
 /// Sends a summoned squad out against the enemy; it takes no orders.
-static void sendSummoned(const Palace* palace, Trooper* fighter, const QuantBot::PalaceGoal& valuedTarget) {
+static void sendSummoned(const Palace* palace, UnitBase* fighter, const QuantBot::PalaceGoal& valuedTarget) {
     fighter->doSetAttackMode(HUNT);
     fighter->setRespondable(false);
 
@@ -515,21 +529,34 @@ static void sendSummoned(const Palace* palace, Trooper* fighter, const QuantBot:
 /// The Mega Drive hacks (ROM 0x12A1C): Rocket Troopers squads round a random sand tile with several times their hit points.
 /// Razor sends four; the others fewer the more Fremen there are, and now and then a single man instead of a squad.
 /// They belong to the Atreides' Fremen allies and no unit limit holds them back; on a map without those, to the owner.
-bool Palace::callRazorSquads() {
+/// \param aim  the tile the player pointed at, if the hack asks for one: they attack the enemy there, or go there
+bool Palace::callRazorSquads(const Coord& aim) {
     const Coord spot = randomFreeSand();
     const auto valuedTarget = palaceControllerTarget(getOwner());
     House* fremen = currentGame->getHouse(HOUSE_FREMEN);
     if(fremen != nullptr && (fremen == getOwner() || fremen->getTeamID() != getOwner()->getTeamID())) fremen = nullptr;
     const MegaDriveRules& rules = currentGame->megaDriveRules();
-    const House* called = fremen != nullptr ? fremen : getOwner();
+    const bool tournament = ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition;
+    const ObjectBase* aimedAt = nullptr;
+    if(aim.isValid() && currentGameMap->tileExists(aim) && currentGameMap->getTile(aim)->hasAGroundObject()) {
+        aimedAt = currentGameMap->getTile(aim)->getGroundObject();
+        if(aimedAt->getOwner()->getTeamID() == getOwner()->getTeamID()) aimedAt = nullptr;
+    }
+    // Tournament Edition counts the Troopers of the Palace's owner (0x13DC4).
+    const House* called = fremen != nullptr && !tournament ? fremen : getOwner();
     const int here = called->getNumItems(Unit_Trooper) + called->getNumItems(Unit_Troopers);
     const int squads = rules.palaceSquads[std::min<size_t>(here, rules.palaceSquads.size() - 1)];
     int spawned = 0;
     for(int i = 0; i < squads && spot.isValid() && (fremen != nullptr || !getOwner()->isUnitLimitReached(Unit_Trooper)); ++i) {
         // Where a squad is a unit of its own, one call in four brings a single man (0x252F6).
-        const int item = currentGame->fieldsSquads() && currentGame->randomGen.rand(0, 3) != 1 ? Unit_Troopers : Unit_Trooper;
-        auto* squad = static_cast<Trooper*>(fremen != nullptr ? fremen->createUnit(item)
-                                                              : getOwner()->createUnit(item, false, getTechnologyHouseID()));
+        int item = Unit_Trooper;
+        if(currentGame->fieldsSquads()) {
+            const int draw = currentGame->randomGen.rand(0, 3);
+            // One in four is an Orka in Tournament Edition (0x13DEC).
+            item = draw == 1 ? Unit_Trooper : draw == 3 && tournament ? Unit_EliteOrnithopter : Unit_Troopers;
+        }
+        UnitBase* squad = fremen != nullptr ? fremen->createUnit(item)
+                                            : getOwner()->createUnit(item, false, getTechnologyHouseID());
         const Coord around(spot.x + currentGame->randomGen.rand(-1, 1), spot.y + currentGame->randomGen.rand(-1, 1));
         const Coord place = currentGameMap->findDeploySpot(squad, around, currentGame->randomGen);
         if(place.isInvalid() || !currentGameMap->tileExists(place)) {
@@ -539,6 +566,8 @@ bool Palace::callRazorSquads() {
         squad->deploy(place);
         squad->multiplyHealth(rules.palaceSquadHealth);
         sendSummoned(this, squad, valuedTarget);
+        if(aimedAt != nullptr && squad->canAttack(aimedAt)) squad->doAttackObject(aimedAt, true);
+        else if(aim.isValid() && squad->isAGroundUnit()) squad->doHuntToward(aim.x, aim.y);
         ++spawned;
     }
     if(spawned == 0 && getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("Unable to spawn Fremen"));

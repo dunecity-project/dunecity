@@ -274,6 +274,8 @@ int RazorAIPlayer::waveThreshold() const {
     const int aiHouse = romHouseIndex(static_cast<HOUSETYPE>(getHouse()->getHouseID()));
     const int m = effectiveMissionIndex();
     const int threshold = MegaDriveAITables::attackWave(hackNow(), campaignSet(), d, pHouse, aiHouse, m);
+    // Tournament Edition's mission-9 column is 1 (PvP hack with no campaign AI); group waves instead of trickling.
+    if(hackNow() == MegaDriveHack::TournamentEdition && threshold < 4) return 4 + d;
     return std::max(1, threshold);
 }
 
@@ -335,6 +337,10 @@ void RazorAIPlayer::update() {
 void RazorAIPlayer::onObjectWasBuilt(const ObjectBase* pObject) {
     if(pObject == nullptr || !pObject->isAUnit()) return;
     const auto* pUnit = static_cast<const UnitBase*>(pObject);
+    if(pUnit->getItemID() == Unit_Saboteur && hackNow() == MegaDriveHack::FullVersion) {
+        doSetAttackMode(pUnit, HUNT);       // a Commando goes on its own
+        return;
+    }
     if(!isCombatUnit(pUnit)) return;
 
     // ROM 0x07AE0: newly produced AI combat units stage in Area Guard and increment the wave counter.
@@ -697,8 +703,10 @@ Uint32 RazorAIPlayer::pickNextBaseStructure(const ConstructionYard* pConstYard) 
     // 10. Third Refinery on medium/large maps.
     if(numRef < (largeMap ? 3 : 2) && canBuild(Structure_Refinery)) return Structure_Refinery;
 
+    const bool te = hackNow() == MegaDriveHack::TournamentEdition;
+
     // 11. Hi-Tech Factory (Carryalls, Ornithopters, Orkas, and prerequisite for Rocket Turret & IX).
-    if(numHT < 1 && canBuild(Structure_HighTechFactory) && credits >= 1200) return Structure_HighTechFactory;
+    if(numHT < 1 && canBuild(Structure_HighTechFactory) && credits >= (te ? 600 : 1200)) return Structure_HighTechFactory;
 
     // 12. Base defense turrets (up to 4 on standard, 6 on large maps).
     const int desiredTurrets = largeMap ? 6 : 4;
@@ -711,8 +719,8 @@ Uint32 RazorAIPlayer::pickNextBaseStructure(const ConstructionYard* pConstYard) 
     if(numIX < 1 && canBuild(Structure_IX) && credits >= 2000) return Structure_IX;
 
     // 14. Starport (prerequisite for Palace in Razor) and Palace.
-    if(numSP < 1 && canBuild(Structure_StarPort) && credits >= 2500) return Structure_StarPort;
-    if(numPalace < 1 && canBuild(Structure_Palace) && credits >= 1500) return Structure_Palace;
+    if(numSP < 1 && canBuild(Structure_StarPort) && credits >= (te ? 600 : 2500)) return Structure_StarPort;
+    if(numPalace < 1 && canBuild(Structure_Palace) && credits >= (te ? 1050 : 1500)) return Structure_Palace;
 
     // 15. Silo ONLY once we have >= 2 Refineries and storage is > 80% full.
     if(numRef >= 2 && numSilo < 4 && canBuild(Structure_Silo)) {
@@ -928,9 +936,9 @@ Uint32 RazorAIPlayer::pickNextUnitToBuild(const BuilderBase* pBuilder) {
     int bestPriority = -1;
 
     for(int romId = RazorAIRomData::kNumRomUnits - 1; romId >= 0; --romId) {
-        // Harvester/MCV handled above; Saboteur/DeathHand/Frigate not factory-built, the worm only in Full Version
-        if(romId == 16 || romId == 17 || romId == 6 || romId == 18 || romId == 26) continue;
-        if(romId == 25 && hackNow() != MegaDriveHack::FullVersion) continue;
+        // Harvester/MCV handled above; DeathHand/Frigate not factory-built, the Commando and the worm only in Full Version
+        if(romId == 16 || romId == 17 || romId == 18 || romId == 26) continue;
+        if((romId == 6 || romId == 25) && hackNow() != MegaDriveHack::FullVersion) continue;
         if(romId == 0 && !allowCarryall) continue;
         if((romId == 1 || romId == 31) && !allowCombatAir) continue;
 

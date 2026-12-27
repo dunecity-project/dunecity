@@ -63,8 +63,10 @@ const QuantBot::PlayStyle& QuantBot::style() const {
 }
 
 bool QuantBot::costlyEconomy() const {
+    // Tournament Edition's prices are Dune II's, but its duels start from one Construction Yard and 1,850 credits.
     return currentGame && !currentGame->isCitySimEnabled()
-        && currentGame->objectData.data[Structure_Refinery][getHouse()->getHouseID()].price >= 600;
+        && (currentGame->objectData.data[Structure_Refinery][getHouse()->getHouseID()].price >= 600
+            || ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition);
 }
 
 int QuantBot::rocketYardLevel() const {

@@ -3267,7 +3267,7 @@ void QuantBot::chooseYardCivicAndDefence(BuildPass& pass, BuilderTurn& turn, Yar
                             && campaignAvailableToBuild(turn.pBuilder,Structure_Palace)
                             && palaceAllowed
                             && pass.itemCount[Structure_HeavyFactory] > 0
-                            && pass.itemCount[Structure_LightFactory] > 0
+                            && (pass.itemCount[Structure_LightFactory] > 0 || data[Structure_LightFactory][houseID].builder == ItemID_Invalid)
                             && (!botConfig().strategicSiteGuards || findPlaceLocation(Structure_Palace).isValid())) {
             yardTurn.itemID = Structure_Palace; yardTurn.structureRule = "palace_strategy";
         }
@@ -3277,7 +3277,7 @@ void QuantBot::chooseYardCivicAndDefence(BuildPass& pass, BuilderTurn& turn, Yar
             && campaignAvailableToBuild(turn.pBuilder,Structure_Palace)
             && palaceAllowed
             && pass.itemCount[Structure_HeavyFactory] > 0
-            && pass.itemCount[Structure_LightFactory] > 0
+            && (pass.itemCount[Structure_LightFactory] > 0 || data[Structure_LightFactory][houseID].builder == ItemID_Invalid)
             && yardTurn.itemID != Structure_Palace
             && yardTurn.itemID != Structure_IX
             && yardTurn.itemID != Structure_WindTrap
@@ -3291,7 +3291,7 @@ void QuantBot::chooseYardCivicAndDefence(BuildPass& pass, BuilderTurn& turn, Yar
             && pass.money > 5000
             && palaceAllowed
             && pass.itemCount[Structure_HeavyFactory] > 0
-            && pass.itemCount[Structure_LightFactory] > 0
+            && (pass.itemCount[Structure_LightFactory] > 0 || data[Structure_LightFactory][houseID].builder == ItemID_Invalid)
             && starportUnlocks(pass, turn, Structure_Palace)) {
             yardTurn.itemID = Structure_StarPort; yardTurn.structureRule = "starport_prerequisite";
             logDebug("Build Starport as Palace prerequisite... money: %d", pass.money);

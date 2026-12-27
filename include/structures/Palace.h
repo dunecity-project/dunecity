@@ -79,6 +79,7 @@ public:
     bool usesTornieMainRebelsRandomSpecial() const;
     TornieRebelsSpecialWeapon getTornieMainRebelsSpecialWeapon() const;
     bool usesTargetedSpecialWeapon() const;
+    bool sendsFremen() const;
     /// The Fremen Palace calls a worm its house controls (match rule Fremen Palace Worm,
     /// include/units/PalaceWormRules.h) instead of Fremen warriors.
     bool usesPalaceWorm() const;
@@ -97,7 +98,7 @@ public:
 
 protected:
     bool callFremen();
-    bool callRazorSquads();
+    bool callRazorSquads(const Coord& aim = Coord::Invalid());
     bool callLightVehicles();
     bool callOrnithopterStrike();
     bool spawnSaboteur();
