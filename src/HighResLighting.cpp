@@ -966,17 +966,13 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
         Uint8 r = 255, g = 180, b = 80;
         float lightRadiusTiles = 1.1f;
         Uint8 lightAlpha = 95;
-        float bloomRadiusTiles = 0.55f;
-        Uint8 bloomAlpha = 55;
 
         switch(pBullet->getBulletID()) {
             case Bullet_LargeRocket:
             case Bullet_Napalm:
                 r = 255; g = 152; b = 50;
-                lightRadiusTiles = 2.7f;
-                lightAlpha = 185;
-                bloomRadiusTiles = 1.25f;
-                bloomAlpha = 115;
+                lightRadiusTiles = 1.6f;
+                lightAlpha = 70;
                 break;
 
             case Bullet_Rocket:
@@ -984,76 +980,60 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
             case Bullet_Flame:
             case Bullet_Bomb:
                 r = 255; g = 156; b = 52;
-                lightRadiusTiles = 1.65f;
-                lightAlpha = 145;
-                bloomRadiusTiles = 0.80f;
-                bloomAlpha = 84;
+                lightRadiusTiles = 1.05f;
+                lightAlpha = 50;
                 break;
 
             case Bullet_SmallRocket:
                 r = 255; g = 172; b = 72;
-                lightRadiusTiles = 1.20f;
-                lightAlpha = 115;
-                bloomRadiusTiles = 0.60f;
-                bloomAlpha = 64;
+                lightRadiusTiles = 0.75f;
+                lightAlpha = 36;
                 break;
 
             case Bullet_Sonic:
             case Bullet_SonicTrike:
                 r = 72; g = 228; b = 255;
-                lightRadiusTiles = 1.95f;
-                lightAlpha = 165;
-                bloomRadiusTiles = 1.05f;
-                bloomAlpha = 104;
+                lightRadiusTiles = 1.35f;
+                lightAlpha = 75;
                 break;
 
             case Bullet_DRocket:
                 r = 65; g = 238; b = 96;
-                lightRadiusTiles = 1.75f;
-                lightAlpha = 150;
-                bloomRadiusTiles = 0.85f;
-                bloomAlpha = 88;
+                lightRadiusTiles = 1.05f;
+                lightAlpha = 55;
                 break;
 
             case Bullet_Heal:
                 r = 85; g = 238; b = 186;
-                lightRadiusTiles = 1.45f;
-                lightAlpha = 125;
-                bloomRadiusTiles = 0.72f;
-                bloomAlpha = 70;
+                lightRadiusTiles = 0.95f;
+                lightAlpha = 48;
                 break;
 
             case Bullet_Slow:
                 r = 132; g = 152; b = 255;
-                lightRadiusTiles = 1.45f;
-                lightAlpha = 125;
-                bloomRadiusTiles = 0.72f;
-                bloomAlpha = 72;
+                lightRadiusTiles = 0.95f;
+                lightAlpha = 48;
                 break;
 
             case Bullet_ShellLarge:
             case Bullet_ShellTurret:
                 r = 255; g = 204; b = 112;
-                lightRadiusTiles = 1.10f;
-                lightAlpha = 105;
-                bloomRadiusTiles = 0.52f;
-                bloomAlpha = 54;
+                lightRadiusTiles = 0.55f;
+                lightAlpha = 26;
                 break;
 
             case Bullet_ShellMedium:
             case Bullet_ShellSmall:
             default:
-                r = 255; g = 216; b = 134;
-                lightRadiusTiles = 0.85f;
-                lightAlpha = 85;
-                bloomRadiusTiles = 0.42f;
-                bloomAlpha = 44;
+                // Let crisp High Res shell/tracer sprites read cleanly without circular light blobs.
+                lightAlpha = 0;
                 break;
         }
 
-        drawRadialLightOnLightmap(renderer, sx, sy, tilePx * lightRadiusTiles,
-                                  drawRect, scaleX, scaleY, r, g, b, lightAlpha);
-        bloomQueue_.push_back({sx, sy, tilePx * bloomRadiusTiles, r, g, b, bloomAlpha});
+        if(lightAlpha > 0) {
+            drawRadialLightOnLightmap(renderer, sx, sy, tilePx * lightRadiusTiles,
+                                      drawRect, scaleX, scaleY, r, g, b, lightAlpha);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1088,36 +1068,24 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
         const float sy = static_cast<float>(screenborder->world2screenY(pos.y));
 
         if(ageMs < 520u) {
-            // Fast initial flash peaking early, then smooth warm decay
+            // Subtle warm ground illumination on the lightmap only — never overlay circular
+            // additive bloom spotlights on top of the fiery explosion sprite itself!
             const float t = static_cast<float>(ageMs) / 520.0f;
             const float envelope = (t < 0.14f)
                 ? (0.72f + 0.28f * (t / 0.14f))
                 : std::pow(1.0f - (t - 0.14f) / 0.86f, 1.35f);
-            const float radius = tilePx * baseRadiusTiles * (0.85f + 0.28f * std::min(1.0f, t * 2.5f));
+            const float radius = tilePx * baseRadiusTiles * (0.72f + 0.24f * std::min(1.0f, t * 2.5f));
 
             drawRadialLightOnLightmap(renderer, sx, sy, radius,
                                       drawRect, scaleX, scaleY,
-                                      255, 198, 108, clampByte(240.0f * envelope));
-
-            // Warm outer explosion bloom
-            bloomQueue_.push_back({sx, sy, tilePx * (baseRadiusTiles * 0.56f),
-                                   255, 166, 62, clampByte(132.0f * envelope)});
-
-            // White-hot flash core during the opening 180ms
-            if(ageMs < 180u) {
-                const float coreEnv = 1.0f - static_cast<float>(ageMs) / 180.0f;
-                bloomQueue_.push_back({sx, sy, tilePx * (baseRadiusTiles * 0.28f),
-                                       255, 244, 205, clampByte(108.0f * coreEnv)});
-            }
+                                      255, 168, 72, clampByte(128.0f * envelope));
         } else {
-            // Long-lived persistent ground flame (Explosion_Flames / FlameImpact): flickering firelight
+            // Long-lived persistent ground flame (Explosion_Flames / FlameImpact): subtle warm ground firelight
             const float phase = static_cast<float>((key >> 4) & 255u) * 0.17f + static_cast<float>(gameCycleCount) * 0.02f;
             const float flicker = 0.78f + 0.22f * std::sin(timeSec * 15.5f + phase);
-            drawRadialLightOnLightmap(renderer, sx, sy, tilePx * 2.25f,
+            drawRadialLightOnLightmap(renderer, sx, sy, tilePx * 1.65f,
                                       drawRect, scaleX, scaleY,
-                                      255, 134, 42, clampByte(155.0f * flicker));
-            bloomQueue_.push_back({sx, sy, tilePx * 0.95f,
-                                   255, 132, 38, clampByte(66.0f * flicker)});
+                                      255, 128, 38, clampByte(96.0f * flicker));
         }
     }
 

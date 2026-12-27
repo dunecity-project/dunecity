@@ -233,6 +233,23 @@ void Explosion::blitToScreen() const
         SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], currentFrame, numFrames);
         if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
            && explosionID != Explosion_SpiceBloom) {
+            // Make fiery military blasts punchy and unmistakable at every zoom level.
+            float blastScale = 1.0f;
+            if(explosionID == Explosion_Small) {
+                blastScale = 1.25f;
+            } else if(explosionID == Explosion_Medium1 || explosionID == Explosion_Medium2) {
+                blastScale = 1.32f;
+            } else if(explosionID == Explosion_Large1 || explosionID == Explosion_Large2) {
+                blastScale = 1.28f;
+            }
+            if(blastScale != 1.0f) {
+                const int newW = static_cast<int>(std::lround(dest.w * blastScale));
+                const int newH = static_cast<int>(std::lround(dest.h * blastScale));
+                dest.x -= (newW - dest.w) / 2;
+                dest.y -= (newH - dest.h) / 2;
+                dest.w = newW;
+                dest.h = newH;
+            }
             // Vary orientation deterministically per blast so simultaneous explosions don't look cloned.
             Uint32 h = static_cast<Uint32>(position.x * 73856093)
                      ^ static_cast<Uint32>(position.y * 19349663)

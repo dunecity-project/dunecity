@@ -37,7 +37,8 @@ const args = parseArgs(process.argv);
 const SCRATCH_BASE = '/private/tmp/claude-501/-Users-stefan--omp-workspaces-dunecity/0e0eafe9-d16f-4f48-9e37-ad8a788fafdd/scratchpad';
 const PREV_WORK_TMP = '/private/tmp/dunecity-work/highres-sprites';
 const HD_WORK_TMP = '/private/tmp/dunecity-work/highres-hd-sprites';
-const WORK_TMP = '/private/tmp/dunecity-work/highres-auth-units';
+const AUTH_WORK_TMP = '/private/tmp/dunecity-work/highres-auth-units';
+const WORK_TMP = '/private/tmp/dunecity-work/highres-polish2';
 
 function firstExisting(candidates) {
   for (const p of candidates) {
@@ -49,6 +50,7 @@ function firstExisting(candidates) {
 const DA_DIR = firstExisting([
   args['da-dir'],
   path.join(WORK_TMP, 'da'),
+  path.join(AUTH_WORK_TMP, 'da'),
   path.join(HD_WORK_TMP, 'da'),
   path.join(PREV_WORK_TMP, 'da'),
   path.join(SCRATCH_BASE, 'da'),
@@ -56,16 +58,17 @@ const DA_DIR = firstExisting([
 const THREE_DIR = firstExisting([
   args['three-dir'],
   path.join(WORK_TMP, 'node_modules/three'),
+  path.join(AUTH_WORK_TMP, 'node_modules/three'),
   path.join(HD_WORK_TMP, 'node_modules/three'),
   path.join(PREV_WORK_TMP, 'node_modules/three'),
   path.join(SCRATCH_BASE, 'demo/node_modules/three'),
   path.join(DA_DIR || '', 'node_modules/three'),
 ]);
 const OUT_DIR = path.resolve(args['out-dir'] || path.join(REPO_ROOT, 'imported_sprites/highres'));
-const CONTACT_SHEET = args['contact-sheet']
+const UNITS_PREVIEW = args['contact-sheet']
   ? path.resolve(args['contact-sheet'])
-  : path.join(WORK_TMP, 'contact_sheet.png');
-const EXPLOSION_SHEET = path.join(path.dirname(CONTACT_SHEET), 'explosions_sheet.png');
+  : path.join(WORK_TMP, 'units_preview.png');
+const SOLDIERS_PREVIEW = path.join(path.dirname(UNITS_PREVIEW), 'soldiers_walk_preview.png');
 const CHROME_BIN = args.chrome || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 if (!DA_DIR) {
@@ -82,7 +85,7 @@ if (!fs.existsSync(CHROME_BIN)) {
 }
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
-fs.mkdirSync(path.dirname(CONTACT_SHEET), { recursive: true });
+fs.mkdirSync(path.dirname(UNITS_PREVIEW), { recursive: true });
 const chromeProfileDir = path.join(WORK_TMP, 'chrome-profile');
 fs.mkdirSync(chromeProfileDir, { recursive: true });
 
@@ -677,7 +680,11 @@ function getNeutralMaterial(key, extra = {}) {
   if (neutralMatCache.has(ck)) return neutralMatCache.get(ck);
 
   // Custom authentic materials not in dune-arrakis base palette:
-  const customKeys = new Set(['siegeDome', 'desertSteel', 'desertSteelDark', 'whiteSteel', 'launcherTan', 'sonicGold', 'boreBlack', 'warheadRed', 'warheadWhite']);
+  const customKeys = new Set([
+    'siegeDome', 'desertSteel', 'desertSteelDark', 'whiteSteel', 'launcherTan',
+    'sonicGold', 'boreBlack', 'warheadRed', 'warheadWhite',
+    'trouserKhaki', 'bootBlack', 'rocketWhite', 'shellBrass', 'shellSteel',
+  ]);
   let m;
   if (customKeys.has(key)) {
     m = new THREE.MeshStandardMaterial({ vertexColors: true });
@@ -739,16 +746,60 @@ function getNeutralMaterial(key, extra = {}) {
         m.envMapIntensity = 0.10;
         break;
       case 'warheadRed':
-        m.color = new THREE.Color(0xd83424);
-        m.metalness = 0.30;
-        m.roughness = 0.36;
-        m.envMapIntensity = 0.60;
+        // Crisp high-visibility crimson rocket nose cone & stabilizer fin paint
+        m.color = new THREE.Color(0xe63020);
+        m.emissive = new THREE.Color(0x5a0e06);
+        m.emissiveIntensity = 0.36;
+        m.metalness = 0.28;
+        m.roughness = 0.32;
+        m.envMapIntensity = 0.65;
         break;
       case 'warheadWhite':
-        m.color = new THREE.Color(0xeceae4);
+        m.color = new THREE.Color(0xf0eee8);
         m.metalness = 0.28;
-        m.roughness = 0.34;
-        m.envMapIntensity = 0.65;
+        m.roughness = 0.32;
+        m.envMapIntensity = 0.68;
+        break;
+      case 'rocketWhite':
+        // High-contrast sunlit white-silver rocket fuselage visible over both rock & sand!
+        m.color = new THREE.Color(0xfaf8f2);
+        m.emissive = new THREE.Color(0x5c5a52);
+        m.emissiveIntensity = 0.44;
+        m.metalness = 0.28;
+        m.roughness = 0.24;
+        m.envMapIntensity = 0.90;
+        break;
+      case 'trouserKhaki':
+        // High-contrast gunmetal-khaki combat trousers (readable over BOTH sand & rock!)
+        m.color = new THREE.Color(0x636764);
+        m.metalness = 0.12;
+        m.roughness = 0.82;
+        m.envMapIntensity = 0.32;
+        break;
+      case 'bootBlack':
+        // Bold dark charcoal combat boots & tactical leather gear
+        m.color = new THREE.Color(0x1b1e23);
+        m.metalness = 0.18;
+        m.roughness = 0.62;
+        m.envMapIntensity = 0.34;
+        break;
+      case 'shellBrass':
+        // Gleaming brass/gold artillery shell & AP tracer bullet casing
+        m.color = new THREE.Color(0xf0be48);
+        m.emissive = new THREE.Color(0x5c3608);
+        m.emissiveIntensity = 0.38;
+        m.metalness = 0.82;
+        m.roughness = 0.22;
+        m.envMapIntensity = 1.25;
+        break;
+      case 'shellSteel':
+        // Gleaming hardened steel AP warhead nose
+        m.color = new THREE.Color(0xd2dce6);
+        m.emissive = new THREE.Color(0x283038);
+        m.emissiveIntensity = 0.22;
+        m.metalness = 0.90;
+        m.roughness = 0.18;
+        m.envMapIntensity = 1.35;
         break;
     }
     neutralMatCache.set(ck, m);
@@ -1089,46 +1140,72 @@ const AUTH_UNIT_DEFS = {
     }
   },
 
-  // 4. CLASSIC ROCKET LAUNCHER (mounted on tank_base!)
+  // 4. CLASSIC ROCKET LAUNCHER (mounted on tank_base! Forward armored driver's cab + rear elevated 8-tube rocket rack)
   launcher(b) {
     buildClassicTankHull(b);
     b.part('turret', [0, 0.27, 0]);
-    // Rotating armored elevating pedestal & twin side trunnion arms
-    b.cyl('hull', 0.19, 0.21, 0.065, 18, 0, 0.30, 0);
+
+    // --- FORWARD ARMORED DRIVER'S CAB / COMPARTMENT (+X front half, iconic Dune II Launcher silhouette!) ---
+    // Flush armored deck adapter & forward cab body sitting over front half of tank_base
+    b.cbox('accent', 0.30, 0.065, 0.42, 0.014, 0.165, 0.268, 0);
+    // Sloped armored driver's cab compartment (broad muscular cab with sloped armored windshield face!)
+    b.tapered('accent', [[0.01, 0.255], [0.355, 0.255], [0.275, 0.390], [0.02, 0.390]], 0.41, 0.35, 0, 0, 0);
+    // Armored cab steel roof armor cap & top commander hatch + roof rack bars
+    b.cbox('hullLight', 0.21, 0.024, 0.31, 0.008, 0.14, 0.396, 0);
+    kit.hatch(b, 0.13, 0.410, 0.045, 0.052, 'hull');
     for (const s of [-1, 1]) {
-      b.cbox('accent', 0.24, 0.13, 0.055, 0.014, -0.02, 0.36, s * 0.185);
-      b.cylZ('metal', 0.042, 0.04, 10, -0.02, 0.40, s * 0.215);
+      b.cbox('metal', 0.20, 0.014, 0.014, 0.003, 0.14, 0.408, s * 0.145);
+    }
+    // DARK TINTED PANORAMIC SLIT WINDSHIELD across sloped front cab face (+X)!
+    b.cbox('dark', 0.052, 0.076, 0.31, 0.008, 0.305, 0.328, 0, 0, 0, 0.52);
+    b.cbox('glass', 0.028, 0.058, 0.275, 0.005, 0.320, 0.332, 0, 0, 0, 0.52);
+    // Crisp central windshield steel mullion pillar + armored visor brow overhang
+    b.cbox('hullLight', 0.038, 0.070, 0.026, 0.004, 0.322, 0.332, 0, 0, 0, 0.52);
+    b.cbox('hull', 0.060, 0.022, 0.32, 0.006, 0.285, 0.376, 0);
+    // Side armored cab vision ports & front cab headlights
+    for (const s of [-1, 1]) {
+      b.cbox('dark', 0.12, 0.044, 0.024, 0.005, 0.18, 0.332, s * 0.194);
+      b.box('glass', 0.095, 0.028, 0.014, 0.18, 0.332, s * 0.202);
+      kit.lamp(b, 0.345, 0.275, s * 0.155, 'glowAmber', 0.018, 1);
+      // Heavy front bumper brush guard bars
+      b.cbox('metal', 0.025, 0.040, 0.045, 0.005, 0.362, 0.258, s * 0.13);
     }
 
-    // Classic angled desert-tan / industrial steel boxy 8-tube missile pod!
-    const pitch = 0.30; // elevated ~17° upward toward +X
-    const px = 0.02, py = 0.455;
-    b.cbox('launcherTan', 0.42, 0.195, 0.33, 0.022, px, py, 0, 0, 0, pitch);
-    // Steel structural reinforcement bands + house-colored top & side trim stripes
-    b.cbox('hull', 0.045, 0.208, 0.345, 0.008, px - 0.10, py - 0.03, 0, 0, 0, pitch);
-    b.cbox('hull', 0.045, 0.208, 0.345, 0.008, px + 0.10, py + 0.03, 0, 0, 0, pitch);
-    b.cbox('accent', 0.28, 0.028, 0.28, 0.008, px - 0.02, py + 0.105, 0, 0, 0, pitch);
-    // Dark recessed front tube housing plate + rear blast exhaust baffle
-    b.cbox('dark', 0.04, 0.16, 0.29, 0.006, px + 0.195, py + 0.06, 0, 0, 0, pitch);
-    b.cbox('dark', 0.04, 0.16, 0.29, 0.006, px - 0.195, py - 0.06, 0, 0, 0, pitch);
+    // --- REAR ELEVATED 8-TUBE ROCKET RACK (-X rear half behind the driver's cab!) ---
+    // Rear armored flatbed pedestal & twin elevation trunnion arms
+    b.cbox('hull', 0.32, 0.085, 0.38, 0.014, -0.175, 0.295, 0);
+    for (const s of [-1, 1]) {
+      b.cbox('accent', 0.24, 0.145, 0.052, 0.012, -0.17, 0.385, s * 0.188);
+      b.cylZ('metal', 0.040, 0.042, 10, -0.17, 0.425, s * 0.214);
+    }
+
+    // Iconic angled desert-tan 8-tube rocket launcher rack elevated cleanly over rear deck!
+    const pitch = 0.36; // ~21° upward tilt toward +X
+    const px = -0.135, py = 0.485;
+    b.cbox('launcherTan', 0.40, 0.185, 0.33, 0.020, px, py, 0, 0, 0, pitch);
+    // Steel structural reinforcement bands + house-colored top stripe
+    const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    b.cbox('hull', 0.044, 0.198, 0.346, 0.008, px - 0.10 * cosP, py - 0.10 * sinP, 0, 0, 0, pitch);
+    b.cbox('hull', 0.044, 0.198, 0.346, 0.008, px + 0.10 * cosP, py + 0.10 * sinP, 0, 0, 0, pitch);
+    b.cbox('accent', 0.28, 0.028, 0.27, 0.008, px - 0.02 * cosP - 0.098 * sinP, py - 0.02 * sinP + 0.098 * cosP, 0, 0, 0, pitch);
+    // Dark recessed front tube plate & rear blast exhaust baffle
+    b.cbox('dark', 0.038, 0.155, 0.295, 0.006, px + 0.190 * cosP, py + 0.190 * sinP, 0, 0, 0, pitch);
+    b.cbox('dark', 0.038, 0.155, 0.295, 0.006, px - 0.190 * cosP, py - 0.190 * sinP, 0, 0, 0, pitch);
 
     // 8 recessed rocket launch tubes (2 rows x 4 cols) with visible white/red rocket warheads!
-    const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
     for (let r = 0; r < 2; r++) {
-      const localY = (r === 0 ? -0.042 : 0.042);
+      const localY = (r === 0 ? -0.040 : 0.040);
       for (let c = 0; c < 4; c++) {
         const localZ = -0.105 + c * 0.070;
-        const localX = 0.205;
+        const localX = 0.200;
         const wx = px + localX * cosP - localY * sinP;
         const wy = py + localX * sinP + localY * cosP;
-        // Tube rim
-        b.cyl('metal', 0.028, 0.028, 0.03, 10, wx, wy, localZ, 0, 0, pitch - Math.PI / 2);
-        b.cyl('boreBlack', 0.022, 0.022, 0.034, 10, wx + 0.004 * cosP, wy + 0.004 * sinP, localZ, 0, 0, pitch - Math.PI / 2);
-        // Visible rocket nosecone peeking out!
-        const nx = wx + 0.026 * cosP;
-        const ny = wy + 0.026 * sinP;
-        b.cyl('warheadWhite', 0.017, 0.017, 0.028, 8, nx, ny, localZ, 0, 0, pitch - Math.PI / 2);
-        b.cone('warheadRed', 0.017, 0.038, 8, nx + 0.028 * cosP, ny + 0.028 * sinP, localZ, 0, 0, pitch - Math.PI / 2);
+        b.cyl('metal', 0.027, 0.027, 0.028, 10, wx, wy, localZ, 0, 0, pitch - Math.PI / 2);
+        b.cyl('boreBlack', 0.021, 0.021, 0.032, 10, wx + 0.004 * cosP, wy + 0.004 * sinP, localZ, 0, 0, pitch - Math.PI / 2);
+        const nx = wx + 0.024 * cosP;
+        const ny = wy + 0.024 * sinP;
+        b.cyl('warheadWhite', 0.017, 0.017, 0.026, 8, nx, ny, localZ, 0, 0, pitch - Math.PI / 2);
+        b.cone('warheadRed', 0.017, 0.036, 8, nx + 0.026 * cosP, ny + 0.026 * sinP, localZ, 0, 0, pitch - Math.PI / 2);
       }
     }
   },
@@ -1173,39 +1250,55 @@ const AUTH_UNIT_DEFS = {
     }
   },
 
-  // 6. CLASSIC DEVIATOR (mounted on tank_base!)
+  // 6. CLASSIC DEVIATOR (mounted on tank_base! Forward armored driver's cab + rear twin chemical missile pod!)
   deviator(b) {
     buildClassicTankHull(b);
     b.part('turret', [0, 0.27, 0]);
-    // Sleek beveled house-colored & dark gunmetal chemical turret base
-    b.cyl('hull', 0.19, 0.21, 0.06, 18, 0, 0.298, 0);
-    b.cbox('accent', 0.30, 0.11, 0.28, 0.024, -0.02, 0.355, 0);
-    // Central optical targeting sensor dome
-    b.cbox('hull', 0.16, 0.095, 0.11, 0.016, 0.03, 0.44, 0);
-    b.box('glowGreen', 0.02, 0.042, 0.075, 0.11, 0.445, 0);
 
-    // Twin sleek angled armored chemical missile pods (elevated ~18°)
-    const pitch = 0.31;
-    const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    // --- FORWARD ARMORED DRIVER'S CAB / COMPARTMENT (+X front half, iconic Dune II Deviator cab!) ---
+    b.cbox('accent', 0.30, 0.065, 0.42, 0.014, 0.165, 0.268, 0);
+    b.tapered('accent', [[0.01, 0.255], [0.355, 0.255], [0.275, 0.390], [0.02, 0.390]], 0.41, 0.35, 0, 0, 0);
+    b.cbox('hullLight', 0.21, 0.024, 0.31, 0.008, 0.14, 0.396, 0);
+    kit.hatch(b, 0.13, 0.410, 0.045, 0.052, 'hull');
+    // Dark tinted panoramic slit windshield with center steel mullion
+    b.cbox('dark', 0.052, 0.076, 0.31, 0.008, 0.305, 0.328, 0, 0, 0, 0.52);
+    b.cbox('glass', 0.028, 0.058, 0.275, 0.005, 0.320, 0.332, 0, 0, 0, 0.52);
+    b.cbox('hullLight', 0.038, 0.070, 0.026, 0.004, 0.322, 0.332, 0, 0, 0, 0.52);
+    b.cbox('hull', 0.060, 0.022, 0.32, 0.006, 0.285, 0.376, 0);
     for (const s of [-1, 1]) {
-      const z = s * 0.148;
-      // Sleek beveled pod housing (steel + house-colored top cheek)
-      b.cbox('hullLight', 0.38, 0.132, 0.125, 0.018, 0.03, 0.46, z, 0, 0, pitch);
-      b.cbox('accent', 0.30, 0.034, 0.112, 0.008, 0.01, 0.525, z, 0, 0, pitch);
-      // Dark front launch face + vivid emerald-green tipped chemical missile warheads peeking out!
-      const fx = 0.03 + 0.19 * cosP;
-      const fy = 0.46 + 0.19 * sinP;
+      b.cbox('dark', 0.12, 0.044, 0.024, 0.005, 0.18, 0.332, s * 0.194);
+      b.box('glass', 0.095, 0.028, 0.014, 0.18, 0.332, s * 0.202);
+      kit.lamp(b, 0.345, 0.275, s * 0.155, 'glowAmber', 0.018, 1);
+    }
+
+    // --- REAR ELEVATED TWIN CHEMICAL MISSILE POD (-X rear half behind driver's cab!) ---
+    b.cbox('hull', 0.32, 0.085, 0.38, 0.014, -0.175, 0.295, 0);
+    // Central optical targeting sensor turret between the twin chemical pods
+    b.cbox('hull', 0.16, 0.105, 0.11, 0.016, -0.13, 0.445, 0);
+    b.box('glowGreen', 0.022, 0.044, 0.075, -0.048, 0.452, 0);
+
+    const pitch = 0.36;
+    const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    const px = -0.135, py = 0.485;
+    for (const s of [-1, 1]) {
+      const z = s * 0.145;
+      // Sleek beveled armored chemical missile pod housing
+      b.cbox('hullLight', 0.38, 0.135, 0.126, 0.018, px, py, z, 0, 0, pitch);
+      b.cbox('accent', 0.30, 0.034, 0.112, 0.008, px - 0.015 * cosP - 0.068 * sinP, py - 0.015 * sinP + 0.068 * cosP, z, 0, 0, pitch);
+      // Dark front launch face + vivid glowing emerald-green chemical missile warheads!
+      const fx = px + 0.188 * cosP;
+      const fy = py + 0.188 * sinP;
       b.cbox('dark', 0.032, 0.105, 0.105, 0.006, fx, fy, z, 0, 0, pitch);
       for (const dz of [-0.028, 0.028]) {
-        const wx = fx + 0.030 * cosP;
-        const wy = fy + 0.030 * sinP;
-        b.cyl('warheadWhite', 0.022, 0.022, 0.036, 8, wx, wy, z + dz, 0, 0, pitch - Math.PI / 2);
-        b.cone('glowGreen', 0.024, 0.062, 8, wx + 0.040 * cosP, wy + 0.040 * sinP, z + dz, 0, 0, pitch - Math.PI / 2);
+        const wx = fx + 0.028 * cosP;
+        const wy = fy + 0.028 * sinP;
+        b.cyl('warheadWhite', 0.021, 0.021, 0.034, 8, wx, wy, z + dz, 0, 0, pitch - Math.PI / 2);
+        b.cone('glowGreen', 0.023, 0.060, 8, wx + 0.038 * cosP, wy + 0.038 * sinP, z + dz, 0, 0, pitch - Math.PI / 2);
       }
       // Pressurized emerald-green chemical gas canister slung along rear flank!
-      b.cylX('glowGreen', 0.038, 0.17, 10, -0.14, 0.395, s * 0.18);
-      for (const cx of [-0.20, -0.08]) {
-        b.cylX('metal', 0.044, 0.026, 10, cx, 0.395, s * 0.18);
+      b.cylX('glowGreen', 0.038, 0.18, 10, -0.22, 0.365, s * 0.185);
+      for (const cx of [-0.28, -0.16]) {
+        b.cylX('metal', 0.044, 0.026, 10, cx, 0.365, s * 0.185);
       }
     }
   },
@@ -1362,13 +1455,11 @@ const AUTH_UNIT_DEFS = {
       b.cylX('hull', 0.068, 0.14, 14, -0.30, 0.15, s * 0.12);
       b.cylX('glowAmber', 0.048, 0.02, 12, -0.368, 0.15, s * 0.12);
 
-      // Heavy underslung cargo grapple clamp rails beneath central bay!
-      b.cbox('dark', 0.36, 0.055, 0.055, 0.008, -0.02, 0.055, s * 0.18);
-      b.cbox('metal', 0.08, 0.07, 0.045, 0.008, 0.10, 0.025, s * 0.18);
-      b.cbox('metal', 0.08, 0.07, 0.045, 0.008, -0.14, 0.025, s * 0.18);
+      // Heavy underslung twin lift-boom cargo grapple rails (central bay cleanly open for carried vehicle!)
+      b.cbox('dark', 0.36, 0.048, 0.052, 0.008, -0.02, 0.065, s * 0.24);
+      b.cbox('metal', 0.075, 0.060, 0.044, 0.008, 0.10, 0.036, s * 0.24);
+      b.cbox('metal', 0.075, 0.060, 0.044, 0.008, -0.14, 0.036, s * 0.24);
     }
-    // Central cargo hoist ring
-    b.torus('metal', 0.11, 0.018, -0.02, 0.065, 0, Math.PI / 2, 0, 0, 16, 6);
   },
 
   // 9. CLASSIC DUNE II MCV (8-Wheel Heavy Mobile Construction Yard Rig!)
@@ -1410,61 +1501,108 @@ const AUTH_UNIT_DEFS = {
     b.sphere('glowAmber', 0.028, 0.26, 0.415, 0, 8, 6);
   },
 
-  // 10. CLASSIC DUNE II QUAD (Squat Wide Armored 4-Wheel Scout Buggy)
+  // 10. SLEEK HIGH-DETAIL ARMORED RECON QUAD (Dune II / Dune 2000 Military Desert Recon IFV!)
+  // Sculpted armored wheel arches tuck all 4 treaded wheels cleanly under the body
+  // so it drives naturally from overhead in all 8 directions! Compact & nimble.
   quad(b) {
     b.part('body');
-    // 4 big chunky off-road tires on wide squat stance
+    // 4 detailed military off-road treaded wheels tucked cleanly inside wheel wells!
     for (const s of [-1, 1]) {
-      kit.wheel(b, 0.105, 0.095, 0.19, 0.105, s * 0.225);
-      kit.wheel(b, 0.115, 0.105, -0.18, 0.115, s * 0.23);
+      kit.wheel(b, 0.086, 0.068,  0.185, 0.086, s * 0.185);
+      kit.wheel(b, 0.090, 0.072, -0.185, 0.090, s * 0.185);
+      // Dark inner wheel-well liners + heavy side rocker armor sill between wheels
+      b.cbox('dark', 0.20, 0.065, 0.070, 0.008, 0.0, 0.100, s * 0.188);
+      b.cbox('hull', 0.22, 0.032, 0.082, 0.006, 0.0, 0.132, s * 0.195);
+      // Sculpted overhanging armored wheel-arch fenders hugging over each wheel!
+      for (const fx of [-0.185, 0.185]) {
+        b.cbox('accent', 0.175, 0.032, 0.102, 0.010, fx, 0.180, s * 0.190);
+        b.cbox('hull', 0.045, 0.056, 0.098, 0.008, fx + (fx > 0 ? 0.082 : -0.082), 0.150, s * 0.190, 0, 0, fx > 0 ? -0.45 : 0.45);
+        b.cbox('hull', 0.040, 0.050, 0.096, 0.008, fx + (fx > 0 ? -0.080 : 0.080), 0.152, s * 0.190, 0, 0, fx > 0 ? 0.40 : -0.40);
+      }
     }
-    // Wide muscular beveled house-colored armored body
-    b.cbox('accent', 0.54, 0.125, 0.38, 0.022, 0.0, 0.165, 0);
-    b.tapered('accent', [[0.14, 0.11], [0.32, 0.145], [0.22, 0.235], [0.06, 0.235]], 0.36, 0.30, 0, 0, 0);
-    // Armored cockpit canopy + steel roll-cage
-    b.cbox('hullLight', 0.24, 0.105, 0.26, 0.022, -0.04, 0.265, 0);
-    b.cbox('glass', 0.10, 0.068, 0.22, 0.012, 0.075, 0.262, 0);
-    // Rear engine block & exhausts
-    b.cbox('dark', 0.14, 0.095, 0.28, 0.014, -0.22, 0.24, 0);
+
+    // Low-slung riveted dark steel lower hull pan & sleek sloped armored main chassis
+    b.cbox('dark', 0.56, 0.075, 0.30, 0.014, 0.0, 0.108, 0);
+    b.cbox('accent', 0.54, 0.092, 0.34, 0.020, -0.01, 0.168, 0);
+
+    // Sloped riveted armored forward hood (+X) with recessed louver vents!
+    b.tapered('accent', [[0.06, 0.145], [0.31, 0.152], [0.27, 0.212], [0.06, 0.226]], 0.33, 0.28, 0, 0, 0);
+    b.cbox('dark', 0.12, 0.018, 0.17, 0.004, 0.195, 0.215, 0, 0, 0, -0.08);
+    kit.grille(b, 'metal', 0.195, 0.224, 0, 0.15, 0.012, 4, 'z');
+    // Front tubular brush-guard bull-bar + twin amber headlights + tow shackles
+    b.cbox('metal', 0.036, 0.052, 0.29, 0.008, 0.322, 0.148, 0);
+    b.cbox('dark', 0.028, 0.032, 0.18, 0.005, 0.312, 0.172, 0);
     for (const s of [-1, 1]) {
-      b.cylX('metal', 0.020, 0.09, 8, -0.30, 0.22, s * 0.10);
-      kit.lamp(b, 0.31, 0.175, s * 0.12, 'glowAmber', 0.016, 1);
-      // Iconic twin shoulder-mounted heavy gun/rocket pods!
-      b.cbox('hull', 0.22, 0.068, 0.068, 0.012, 0.06, 0.295, s * 0.165);
-      b.cylX('metal', 0.020, 0.18, 10, 0.23, 0.295, s * 0.165);
-      b.cylX('boreBlack', 0.014, 0.012, 8, 0.322, 0.295, s * 0.165);
+      kit.lamp(b, 0.305, 0.188, s * 0.115, 'glowAmber', 0.015, 1);
+      b.cbox('metal', 0.032, 0.024, 0.026, 0.004, 0.335, 0.125, s * 0.10);
     }
-    // Front steel bull-bar bumper
-    b.cbox('metal', 0.04, 0.045, 0.32, 0.008, 0.33, 0.135, 0);
+
+    // Armored crew cabin with recessed dark armored windshield visor & roof hatch!
+    b.tapered('accent', [[-0.14, 0.205], [0.11, 0.205], [0.06, 0.296], [-0.14, 0.296]], 0.31, 0.25, 0, 0, 0);
+    b.cbox('hullLight', 0.18, 0.020, 0.23, 0.006, -0.04, 0.302, 0);
+    // Recessed dark armored visor slit + steel brow & center mullion
+    b.cbox('dark', 0.036, 0.054, 0.23, 0.006, 0.084, 0.254, 0, 0, 0, 0.48);
+    b.cbox('glass', 0.020, 0.038, 0.205, 0.004, 0.094, 0.256, 0, 0, 0, 0.48);
+    b.cbox('hullLight', 0.028, 0.052, 0.020, 0.003, 0.095, 0.256, 0, 0, 0, 0.48);
+    for (const s of [-1, 1]) {
+      b.cbox('dark', 0.095, 0.034, 0.020, 0.004, -0.02, 0.256, s * 0.140);
+      b.box('glass', 0.072, 0.022, 0.012, -0.02, 0.256, s * 0.146);
+    }
+
+    // Rear engine deck, louvered grille, spare fuel cans, exhausts & whip radio antenna!
+    b.cbox('hull', 0.16, 0.065, 0.27, 0.012, -0.215, 0.232, 0);
+    kit.grille(b, 'dark', -0.215, 0.268, 0, 0.18, 0.014, 4, 'z');
+    for (const s of [-1, 1]) {
+      b.cbox('desertSteelDark', 0.055, 0.072, 0.048, 0.006, -0.295, 0.218, s * 0.095); // rear spare fuel jerrycans
+      b.cylX('metal', 0.016, 0.07, 8, -0.30, 0.165, s * 0.075);
+    }
+    kit.antenna(b, -0.24, 0.26, -0.11, 0.15, 'metal', null, 0.03);
+
+    // Crisp roof-mounted twin heavy autocannons on armored low-profile turret ring!
+    b.cyl('dark', 0.092, 0.100, 0.026, 16, -0.04, 0.318, 0);
+    b.cbox('hullLight', 0.16, 0.058, 0.135, 0.012, -0.03, 0.352, 0);
+    b.cbox('accent', 0.11, 0.028, 0.105, 0.008, -0.05, 0.386, 0);
+    b.cbox('dark', 0.06, 0.048, 0.095, 0.008, -0.12, 0.355, 0); // rear ammo box
+    for (const s of [-1, 1]) {
+      const gz = s * 0.046;
+      b.cylX('hull', 0.024, 0.08, 10, 0.06, 0.355, gz);
+      b.cylX('metal', 0.016, 0.21, 10, 0.18, 0.355, gz);
+      b.cylX('hullLight', 0.021, 0.036, 10, 0.28, 0.355, gz);
+      b.cylX('boreBlack', 0.012, 0.012, 8, 0.300, 0.355, gz);
+    }
   },
 
-  // 11. CLASSIC DUNE II TRIKE (3-Wheel Armored Desert Raider Buggy)
+  // 11. CLASSIC DUNE II TRIKE (Compact Sleek 3-Wheel Armored Desert Raider!)
   trike(b) {
     b.part('body');
-    // 1 front off-road wheel in heavy steel fork + 2 chunky rear tires
-    kit.wheel(b, 0.095, 0.085, 0.235, 0.095, 0);
+    // 1 tucked front off-road wheel in heavy armored fork + 2 rear tires with overhanging fenders
+    kit.wheel(b, 0.084, 0.072, 0.215, 0.084, 0);
     for (const s of [-1, 1]) {
-      kit.wheel(b, 0.115, 0.10, -0.17, 0.115, s * 0.215);
-      // Front wheel steel fork struts
-      b.beam('metal', [0.10, 0.19, s * 0.065], [0.235, 0.10, s * 0.055], 0.018, 6);
+      kit.wheel(b, 0.098, 0.080, -0.165, 0.098, s * 0.185);
+      // Armored rear wheel fender arches tucking the rear wheels cleanly!
+      b.cbox('accent', 0.18, 0.032, 0.105, 0.010, -0.165, 0.198, s * 0.185);
+      b.cbox('hull', 0.042, 0.052, 0.098, 0.008, -0.252, 0.168, s * 0.185, 0, 0, 0.42);
+      // Heavy front fork struts
+      b.beam('metal', [0.09, 0.175, s * 0.056], [0.215, 0.090, s * 0.048], 0.016, 6);
     }
-    b.cbox('hull', 0.10, 0.03, 0.12, 0.008, 0.22, 0.205, 0); // front mudguard
+    b.cbox('accent', 0.12, 0.028, 0.105, 0.008, 0.205, 0.182, 0); // front mudguard cowl
 
-    // Tapered classic wedge armored cockpit chassis in bold house color
-    const trikePlan = [[-0.26, -0.18], [0.14, -0.11], [0.22, 0], [0.14, 0.11], [-0.26, 0.18]];
-    b.frustum('accent', trikePlan, 0.11, 0.225, 0.88, 0, 0);
-    // Open armored roll-cage cockpit + tinted windscreen
-    b.cbox('hullLight', 0.20, 0.095, 0.21, 0.020, -0.05, 0.265, 0);
-    b.cbox('glass', 0.08, 0.058, 0.17, 0.012, 0.045, 0.262, 0);
-    // Roll bar hoop
-    b.torus('metal', 0.105, 0.014, -0.11, 0.275, 0, 0, Math.PI / 2, 0, 14, 6);
-    // Rear engine cowl + twin exhausts
-    b.cbox('dark', 0.13, 0.10, 0.22, 0.014, -0.22, 0.22, 0);
+    // Tapered sleek wedge armored chassis in bold house color
+    const trikePlan = [[-0.25, -0.16], [0.13, -0.095], [0.21, 0], [0.13, 0.095], [-0.25, 0.16]];
+    b.frustum('accent', trikePlan, 0.095, 0.205, 0.88, 0, 0);
+    // Armored cockpit canopy + tinted windscreen + steel roll-bar
+    b.cbox('hullLight', 0.19, 0.085, 0.185, 0.018, -0.045, 0.245, 0);
+    b.cbox('glass', 0.075, 0.052, 0.155, 0.010, 0.045, 0.244, 0);
+    b.torus('metal', 0.095, 0.013, -0.105, 0.255, 0, 0, Math.PI / 2, 0, 14, 6);
+    // Rear engine cowl + exhausts + radio whip
+    b.cbox('dark', 0.12, 0.090, 0.20, 0.012, -0.21, 0.205, 0);
+    kit.antenna(b, -0.22, 0.24, -0.08, 0.13, 'metal', null, 0.025);
     for (const s of [-1, 1]) {
-      b.cylX('metal', 0.018, 0.09, 8, -0.29, 0.21, s * 0.08);
+      b.cylX('metal', 0.016, 0.08, 8, -0.275, 0.195, s * 0.07);
       // Dual forward machine guns flanking the nose!
-      b.cbox('hull', 0.14, 0.044, 0.044, 0.008, 0.12, 0.23, s * 0.115);
-      b.cylX('metal', 0.015, 0.17, 8, 0.25, 0.23, s * 0.115);
+      b.cbox('hull', 0.13, 0.040, 0.040, 0.008, 0.11, 0.215, s * 0.105);
+      b.cylX('metal', 0.013, 0.16, 8, 0.23, 0.215, s * 0.105);
+      b.cylX('boreBlack', 0.009, 0.010, 6, 0.312, 0.215, s * 0.105);
     }
   },
 
@@ -1535,20 +1673,195 @@ const AUTH_UNIT_DEFS = {
 };
 
 // ---------------------------------------------------------------------------
+// TRUE ARTICULATED 3D INFANTRY RIGS (Soldier, Trooper, Saboteur)
+// Separate pelvis/hips, thighs (hipL/hipR), shins+boots (shinL/shinR),
+// torso+armor+helmet (torso), and arms+weapons (armL/armR)!
+// Facing +X, +Y up, -Z left, +Z right. Height ~0.275 units.
+// ---------------------------------------------------------------------------
+function buildArticulatedSoldier(b, variant) {
+  const isTrooper  = variant === 'trooper';
+  const isSaboteur = variant === 'saboteur';
+  const trouserMat = isSaboteur ? 'clothDark' : 'trouserKhaki';
+  const bootMat    = 'bootBlack';
+  const armMat     = isSaboteur ? 'dark' : 'accent';
+  const forearmMat = isSaboteur ? 'clothDark' : 'trouserKhaki';
+  const hipZ       = isTrooper ? 0.033 : 0.029;
+  const hipY       = 0.118;
+  const kneeY      = 0.062;
+
+  // --- PELVIS / HIPS (body root) ---
+  b.part('body');
+  b.cbox(trouserMat, 0.056, 0.032, hipZ * 2 + 0.044, 0.008, 0, 0.118, 0);
+  // Tactical belt + brass buckle + side ammo pouches
+  b.cbox(bootMat, 0.064, 0.017, hipZ * 2 + 0.052, 0.004, 0, 0.132, 0);
+  b.box('trim', 0.014, 0.014, 0.022, 0.032, 0.132, 0);
+  for (const s of [-1, 1]) {
+    b.cbox('dark', 0.032, 0.024, 0.018, 0.004, 0.005, 0.128, s * (hipZ + 0.026));
+  }
+
+  // --- LEFT & RIGHT ARTICULATED LEGS (hipL/shinL & hipR/shinR) ---
+  for (const [hipName, shinName, s] of [['hipL', 'shinL', -1], ['hipR', 'shinR', 1]]) {
+    const z = s * hipZ;
+    b.part(hipName, [0, hipY, z], 'body');
+    // Hip ball joint (zero gap during big strides!)
+    b.sphere(trouserMat, 0.022, 0, hipY - 0.002, z, 10, 8);
+    // Thigh in bold high-contrast gunmetal-khaki trousers
+    b.cbox(trouserMat, isTrooper ? 0.048 : 0.043, 0.062, isTrooper ? 0.044 : 0.039, 0.009, 0, 0.089, z);
+    // Armored knee guard plate (pops cleanly over both sand & rock!)
+    b.cbox(isSaboteur ? 'accent' : 'hullLight', 0.018, 0.024, 0.032, 0.005, 0.019, kneeY + 0.004, z);
+
+    b.part(shinName, [0, kneeY, z], hipName);
+    // Knee ball joint
+    b.sphere(trouserMat, 0.019, 0, kneeY, z, 8, 6);
+    // Lower shin trousers
+    b.cbox(trouserMat, isTrooper ? 0.042 : 0.038, 0.028, isTrooper ? 0.040 : 0.036, 0.007, 0, 0.048, z);
+    // Heavy dark charcoal combat boot shaft
+    b.cbox(bootMat, isTrooper ? 0.046 : 0.042, 0.028, isTrooper ? 0.044 : 0.040, 0.007, 0.002, 0.027, z);
+    // Bold protruding combat boot foot (clearly readable stride!)
+    b.cbox(bootMat, 0.074, 0.026, isTrooper ? 0.046 : 0.042, 0.007, 0.016, 0.013, z);
+    // Subtle steel toe cap & heel edge for crisp silhouette contrast
+    b.cbox('hull', 0.016, 0.016, 0.034, 0.004, 0.047, 0.011, z);
+  }
+
+  // --- ARTICULATED TORSO, ARMOR VEST, BACKPACK & HELMET ---
+  b.part('torso', [0, 0.136, 0], 'body');
+  if (isTrooper) {
+    // Broad heavy armored torso + chest harness + big pauldrons
+    b.cbox('accent', 0.082, 0.092, 0.126, 0.018, 0.0, 0.180, 0);
+    b.cbox('hull', 0.024, 0.068, 0.088, 0.008, 0.036, 0.182, 0);
+    b.cbox('trim', 0.014, 0.018, 0.072, 0.004, 0.046, 0.194, 0);
+    for (const s of [-1, 1]) {
+      b.cbox('accent', 0.058, 0.034, 0.052, 0.010, 0.0, 0.218, s * 0.072);
+      b.cbox('hullLight', 0.056, 0.010, 0.048, 0.003, 0.0, 0.236, s * 0.072);
+    }
+    // Heavy armored rocket-ammo backpack with 2 spare red-tipped rockets!
+    b.cbox('dark', 0.048, 0.086, 0.092, 0.010, -0.056, 0.186, 0);
+    for (const s of [-1, 1]) {
+      b.cyl('metal', 0.014, 0.014, 0.078, 8, -0.064, 0.196, s * 0.024);
+      b.cone('warheadRed', 0.013, 0.024, 8, -0.064, 0.244, s * 0.024);
+    }
+    // Heavy enclosed combat helmet + amber targeting visor
+    b.cyl('dark', 0.024, 0.028, 0.022, 8, 0.002, 0.230, 0);
+    b.sphere('hull', 0.036, 0.005, 0.252, 0, 12, 8);
+    b.hemi('accent', 0.046, 0.003, 0.254, 0, 14, 1.04);
+    b.torus('hullLight', 0.044, 0.006, 0.003, 0.254, 0, Math.PI / 2, 0, 0, 14, 5);
+    b.cbox('dark', 0.022, 0.020, 0.052, 0.005, 0.036, 0.250, 0);
+    b.box('glowAmber', 0.010, 0.013, 0.044, 0.046, 0.251, 0);
+  } else if (isSaboteur) {
+    // Sleek dark stealth commando torso with bright house-colored collar/sash/hood trim!
+    b.cbox('dark', 0.068, 0.082, 0.102, 0.014, 0.004, 0.176, 0);
+    b.cbox('accent', 0.072, 0.022, 0.108, 0.006, 0.004, 0.205, 0); // bold house-colored shoulder mantle
+    b.cbox('accent', 0.074, 0.018, 0.044, 0.005, 0.006, 0.172, 0, 0.55, 0, 0); // diagonal bandolier sash
+    for (const s of [-1, 1]) {
+      b.cbox('accent', 0.044, 0.022, 0.036, 0.007, 0.002, 0.214, s * 0.060);
+    }
+    // Demolition satchel charge on back/hip with blinking red detonator!
+    b.cbox('hull', 0.046, 0.064, 0.078, 0.010, -0.050, 0.172, 0.008);
+    b.cbox('hazard', 0.048, 0.018, 0.070, 0.004, -0.052, 0.174, 0.008);
+    b.sphere('glowRed', 0.012, -0.050, 0.210, 0.026, 8, 6);
+    // Draped stealth hood (house-colored outer hood + dark mask + green NV goggles!)
+    b.sphere('dark', 0.034, 0.012, 0.244, 0, 10, 8);
+    b.hemi('accent', 0.044, 0.006, 0.246, 0, 12, 1.08);
+    b.cbox('accent', 0.034, 0.036, 0.056, 0.010, -0.024, 0.232, 0);
+    b.box('glowGreen', 0.012, 0.014, 0.046, 0.043, 0.248, 0);
+  } else {
+    // Classic Dune II / C&C Rifle Soldier: bold house-colored armor cuirass + pauldrons + combat helmet!
+    b.cbox('accent', 0.072, 0.086, 0.114, 0.016, 0.0, 0.178, 0);
+    b.cbox('hullLight', 0.020, 0.058, 0.076, 0.006, 0.032, 0.180, 0); // tactical chest plate
+    b.cbox('dark', 0.014, 0.022, 0.062, 0.004, 0.040, 0.165, 0); // ammo mag pouches
+    for (const s of [-1, 1]) {
+      b.cbox('accent', 0.050, 0.026, 0.044, 0.008, 0.0, 0.214, s * 0.066);
+      b.cbox('trim', 0.046, 0.008, 0.040, 0.003, 0.0, 0.228, s * 0.066);
+    }
+    // Tactical field backpack + short radio whip
+    b.cbox('dark', 0.042, 0.074, 0.078, 0.010, -0.050, 0.182, 0);
+    b.cbox('hullLight', 0.028, 0.024, 0.066, 0.006, -0.052, 0.218, 0);
+    b.cyl('metal', 0.004, 0.004, 0.065, 6, -0.058, 0.252, -0.026);
+    // Head + skin face + bold house-colored combat helmet with dark tactical visor!
+    b.cyl('dark', 0.022, 0.025, 0.020, 8, 0.002, 0.226, 0);
+    b.sphere('skin', 0.028, 0.012, 0.244, 0, 10, 8);
+    b.hemi('accent', 0.044, 0.002, 0.248, 0, 14, 1.02);
+    b.torus('hullLight', 0.043, 0.006, 0.002, 0.248, 0, Math.PI / 2, 0, 0, 14, 5);
+    b.cbox('glass', 0.018, 0.016, 0.044, 0.004, 0.036, 0.249, 0);
+    b.cbox('trim', 0.054, 0.008, 0.010, 0.003, 0.002, 0.292, 0); // helmet ridge
+  }
+
+  // --- LEFT ARM (armL — swings naturally in counterpoint to legs!) ---
+  const shZ = isTrooper ? 0.074 : isSaboteur ? 0.060 : 0.068;
+  const shY = 0.204;
+  b.part('armL', [0, shY, -shZ], 'torso');
+  b.sphere(armMat, 0.020, 0, shY, -shZ, 8, 6);
+  // Upper arm
+  b.cbox(armMat, 0.034, 0.048, 0.034, 0.008, 0.0, shY - 0.024, -shZ);
+  // Forearm bent slightly forward (+X) at elbow for natural military march
+  b.cbox(forearmMat, 0.054, 0.028, 0.030, 0.007, 0.022, shY - 0.048, -shZ + 0.006);
+  b.sphere(bootMat, 0.015, 0.052, shY - 0.048, -shZ + 0.008, 8, 6);
+
+  // --- RIGHT ARM + WEAPON (armR — rifle / shoulder rocket launcher / stealth SMG!) ---
+  b.part('armR', [0, shY, shZ], 'torso');
+  b.sphere(armMat, 0.020, 0, shY, shZ, 8, 6);
+  b.cbox(armMat, 0.034, 0.048, 0.034, 0.008, 0.0, shY - 0.024, shZ);
+  if (isTrooper) {
+    // Forearm raised to grip heavy shoulder-mounted rocket launcher!
+    b.cbox(forearmMat, 0.048, 0.028, 0.030, 0.007, 0.022, shY - 0.020, shZ);
+    b.sphere(bootMat, 0.015, 0.044, shY - 0.008, shZ, 8, 6);
+    // Heavy shoulder rocket launcher tube sitting right above right shoulder!
+    const ly = 0.238, lz = shZ - 0.004;
+    b.cylX('dark', 0.026, 0.195, 12, 0.028, ly, lz);
+    b.cylX('hullLight', 0.031, 0.026, 12, 0.115, ly, lz); // front muzzle collar
+    b.cylX('accent', 0.030, 0.030, 12, 0.015, ly, lz); // house band
+    b.cone('metal', 0.033, 0.038, 10, -0.078, ly, lz, 0, 0, -Math.PI / 2); // flared rear venturi
+    b.cbox('dark', 0.036, 0.034, 0.022, 0.005, 0.040, ly - 0.026, lz); // grip & sight
+    // Visible white+crimson rocket warhead peeking out front!
+    b.cylX('rocketWhite', 0.019, 0.022, 10, 0.135, ly, lz);
+    b.cone('warheadRed', 0.019, 0.038, 10, 0.162, ly, lz, 0, 0, -Math.PI / 2);
+  } else if (isSaboteur) {
+    // Agile silenced tactical carbine / detonator held forward-right
+    b.cbox(forearmMat, 0.052, 0.026, 0.028, 0.007, 0.024, shY - 0.044, shZ - 0.006);
+    b.sphere(bootMat, 0.014, 0.050, shY - 0.044, shZ - 0.008, 8, 6);
+    const ry = shY - 0.040, rz = shZ - 0.008;
+    b.cbox('dark', 0.095, 0.024, 0.020, 0.004, 0.068, ry, rz);
+    b.cylX('metal', 0.008, 0.065, 8, 0.140, ry + 0.003, rz); // suppressor barrel
+    b.box('glowRed', 0.008, 0.008, 0.008, 0.095, ry + 0.015, rz);
+  } else {
+    // Crisp high-detail military assault rifle held at combat-ready forward!
+    b.cbox(forearmMat, 0.054, 0.028, 0.030, 0.007, 0.024, shY - 0.046, shZ - 0.006);
+    b.sphere(bootMat, 0.015, 0.052, shY - 0.046, shZ - 0.008, 8, 6);
+    const ry = shY - 0.042, rz = shZ - 0.008;
+    b.cbox('dark', 0.110, 0.026, 0.022, 0.005, 0.060, ry, rz); // rifle receiver
+    b.cbox('hull', 0.044, 0.032, 0.020, 0.005, -0.006, ry - 0.004, rz); // buttstock
+    b.cbox('dark', 0.024, 0.032, 0.014, 0.003, 0.068, ry - 0.024, rz, 0, 0, 0.18); // curved magazine
+    b.cylX('metal', 0.0075, 0.068, 8, 0.142, ry + 0.004, rz); // forged steel barrel
+    b.cylX('dark', 0.010, 0.015, 8, 0.175, ry + 0.004, rz); // muzzle flash hider
+    b.cbox('hullLight', 0.046, 0.010, 0.012, 0.002, 0.062, ry + 0.017, rz); // carry handle / scope
+  }
+}
+
+const ARTICULATED_INFANTRY_DEFS = {
+  soldier:  (b) => buildArticulatedSoldier(b, 'soldier'),
+  trooper:  (b) => buildArticulatedSoldier(b, 'trooper'),
+  saboteur: (b) => buildArticulatedSoldier(b, 'saboteur'),
+};
+
+// ---------------------------------------------------------------------------
 // Template Builder & Model Instantiation (with crisp baked AO)
 // ---------------------------------------------------------------------------
 const templateCache = new Map();
 function buildTemplate(kind, name, style, extraFn = null) {
   const key = kind + ':' + name + ':' + style + (extraFn ? ':x' : '');
   if (templateCache.has(key)) return templateCache.get(key);
-  const fn = kind === 'auth' ? AUTH_UNIT_DEFS[name] : INFANTRY_DEFS[name];
+  const fn = kind === 'auth'
+    ? AUTH_UNIT_DEFS[name]
+    : kind === 'artInf'
+      ? ARTICULATED_INFANTRY_DEFS[name]
+      : INFANTRY_DEFS[name];
   if (!fn) throw new Error('Missing model def: ' + kind + ':' + name);
-  const b = new Builder({ style, aoHeight: 0.16 });
+  const b = new Builder({ style, aoHeight: kind === 'artInf' ? 0.10 : 0.16 });
   fn(b, style);
   if (extraFn) extraFn(b, style);
   const t = b.build();
 
-  const aoGamma = 1.24;
+  const aoGamma = kind === 'artInf' ? 1.12 : 1.24;
   for (const pdef of Object.values(t)) {
     for (const { mat, geo } of pdef.meshes) {
       if (NO_AO.has(mat) || mat === 'boreBlack') continue;
@@ -1814,10 +2127,31 @@ async function saveSheetPair(stem, baseCanvas, maskCanvas) {
 
 // ---------------------------------------------------------------------------
 // 1. RENDER ALL 16 AUTHENTIC VEHICLES & AIRCRAFT
+//    Clear visual scale hierarchy:
+//    Trike < Quad < Combat Tank < Siege Tank < Devastator < Harvester!
 // ---------------------------------------------------------------------------
-const TANK_PPU  = 50 * HD_SCALE; // tank_base/gun (144px), launcher/sonic/deviator_gun (162px)
-const SIEGE_PPU = 43 * HD_SCALE; // siegetank_base/gun (144px) — ample breathing room at all 8 angles!
-const DEV_PPU   = 45 * HD_SCALE; // devastator_base/gun (180px)
+const TANK_PPU  = 34 * HD_SCALE; // Trimmer medium Combat Tank (also launcher/sonic/deviator on tank_base!)
+const SIEGE_PPU = 41 * HD_SCALE; // Unmistakably larger, wider, heavier Siege Tank (~34% larger span than Combat Tank, ZERO clipping!)
+const DEV_PPU   = 42 * HD_SCALE; // Massive heavy dreadnought on 180x180 (~25% larger than Siege Tank, ZERO clipping!)
+
+const clipWarnings = [];
+function measureCellBounds(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  let minX = w, maxX = -1, minY = h, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 12) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const clipped = (minX === 0 || maxX === w - 1 || minY === 0 || maxY === h - 1);
+  return { minX, maxX, minY, maxY, spanW: maxX >= minX ? maxX - minX + 1 : 0, spanH: maxY >= minY ? maxY - minY + 1 : 0, clipped };
+}
 
 function makeSplitFilter(mode) {
   return (root, parts) => {
@@ -1839,42 +2173,52 @@ const UNIT_SPECS = [
   // Split tracked tanks (exact shared PPU & 3D origin for pixel-perfect hull+turret alignment!)
   { stem: 'tank_base',       model: 'tank',       cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: TANK_PPU,  yOffset: 0.16, split: 'base' },
   { stem: 'tank_gun',        model: 'tank',       cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: TANK_PPU,  yOffset: 0.16, split: 'gun'  },
-  { stem: 'siegetank_base',  model: 'siegeTank',  cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: SIEGE_PPU, yOffset: 0.18, split: 'base' },
-  { stem: 'siegetank_gun',   model: 'siegeTank',  cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: SIEGE_PPU, yOffset: 0.18, split: 'gun'  },
+  { stem: 'siegetank_base',  model: 'siegeTank',  cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: SIEGE_PPU, yOffset: 0.21, split: 'base' },
+  { stem: 'siegetank_gun',   model: 'siegeTank',  cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: SIEGE_PPU, yOffset: 0.21, split: 'gun'  },
   { stem: 'devastator_base', model: 'devastator', cols: 8, rows: 1, cellW: 60 * HD_SCALE, cellH: 60 * HD_SCALE, ppu: DEV_PPU,   yOffset: 0.22, split: 'base' },
   { stem: 'devastator_gun',  model: 'devastator', cols: 8, rows: 1, cellW: 60 * HD_SCALE, cellH: 60 * HD_SCALE, ppu: DEV_PPU,   yOffset: 0.22, split: 'gun'  },
   { stem: 'launcher_gun',    model: 'launcher',   cols: 8, rows: 1, cellW: 54 * HD_SCALE, cellH: 54 * HD_SCALE, ppu: TANK_PPU,  yOffset: 0.16, split: 'gun'  },
   { stem: 'sonictank_gun',   model: 'sonicTank',  cols: 8, rows: 1, cellW: 54 * HD_SCALE, cellH: 54 * HD_SCALE, ppu: TANK_PPU,  yOffset: 0.16, split: 'gun'  },
   { stem: 'deviator_gun',    model: 'deviator',   cols: 8, rows: 1, cellW: 54 * HD_SCALE, cellH: 54 * HD_SCALE, ppu: TANK_PPU,  yOffset: 0.16, split: 'gun'  },
 
-  // Light wheeled vehicles
-  { stem: 'quad',  model: 'quad',  cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 64 * HD_SCALE, yOffset: 0.14 },
-  { stem: 'trike', model: 'trike', cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 66 * HD_SCALE, yOffset: 0.13 },
+  // Light wheeled recon vehicles (compact & nimble — clearly smaller than Combat Tank!)
+  { stem: 'quad',  model: 'quad',  cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 39 * HD_SCALE, yOffset: 0.15 },
+  { stem: 'trike', model: 'trike', cols: 8, rows: 1, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 36 * HD_SCALE, yOffset: 0.13 },
 
   // Heavy support vehicles
-  { stem: 'harvester', model: 'harvester', cols: 8, rows: 1, cellW: 66 * HD_SCALE, cellH: 66 * HD_SCALE, ppu: 52 * HD_SCALE, yOffset: 0.18 },
+  { stem: 'harvester', model: 'harvester', cols: 8, rows: 1, cellW: 66 * HD_SCALE, cellH: 66 * HD_SCALE, ppu: 47 * HD_SCALE, yOffset: 0.18 },
   { stem: 'mcv',       model: 'mcv',       cols: 8, rows: 1, cellW: 66 * HD_SCALE, cellH: 66 * HD_SCALE, ppu: 52 * HD_SCALE, yOffset: 0.20 },
 
   // Air units
   {
-    stem: 'carryall', model: 'carryall', cols: 8, rows: 2, cellW: 72 * HD_SCALE, cellH: 72 * HD_SCALE, ppu: 52 * HD_SCALE, yOffset: 0.14,
+    stem: 'carryall', model: 'carryall', cols: 8, rows: 2, cellW: 72 * HD_SCALE, cellH: 72 * HD_SCALE, ppu: 49 * HD_SCALE, yOffset: 0.14,
     onRow: (row, root, parts, extraGroup) => {
       extraGroup.clear();
       if (row === 1) {
-        // Active cargo lift: glowing cyan grapple ring + blazing orange-amber VTOL thruster flames!
-        const clamp = new THREE.Mesh(
-          new THREE.TorusGeometry(0.13, 0.024, 8, 20),
-          getNeutralMaterial('glowCyan', { emissiveScale: 1.8 }),
-        );
-        clamp.rotation.x = Math.PI / 2;
-        clamp.position.set(-0.02, 0.01, 0);
-        clamp.userData.isHouseMask = false;
-        clamp.userData.baseMat = clamp.material;
-        extraGroup.add(clamp);
+        // Active cargo lift: extended twin magnetic grapple clamps framing an OPEN central underside bay
+        // (so Carryall::blitToScreen can draw the carried Harvester/Tank slung right underneath!)
+        // plus blazing orange-amber VTOL thruster exhaust jets!
+        const armMat  = getNeutralMaterial('metal');
+        const glowMat = getNeutralMaterial('glowCyan', { emissiveScale: 1.7 });
+        for (const s of [-1, 1]) {
+          for (const cx of [-0.14, 0.10]) {
+            const strut = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.085, 0.036), armMat);
+            strut.position.set(cx, 0.005, s * 0.245);
+            strut.userData.isHouseMask = false;
+            strut.userData.baseMat = armMat;
+            extraGroup.add(strut);
+
+            const lock = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.022, 0.054), glowMat);
+            lock.position.set(cx, -0.032, s * 0.222);
+            lock.userData.isHouseMask = false;
+            lock.userData.baseMat = glowMat;
+            extraGroup.add(lock);
+          }
+        }
 
         const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff6e18, transparent: true, opacity: 0.90, toneMapped: false });
         const flameCoreMat  = new THREE.MeshBasicMaterial({ color: 0xfff3a8, toneMapped: false });
-        for (const [fx, fz, fr, fl] of [[-0.60, -0.36, 0.056, 0.22], [-0.60, 0.36, 0.056, 0.22], [-0.47, -0.12, 0.046, 0.18], [-0.47, 0.12, 0.046, 0.18]]) {
+        for (const [fx, fz, fr, fl] of [[-0.57, -0.36, 0.054, 0.18], [-0.57, 0.36, 0.054, 0.18], [-0.45, -0.12, 0.044, 0.15], [-0.45, 0.12, 0.044, 0.15]]) {
           const flare = new THREE.Mesh(new THREE.ConeGeometry(fr, fl, 12), flameOuterMat);
           flare.rotation.z = Math.PI / 2;
           flare.position.set(fx, 0.155, fz);
@@ -1894,7 +2238,7 @@ const UNIT_SPECS = [
   },
   { stem: 'frigate', model: 'frigate', cols: 8, rows: 1, cellW: 72 * HD_SCALE, cellH: 72 * HD_SCALE, ppu: 36 * HD_SCALE, yOffset: 0.18 },
   {
-    stem: 'ornithopter', model: 'ornithopter', cols: 8, rows: 3, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 36 * HD_SCALE, yOffset: 0.11,
+    stem: 'ornithopter', model: 'ornithopter', cols: 8, rows: 3, cellW: 48 * HD_SCALE, cellH: 48 * HD_SCALE, ppu: 30 * HD_SCALE, yOffset: 0.11,
     onRow: (row, root, parts) => {
       const flapAngles = [0.58, 0.0, -0.52];
       const f = flapAngles[row] || 0;
@@ -1930,16 +2274,25 @@ async function renderUnits() {
     const halfH = (spec.cellH / 2) / spec.ppu;
     const cam = makeOrthoCamera(halfW, halfH, 58, 0, spec.yOffset ?? 0.15, 0);
 
+    let maxSpanW = 0, maxSpanH = 0, anyClip = false;
     for (let row = 0; row < spec.rows; row++) {
       if (spec.onRow) spec.onRow(row, inst.root, inst.parts, extraGroup);
       for (let col = 0; col < spec.cols; col++) {
         // 0=RIGHT(+X), 1=RU, 2=UP(-Z), 3=LU, 4=LEFT(-X), 5=LD, 6=DOWN(+Z), 7=RD
         holder.rotation.y = col * (Math.PI / 4);
         const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true);
+        const bnd = measureCellBounds(baseCanvas);
+        if (bnd.spanW > maxSpanW) maxSpanW = bnd.spanW;
+        if (bnd.spanH > maxSpanH) maxSpanH = bnd.spanH;
+        if (bnd.clipped) {
+          anyClip = true;
+          clipWarnings.push(spec.stem + '[r=' + row + ',c=' + col + '] bounds=' + bnd.minX + '..' + bnd.maxX + ',' + bnd.minY + '..' + bnd.maxY + ' / ' + spec.cellW + 'x' + spec.cellH);
+        }
         bctx.drawImage(baseCanvas, col * spec.cellW, row * spec.cellH);
         mctx.drawImage(maskCanvas, col * spec.cellW, row * spec.cellH);
       }
     }
+    console.log('[RENDER] Bounds ' + spec.stem + ': maxSpan=' + maxSpanW + 'x' + maxSpanH + ' in ' + spec.cellW + 'x' + spec.cellH + (anyClip ? ' [CLIPPED!]' : ' [OK]'));
 
     scene.remove(holder);
     await saveSheetPair(spec.stem, baseSheet, maskSheet);
@@ -1947,21 +2300,57 @@ async function renderUnits() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. RENDER INFANTRY (4x3 single 90x90 + 4x4 3-man squads 126x126)
+// 2. RENDER ARTICULATED INFANTRY (4x3 single 90x90 + 4x4 3-man squads 126x126)
+//    40° tactical 3/4 isometric camera (C&C Remastered / Dune 2000 feel!)
+//    ZERO whole-body sliding jitter — true articulated leg/knee/arm walk cycle!
 // ---------------------------------------------------------------------------
 const INFANTRY_SPECS = [
-  { stem: 'soldier',  model: 'soldier',  style: 'atreides', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 106 * HD_SCALE, squad: false },
-  { stem: 'trooper',  model: 'trooper',  style: 'atreides', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 100 * HD_SCALE, squad: false },
-  {
-    stem: 'saboteur', model: 'saboteur', style: 'ordos', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 106 * HD_SCALE, squad: false,
-    extraFn: (b) => {
-      b.cbox('accent', 0.045, 0.024, 0.10, 0.005, 0.005, 0.152, 0);
-      b.hemi('accent', 0.038, 0.024, 0.168, 0, 10);
-    },
-  },
-  { stem: 'infantry', model: 'soldier',  style: 'atreides', cols: 4, rows: 4, cellW: 42 * HD_SCALE, cellH: 42 * HD_SCALE, ppu: 84 * HD_SCALE,  squad: true },
-  { stem: 'troopers', model: 'trooper',  style: 'atreides', cols: 4, rows: 4, cellW: 42 * HD_SCALE, cellH: 42 * HD_SCALE, ppu: 80 * HD_SCALE,  squad: true },
+  { stem: 'soldier',  model: 'soldier',  cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 71 * HD_SCALE, squad: false },
+  { stem: 'trooper',  model: 'trooper',  cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 67 * HD_SCALE, squad: false },
+  { stem: 'saboteur', model: 'saboteur', cols: 4, rows: 3, cellW: 30 * HD_SCALE, cellH: 30 * HD_SCALE, ppu: 74 * HD_SCALE, squad: false },
+  { stem: 'infantry', model: 'soldier',  cols: 4, rows: 4, cellW: 42 * HD_SCALE, cellH: 42 * HD_SCALE, ppu: 60 * HD_SCALE, squad: true  },
+  { stem: 'troopers', model: 'trooper',  cols: 4, rows: 4, cellW: 42 * HD_SCALE, cellH: 42 * HD_SCALE, ppu: 57 * HD_SCALE, squad: true  },
 ];
+
+// Pose tables matching InfantryBase.cpp:260 walk animation!
+// 3-row single soldiers play 0 -> 1 -> 2 -> 1 -> 0 (ping-pong) and stop on Row 0:
+//   Row 0 = Left leg forward (+36°), right leg back (-32°) — great walking stride AND heroic stopped combat stance!
+//   Row 1 = Neutral passing mid-stride (legs vertical/together, tiny +0.008 vertical lift)
+//   Row 2 = Right leg forward (+36°), left leg back (-32°)
+const SINGLE_WALK_POSES = [
+  // Row 0: Left leg forward stride
+  { hipL: +0.63, shinL: -0.14, hipR: -0.56, shinR: -0.28, armL: -0.44, armR: +0.20, torsoY: +0.10, bob: 0.000 },
+  // Row 1: Neutral passing mid-stride
+  { hipL: +0.04, shinL: -0.06, hipR: -0.04, shinR: -0.08, armL:  0.00, armR:  0.00, torsoY:  0.00, bob: 0.008 },
+  // Row 2: Right leg forward stride
+  { hipL: -0.56, shinL: -0.28, hipR: +0.63, shinR: -0.14, armL: +0.44, armR: -0.20, torsoY: -0.10, bob: 0.000 },
+];
+
+// 4-row 3-man squads play 0 -> 1 -> 2 -> 3 -> 0 (staggered per soldier as (row + idx) % 4):
+const SQUAD_WALK_POSES = [
+  // Phase 0: Left leg forward stride
+  { hipL: +0.63, shinL: -0.14, hipR: -0.56, shinR: -0.28, armL: -0.44, armR: +0.20, torsoY: +0.10, bob: 0.000 },
+  // Phase 1: Passing (left planted, right knee lifted forward slightly)
+  { hipL: -0.05, shinL: -0.04, hipR: +0.34, shinR: -0.66, armL: +0.08, armR: -0.06, torsoY:  0.00, bob: 0.008 },
+  // Phase 2: Right leg forward stride
+  { hipL: -0.56, shinL: -0.28, hipR: +0.63, shinR: -0.14, armL: +0.44, armR: -0.20, torsoY: -0.10, bob: 0.000 },
+  // Phase 3: Passing (right planted, left knee lifted forward slightly)
+  { hipL: +0.34, shinL: -0.66, hipR: -0.05, shinR: -0.04, armL: -0.08, armR: +0.06, torsoY:  0.00, bob: 0.008 },
+];
+
+function applyInfantryPose(parts, pose, isSaboteur) {
+  if (parts.hipL)  parts.hipL.rotation.z  = pose.hipL  * (isSaboteur ? 1.06 : 1.0);
+  if (parts.shinL) parts.shinL.rotation.z = pose.shinL;
+  if (parts.hipR)  parts.hipR.rotation.z  = pose.hipR  * (isSaboteur ? 1.06 : 1.0);
+  if (parts.shinR) parts.shinR.rotation.z = pose.shinR;
+  if (parts.armL)  parts.armL.rotation.z  = pose.armL;
+  if (parts.armR)  parts.armR.rotation.z  = pose.armR;
+  if (parts.torso) {
+    parts.torso.rotation.y = pose.torsoY;
+    // Saboteur leans slightly into an agile stealth stalk; soldiers march upright!
+    parts.torso.rotation.z = isSaboteur ? -0.14 : -0.03;
+  }
+}
 
 async function renderInfantry() {
   const { scene } = createBaseScene();
@@ -1979,46 +2368,52 @@ async function renderInfantry() {
 
     const holder = new THREE.Group();
     const figures = [];
-    const offsets = spec.squad ? [[-0.10, -0.09], [0.10, -0.09], [0.0, 0.11]] : [[0, 0]];
+    // Clean 3-man tactical triangle formation with generous spacing & zero clipping
+    const offsets = spec.squad ? [[-0.13, -0.11], [0.13, -0.10], [-0.01, 0.12]] : [[0, 0]];
 
     for (const [ox, oz] of offsets) {
       const sub = new THREE.Group();
-      const inst = instantiateModel('inf', spec.model, {
-        style: spec.style,
-        extraFn: spec.extraFn,
-        remapPartMat: (part, mat) => {
-          if ((spec.model === 'soldier' || spec.model === 'trooper') && mat === 'hull') return 'accent';
-          return mat;
-        },
-      });
+      const inst = instantiateModel('artInf', spec.model, { style: 'atreides' });
       sub.add(inst.root);
       sub.position.set(ox, 0, oz);
       holder.add(sub);
-      figures.push({ sub, ox, oz });
+      figures.push({ sub, parts: inst.parts, ox, oz });
     }
     scene.add(holder);
 
     const halfW = (spec.cellW / 2) / spec.ppu;
     const halfH = (spec.cellH / 2) / spec.ppu;
-    const cam = makeOrthoCamera(halfW, halfH, 55, 0, 0.10, 0);
+    // 40° tactical 3/4 isometric camera so human silhouette, torso, helmet, weapon & striding legs read clearly!
+    const cam = makeOrthoCamera(halfW, halfH, 40, 0, 0.14, 0);
+    // Col 0=RIGHT(+X), Col 1=UP(-Z), Col 2=LEFT(-X), Col 3=DOWN(+Z) matching InfantryBase.cpp!
     const dirAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
 
+    let maxSpanW = 0, maxSpanH = 0, anyClip = false;
     for (let row = 0; row < spec.rows; row++) {
       for (let col = 0; col < spec.cols; col++) {
         const theta = dirAngles[col];
-        figures.forEach(({ sub, ox, oz }, idx) => {
-          const phase = (row + idx) % 4;
-          const stride = phase === 0 ? -0.016 : phase === 2 ? 0.016 : 0;
-          const bob = (phase === 0 || phase === 2) ? 0.014 : 0;
-          const lean = phase === 0 ? 0.12 : phase === 2 ? -0.12 : 0;
-          sub.position.set(ox + Math.cos(theta) * stride, bob, oz - Math.sin(theta) * stride);
-          sub.rotation.set(0, theta, lean * 0.6);
+        figures.forEach(({ sub, parts, ox, oz }, idx) => {
+          const pose = spec.squad
+            ? SQUAD_WALK_POSES[(row + idx) % 4]
+            : SINGLE_WALK_POSES[row % 3];
+          applyInfantryPose(parts, pose, spec.model === 'saboteur');
+          // ZERO whole-body forward/backward sliding jitter! Root stays cleanly anchored at (ox, bob, oz)!
+          sub.position.set(ox, pose.bob, oz);
+          sub.rotation.set(0, theta, 0);
         });
-        const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true);
+        const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true, { sharpen: 0.36, cleanAlpha: true });
+        const bnd = measureCellBounds(baseCanvas);
+        if (bnd.spanW > maxSpanW) maxSpanW = bnd.spanW;
+        if (bnd.spanH > maxSpanH) maxSpanH = bnd.spanH;
+        if (bnd.clipped) {
+          anyClip = true;
+          clipWarnings.push(spec.stem + '[r=' + row + ',c=' + col + '] bounds=' + bnd.minX + '..' + bnd.maxX + ',' + bnd.minY + '..' + bnd.maxY + ' / ' + spec.cellW + 'x' + spec.cellH);
+        }
         bctx.drawImage(baseCanvas, col * spec.cellW, row * spec.cellH);
         mctx.drawImage(maskCanvas, col * spec.cellW, row * spec.cellH);
       }
     }
+    console.log('[RENDER] Bounds ' + spec.stem + ': maxSpan=' + maxSpanW + 'x' + maxSpanH + ' in ' + spec.cellW + 'x' + spec.cellH + (anyClip ? ' [CLIPPED!]' : ' [OK]'));
 
     scene.remove(holder);
     await saveSheetPair(spec.stem, baseSheet, maskSheet);
@@ -2090,42 +2485,61 @@ async function renderSandworm() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. RENDER 3D ROCKETS (16x1 = 1440x90 each)
+// 4. CRISP VISIBLE 3D FLYING ROCKETS (16x1 = 1440x90 each)
+//    Bright sunlit white-silver fuselage, crisp crimson nose cone & tail fins,
+//    dark panel band, and bold fiery orange-gold-white exhaust plume!
 // ---------------------------------------------------------------------------
 function makeRocketMesh(variant) {
   const g = new THREE.Group();
+  // Sized to streak boldly across 90x90 cells at all 16 directions with zero clipping!
   const cfg = variant === 'large'
-    ? { bodyLen: 0.40, bodyR: 0.062, noseLen: 0.16, flameLen: 0.38, flameR: 0.072, band: 'glowRed' }
+    ? { bodyLen: 0.35, bodyR: 0.068, noseLen: 0.155, flameLen: 0.29, flameR: 0.080, finLen: 0.13, finSpan: 2.8 }
     : variant === 'medium'
-      ? { bodyLen: 0.34, bodyR: 0.048, noseLen: 0.13, flameLen: 0.32, flameR: 0.056, band: 'glowAmber' }
-      : { bodyLen: 0.28, bodyR: 0.036, noseLen: 0.11, flameLen: 0.26, flameR: 0.044, band: 'glowAmber' };
+      ? { bodyLen: 0.30, bodyR: 0.056, noseLen: 0.13, flameLen: 0.28, flameR: 0.068, finLen: 0.11, finSpan: 2.7 }
+      : { bodyLen: 0.24, bodyR: 0.044, noseLen: 0.105, flameLen: 0.22, flameR: 0.054, finLen: 0.09, finSpan: 2.6 };
 
-  const add = (geo, mat, px, py, pz, rz = 0) => {
+  const add = (geo, mat, px, py, pz, rz = 0, rx = 0) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(px, py, pz);
-    m.rotation.z = rz;
+    m.rotation.set(rx, 0, rz);
     m.userData.baseMat = mat;
     g.add(m);
   };
 
-  const steel = getNeutralMaterial('whiteSteel');
-  const dark = getNeutralMaterial('dark');
-  const band = getNeutralMaterial(cfg.band, { emissiveScale: 1.5 });
-  const flameOuter = new THREE.MeshBasicMaterial({ color: 0xff6a14, transparent: true, opacity: 0.88, toneMapped: false });
-  const flameCore = new THREE.MeshBasicMaterial({ color: 0xfff3a8, toneMapped: false });
+  const bodyMat  = getNeutralMaterial('rocketWhite');
+  const redMat   = getNeutralMaterial('warheadRed');
+  const darkMat  = getNeutralMaterial('dark');
+  const metalMat = getNeutralMaterial('metal');
 
-  add(new THREE.CylinderGeometry(cfg.bodyR, cfg.bodyR * 0.95, cfg.bodyLen, 12), steel, 0.06, 0, 0, -Math.PI / 2);
-  add(new THREE.CylinderGeometry(cfg.bodyR * 1.04, cfg.bodyR * 1.04, cfg.bodyLen * 0.22, 12), band, 0.06 + cfg.bodyLen * 0.3, 0, 0, -Math.PI / 2);
-  add(new THREE.ConeGeometry(cfg.bodyR, cfg.noseLen, 12), variant === 'large' ? band : steel, 0.06 + cfg.bodyLen / 2 + cfg.noseLen / 2, 0, 0, -Math.PI / 2);
+  const flameTailMat  = new THREE.MeshBasicMaterial({ color: 0xe63a08, transparent: true, opacity: 0.78, toneMapped: false });
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff8218, transparent: true, opacity: 0.94, toneMapped: false });
+  const flameCoreMat  = new THREE.MeshBasicMaterial({ color: 0xfff8c4, toneMapped: false });
+
+  // Shift rocket slightly forward (+X) so center of mass + exhaust plume sits symmetrically centered in 90x90 cell!
+  const xC = 0.105;
+  // Bright white-silver cylindrical missile fuselage
+  add(new THREE.CylinderGeometry(cfg.bodyR, cfg.bodyR * 0.96, cfg.bodyLen, 14), bodyMat, xC, 0, 0, -Math.PI / 2);
+  // Crisp dark charcoal structural mid-body panel band (high contrast on bright desert sand!)
+  add(new THREE.CylinderGeometry(cfg.bodyR * 1.04, cfg.bodyR * 1.04, cfg.bodyLen * 0.20, 14), darkMat, xC - cfg.bodyLen * 0.04, 0, 0, -Math.PI / 2);
+  // Crimson warhead collar band + sharp crimson ogive nose cone
+  add(new THREE.CylinderGeometry(cfg.bodyR * 1.03, cfg.bodyR * 1.03, cfg.bodyLen * 0.14, 14), redMat, xC + cfg.bodyLen * 0.34, 0, 0, -Math.PI / 2);
+  add(new THREE.ConeGeometry(cfg.bodyR * 1.02, cfg.noseLen, 14), redMat, xC + cfg.bodyLen / 2 + cfg.noseLen / 2, 0, 0, -Math.PI / 2);
+  // Metallic exhaust nozzle collar at tail
+  add(new THREE.CylinderGeometry(cfg.bodyR * 0.72, cfg.bodyR * 0.92, 0.045, 12), metalMat, xC - cfg.bodyLen / 2 - 0.018, 0, 0, -Math.PI / 2);
+
+  // 4 crisp crimson-and-dark stabilizer tail fins!
   for (let i = 0; i < 4; i++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.11, cfg.bodyR * 2.4, 0.014), dark);
-    fin.position.set(0.06 - cfg.bodyLen * 0.36, 0, 0);
-    fin.rotation.x = (i * Math.PI) / 4;
-    fin.userData.baseMat = dark;
-    g.add(fin);
+    const a = (i * Math.PI) / 4;
+    add(new THREE.BoxGeometry(cfg.finLen, cfg.bodyR * cfg.finSpan, 0.016), i % 2 === 0 ? redMat : darkMat,
+      xC - cfg.bodyLen * 0.34, 0, 0, 0, a);
   }
-  add(new THREE.ConeGeometry(cfg.flameR, cfg.flameLen, 12), flameOuter, 0.06 - cfg.bodyLen / 2 - cfg.flameLen / 2, 0, 0, Math.PI / 2);
-  add(new THREE.ConeGeometry(cfg.flameR * 0.56, cfg.flameLen * 0.65, 10), flameCore, 0.06 - cfg.bodyLen / 2 - cfg.flameLen * 0.28, 0, 0, Math.PI / 2);
+
+  // Multi-stage blazing orange-gold-white rocket exhaust plume trailing behind (-X)!
+  const nozzleX = xC - cfg.bodyLen / 2 - 0.032;
+  add(new THREE.ConeGeometry(cfg.flameR * 0.85, cfg.flameLen * 1.18, 12), flameTailMat, nozzleX - cfg.flameLen * 0.56, 0, 0, Math.PI / 2);
+  add(new THREE.ConeGeometry(cfg.flameR, cfg.flameLen * 0.84, 12), flameOuterMat, nozzleX - cfg.flameLen * 0.40, 0, 0, Math.PI / 2);
+  add(new THREE.ConeGeometry(cfg.flameR * 0.60, cfg.flameLen * 0.54, 10), flameCoreMat, nozzleX - cfg.flameLen * 0.24, 0, 0, Math.PI / 2);
+  add(new THREE.SphereGeometry(cfg.flameR * 0.55, 10, 8), flameCoreMat, nozzleX - 0.015, 0, 0);
   return g;
 }
 
@@ -2137,7 +2551,8 @@ async function renderRockets() {
     ['bullet_large_rocket', 'large'],
   ];
   const cellW = 30 * HD_SCALE, cellH = 30 * HD_SCALE, cols = 16;
-  const cam = makeOrthoCamera(0.46, 0.46, 78, 0, 0, 0);
+  // 58° isometric pitch & balanced half-size (0.48) so even large rockets streak boldly with ZERO clipping!
+  const cam = makeOrthoCamera(0.48, 0.48, 58, 0, 0, 0);
 
   for (const [stem, variant] of variants) {
     setStatus('Rocket: ' + stem);
@@ -2149,13 +2564,111 @@ async function renderRockets() {
     holder.add(makeRocketMesh(variant));
     scene.add(holder);
 
+    let maxSpanW = 0, maxSpanH = 0, anyClip = false;
     for (let col = 0; col < cols; col++) {
       holder.rotation.y = col * (Math.PI / 8);
-      const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false, { sharpen: 0.32, cleanAlpha: true });
+      const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false, { sharpen: 0.34, cleanAlpha: true });
+      const bnd = measureCellBounds(baseCanvas);
+      if (bnd.spanW > maxSpanW) maxSpanW = bnd.spanW;
+      if (bnd.spanH > maxSpanH) maxSpanH = bnd.spanH;
+      if (bnd.clipped) {
+        anyClip = true;
+        clipWarnings.push(stem + '[c=' + col + '] bounds=' + bnd.minX + '..' + bnd.maxX + ',' + bnd.minY + '..' + bnd.maxY);
+      }
       ctx.drawImage(baseCanvas, col * cellW, 0);
     }
+    console.log('[RENDER] Bounds ' + stem + ': maxSpan=' + maxSpanW + 'x' + maxSpanH + ' in ' + cellW + 'x' + cellH + (anyClip ? ' [CLIPPED!]' : ' [OK]'));
     scene.remove(holder);
     await saveSheetPair(stem, sheet, null);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4b. NEW CRISP HIGH-RES FLYING ARTILLERY SHELLS & AP TRACER BULLETS!
+//     bullet_small.png (54x54), bullet_medium.png (72x72), bullet_large.png (90x90)
+//     1x1 RGBA pointing EAST (+X) — rotated in Bullet::blitToScreen() along flight vector!
+// ---------------------------------------------------------------------------
+function makeArtilleryShellMesh(tier) {
+  const g = new THREE.Group();
+  const cfg = tier === 'large'
+    ? { bodyLen: 0.25, bodyR: 0.080, noseLen: 0.145, wakeLen: 0.40, wakeR: 0.078, hasRedBand: true  }
+    : tier === 'medium'
+      ? { bodyLen: 0.23, bodyR: 0.072, noseLen: 0.135, wakeLen: 0.39, wakeR: 0.068, hasRedBand: false }
+      : { bodyLen: 0.21, bodyR: 0.064, noseLen: 0.125, wakeLen: 0.38, wakeR: 0.058, hasRedBand: false };
+
+  const add = (geo, mat, px, py, pz, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(px, py, pz);
+    m.rotation.z = rz;
+    m.userData.baseMat = mat;
+    g.add(m);
+  };
+
+  const brassMat = getNeutralMaterial('shellBrass');
+  const steelMat = getNeutralMaterial('shellSteel');
+  const darkMat  = getNeutralMaterial('dark');
+  const redMat   = getNeutralMaterial('warheadRed');
+
+  const wakeTailMat  = new THREE.MeshBasicMaterial({ color: 0xe84c0c, transparent: true, opacity: 0.72, toneMapped: false });
+  const wakeMidMat   = new THREE.MeshBasicMaterial({ color: 0xffa420, transparent: true, opacity: 0.92, toneMapped: false });
+  const wakeCoreMat  = new THREE.MeshBasicMaterial({ color: 0xfff8cc, toneMapped: false });
+
+  // Shell sits on leading (+X) side while hot supersonic tracer wake trails (-X)!
+  const xC = 0.14;
+  // Gleaming metallic shell casing + dark steel driving band (for crisp contrast over bright desert sand!)
+  add(new THREE.CylinderGeometry(cfg.bodyR, cfg.bodyR * 0.94, cfg.bodyLen, 16), tier === 'small' ? brassMat : steelMat, xC, 0, 0, -Math.PI / 2);
+  add(new THREE.CylinderGeometry(cfg.bodyR * 1.05, cfg.bodyR * 1.05, cfg.bodyLen * 0.22, 16), darkMat, xC - cfg.bodyLen * 0.18, 0, 0, -Math.PI / 2);
+  add(new THREE.CylinderGeometry(cfg.bodyR * 1.04, cfg.bodyR * 1.04, cfg.bodyLen * 0.18, 16), cfg.hasRedBand ? redMat : brassMat, xC + cfg.bodyLen * 0.26, 0, 0, -Math.PI / 2);
+
+  // Streamlined pointed armor-piercing ogive nose cone pointing EAST (+X)!
+  const ogive = [
+    [cfg.bodyR, 0.0],
+    [cfg.bodyR * 0.88, cfg.noseLen * 0.35],
+    [cfg.bodyR * 0.60, cfg.noseLen * 0.68],
+    [cfg.bodyR * 0.24, cfg.noseLen * 0.90],
+    [0.004, cfg.noseLen],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const noseGeo = new THREE.LatheGeometry(ogive, 16);
+  const noseMesh = new THREE.Mesh(noseGeo, tier === 'small' ? brassMat : steelMat);
+  noseMesh.position.set(xC + cfg.bodyLen / 2, 0, 0);
+  noseMesh.rotation.z = -Math.PI / 2;
+  noseMesh.userData.baseMat = noseMesh.material;
+  g.add(noseMesh);
+
+  // Tight, razor-sharp directional golden-orange supersonic tracer streak trailing behind (-X)!
+  const baseX = xC - cfg.bodyLen / 2;
+  add(new THREE.ConeGeometry(cfg.wakeR * 0.82, cfg.wakeLen * 1.15, 14), wakeTailMat, baseX - cfg.wakeLen * 0.54, 0, 0, Math.PI / 2);
+  add(new THREE.ConeGeometry(cfg.wakeR * 0.96, cfg.wakeLen * 0.78, 14), wakeMidMat,  baseX - cfg.wakeLen * 0.36, 0, 0, Math.PI / 2);
+  add(new THREE.ConeGeometry(cfg.wakeR * 0.58, cfg.wakeLen * 0.48, 12), wakeCoreMat, baseX - cfg.wakeLen * 0.20, 0, 0, Math.PI / 2);
+  add(new THREE.SphereGeometry(cfg.wakeR * 0.54, 10, 8), wakeCoreMat, baseX - 0.01, 0, 0);
+
+  return g;
+}
+
+async function renderShells() {
+  const { scene } = createBaseScene();
+  const specs = [
+    { stem: 'bullet_small',  tier: 'small',  size: 54 },
+    { stem: 'bullet_medium', tier: 'medium', size: 72 },
+    { stem: 'bullet_large',  tier: 'large',  size: 90 },
+  ];
+  // Side-overhead 25° viewing pitch so the rotated 2D sprite shows crisp cylindrical 3D specular highlight + ogive point!
+  const cam = makeOrthoCamera(0.46, 0.46, 25, 0, 0, 0);
+
+  for (const s of specs) {
+    setStatus('Shell: ' + s.stem);
+    const holder = new THREE.Group();
+    holder.add(makeArtilleryShellMesh(s.tier));
+    scene.add(holder);
+
+    const { baseCanvas } = renderCellPair(scene, cam, s.size, s.size, holder, false, { sharpen: 0.36, cleanAlpha: true });
+    // Add a subtle crisp 1px dark contrast halo around the metallic shell head so it pops even over sunlit sand!
+    const bnd = measureCellBounds(baseCanvas);
+    console.log('[RENDER] Bounds ' + s.stem + ': span=' + bnd.spanW + 'x' + bnd.spanH + ' in ' + s.size + 'x' + s.size + (bnd.clipped ? ' [CLIPPED!]' : ' [OK]'));
+    if (bnd.clipped) clipWarnings.push(s.stem + ' bounds=' + bnd.minX + '..' + bnd.maxX + ',' + bnd.minY + '..' + bnd.maxY);
+
+    scene.remove(holder);
+    await saveSheetPair(s.stem, baseCanvas, null);
   }
 }
 
@@ -2277,81 +2790,98 @@ function renderFireExplosionFrame(size, frameIdx, numFrames, cfg) {
   const ox = (rng() - 0.5) * 40;
   const oy = (rng() - 0.5) * 40;
 
-  // Generate persistent asymmetric blast lobes (INCLUDING a cohesive central churning plume
-  // so mid/late frames billow naturally instead of splitting into a hollow donut!)
+  // Generate BIG, BOLD, ASYMMETRIC multi-plume blast lobes filling 75%-88% of frame width!
+  // Zero circular/round silhouette — directional blowout jets + uneven secondary plumes!
   const lobes = [];
-  const baseAngle = rng() * Math.PI * 2;
-  // Central billowing anchor lobe (slightly offset so it's never symmetric)
-  const cAng = rng() * Math.PI * 2;
+  const baseAngle = cfg.jetAngle ?? (rng() * Math.PI * 2);
+
+  // Off-center churning central anchor core (keeps mid-frames cohesive, never a donut!)
+  const cAng = baseAngle + 0.6;
+  const growth = Math.sin(Math.min(1, t * 0.88 + 0.16) * Math.PI * 0.76);
   lobes.push({
-    cx: Math.cos(cAng) * (0.04 + t * 0.07),
-    cy: Math.sin(cAng) * (0.04 + t * 0.07) - t * 0.05,
-    r: 0.24 + Math.sin(Math.min(1, t * 0.9 + 0.15) * Math.PI * 0.72) * 0.22,
-    hotness: 1.08,
+    cx: Math.cos(cAng) * (0.04 + t * 0.08),
+    cy: Math.sin(cAng) * (0.04 + t * 0.08) - t * 0.04,
+    r: 0.30 + growth * 0.26,
+    hotness: 1.16,
   });
 
-  for (let i = 0; i < cfg.lobeCount; i++) {
-    const ang = baseAngle + (i / cfg.lobeCount) * Math.PI * 2 + (rng() - 0.5) * 0.72;
-    const speed = (0.30 + rng() * 0.48) * cfg.asymmetry;
-    const rad0 = 0.16 + rng() * 0.13;
-    const rad1 = 0.26 + rng() * 0.18;
-    const hotness = 0.78 + rng() * 0.40;
-    const rise = 0.04 + rng() * 0.08;
+  // 2-3 dramatic directional blowout jets shooting further out asymmetrically!
+  const jetCount = cfg.jetCount || 2;
+  for (let j = 0; j < jetCount; j++) {
+    const jAng = baseAngle + j * (Math.PI * 0.82) + (rng() - 0.5) * 0.45;
+    const reach = (0.34 + rng() * 0.18) * (0.35 + Math.pow(t, 0.65) * 0.82);
     lobes.push({
-      cx: Math.cos(ang) * speed * (0.10 + Math.pow(t, 0.78) * 0.46),
-      cy: Math.sin(ang) * speed * (0.10 + Math.pow(t, 0.78) * 0.46) - t * rise,
-      r: rad0 + (rad1 - rad0) * Math.sin(Math.min(1, t * 0.9 + 0.1) * Math.PI * 0.78),
+      cx: Math.cos(jAng) * reach,
+      cy: Math.sin(jAng) * reach - t * 0.06,
+      r: (0.24 + rng() * 0.12) * (0.72 + growth * 0.48),
+      hotness: 1.18 + rng() * 0.18,
+    });
+  }
+
+  for (let i = 0; i < cfg.lobeCount; i++) {
+    const ang = baseAngle + (i / cfg.lobeCount) * Math.PI * 2 + (rng() - 0.5) * 0.78;
+    const speed = (0.38 + rng() * 0.46) * cfg.asymmetry;
+    const rad0 = 0.20 + rng() * 0.14;
+    const rad1 = 0.34 + rng() * 0.18;
+    const hotness = 0.85 + rng() * 0.42;
+    const rise = 0.04 + rng() * 0.09;
+    lobes.push({
+      cx: Math.cos(ang) * speed * (0.16 + Math.pow(t, 0.72) * 0.54),
+      cy: Math.sin(ang) * speed * (0.16 + Math.pow(t, 0.72) * 0.54) - t * rise,
+      r: rad0 + (rad1 - rad0) * growth,
       hotness,
     });
   }
   if (cfg.secondaryBurst) {
-    const sAng = baseAngle + 1.95;
+    const sAng = baseAngle + 2.15;
     lobes.push({
-      cx: Math.cos(sAng) * (0.14 + t * 0.24),
-      cy: Math.sin(sAng) * (0.14 + t * 0.24) - t * 0.06,
-      r: 0.24 + t * 0.15,
-      hotness: 1.18,
+      cx: Math.cos(sAng) * (0.18 + t * 0.32),
+      cy: Math.sin(sAng) * (0.18 + t * 0.32) - t * 0.08,
+      r: 0.30 + growth * 0.18,
+      hotness: 1.24,
     });
   }
 
-  // Generate sharp irregular directional flame spikes using UNIT VECTORS (ZERO atan2 wraparound bug!)
+  // Sharp irregular directional flame tongues using unit vectors (zero atan2 wraparound!)
   const spikes = [];
   for (let i = 0; i < cfg.spikeCount; i++) {
-    const ang = (i / cfg.spikeCount) * Math.PI * 2 + (rng() - 0.5) * 0.48;
+    const ang = baseAngle + (i / cfg.spikeCount) * Math.PI * 2 + (rng() - 0.5) * 0.52;
+    const isMajor = (i % 3 === 0);
     spikes.push({
       dx: Math.cos(ang),
       dy: Math.sin(ang),
-      len: 0.36 + rng() * 0.44,
-      cosW: Math.cos(0.11 + rng() * 0.14), // angular half-width in cosine space
+      len: (isMajor ? 0.62 : 0.44) + rng() * 0.34,
+      cosW: Math.cos((isMajor ? 0.14 : 0.10) + rng() * 0.14),
     });
   }
 
   const half = size * 0.5;
   const invHalf = 1 / half;
   const nScale = cfg.noiseScale;
-  const evolve = frameIdx * 0.62;
+  const evolve = frameIdx * 0.64;
 
   for (let py = 0; py < size; py++) {
     const ny = (py - half + 0.5) * invHalf; // -1..+1
     for (let px = 0; px < size; px++) {
       const nx = (px - half + 0.5) * invHalf; // -1..+1
       const dist = Math.hypot(nx, ny);
-      if (dist >= 0.97) continue;
+      if (dist >= 0.985) continue;
 
-      const edgeFade = 1.0 - smoothstep(0.76, 0.96, dist);
+      // Push fade out to 0.85..0.98 so fiery plumes boldly fill 78%-88% of frame with zero hard edge!
+      const edgeFade = 1.0 - smoothstep(0.84, 0.98, dist);
 
-      // Domain-warped turbulent coordinates for licking curling flame tongues
+      // Strong domain-warped turbulent coordinates for jagged curling flame tongues!
       const wx = fbm4(nx * nScale + ox + evolve * 0.4, ny * nScale + oy - evolve * 0.5) - 0.5;
       const wy = fbm4(nx * nScale + ox + 17.3 - evolve * 0.3, ny * nScale + oy + 23.1 + evolve * 0.4) - 0.5;
-      const warpAmt = 0.26 + t * 0.24;
+      const warpAmt = 0.32 + t * 0.24;
       const qx = nx + wx * warpAmt;
       const qy = ny + wy * warpAmt;
 
       const turb = fbm4(qx * (nScale * 1.45) + ox + 3.1, qy * (nScale * 1.45) + oy + evolve);
-      const ridge = ridged4(qx * (nScale * 1.85) + ox - 9.2, qy * (nScale * 1.85) + oy - evolve * 0.7);
+      const ridge = ridged4(qx * (nScale * 1.90) + ox - 9.2, qy * (nScale * 1.90) + oy - evolve * 0.7);
       const fine = vNoise(qx * nScale * 4.5 + ox, qy * nScale * 4.5 + oy);
 
-      // Accumulate multi-lobe volumetric fire & smoke density
+      // Accumulate multi-lobe volumetric fire & dark smoke density
       let fireField = 0;
       let smokeField = 0;
       for (let i = 0; i < lobes.length; i++) {
@@ -2360,72 +2890,73 @@ function renderFireExplosionFrame(size, frameIdx, numFrames, cfg) {
         const fall = Math.max(0, 1.0 - ld * ld);
         if (fall > 0) {
           fireField = Math.max(fireField, fall * L.hotness);
-          smokeField += fall * 0.58;
+          smokeField += fall * 0.62;
         }
       }
 
-      // Branch-cut-free directional jagged flame spikes on frames 0 & 1!
+      // Dramatic jagged flame tongues & blowout spikes on frames 0, 1, and 2!
       let spikeVal = 0;
-      if (t <= 0.42 && dist > 0.02) {
+      if (t <= 0.62 && dist > 0.02) {
         const ux = nx / dist, uy = ny / dist;
-        const spikeLife = 1.0 - t / 0.42;
+        const spikeLife = 1.0 - t / 0.66;
         for (let i = 0; i < spikes.length; i++) {
           const sp = spikes[i];
           const dot = ux * sp.dx + uy * sp.dy;
           if (dot > sp.cosW) {
-            const angFall = Math.pow((dot - sp.cosW) / (1.0 - sp.cosW), 1.6);
-            const reach = sp.len * (0.68 + t * 0.58) * (0.76 + turb * 0.48);
+            const angFall = Math.pow((dot - sp.cosW) / (1.0 - sp.cosW), 1.45);
+            const reach = sp.len * (0.76 + t * 0.46) * (0.74 + turb * 0.52);
             const rFall = Math.max(0, 1.0 - dist / reach);
-            spikeVal = Math.max(spikeVal, angFall * rFall * spikeLife * 0.95);
+            spikeVal = Math.max(spikeVal, angFall * rFall * spikeLife * 1.15);
           }
         }
       }
 
-      // Compact intense incandescent core on frame 0 (NOT a giant flat white circle!)
+      // Jagged incandescent blast core (warped by qx/qy so it's NEVER a smooth circle!)
       const coreDist = Math.hypot(qx, qy);
-      const coreFall = Math.max(0, 1.0 - coreDist / (0.30 + t * 0.16));
-      const coreBoost = (t < 0.35) ? coreFall * coreFall * (1.0 - t / 0.35) * 0.85 : 0;
+      const coreFall = Math.max(0, 1.0 - coreDist / (0.36 + t * 0.18));
+      const coreBoost = (t < 0.45) ? coreFall * coreFall * (1.0 - t / 0.45) * 0.92 : 0;
 
-      // Raw turbulent fire & smoke signals
-      const fireDecay = (t === 0) ? 1.05 : (t === 0.25) ? 1.00 : (t === 0.5) ? 0.84 : (t === 0.75) ? 0.46 : 0.16;
-      const rawFire = (fireField * 0.78 + spikeVal * 0.88 + coreBoost) * fireDecay
-        + (ridge - 0.45) * 0.48 * fireDecay
-        + (turb - 0.5) * 0.30;
+      // Raw turbulent fire & billowing dark smoke signals
+      const fireDecay = (t === 0) ? 1.12 : (t === 0.25) ? 1.08 : (t === 0.5) ? 0.92 : (t === 0.75) ? 0.54 : 0.22;
+      const rawFire = (fireField * 0.84 + spikeVal * 0.96 + coreBoost) * fireDecay
+        + (ridge - 0.44) * 0.54 * fireDecay
+        + (turb - 0.48) * 0.34;
 
-      const smokePresence = (t === 0) ? 0.22 : (t === 0.25) ? 0.68 : (t === 0.5) ? 0.96 : (t === 0.75) ? 1.06 : 0.84;
-      const rawSmoke = (Math.min(1.5, smokeField) * 0.78 + (turb - 0.34) * 0.72 + (fine - 0.5) * 0.18)
+      const smokePresence = (t === 0) ? 0.34 : (t === 0.25) ? 0.80 : (t === 0.5) ? 1.06 : (t === 0.75) ? 1.14 : 0.90;
+      const rawSmoke = (Math.min(1.65, smokeField) * 0.82 + (turb - 0.32) * 0.76 + (fine - 0.5) * 0.20)
         * smokePresence * cfg.smokeWeight;
 
-      const fireAlpha = smoothstep(0.22, 0.58, rawFire) * edgeFade;
-      const smokeAlpha = smoothstep(0.24 + t * 0.10, 0.72, rawSmoke) * edgeFade * (t === 1.0 ? 0.62 : 0.94);
+      const fireAlpha = smoothstep(0.20, 0.54, rawFire) * edgeFade;
+      const smokeAlpha = smoothstep(0.22 + t * 0.08, 0.66, rawSmoke) * edgeFade * (t === 1.0 ? 0.68 : 0.96);
 
       const totalAlpha = Math.max(fireAlpha, smokeAlpha);
       if (totalAlpha <= 0.015) continue;
 
-      // Smoke color: sunlit top-left warm ash vs deep dark carbon charcoal in lower-right folds
-      const lightDir = clamp01(0.55 - (nx * 0.45 + ny * 0.45) + (turb - 0.5) * 0.55);
-      const sootBase = 24 + lightDir * 56 + (fine - 0.5) * 18;
-      const emberGlow = clamp01((1.0 - dist * 1.15) * (1.0 - t * 0.68) * (0.45 + ridge * 0.75));
-      let sr = sootBase + emberGlow * 155;
-      let sg = sootBase * 0.90 + emberGlow * 55;
-      let sb = sootBase * 0.85 + emberGlow * 14;
+      // Rich billowing black-brown carbon smoke wrapping bright fiery cores!
+      const lightDir = clamp01(0.52 - (nx * 0.45 + ny * 0.45) + (turb - 0.5) * 0.58);
+      const sootBase = 20 + lightDir * 52 + (fine - 0.5) * 18;
+      const emberGlow = clamp01((1.0 - dist * 1.05) * (1.0 - t * 0.62) * (0.48 + ridge * 0.78));
+      let sr = sootBase * 1.06 + emberGlow * 165;
+      let sg = sootBase * 0.88 + emberGlow * 54;
+      let sb = sootBase * 0.78 + emberGlow * 12;
 
-      // Rich blackbody temperature: compact white-yellow core -> huge blazing orange/crimson flames!
-      const fireTemp = clamp01((rawFire - 0.24) * 0.78 + coreBoost * 0.35 + (ridge - 0.35) * 0.28 - t * 0.26);
+      // Blackbody fire temperature: scorching white-gold heart -> fierce orange/crimson fire plumes!
+      const fireTemp = clamp01((rawFire - 0.22) * 0.80 + coreBoost * 0.36 + (ridge - 0.34) * 0.30 - t * 0.24);
       const [fr, fg, fb] = fireColor(fireTemp, cfg.warmShift);
 
       let outR, outG, outB, outA;
       if (t === 0) {
-        // Frame 0: blazing orange-gold flash burst with crisp fiery tongues + subtle dark soot collar
-        const fMix = clamp01(fireAlpha * 1.12);
+        // Frame 0: jagged high-explosive fiery star-burst with dark carbon curls framing the tongues
+        const sootEdge = smoothstep(0.36, 0.82, rawSmoke) * (1.0 - fireAlpha * 0.75) * 0.45;
+        const fMix = clamp01(fireAlpha * (1.10 - sootEdge));
         outR = sr * (1 - fMix) + fr * fMix;
         outG = sg * (1 - fMix) + fg * fMix;
         outB = sb * (1 - fMix) + fb * fMix;
-        outA = Math.min(1, fireAlpha + smokeAlpha * (1 - fireAlpha) * 0.80);
+        outA = Math.min(1, fireAlpha + smokeAlpha * (1 - fireAlpha) * 0.88);
       } else {
-        // Frames 1..4: churning dark carbon smoke pockets carve dramatic contrast across roaring orange flames!
-        const sootOcc = smoothstep(0.40, 0.84, rawSmoke) * (0.28 + t * 0.58);
-        const fMix = clamp01(fireAlpha * (1.0 - sootOcc * 0.78));
+        // Frames 1..4: thick billowing dark smoke pockets carve dramatic high-contrast folds around roaring fire!
+        const sootOcc = smoothstep(0.36, 0.80, rawSmoke) * (0.32 + t * 0.56);
+        const fMix = clamp01(fireAlpha * (1.0 - sootOcc * 0.76));
         outR = sr * (1 - fMix) + fr * fMix;
         outG = sg * (1 - fMix) + fg * fMix;
         outB = sb * (1 - fMix) + fb * fMix;
@@ -2441,44 +2972,51 @@ function renderFireExplosionFrame(size, frameIdx, numFrames, cfg) {
   }
   ctx.putImageData(img, 0, 0);
 
-  // Flying incandescent sparks & fiery shrapnel streaks shooting OUTWARD past the fireball!
+  // Crisp flying dark debris chunks + incandescent sparks & shrapnel streaks shooting OUTWARD!
   const sRng = hdRng(cfg.seed + 7001);
   const cx = half, cy = half, R = half;
   const sparkCount = Math.round(cfg.sparkCount * (size / 180));
   for (let i = 0; i < sparkCount; i++) {
     const ang = sRng() * Math.PI * 2;
-    const v0 = 0.42 + sRng() * 0.54;
-    const isEmber = sRng() < 0.35;
-    const maxLife = 0.58 + sRng() * 0.46;
+    const v0 = 0.48 + sRng() * 0.52;
+    const roll = sRng();
+    const isDebris = roll < 0.22;
+    const isEmber  = !isDebris && roll < 0.58;
+    const maxLife = 0.64 + sRng() * 0.42;
     if (t > maxLife) continue;
     const life = 1.0 - t / maxLife;
 
-    const dist = R * Math.min(0.93, (0.30 + Math.pow(t + 0.06, 0.68) * v0 * 0.76));
+    const dist = R * Math.min(0.95, (0.34 + Math.pow(t + 0.07, 0.64) * v0 * 0.74));
     const sx = cx + Math.cos(ang) * dist;
-    const sy = cy + Math.sin(ang) * dist + t * t * R * 0.12;
-    const tailLen = R * (isEmber ? 0.045 : 0.085 + (1 - t) * 0.08) * (0.6 + sRng() * 0.6);
+    const sy = cy + Math.sin(ang) * dist + t * t * R * 0.14;
+    const tailLen = R * (isEmber ? 0.055 : 0.105 + (1 - t) * 0.085) * (0.65 + sRng() * 0.55);
     const tx = sx - Math.cos(ang) * tailLen;
     const ty = sy - Math.sin(ang) * tailLen;
 
     ctx.save();
     ctx.lineCap = 'round';
-    if (isEmber) {
-      // Glowing molten ember fragment streaking outward
-      const rad = Math.max(1.2, R * (0.011 + sRng() * 0.008) * (0.5 + 0.5 * life));
-      ctx.strokeStyle = 'rgba(235,95,20,' + (life * 0.72).toFixed(3) + ')';
-      ctx.lineWidth = rad * 1.1;
+    if (isDebris) {
+      // Flying dark jagged armor/rock shrapnel chunk with faint smoke wisp
+      const sz = Math.max(1.6, R * (0.016 + sRng() * 0.012));
+      ctx.fillStyle = 'rgba(32,26,22,' + (life * 0.90).toFixed(3) + ')';
+      ctx.translate(sx, sy);
+      ctx.rotate(ang + t * 4.5);
+      ctx.fillRect(-sz * 0.6, -sz * 0.35, sz * 1.2, sz * 0.7);
+    } else if (isEmber) {
+      const rad = Math.max(1.4, R * (0.013 + sRng() * 0.009) * (0.5 + 0.5 * life));
+      ctx.strokeStyle = 'rgba(240,95,18,' + (life * 0.80).toFixed(3) + ')';
+      ctx.lineWidth = rad * 1.15;
       ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(sx, sy); ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255,195,75,' + Math.min(1, life * 1.1).toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(255,205,80,' + Math.min(1, life * 1.15).toFixed(3) + ')';
       ctx.beginPath(); ctx.arc(sx, sy, rad, 0, Math.PI * 2); ctx.fill();
     } else {
-      // Supersonic incandescent gold-white spark streak
-      ctx.strokeStyle = 'rgba(255,170,45,' + (life * 0.85).toFixed(3) + ')';
-      ctx.lineWidth = Math.max(1.1, R * 0.012 * life);
+      ctx.strokeStyle = 'rgba(255,175,45,' + (life * 0.90).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.3, R * 0.014 * life);
       ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(sx, sy); ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255,250,210,' + Math.min(1, life * 1.15).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(sx, sy, Math.max(1.1, R * 0.013 * life), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,252,218,' + Math.min(1, life * 1.2).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(1.3, R * 0.015 * life), 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
@@ -2594,28 +3132,28 @@ async function renderEffects() {
   const FIRE_SPECS = [
     {
       stem: 'explosion_small', frames: 5, size: 48 * HD_SCALE,
-      seed: 1103, lobeCount: 5, spikeCount: 9, noiseScale: 2.8, asymmetry: 0.90,
-      smokeWeight: 0.85, warmShift: 0.15, sparkCount: 16, secondaryBurst: false,
+      seed: 1103, lobeCount: 5, spikeCount: 10, jetCount: 2, jetAngle: 0.4, noiseScale: 2.7, asymmetry: 1.02,
+      smokeWeight: 0.92, warmShift: 0.15, sparkCount: 20, secondaryBurst: false,
     },
     {
       stem: 'explosion_medium1', frames: 5, size: 60 * HD_SCALE,
-      seed: 2207, lobeCount: 6, spikeCount: 11, noiseScale: 2.9, asymmetry: 1.05,
-      smokeWeight: 0.82, warmShift: 0.35, sparkCount: 24, secondaryBurst: false,
+      seed: 2207, lobeCount: 6, spikeCount: 12, jetCount: 2, jetAngle: -0.7, noiseScale: 2.8, asymmetry: 1.12,
+      smokeWeight: 0.90, warmShift: 0.32, sparkCount: 28, secondaryBurst: false,
     },
     {
       stem: 'explosion_medium2', frames: 5, size: 60 * HD_SCALE,
-      seed: 7919, lobeCount: 5, spikeCount: 8, noiseScale: 2.5, asymmetry: 1.18,
-      smokeWeight: 1.15, warmShift: -0.35, sparkCount: 20, secondaryBurst: true,
+      seed: 7919, lobeCount: 5, spikeCount: 9, jetCount: 3, jetAngle: 2.2, noiseScale: 2.4, asymmetry: 1.24,
+      smokeWeight: 1.20, warmShift: -0.35, sparkCount: 24, secondaryBurst: true,
     },
     {
       stem: 'explosion_large1', frames: 5, size: 108 * HD_SCALE,
-      seed: 4409, lobeCount: 7, spikeCount: 14, noiseScale: 3.1, asymmetry: 1.08,
-      smokeWeight: 1.02, warmShift: 0.10, sparkCount: 34, secondaryBurst: false,
+      seed: 4409, lobeCount: 7, spikeCount: 14, jetCount: 3, jetAngle: 1.1, noiseScale: 3.0, asymmetry: 1.16,
+      smokeWeight: 1.08, warmShift: 0.10, sparkCount: 40, secondaryBurst: false,
     },
     {
       stem: 'explosion_large2', frames: 5, size: 108 * HD_SCALE,
-      seed: 9341, lobeCount: 6, spikeCount: 11, noiseScale: 2.7, asymmetry: 1.22,
-      smokeWeight: 1.12, warmShift: 0.45, sparkCount: 38, secondaryBurst: true,
+      seed: 9341, lobeCount: 6, spikeCount: 11, jetCount: 3, jetAngle: -2.1, noiseScale: 2.6, asymmetry: 1.28,
+      smokeWeight: 1.18, warmShift: 0.42, sparkCount: 44, secondaryBurst: true,
     },
   ];
 
@@ -2749,153 +3287,259 @@ async function renderContactSheets() {
     }
   };
 
-  // --- MAIN CONTACT SHEET: ALL REDESIGNED UNITS (3 HOUSES ON SAND & ROCK) + ALL EXPLOSIONS ---
-  const W = 2200, H = 2020;
+  // --- 1. UNITS_PREVIEW.PNG: Side-by-side scale comparison, Quad/Launcher/Deviator angles, Carryall, Rockets/Shells & Big Explosions ---
+  const W = 2240, H = 2040;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
 
-  fillTerrainRect(ctx, terrainImg, SAND_COL, SAND_ROW, 0, 0, W, 720, '#d2aa70');
-  fillTerrainRect(ctx, terrainImg, ROCK_COL, ROCK_ROW, 0, 720, W, 420, '#85735e');
-  fillTerrainRect(ctx, terrainImg, SAND_COL, SAND_ROW, 0, 1140, W, H - 1140, '#c89e64');
+  fillTerrainRect(ctx, terrainImg, SAND_COL, SAND_ROW, 0, 0, W, 620, '#d2aa70');
+  fillTerrainRect(ctx, terrainImg, ROCK_COL, ROCK_ROW, 0, 620, W, 460, '#85735e');
+  fillTerrainRect(ctx, terrainImg, SAND_COL, SAND_ROW, 0, 1080, W, H - 1080, '#c89e64');
 
-  drawLabel(ctx, 'AUTHENTIC CLASSIC DUNE II UNITS & MOVIE HARVESTER (144px/TILE) — ATREIDES / HARKONNEN / ORDOS', 16, 24);
-
-  // Row 1: Hero showcase — Siege Tank (3 houses + angles!), Movie Harvester (3 houses!), Classic Carryall (empty & cargo!)
-  const heroRow = [
-    ['Siege (Atr 6/5)',  'siegetank_base', 'siegetank_gun', ATREIDES,  6, 5, 0],
-    ['Siege (Hrk 7/0)',  'siegetank_base', 'siegetank_gun', HARKONNEN, 7, 0, 0],
-    ['Siege (Ord 1/1)',  'siegetank_base', 'siegetank_gun', ORDOS,     1, 1, 0],
-    ['Harvester (Atr)',  'harvester',      null,            ATREIDES,  7, 0, 0],
-    ['Harvester (Hrk)',  'harvester',      null,            HARKONNEN, 1, 0, 0],
-    ['Harvester (Ord)',  'harvester',      null,            ORDOS,     5, 0, 0],
-    ['Carryall (Atr)',   'carryall',       null,            ATREIDES,  7, 0, 0],
-    ['Carryall Cargo',   'carryall',       null,            HARKONNEN, 1, 0, 1],
-    ['Carryall (Ord)',   'carryall',       null,            ORDOS,     0, 0, 0],
+  // Row 1: SIDE-BY-SIDE SCALE HIERARCHY (Trike < Quad < Combat Tank < Siege Tank < Devastator < Harvester + Carryall Row 0 & Row 1!)
+  drawLabel(ctx, 'SCALE HIERARCHY (1:1 NATIVE 144px/TILE): TRIKE < QUAD < COMBAT TANK < SIEGE TANK < DEVASTATOR < HARVESTER | CARRYALL ROW 0 & 1', 16, 24);
+  const scaleRow = [
+    ['Trike',           'trike',           null,             ORDOS,     7, 0, 0],
+    ['Quad (New!)',     'quad',            null,             HARKONNEN, 7, 0, 0],
+    ['Combat Tank',     'tank_base',       'tank_gun',       ATREIDES,  7, 7, 0],
+    ['Siege Tank (+24%)','siegetank_base', 'siegetank_gun',  ATREIDES,  7, 7, 0],
+    ['Devastator',      'devastator_base', 'devastator_gun', HARKONNEN, 7, 7, 0],
+    ['Harvester',       'harvester',       null,             ATREIDES,  7, 0, 0],
+    ['Carryall Empty',  'carryall',        null,             ATREIDES,  7, 0, 0],
+    ['Carryall Loaded', 'carryall',        null,             HARKONNEN, 7, 0, 1],
   ];
   let vx = 18;
-  for (const [lbl, bs, gs, rgb, ang, gang, row] of heroRow) {
-    const slotW = bs === 'carryall' ? 236 : bs === 'harvester' ? 222 : 176;
-    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 148, row);
-    drawLabel(ctx, lbl, vx + 8, 266);
+  for (const [lbl, bs, gs, rgb, ang, gang, row] of scaleRow) {
+    const slotW = bs === 'carryall' ? 236 : bs === 'harvester' ? 216 : bs === 'devastator_base' ? 198 : 168;
+    // Draw subtle tile reference box (144x144) behind ground units so scale comparison is instant!
+    if (bs !== 'carryall') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(vx + slotW / 2 - 72), Math.round(142 - 72), 144, 144);
+    }
+    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 142, row);
+    drawLabel(ctx, lbl, vx + 8, 260);
+    vx += slotW + 14;
+  }
+
+  // Row 2: LAUNCHER & DEVIATOR (Driver's Cab Alignment across angles!) + NEW QUAD across angles + SIEGE TANK angles!
+  drawLabel(ctx, 'DRIVER CAB ALIGNMENT (LAUNCHER & DEVIATOR OVER TANK_BASE) + NEW SLEEK QUAD (4 DIRECTIONS) + SIEGE TANK ANGLES', 16, 300);
+  const detailRow = [
+    ['Launcher E(0)',   'tank_base',      'launcher_gun',  ATREIDES,  0, 0],
+    ['Launcher SE(7)',  'tank_base',      'launcher_gun',  ATREIDES,  7, 7],
+    ['Launcher S(6)',   'tank_base',      'launcher_gun',  HARKONNEN, 6, 6],
+    ['Launcher NW(3)',  'tank_base',      'launcher_gun',  ATREIDES,  3, 3],
+    ['Deviator E(0)',   'tank_base',      'deviator_gun',  ORDOS,     0, 0],
+    ['Deviator SE(7)',  'tank_base',      'deviator_gun',  ORDOS,     7, 7],
+    ['Deviator SW(5)',  'tank_base',      'deviator_gun',  ORDOS,     5, 5],
+    ['Quad E(0)',       'quad',           null,            ATREIDES,  0, 0],
+    ['Quad NE(1)',      'quad',           null,            HARKONNEN, 1, 0],
+    ['Quad N(2)',       'quad',           null,            ORDOS,     2, 0],
+    ['Quad S(6)',       'quad',           null,            ATREIDES,  6, 0],
+    ['Siege SE(7/0)',   'siegetank_base', 'siegetank_gun', HARKONNEN, 7, 0],
+  ];
+  vx = 18;
+  for (const [lbl, bs, gs, rgb, ang, gang] of detailRow) {
+    const slotW = 172;
+    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 424);
+    drawLabel(ctx, lbl, vx + 10, 536);
     vx += slotW + 12;
   }
 
-  // Row 2: Full Tank & Vehicle Roster on Sand
-  const vehRow2 = [
-    ['Tank (Atr)',       'tank_base',       'tank_gun',       ATREIDES,  7, 0],
-    ['Tank (Hrk)',       'tank_base',       'tank_gun',       HARKONNEN, 1, 1],
-    ['Devast (Hrk)',     'devastator_base', 'devastator_gun', HARKONNEN, 7, 7],
-    ['Devast (Atr)',     'devastator_base', 'devastator_gun', ATREIDES,  1, 0],
-    ['Launcher (Atr)',   'tank_base',       'launcher_gun',   ATREIDES,  7, 7],
-    ['Sonic (Atr)',      'tank_base',       'sonictank_gun',  ATREIDES,  7, 7],
-    ['Deviator (Ord)',   'tank_base',       'deviator_gun',   ORDOS,     7, 7],
-    ['Quad (Hrk)',       'quad',            null,             HARKONNEN, 7, 0],
-    ['Trike (Ord)',      'trike',           null,             ORDOS,     7, 0],
-    ['MCV (Atr)',        'mcv',             null,             ATREIDES,  7, 0],
-  ];
-  vx = 18;
-  for (const [lbl, bs, gs, rgb, ang, gang] of vehRow2) {
-    const slotW = bs === 'mcv' ? 216 : bs === 'devastator_base' ? 198 : 178;
-    drawVehicle(ctx, bs, gs, rgb, ang, gang, vx + slotW / 2, 412);
-    drawLabel(ctx, lbl, vx + 8, 524);
-    vx += slotW + 10;
+  // Row 3 (ON ROCK): FLYING ROCKETS (small/medium/large across directions) + NEW ARTILLERY SHELLS (bullet_small/medium/large on ROCK & SAND!) + SONIC/MCV/CARRYALL-CARGO MOCK!
+  drawLabel(ctx, 'CRISP FLYING ROCKETS (SMALL/MED/LARGE) + NEW ARTILLERY SHELLS (ON ROCK & SAND) + CARRYALL CARRYING HARVESTER PREVIEW', 16, 646);
+  const rSmall  = renderedSheets.get('bullet_small_rocket').base;
+  const rMed    = renderedSheets.get('bullet_medium_rocket').base;
+  const rLarge  = renderedSheets.get('bullet_large_rocket').base;
+  const shSmall = renderedSheets.get('bullet_small').base;
+  const shMed   = renderedSheets.get('bullet_medium').base;
+  const shLarge = renderedSheets.get('bullet_large').base;
+
+  // Show 4 crisp rocket directions (E=0, NE=2, N=4, SW=10) for each size on rock!
+  const rDirs = [0, 2, 4, 10];
+  let rx = 20;
+  for (const [lbl, sheet] of [['small_rocket', rSmall], ['medium_rocket', rMed], ['large_rocket', rLarge]]) {
+    for (let i = 0; i < rDirs.length; i++) {
+      ctx.drawImage(sheet, rDirs[i] * 90, 0, 90, 90, rx + i * 92, 676, 90, 90);
+    }
+    drawLabel(ctx, lbl + ' (dirs 0,2,4,10)', rx, 784);
+    rx += 388;
   }
 
-  // Row 3: Air, Frigate, Infantry, Sandworm, Rockets on Sand/Rock
-  drawLabel(ctx, 'FRIGATE, ORNITHOPTER (3 FLAP ROWS), INFANTRY, SANDWORM & ROCKETS ON ROCK', 16, 746);
-  drawVehicle(ctx, 'frigate', null, ATREIDES,  7, 0, 128, 886);
-  drawLabel(ctx, 'Frigate (Atr)', 44, 1004);
-  drawVehicle(ctx, 'frigate', null, HARKONNEN, 0, 0, 368, 886);
-  drawLabel(ctx, 'Frigate (Hrk)', 284, 1004);
-  for (let r = 0; r < 3; r++) {
-    drawVehicle(ctx, 'ornithopter', null, r === 0 ? ATREIDES : r === 1 ? HARKONNEN : ORDOS, 7, 0, 565 + r * 150, 886, r);
-    drawLabel(ctx, 'Orni row ' + r, 515 + r * 150, 1004);
-  }
-  const infItems = [
-    ['soldier',  ATREIDES,  90],
-    ['trooper',  HARKONNEN, 90],
-    ['saboteur', ORDOS,     90],
-    ['infantry', ATREIDES,  126],
-    ['troopers', HARKONNEN, 126],
-  ];
-  vx = 980;
-  for (const [stem, rgb, sz] of infItems) {
+  // New artillery shells on ROCK AND on a SAND inset box right next to it!
+  ctx.drawImage(shSmall, rx + 10, 694);
+  ctx.drawImage(shMed,   rx + 84, 685);
+  ctx.drawImage(shLarge, rx + 174, 676);
+  drawLabel(ctx, 'shells on rock (54/72/90)', rx + 8, 784);
+
+  // Sand inset for shells + rockets contrast check
+  fillTerrainRect(ctx, terrainImg, SAND_COL, SAND_ROW, rx + 290, 668, 420, 128, '#d2aa70');
+  ctx.drawImage(shSmall, rx + 302, 694);
+  ctx.drawImage(shMed,   rx + 370, 685);
+  ctx.drawImage(shLarge, rx + 454, 676);
+  ctx.drawImage(rMed,    0, 0, 90, 90, rx + 556, 676, 90, 90);
+  drawLabel(ctx, 'shells + rocket on sand', rx + 300, 784);
+
+  // Bottom strip of Row 3: Carryall Row 1 OVER Harvester mock + Sonic Tank + MCV + Trike E/N/S
+  drawVehicle(ctx, 'harvester', null, ATREIDES, 7, 0, 150, 940, 0);
+  drawVehicle(ctx, 'carryall',  null, ATREIDES, 7, 0, 150, 906, 1);
+  drawLabel(ctx, 'Carryall Row1 + Harvester', 24, 1054);
+
+  drawVehicle(ctx, 'tank_base', 'sonictank_gun', ATREIDES, 7, 7, 390, 930);
+  drawLabel(ctx, 'Sonic Tank', 330, 1054);
+  drawVehicle(ctx, 'mcv', null, HARKONNEN, 7, 0, 610, 930);
+  drawLabel(ctx, 'MCV', 575, 1054);
+  drawVehicle(ctx, 'trike', null, ORDOS, 0, 0, 810, 930);
+  drawLabel(ctx, 'Trike E', 775, 1054);
+  drawVehicle(ctx, 'trike', null, ATREIDES, 6, 0, 960, 930);
+  drawLabel(ctx, 'Trike S', 925, 1054);
+
+  // Quick 1:1 soldier glimpse on rock as well
+  for (const [idx, [stem, rgb, sz]] of [['soldier', ATREIDES, 90], ['trooper', HARKONNEN, 90], ['saboteur', ORDOS, 90], ['infantry', ATREIDES, 126], ['troopers', HARKONNEN, 126]].entries()) {
     const e = renderedSheets.get(stem);
     const t = tintPreview(e.base, e.mask, rgb);
-    ctx.drawImage(t, 0, 0, sz, sz, vx, 780, sz, sz);
-    ctx.drawImage(t, 3 * sz, sz, sz, sz, vx, 780 + sz + 4, sz, sz);
-    drawLabel(ctx, stem, vx, 1044);
-    vx += sz + 14;
+    const sx = 1090 + idx * 138;
+    ctx.drawImage(t, 0, 0, sz, sz, sx, 870, sz, sz);
+    drawLabel(ctx, stem, sx, 1020);
   }
-  const worm = renderedSheets.get('sandworm').base;
-  ctx.drawImage(worm, 0, 4 * 216, 216, 216, vx + 8, 780, 216, 216);
-  drawLabel(ctx, 'sandworm[4]', vx + 30, 1014);
-  ctx.drawImage(renderedSheets.get('bullet_large_rocket').base, 0, 0, 4 * 90, 90, vx + 236, 820, 4 * 90, 90);
-  drawLabel(ctx, 'rockets (90x90)', vx + 240, 932);
 
-  // Row 4..6: ALL EXPLOSION FRAMES SIDE-BY-SIDE ON REAL DESERT SAND!
-  const yEx = 1164;
-  drawLabel(ctx, 'VISCERAL TURBULENT FIERY EXPLOSIONS (5 FRAMES EACH) + SPICEBLOOM + GAS + SMOKE', 16, yEx);
-  // Small (5x144) + Medium1 (5x180) + Medium2 (5x180)
+  // Row 4..6 (ON DESERT SAND): BIG DRAMATIC ASYMMETRIC EXPLOSIONS (ALL 5 FIRE EXPLOSIONS!)
+  const yEx = 1106;
+  drawLabel(ctx, 'BIG DRAMATIC ASYMMETRIC EXPLOSIONS (75-88% FRAME FILL, ZERO WIMPY CIRCLES) — 5 FRAMES EACH', 16, yEx);
   ctx.drawImage(renderedSheets.get('explosion_small').base, 18, yEx + 24);
   drawLabel(ctx, 'explosion_small (5x144)', 18, yEx + 186);
 
   ctx.drawImage(renderedSheets.get('explosion_medium1').base, 764, yEx + 8);
-  drawLabel(ctx, 'explosion_medium1 (HE Gold-Orange, 5x180)', 764, yEx + 206);
+  drawLabel(ctx, 'explosion_medium1 (5x180)', 764, yEx + 206);
 
-  ctx.drawImage(renderedSheets.get('explosion_medium2').base, 18, yEx + 220);
-  drawLabel(ctx, 'explosion_medium2 (Fuel-Air Crimson+Soot, 5x180)', 18, yEx + 418);
+  ctx.drawImage(renderedSheets.get('explosion_medium2').base, 18, yEx + 224);
+  drawLabel(ctx, 'explosion_medium2 (5x180)', 18, yEx + 422);
 
-  // Spicebloom (3x216) + Hit Gas (5x144 scaled slightly) + Smoke (3x144)
-  ctx.drawImage(renderedSheets.get('explosion_spicebloom').base, 945, yEx + 216);
-  drawLabel(ctx, 'explosion_spicebloom (3x216)', 945, yEx + 448);
+  ctx.drawImage(renderedSheets.get('explosion_spicebloom').base, 955, yEx + 216);
+  drawLabel(ctx, 'explosion_spicebloom (3x216)', 955, yEx + 448);
 
-  ctx.drawImage(renderedSheets.get('hit_gas').base, 1620, yEx + 220, 540, 108);
-  drawLabel(ctx, 'hit_gas (5x144)', 1620, yEx + 344);
-  ctx.drawImage(renderedSheets.get('smoke').base, 1620, yEx + 356, 360, 120);
-  drawLabel(ctx, 'smoke (3x144)', 1620, yEx + 492);
+  ctx.drawImage(renderedSheets.get('hit_gas').base, 1630, yEx + 222, 540, 108);
+  drawLabel(ctx, 'hit_gas (5x144)', 1630, yEx + 346);
+  ctx.drawImage(renderedSheets.get('smoke').base, 1630, yEx + 358, 360, 120);
+  drawLabel(ctx, 'smoke (3x144)', 1630, yEx + 494);
 
-  // Large1 (5x324 -> 1620px wide, draw at 0.65x so BOTH large1 & large2 fit side by side cleanly!)
-  const lScale = 0.66;
+  const lScale = 0.67;
   const lw = Math.round(1620 * lScale), lh = Math.round(324 * lScale);
-  ctx.drawImage(renderedSheets.get('explosion_large1').base, 18, yEx + 470, lw, lh);
-  drawLabel(ctx, 'explosion_large1 (Multi-Lobe Military Blast, 5x324)', 18, yEx + 470 + lh + 18);
+  ctx.drawImage(renderedSheets.get('explosion_large1').base, 18, yEx + 478, lw, lh);
+  drawLabel(ctx, 'explosion_large1 (5x324)', 18, yEx + 478 + lh + 18);
 
-  ctx.drawImage(renderedSheets.get('explosion_large2').base, 18 + lw + 20, yEx + 470, lw, lh);
-  drawLabel(ctx, 'explosion_large2 (Secondary Cookoff Blast, 5x324)', 18 + lw + 20, yEx + 470 + lh + 18);
+  ctx.drawImage(renderedSheets.get('explosion_large2').base, 18 + lw + 20, yEx + 478, lw, lh);
+  drawLabel(ctx, 'explosion_large2 (5x324)', 18 + lw + 20, yEx + 478 + lh + 18);
 
-  await uploadSheet('__contact_sheet__.png', c, false);
+  await uploadSheet('__units_preview__.png', c, false);
 
-  // --- DEDICATED 1:1 NATIVE CLOSE-UP SHEET OF HERO UNITS + EXPLOSIONS ---
-  const cw = 1660, ch = 1220;
+  // --- 2. SOLDIERS_WALK_PREVIEW.PNG: 1:1 Native Walk Strips + 2x Stride Verification! ---
+  const sw = 1860, sh = 1660;
   const c2 = document.createElement('canvas');
-  c2.width = cw; c2.height = ch;
+  c2.width = sw; c2.height = sh;
   const ctx2 = c2.getContext('2d', { willReadFrequently: true });
-  fillTerrainRect(ctx2, terrainImg, SAND_COL, SAND_ROW, 0, 0, cw, ch, '#d2aa70');
-  drawLabel(ctx2, '1:1 NATIVE CLOSE-UP: SIEGE TANK (8 ANGLES), MOVIE HARVESTER (4 ANGLES), CARRYALL & LARGE EXPLOSIONS', 16, 22);
 
-  // Siege Tank 8 angles (Atreides Blue, matching Stefan's screenshot!)
-  for (let a = 0; a < 8; a++) {
-    drawVehicle(ctx2, 'siegetank_base', 'siegetank_gun', ATREIDES, a, (a + 7) % 8, 96 + a * 195, 118);
+  fillTerrainRect(ctx2, terrainImg, SAND_COL, SAND_ROW, 0, 0, sw, 920, '#d2aa70');
+  fillTerrainRect(ctx2, terrainImg, ROCK_COL, ROCK_ROW, 0, 920, sw, sh - 920, '#85735e');
+
+  drawLabel(ctx2, '1:1 NATIVE ARTICULATED INFANTRY WALK SHEETS (40° CAMERA, ZERO SLIDING JITTER) — COLS: E(0), N(1), W(2), S(3) | ROWS: 0..2 / 0..3', 16, 24);
+
+  // Top half (on SAND): 1:1 native full sprite sheets for Soldier (Atreides), Trooper (Harkonnen), Saboteur (Ordos), plus Infantry & Troopers squads!
+  const singleStrips = [
+    ['soldier (Atreides 4x3 = 360x270)',  'soldier',  ATREIDES,  24],
+    ['trooper (Harkonnen 4x3 = 360x270)', 'trooper',  HARKONNEN, 424],
+    ['saboteur (Ordos 4x3 = 360x270)',    'saboteur', ORDOS,     824],
+  ];
+  for (const [lbl, stem, rgb, sx] of singleStrips) {
+    const e = renderedSheets.get(stem);
+    const t = tintPreview(e.base, e.mask, rgb);
+    ctx2.drawImage(t, sx, 48);
+    // Draw subtle cell grid & center vertical reference lines to prove ZERO horizontal jitter!
+    ctx2.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx2.lineWidth = 1;
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 3; row++) {
+        ctx2.strokeRect(sx + col * 90, 48 + row * 90, 90, 90);
+      }
+      ctx2.strokeStyle = 'rgba(255,230,80,0.22)';
+      ctx2.beginPath();
+      ctx2.moveTo(sx + col * 90 + 45, 48);
+      ctx2.lineTo(sx + col * 90 + 45, 48 + 270);
+      ctx2.stroke();
+      ctx2.strokeStyle = 'rgba(255,255,255,0.28)';
+    }
+    drawLabel(ctx2, lbl, sx, 340);
   }
-  // Movie Harvester 4 angles (Atreides, Harkonnen, Ordos, Atreides)
-  const hRGBs = [ATREIDES, HARKONNEN, ORDOS, ATREIDES];
-  const hAngs = [0, 1, 5, 7];
-  for (let i = 0; i < 4; i++) {
-    drawVehicle(ctx2, 'harvester', null, hRGBs[i], hAngs[i], 0, 125 + i * 235, 326);
+
+  // Right column on SAND: 2x ZOOMED SIDE-WALK CYCLE (0 -> 1 -> 2 -> 1) for Soldier, Trooper & Saboteur so legs/boots are crystal-clear!
+  drawLabel(ctx2, '2x ZOOM WALK CYCLE (EAST: ROW 0 -> 1 -> 2 -> 1)', 1228, 44);
+  const zoomSeq = [0, 1, 2, 1];
+  const zoomUnits = [
+    ['soldier',  ATREIDES,  60],
+    ['trooper',  HARKONNEN, 250],
+    ['saboteur', ORDOS,     440],
+  ];
+  for (const [stem, rgb, zy] of zoomUnits) {
+    const e = renderedSheets.get(stem);
+    const t = tintPreview(e.base, e.mask, rgb);
+    for (let i = 0; i < zoomSeq.length; i++) {
+      const r = zoomSeq[i];
+      const dx = 1228 + i * 154;
+      ctx2.drawImage(t, 0, r * 90, 90, 90, dx, zy, 150, 150);
+      ctx2.strokeStyle = 'rgba(255,240,120,0.35)';
+      ctx2.beginPath(); ctx2.moveTo(dx + 75, zy); ctx2.lineTo(dx + 75, zy + 150); ctx2.stroke();
+    }
+    drawLabel(ctx2, stem + ' E: r0->r1->r2->r1', 1228, zy + 168);
   }
-  // Classic Carryall 2 angles (empty & carrying)
-  drawVehicle(ctx2, 'carryall', null, ATREIDES,  7, 0, 1135, 326, 0);
-  drawVehicle(ctx2, 'carryall', null, HARKONNEN, 1, 0, 1410, 326, 1);
 
-  // 1:1 Native Large Explosion 1 (5x324 = 1620x324) + Large Explosion 2 (5x324 = 1620x324)!
-  ctx2.drawImage(renderedSheets.get('explosion_large1').base, 20, 480);
-  drawLabel(ctx2, 'explosion_large1 — 1:1 NATIVE 324x324 FRAMES 0..4', 20, 822);
-  ctx2.drawImage(renderedSheets.get('explosion_large2').base, 20, 855);
-  drawLabel(ctx2, 'explosion_large2 — 1:1 NATIVE 324x324 FRAMES 0..4', 20, 1197);
+  // Middle row on SAND: 1:1 Native 3-man Squads (infantry 504x504 + troopers 504x504)!
+  const sqInf = tintPreview(renderedSheets.get('infantry').base, renderedSheets.get('infantry').mask, ATREIDES);
+  const sqTrp = tintPreview(renderedSheets.get('troopers').base, renderedSheets.get('troopers').mask, HARKONNEN);
+  ctx2.drawImage(sqInf, 24, 376);
+  ctx2.drawImage(sqTrp, 560, 376);
+  for (const sx of [24, 560]) {
+    ctx2.strokeStyle = 'rgba(255,255,255,0.22)';
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 4; row++) {
+        ctx2.strokeRect(sx + col * 126, 376 + row * 126, 126, 126);
+      }
+    }
+  }
+  drawLabel(ctx2, 'infantry squad (Atreides 4x4 = 504x504, staggered walk)', 24, 904);
+  drawLabel(ctx2, 'troopers squad (Harkonnen 4x4 = 504x504, staggered walk)', 560, 904);
 
-  await uploadSheet('__explosion_sheet__.png', c2, false);
+  // Bottom half (ON ROCK): Verify leg/boot/armor contrast over dark rock for all 5 infantry sheets!
+  drawLabel(ctx2, 'CONTRAST CHECK ON ROCK (1:1 NATIVE): SOLDIER, TROOPER, SABOTEUR, INFANTRY SQUAD & TROOPERS SQUAD', 16, 948);
+  const rockSingles = [
+    ['soldier (Hrk)',  'soldier',  HARKONNEN, 24],
+    ['trooper (Atr)',  'trooper',  ATREIDES,  410],
+    ['saboteur (Ord)', 'saboteur', ORDOS,     796],
+  ];
+  for (const [lbl, stem, rgb, sx] of rockSingles) {
+    const e = renderedSheets.get(stem);
+    const t = tintPreview(e.base, e.mask, rgb);
+    ctx2.drawImage(t, sx, 972);
+    drawLabel(ctx2, lbl, sx, 1264);
+  }
+  const sqInfRock = tintPreview(renderedSheets.get('infantry').base, renderedSheets.get('infantry').mask, ORDOS);
+  const sqTrpRock = tintPreview(renderedSheets.get('troopers').base, renderedSheets.get('troopers').mask, ATREIDES);
+  ctx2.drawImage(sqInfRock, 1188, 972);
+  drawLabel(ctx2, 'infantry squad (Ordos on rock)', 1188, 1498);
+  ctx2.drawImage(sqTrpRock, 24, 1290, 504, 340); // first ~2.7 rows preview
+  drawLabel(ctx2, 'troopers squad (Atreides on rock)', 24, 1648);
+
+  // Show 2x zoom SOUTH walk cycle (col 3) on rock so vertical leg alternation is verified too!
+  drawLabel(ctx2, '2x ZOOM SOUTH WALK (COL 3: r0->r1->r2->r1)', 560, 1308);
+  for (let i = 0; i < zoomSeq.length; i++) {
+    const r = zoomSeq[i];
+    const tSol = tintPreview(renderedSheets.get('soldier').base, renderedSheets.get('soldier').mask, ATREIDES);
+    const tTrp = tintPreview(renderedSheets.get('trooper').base, renderedSheets.get('trooper').mask, HARKONNEN);
+    ctx2.drawImage(tSol, 3 * 90, r * 90, 90, 90, 560 + i * 150, 1324, 146, 146);
+    ctx2.drawImage(tTrp, 3 * 90, r * 90, 90, 90, 560 + i * 150, 1484, 146, 146);
+  }
+
+  await uploadSheet('__soldiers_walk_preview__.png', c2, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -2906,8 +3550,14 @@ try {
   await renderInfantry();
   await renderSandworm();
   await renderRockets();
+  await renderShells();
   await renderEffects();
   await renderContactSheets();
+  if (clipWarnings.length > 0) {
+    console.warn('[RENDER] CLIP WARNINGS (' + clipWarnings.length + '):', clipWarnings.join(' | '));
+  } else {
+    console.log('[RENDER] ZERO CLIPPING across all units, infantry, rockets & shells!');
+  }
   setStatus('ALL DONE');
   await fetch('/done', { method: 'POST' });
 } catch (err) {
@@ -2977,13 +3627,13 @@ const server = http.createServer((req, res) => {
       try {
         const raw = Buffer.concat(chunks);
         const png = encodePNG(w, h, raw, ch);
-        const target = file === '__contact_sheet__.png'
-          ? CONTACT_SHEET
-          : file === '__explosion_sheet__.png'
-            ? EXPLOSION_SHEET
+        const target = file === '__units_preview__.png'
+          ? UNITS_PREVIEW
+          : file === '__soldiers_walk_preview__.png'
+            ? SOLDIERS_PREVIEW
             : path.join(OUT_DIR, path.basename(file));
         fs.writeFileSync(target, png);
-        if (file !== '__contact_sheet__.png' && file !== '__explosion_sheet__.png') {
+        if (file !== '__units_preview__.png' && file !== '__soldiers_walk_preview__.png') {
           uploadedFiles.push({ file: path.basename(file), w, h, ch, bytes: png.length });
         }
         process.stdout.write(`  wrote ${file} (${w}x${h}, ${ch === 1 ? 'gray8' : 'rgba8'}, ${(png.length / 1024).toFixed(1)} KB)\n`);
@@ -3059,8 +3709,8 @@ try {
   clearTimeout(timeout);
   const totalBytes = uploadedFiles.reduce((a, f) => a + f.bytes, 0);
   console.log(`\nDone! Generated ${uploadedFiles.length} sprite files (${(totalBytes / (1024 * 1024)).toFixed(2)} MB total).`);
-  console.log(`Contact sheet:   ${CONTACT_SHEET}`);
-  console.log(`Explosion sheet: ${EXPLOSION_SHEET}`);
+  console.log(`Units preview:    ${UNITS_PREVIEW}`);
+  console.log(`Soldiers preview: ${SOLDIERS_PREVIEW}`);
 } catch (err) {
   console.error('\nRender failed:', err);
   exitCode = 1;

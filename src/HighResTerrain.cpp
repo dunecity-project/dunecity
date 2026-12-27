@@ -447,12 +447,7 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
     const int maxY = std::min(map->getSizeY(), y2);
 
     SDL_Texture* const atlas = atlasTex_.get();
-    constexpr int kRockSlotBase = kNumSandVariants;
     constexpr int kSpiceSlotBase = kNumSandVariants + kNumRockVariants;
-    constexpr int kCliffSlotBase = kNumSandVariants + kNumRockVariants + kNumSpiceVariants;
-    const SDL_Rect cliffSouthSrc = slotRect(kCliffSlotBase + 0);
-    const SDL_Rect cliffEastSrc = slotRect(kCliffSlotBase + 1);
-    const SDL_Rect cliffCornerSrc = slotRect(kCliffSlotBase + 2);
     Uint8 currentAlpha = 255;
     SDL_SetTextureAlphaMod(atlas, 255);
 
@@ -474,67 +469,27 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
                 continue;
             }
 
-            const int screenY = screenborder->world2screenY(ty * TILESIZE);
-            const SDL_Rect dest = { screenX, screenY, drawnTileSize, drawnTileSize };
+            // 3x3 seamless macro textures (terrain_sand_macro / terrain_rock_macro /
+            // terrain_mountain_macro) and alpha-blended coastlines handle sand, rock, and
+            // cliff transitions cleanly without square tile-edge shadow boxes.
+            // Keep only subtle organic variation on spice fields here.
+            if(tile->isSpice()) {
+                const int screenY = screenborder->world2screenY(ty * TILESIZE);
+                const SDL_Rect dest = { screenX, screenY, drawnTileSize, drawnTileSize };
 
-            const Uint32 h = hashCoords(tx, ty, 0x9E3779B9u);
-            const int coverageRoll = static_cast<int>(h % 100u);
-
-            // Deterministic flip gives 4x visual variety per overlay cell with zero extra VRAM.
-            const Uint32 flipBits = (h >> 16) & 3u;
-            const SDL_RendererFlip flip = static_cast<SDL_RendererFlip>(
-                ((flipBits & 1u) ? SDL_FLIP_HORIZONTAL : 0)
-                | ((flipBits & 2u) ? SDL_FLIP_VERTICAL : 0)
-            );
-
-            // 1. Subtle anti-repetition micro-detail overlays (~65% coverage on sand/rock, ~60% on spice)
-            const int tileType = tile->getType();
-            if(tileType == Terrain_Sand) {
-                if(coverageRoll < 65) {
-                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumSandVariants));
-                    const Uint8 alpha = static_cast<Uint8>(20u + ((h >> 20) % 29u)); // 20..48
-                    if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
-                    const SDL_Rect src = slotRect(variant);
-                    SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
-                }
-            } else if(tileType == Terrain_Rock && !tile->hasAStructure()) {
-                // Interior flat rock tiles only (avoid stamping across plateau cliff borders)
-                if(coverageRoll < 65 && tile->getTerrainTile() == Tile::TerrainTile_RockFull) {
-                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumRockVariants));
-                    const Uint8 alpha = static_cast<Uint8>(22u + ((h >> 20) % 27u)); // 22..48
-                    if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
-                    const SDL_Rect src = slotRect(kRockSlotBase + variant);
-                    SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
-                }
-            } else if(tile->isSpice()) {
-                if(coverageRoll < 60) {
+                const Uint32 h = hashCoords(tx, ty, 0x9E3779B9u);
+                const int coverageRoll = static_cast<int>(h % 100u);
+                if(coverageRoll < 55) {
+                    const Uint32 flipBits = (h >> 16) & 3u;
+                    const SDL_RendererFlip flip = static_cast<SDL_RendererFlip>(
+                        ((flipBits & 1u) ? SDL_FLIP_HORIZONTAL : 0)
+                        | ((flipBits & 2u) ? SDL_FLIP_VERTICAL : 0)
+                    );
                     const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumSpiceVariants));
-                    const Uint8 alpha = static_cast<Uint8>(18u + ((h >> 20) % 25u)); // 18..42
+                    const Uint8 alpha = static_cast<Uint8>(14u + ((h >> 20) % 20u)); // 14..33
                     if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
                     const SDL_Rect src = slotRect(kSpiceSlotBase + variant);
                     SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
-                }
-            }
-
-            // 2. Directional rock/mountain plateau cliff drop-shadows onto adjacent sand/spice/dunes
-            //    (top-left Arrakis sun casts soft shadows South, East, and South-East!)
-            if(!tile->isRock()) {
-                const bool rockNorth = map->tileExists(tx, ty - 1) && map->getTile(tx, ty - 1)->isRock();
-                const bool rockWest  = map->tileExists(tx - 1, ty) && map->getTile(tx - 1, ty)->isRock();
-                const bool rockNW    = !rockNorth && !rockWest
-                    && map->tileExists(tx - 1, ty - 1) && map->getTile(tx - 1, ty - 1)->isRock();
-
-                if(rockNorth || rockWest || rockNW) {
-                    if(currentAlpha != 255) { SDL_SetTextureAlphaMod(atlas, 255); currentAlpha = 255; }
-                    if(rockNorth) {
-                        SDL_RenderCopy(renderer, atlas, &cliffSouthSrc, &dest);
-                    }
-                    if(rockWest) {
-                        SDL_RenderCopy(renderer, atlas, &cliffEastSrc, &dest);
-                    }
-                    if(rockNW) {
-                        SDL_RenderCopy(renderer, atlas, &cliffCornerSrc, &dest);
-                    }
                 }
             }
         }

@@ -505,6 +505,127 @@ void Tile::drawEnhancedGround(int terrainTile, bool observing, int localTeam, co
                                      location.x, location.y, animationVisible);
 }
 
+namespace {
+
+void blitMacroCell(SDL_Texture* macroTex, const Coord& location, const SDL_Rect& drawLocation) {
+    int mw = 0, mh = 0;
+    SDL_QueryTexture(macroTex, nullptr, nullptr, &mw, &mh);
+    const int cellW = std::max(1, mw / 3);
+    const int cellH = std::max(1, mh / 3);
+    const int cx = ((location.x % 3) + 3) % 3;
+    const int cy = ((location.y % 3) + 3) % 3;
+    SDL_Rect src = { cx * cellW, cy * cellH, cellW, cellH };
+    SDL_RenderCopy(renderer, macroTex, &src, &drawLocation);
+}
+
+void blitAlphaStripCell(SDL_Texture* stripTex, int cellIndex, int totalCells, const SDL_Rect& drawLocation) {
+    int sw = 0, sh = 0;
+    SDL_QueryTexture(stripTex, nullptr, nullptr, &sw, &sh);
+    const int cellW = std::max(1, sw / totalCells);
+    const int inset = (cellW >= 96) ? 1 : 0;
+    SDL_Rect src = { cellIndex * cellW + inset, inset, cellW - 2 * inset, sh - 2 * inset };
+    SDL_RenderCopy(renderer, stripTex, &src, &drawLocation);
+}
+
+bool blitHighResBaseTerrain(int displayTile, const Coord& location, const SDL_Rect& drawLocation) {
+    if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES || !pGFXManager) {
+        return false;
+    }
+
+    if(displayTile == Tile::TerrainTile_Sand) {
+        SDL_Texture* sandMacro = pGFXManager->getHighResSandMacroTex();
+        if(!sandMacro) return false;
+        blitMacroCell(sandMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_DunesFull) {
+        SDL_Texture* dunesMacro = pGFXManager->getHighResDunesMacroTex();
+        if(!dunesMacro) return false;
+        blitMacroCell(dunesMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_RockFull) {
+        SDL_Texture* rockMacro = pGFXManager->getHighResRockMacroTex();
+        if(!rockMacro) return false;
+        blitMacroCell(rockMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile >= Tile::TerrainTile_Rock && displayTile < Tile::TerrainTile_RockFull) {
+        SDL_Texture* sandMacro = pGFXManager->getHighResSandMacroTex();
+        SDL_Texture* rockAlpha = pGFXManager->getHighResRockAlphaTex();
+        if(!sandMacro || !rockAlpha) return false;
+        blitMacroCell(sandMacro, location, drawLocation);
+        blitAlphaStripCell(rockAlpha, displayTile - Tile::TerrainTile_Rock, 20, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_MountainFull) {
+        SDL_Texture* mtnMacro = pGFXManager->getHighResMountainMacroTex();
+        if(!mtnMacro) return false;
+        blitMacroCell(mtnMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile >= Tile::TerrainTile_Mountain && displayTile < Tile::TerrainTile_MountainFull) {
+        SDL_Texture* mtnAlpha = pGFXManager->getHighResMountainAlphaTex();
+        SDL_Texture* sandMacro = pGFXManager->getHighResSandMacroTex();
+        SDL_Texture* rockMacro = pGFXManager->getHighResRockMacroTex();
+        SDL_Texture* rockAlpha = pGFXManager->getHighResRockAlphaTex();
+        if(!mtnAlpha || !sandMacro || !rockMacro) return false;
+
+        // Inspect cardinal neighbors so mountains bordering sand NEVER show jagged square rock corners!
+        bool hasLowerRock = false;
+        int anyRockMask = 0;
+        if(currentGameMap) {
+            auto checkNeighbor = [&](int nx, int ny, int bit) {
+                if(!currentGameMap->tileExists(nx, ny)) {
+                    anyRockMask |= bit;
+                    return;
+                }
+                const Tile* nt = currentGameMap->getTile(nx, ny);
+                const int nType = nt->getType();
+                if(nType == Terrain_Rock || nType == Terrain_Slab) {
+                    hasLowerRock = true;
+                    anyRockMask |= bit;
+                } else if(nType == Terrain_Mountain) {
+                    anyRockMask |= bit;
+                }
+            };
+            checkNeighbor(location.x,     location.y - 1, 1);
+            checkNeighbor(location.x + 1, location.y,     2);
+            checkNeighbor(location.x,     location.y + 1, 4);
+            checkNeighbor(location.x - 1, location.y,     8);
+        } else {
+            anyRockMask = 15;
+            hasLowerRock = true;
+        }
+
+        if(!hasLowerRock) {
+            // Mountain sitting directly on sand: seamless 3x3 sand underneath!
+            blitMacroCell(sandMacro, location, drawLocation);
+        } else if(anyRockMask == 15) {
+            // Mountain completely enclosed by rock/mountain plateau
+            blitMacroCell(rockMacro, location, drawLocation);
+        } else if(rockAlpha) {
+            // Mountain right at a rock-to-sand coastline: seamless rock on rock sides, sand on sand sides!
+            blitMacroCell(sandMacro, location, drawLocation);
+            blitAlphaStripCell(rockAlpha, anyRockMask, 20, drawLocation);
+        } else {
+            blitMacroCell(rockMacro, location, drawLocation);
+        }
+
+        blitAlphaStripCell(mtnAlpha, displayTile - Tile::TerrainTile_Mountain, 16, drawLocation);
+        return true;
+    }
+
+    return false;
+}
+
+} // namespace
+
 void Tile::blitGround(int xPos, int yPos) {
     // Skip terrain rendering when a regular Dune building occupies this
     // tile (the building sprite is opaque and fully covers the tile —
@@ -586,22 +707,7 @@ void Tile::blitGround(int xPos, int yPos) {
             }
         }
         if(!drewRawMegaDrive) {
-            SDL_Texture* macroTex = nullptr;
-            if(terrainObjPic == ObjPic_Terrain && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
-                if(displayTile == TerrainTile_Sand) {
-                    macroTex = pGFXManager->getHighResSandMacroTex();
-                } else if(displayTile == TerrainTile_DunesFull) {
-                    macroTex = pGFXManager->getHighResDunesMacroTex();
-                }
-            }
-            if(macroTex != nullptr) {
-                const int cellW = std::max(1, getWidth(macroTex) / 3);
-                const int cellH = std::max(1, getHeight(macroTex) / 3);
-                const int cx = ((location.x % 3) + 3) % 3;
-                const int cy = ((location.y % 3) + 3) % 3;
-                SDL_Rect macroSrc = { cx * cellW, cy * cellH, cellW, cellH };
-                SDL_RenderCopy(renderer, macroTex, &macroSrc, &drawLocation);
-            } else {
+            if(!(terrainObjPic == ObjPic_Terrain && blitHighResBaseTerrain(displayTile, location, drawLocation))) {
                 SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
             }
         }
@@ -803,31 +909,7 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
                              | ((s && w && isDune(location.x - 1, location.y + 1)) ? 8 : 0);
                 displayTile = TerrainTile_Dunes + cm;
             }
-            SDL_Texture* macroTex = nullptr;
-            if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
-                if(displayTile == TerrainTile_Sand) {
-                    macroTex = pGFXManager->getHighResSandMacroTex();
-                } else if(displayTile == TerrainTile_DunesFull) {
-                    macroTex = pGFXManager->getHighResDunesMacroTex();
-                }
-            }
-            if(macroTex != nullptr) {
-                static SDL_Texture* cachedMacroTex = nullptr;
-                static int cachedMacroCellW = 144;
-                static int cachedMacroCellH = 144;
-                if(macroTex != cachedMacroTex) {
-                    int mw = 0, mh = 0;
-                    SDL_QueryTexture(macroTex, nullptr, nullptr, &mw, &mh);
-                    cachedMacroTex = macroTex;
-                    cachedMacroCellW = std::max(1, mw / 3);
-                    cachedMacroCellH = std::max(1, mh / 3);
-                }
-                const int cx = ((location.x % 3) + 3) % 3;
-                const int cy = ((location.y % 3) + 3) % 3;
-                SDL_Rect macroSrc = { cx * cachedMacroCellW, cy * cachedMacroCellH,
-                                      cachedMacroCellW, cachedMacroCellH };
-                SDL_RenderCopy(renderer, macroTex, &macroSrc, &drawLocation);
-            } else {
+            if(!blitHighResBaseTerrain(displayTile, location, drawLocation)) {
                 SDL_Texture* baseTerrainTex = sprite[currentZoomlevel];
                 static SDL_Texture* cachedBaseTex = nullptr;
                 static int cachedBaseTileW = 16;

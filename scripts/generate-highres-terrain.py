@@ -13,6 +13,7 @@ Run via:
 
 from __future__ import annotations
 
+import argparse
 import math
 from pathlib import Path
 from typing import Dict, Tuple
@@ -32,7 +33,7 @@ LIGHT_DIR /= np.linalg.norm(LIGHT_DIR)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = REPO_ROOT / "imported_sprites" / "highres"
-PREVIEW_DIR = Path("/private/tmp/dunecity-work/highres-auth-terrain")
+PREVIEW_DIR = Path("/private/tmp/dunecity-work/highres-polish2")
 
 
 # ---------------------------------------------------------------------------
@@ -231,10 +232,13 @@ def autotile_sdf(
     mask: int,
     inset: float = 0.13,
     corner_p: float = 1.65,
+    p_cap: float = 1.85,
+    p_island: float = 1.90,
+    cap_start: float = 0.50,
 ) -> np.ndarray:
     """
     Mathematically seamless signed distance field for 4-bit autotiles with
-    generous organic 45-degree diagonal corner rounding (Classic Dune II style).
+    smooth organic diagonal corner beveling (Classic Dune II style).
     mask bits: 1=UP, 2=RIGHT, 4=DOWN, 8=LEFT.
     Positive inside the feature, negative outside (background).
     """
@@ -252,8 +256,7 @@ def autotile_sdf(
         r_half = 0.5 - inset
         dx = np.abs(u - 0.5)
         dy = np.abs(v - 0.5)
-        p = 1.90
-        dist = (np.power(dx, p) + np.power(dy, p)) ** (1.0 / p)
+        dist = (np.power(dx, p_island) + np.power(dy, p_island)) ** (1.0 / p_island)
         return (r_half - dist).astype(np.float32)
 
     if n_conn == 3:
@@ -279,23 +282,58 @@ def autotile_sdf(
         dist = (np.power(dx, corner_p) + np.power(dy, corner_p)) ** (1.0 / corner_p)
         return (R - dist).astype(np.float32)
 
-    r_half = 0.5 - inset
-    p_cap = 1.85
+    # n_conn == 1 (1-tile peninsula / promontory): C1-continuous with connected edge
+    rx = 0.5 - inset
+    ry = max(1e-4, (1.0 - inset) - cap_start)
     if up:
-        dx = np.abs(u - 0.5)
-        dy = np.maximum(0.0, v - 0.5)
+        dx = np.abs(u - 0.5) / rx
+        dy = np.maximum(0.0, v - cap_start) / ry
     elif down:
-        dx = np.abs(u - 0.5)
-        dy = np.maximum(0.0, 0.5 - v)
+        dx = np.abs(u - 0.5) / rx
+        dy = np.maximum(0.0, (1.0 - cap_start) - v) / ry
     elif left:
-        dx = np.maximum(0.0, u - 0.5)
-        dy = np.abs(v - 0.5)
+        dx = np.maximum(0.0, u - cap_start) / ry
+        dy = np.abs(v - 0.5) / rx
     else:
-        dx = np.maximum(0.0, 0.5 - u)
-        dy = np.abs(v - 0.5)
+        dx = np.maximum(0.0, (1.0 - cap_start) - u) / ry
+        dy = np.abs(v - 0.5) / rx
 
     dist = (np.power(dx, p_cap) + np.power(dy, p_cap)) ** (1.0 / p_cap)
-    return (r_half - dist).astype(np.float32)
+    return (rx * (1.0 - dist)).astype(np.float32)
+
+
+def exposed_edge_distance(u: np.ndarray, v: np.ndarray, mask: int) -> np.ndarray:
+    """Minimum distance to any exposed (unconnected) tile border in [0, 1]."""
+    d = np.full_like(u, 1.0, dtype=np.float32)
+    if not (mask & 1):
+        d = np.minimum(d, v)
+    if not (mask & 4):
+        d = np.minimum(d, 1.0 - v)
+    if not (mask & 8):
+        d = np.minimum(d, u)
+    if not (mask & 2):
+        d = np.minimum(d, 1.0 - u)
+    return d.astype(np.float32)
+
+
+def exposed_border_fade(
+    u: np.ndarray,
+    v: np.ndarray,
+    mask: int,
+    zero_margin: float,
+    full_margin: float,
+) -> np.ndarray:
+    """Smooth mask that is strictly 0.0 within zero_margin of any exposed tile border."""
+    fade = np.ones_like(u, dtype=np.float32)
+    if not (mask & 1):
+        fade *= smoothstep(zero_margin, full_margin, v)
+    if not (mask & 4):
+        fade *= smoothstep(zero_margin, full_margin, 1.0 - v)
+    if not (mask & 8):
+        fade *= smoothstep(zero_margin, full_margin, u)
+    if not (mask & 2):
+        fade *= smoothstep(zero_margin, full_margin, 1.0 - u)
+    return fade.astype(np.float32)
 
 
 def to_uint8_rgb(rgb: np.ndarray) -> np.ndarray:
@@ -415,115 +453,220 @@ def build_sand_base() -> Tuple[np.ndarray, np.ndarray]:
 
 def build_rock_base() -> Tuple[np.ndarray, np.ndarray]:
     """
-    Bright sunlit Arrakis desert sandstone & fractured shale plateau bedrock
-    (mean ~RGB(144, 122, 95) — NEVER dark charcoal, NEVER smooth matte clay!).
-    Features multi-scale geological stratification, crisp fractured rock plates,
-    3D-shaded micro-pebbles/scree, warm sand-dust tucked into hairline crevices,
-    and rich 1-2px mineral speckling (sandstone, pale feldspar, dark basalt flecks).
+    Smooth, natural, sunlit Arrakis weathered sandstone bedrock (mean ~RGB(146, 124, 97)).
+    Cleaner geological strata and subtle fractured rock plates with sparse embedded scree
+    and crisp 1-2px mineral grit — calibrated to match terrain_rock_macro.png invisibly!
     """
     u, v = make_padded_uv(TILE, pad=1)
     u_i = u[1:-1, 1:-1]
     v_i = v[1:-1, 1:-1]
 
-    # Restrained macro variation (keeps huge plateaus seamless with zero grid repeat)
-    broad = periodic_fbm(u, v, ((2, 0.50), (4, 0.50)), seed=203)
-    # Meso rocky shale undulation & sedimentary strata ledges
-    meso = periodic_fbm(u, v, ((8, 0.42), (16, 0.34), (32, 0.24)), seed=217, smooth=False)
-    warp_u = u + (periodic_fbm(u, v, ((4, 0.55), (8, 0.45)), seed=223) - 0.5) * 0.22
-    warp_v = v + (periodic_fbm(u, v, ((4, 0.55), (8, 0.45)), seed=229) - 0.5) * 0.22
-    # Stepped sedimentary sandstone strata + craggy ridges
-    strata_raw = 0.5 + 0.5 * np.sin(2.0 * math.pi * (2.0 * warp_u - 2.0 * warp_v))
-    strata_ledge = smoothstep(0.25, 0.75, strata_raw)
-    shale_ridge = periodic_ridged(warp_u, warp_v, ((6, 0.45), (12, 0.35), (24, 0.20)), seed=233, power=1.7)
+    # Restrained macro swell & smooth sedimentary meso undulation
+    broad = periodic_fbm(u, v, ((2, 0.55), (4, 0.45)), seed=203)
+    meso = periodic_fbm(u, v, ((6, 0.45), (12, 0.35), (24, 0.20)), seed=217, smooth=True)
+    warp_u = u + (periodic_fbm(u, v, ((2, 0.55), (4, 0.45)), seed=223) - 0.5) * 0.20
+    warp_v = v + (periodic_fbm(u, v, ((2, 0.55), (4, 0.45)), seed=229) - 0.5) * 0.20
 
-    # Multi-scale fractured bedrock joints (side=6 medium slabs, side=13 shale fragments)
-    _, edge1, cell1, _, _ = periodic_voronoi_grid(u, v, side=6, seed=201, jitter=0.88)
-    _, edge2, cell2, _, _ = periodic_voronoi_grid(u, v, side=13, seed=211, jitter=0.88)
-    # Micro-pebbles & gravelly scree embedded across the bedrock (side=28 -> ~784 stones/tile)
-    f1_peb, edge_peb, val_peb, vx_peb, vy_peb = periodic_voronoi_grid(u_i, v_i, side=28, seed=241, jitter=0.90)
+    # Subtle weathered sedimentary sandstone strata & gentle ridges
+    strata_raw = 0.5 + 0.5 * np.sin(2.0 * math.pi * (1.0 * warp_u - 1.0 * warp_v))
+    strata_ledge = smoothstep(0.22, 0.78, strata_raw)
+    shale_ridge = periodic_ridged(warp_u, warp_v, ((4, 0.50), (8, 0.32), (16, 0.18)), seed=233, power=1.55)
 
-    # Gate fractures organically so no artificial honeycomb pattern appears
-    crack_gate = smoothstep(0.30, 0.72, periodic_fbm(u, v, ((4, 0.55), (8, 0.45)), seed=239))
-    crack_major = (1.0 - smoothstep(0.0, 0.085, edge1)) * (0.45 + 0.55 * crack_gate)
-    crack_minor = (1.0 - smoothstep(0.0, 0.075, edge2)) * (0.35 + 0.65 * crack_gate) * 0.60
+    # Sparse organic hairline bedrock joints (side=5, side=10 — clean, never busy honeycomb)
+    _, edge1, cell1, _, _ = periodic_voronoi_grid(u, v, side=5, seed=201, jitter=0.88)
+    _, edge2, cell2, _, _ = periodic_voronoi_grid(u, v, side=10, seed=211, jitter=0.88)
+
+    crack_gate = smoothstep(0.38, 0.78, periodic_fbm(u, v, ((2, 0.55), (4, 0.45)), seed=239))
+    crack_major = (1.0 - smoothstep(0.0, 0.068, edge1)) * (0.35 + 0.65 * crack_gate)
+    crack_minor = (1.0 - smoothstep(0.0, 0.055, edge2)) * (0.25 + 0.75 * crack_gate) * 0.45
     cracks = np.clip(crack_major + crack_minor, 0.0, 1.0)
 
-    # Fine rocky grit heightfield
+    # Fine sandstone mineral relief
     fine_rock = periodic_fbm(u, v, ((32, 0.45), (64, 0.35), (128, 0.20)), seed=251, smooth=False)
 
-    # Combine macro/meso geological relief (sharp fractured slabs + strata ledges)
     h_macro = (
-        0.16 * broad
-        + 0.24 * meso
+        0.22 * broad
+        + 0.28 * meso
         + 0.16 * strata_ledge
-        + 0.18 * shale_ridge
-        + 0.10 * cell1
-        + 0.06 * cell2
-        + 0.10 * fine_rock
-        - 0.22 * cracks
+        + 0.14 * shale_ridge
+        + 0.08 * cell1
+        + 0.04 * cell2
+        + 0.08 * fine_rock
+        - 0.14 * cracks
     )
-    ndotl_m, _, h = shade_heightfield(h_macro, strength=4.8, pad=1)
+    ndotl_m, _, h = shade_heightfield(h_macro, strength=3.4, pad=1)
 
-    # Separate ultra-crisp micro-grit normal pass for raw photographic sandstone texture!
     h_micro = 0.58 * fine_rock + 0.42 * periodic_value_noise(u, v, 144, 144, seed=257, smooth=False)
-    ndotl_g, _, _ = shade_heightfield(h_micro, strength=2.6, pad=1)
+    ndotl_g, _, _ = shade_heightfield(h_micro, strength=1.85, pad=1)
 
-    # Bright sunlit Arrakis sandstone/desert-shale palette (mean ~146, 124, 97 — bright & crisp!)
-    mid_rgb = np.array([152.0, 129.0, 102.0], dtype=np.float32)
-    dark_rgb = np.array([110.0, 92.0, 71.0], dtype=np.float32)
-    lit_rgb = np.array([192.0, 166.0, 132.0], dtype=np.float32)
-    crevice_rgb = np.array([86.0, 70.0, 52.0], dtype=np.float32)
-    dust_rgb = np.array([212.0, 176.0, 120.0], dtype=np.float32)
+    # Bright sunlit Arrakis weathered sandstone palette (mean ~146, 124, 97)
+    mid_rgb = np.array([150.0, 127.0, 99.0], dtype=np.float32)
+    dark_rgb = np.array([110.0, 91.0, 69.0], dtype=np.float32)
+    lit_rgb = np.array([190.0, 164.0, 130.0], dtype=np.float32)
+    crevice_rgb = np.array([88.0, 72.0, 54.0], dtype=np.float32)
+    dust_rgb = np.array([214.0, 178.0, 122.0], dtype=np.float32)
 
-    shade_m = np.clip((ndotl_m - LIGHT_DIR[2]) * 1.75, -1.0, 1.0)
+    shade_m = np.clip((ndotl_m - LIGHT_DIR[2]) * 1.85, -1.0, 1.0)
     rgb = np.where(
         shade_m[..., None] >= 0.0,
         mid_rgb + (lit_rgb - mid_rgb) * shade_m[..., None],
         mid_rgb + (mid_rgb - dark_rgb) * shade_m[..., None],
     )
 
-    # Strong crisp micro-surface granite/sandstone relief
-    shade_g = np.clip((ndotl_g - LIGHT_DIR[2]) * 2.4, -1.0, 1.0)
-    rgb += shade_g[..., None] * np.array([22.0, 19.0, 15.0], dtype=np.float32)
+    shade_g = np.clip((ndotl_g - LIGHT_DIR[2]) * 2.15, -1.0, 1.0)
+    rgb += shade_g[..., None] * np.array([16.5, 14.0, 11.0], dtype=np.float32)
 
-    # Mineral plate tone variation (restrained macro, rich meso/micro)
     b_int = broad[1:-1, 1:-1]
     c1_int = cell1[1:-1, 1:-1]
     c2_int = cell2[1:-1, 1:-1]
     cr_int = cracks[1:-1, 1:-1]
     fr_int = fine_rock[1:-1, 1:-1]
 
-    rgb[..., 0] += (b_int - 0.5) * 7.0 + (c1_int - 0.5) * 9.0 + (c2_int - 0.5) * 10.0 + (fr_int - 0.5) * 16.0
-    rgb[..., 1] += (b_int - 0.5) * 6.0 + (c1_int - 0.5) * 7.5 + (c2_int - 0.5) * 8.5 + (fr_int - 0.5) * 14.0
-    rgb[..., 2] += (b_int - 0.5) * 4.5 + (c1_int - 0.5) * 6.0 + (c2_int - 0.5) * 7.0 + (fr_int - 0.5) * 11.5
+    rgb[..., 0] += (b_int - 0.5) * 7.0 + (c1_int - 0.5) * 6.5 + (c2_int - 0.5) * 5.0 + (fr_int - 0.5) * 11.5
+    rgb[..., 1] += (b_int - 0.5) * 6.0 + (c1_int - 0.5) * 5.5 + (c2_int - 0.5) * 4.2 + (fr_int - 0.5) * 10.0
+    rgb[..., 2] += (b_int - 0.5) * 4.5 + (c1_int - 0.5) * 4.2 + (c2_int - 0.5) * 3.5 + (fr_int - 0.5) * 8.0
 
-    # Crisp 3D-shaded embedded scree pebbles & angular shale flakes (side=28)
-    peb_mask = ((val_peb > 0.62) & (f1_peb < 0.34)).astype(np.float32) * smoothstep(0.02, 0.14, edge_peb)
-    peb_ndotl = np.clip((vx_peb * LIGHT_DIR[0] + vy_peb * LIGHT_DIR[1]) * 3.2, -1.0, 1.0)
+    # Sparse embedded sandstone scree chips (clean & restrained, never noisy pebbles!)
+    f1_peb, edge_peb, val_peb, vx_peb, vy_peb = periodic_voronoi_grid(u_i, v_i, side=24, seed=241, jitter=0.90)
+    peb_mask = ((val_peb > 0.86) & (f1_peb < 0.30)).astype(np.float32) * smoothstep(0.02, 0.14, edge_peb)
+    peb_ndotl = np.clip((vx_peb * LIGHT_DIR[0] + vy_peb * LIGHT_DIR[1]) * 3.0, -1.0, 1.0)
     peb_tint = np.where(
-        val_peb[..., None] > 0.84,
-        np.array([178.0, 156.0, 124.0], dtype=np.float32),  # pale sunlit sandstone pebble
-        np.array([124.0, 104.0, 80.0], dtype=np.float32),   # desert shale chip
+        val_peb[..., None] > 0.93,
+        np.array([174.0, 152.0, 122.0], dtype=np.float32),
+        np.array([126.0, 107.0, 84.0], dtype=np.float32),
     )
-    peb_rgb = peb_tint + peb_ndotl[..., None] * np.array([34.0, 29.0, 22.0], dtype=np.float32)
-    rgb = rgb * (1.0 - peb_mask[..., None] * 0.58) + peb_rgb * (peb_mask[..., None] * 0.58)
+    peb_rgb = peb_tint + peb_ndotl[..., None] * np.array([26.0, 22.0, 17.0], dtype=np.float32)
+    rgb = rgb * (1.0 - peb_mask[..., None] * 0.42) + peb_rgb * (peb_mask[..., None] * 0.42)
 
-    # Crisp hairline crevices + slight wind-blown sunlit sand tucked along deepest pockets
-    rgb = rgb * (1.0 - cr_int[..., None] * 0.42) + crevice_rgb * (cr_int[..., None] * 0.42)
-    dust_in_crack = cr_int * smoothstep(0.50, 0.85, b_int) * 0.24
+    # Subtle hairline fractures + wind-blown golden sand dust tucked into pockets
+    rgb = rgb * (1.0 - cr_int[..., None] * 0.28) + crevice_rgb * (cr_int[..., None] * 0.28)
+    dust_in_crack = cr_int * smoothstep(0.48, 0.85, b_int) * 0.22
     rgb = rgb * (1.0 - dust_in_crack[..., None]) + dust_rgb * dust_in_crack[..., None]
 
-    # Multi-mineral 1-2px speckling (pale quartz/feldspar + warm sandstone + dark volcanic basalt flecks!)
+    # Crisp 1-2px mineral grit (sandstone quartz + feldspar + sparse basalt flecks)
     px_grit1 = periodic_crisp_grain(u_i, v_i, TILE, seed=263)
     px_grit2 = periodic_crisp_grain(u_i, v_i, TILE // 2, seed=271)
-    rgb += ((px_grit1 - 0.5) * 16.0 + (px_grit2 - 0.5) * 10.0)[..., None] * np.array([1.0, 0.90, 0.78], dtype=np.float32)
+    rgb += ((px_grit1 - 0.5) * 11.5 + (px_grit2 - 0.5) * 7.5)[..., None] * np.array([1.0, 0.90, 0.78], dtype=np.float32)
 
-    feldspar = np.clip((px_grit1 - 0.88) / 0.12, 0.0, 1.0) * 32.0
-    basalt = np.clip((0.11 - px_grit1) / 0.11, 0.0, 1.0) * 28.0
+    feldspar = np.clip((px_grit1 - 0.91) / 0.09, 0.0, 1.0) * 22.0
+    basalt = np.clip((0.08 - px_grit1) / 0.08, 0.0, 1.0) * 18.0
     rgb += feldspar[..., None] * np.array([1.0, 0.94, 0.82], dtype=np.float32)
     rgb -= basalt[..., None] * np.array([1.0, 0.90, 0.78], dtype=np.float32)
 
     return np.clip(rgb, 0.0, 255.0).astype(np.float32), h
+
+
+def build_rock_macro() -> np.ndarray:
+    """
+    3x3 seamless macro-tile sheet (432x432 RGB) of sunlit weathered Arrakis
+    sandstone bedrock plateau!
+    Strictly periodic over 432x432 using coprime multi-tile frequencies
+    (1, 2, 4, 5, 7, 11) so large rock plateaus NEVER repeat a 1x1 grid.
+    Matches the exact mean RGB & texture grain of build_rock_base() so
+    terrain_rock_alpha.png borders merge invisibly into rock interiors.
+    """
+    u, v = make_padded_uv(MACRO, pad=1)
+    u_i = u[1:-1, 1:-1]
+    v_i = v[1:-1, 1:-1]
+
+    # Coprime multi-tile bedrock swells & subtle tonal drifts (zero 144px periodicity!)
+    broad = periodic_fbm(u, v, ((1, 0.42), (2, 0.36), (5, 0.22)), seed=281)
+    tonal_drift = periodic_fbm(u, v, ((2, 0.55), (4, 0.45)), seed=283)
+    meso = periodic_fbm(u, v, ((11, 0.38), (22, 0.34), (44, 0.28)), seed=293, smooth=True)
+
+    # Sweeping multi-tile weathered sandstone strata bands
+    warp_u = u + (periodic_fbm(u, v, ((2, 0.50), (5, 0.32), (11, 0.18)), seed=299) - 0.5) * 0.28
+    warp_v = v + (periodic_fbm(u, v, ((2, 0.50), (4, 0.32), (10, 0.18)), seed=303) - 0.5) * 0.28
+    strata_raw = 0.5 + 0.5 * np.sin(2.0 * math.pi * (2.0 * warp_u - 1.0 * warp_v + 0.17))
+    strata_ledge = smoothstep(0.22, 0.78, strata_raw)
+    shale_ridge = periodic_ridged(warp_u, warp_v, ((7, 0.48), (14, 0.32), (29, 0.20)), seed=309, power=1.55)
+
+    # Coprime fractured sandstone slab joints (side=14, side=29 -> zero 1x1 repeat!)
+    _, edge1, cell1, _, _ = periodic_voronoi_grid(u, v, side=14, seed=311, jitter=0.88)
+    _, edge2, cell2, _, _ = periodic_voronoi_grid(u, v, side=29, seed=317, jitter=0.88)
+
+    crack_gate = smoothstep(0.36, 0.78, periodic_fbm(u, v, ((2, 0.45), (5, 0.35), (7, 0.20)), seed=321))
+    crack_major = (1.0 - smoothstep(0.0, 0.068, edge1)) * (0.35 + 0.65 * crack_gate)
+    crack_minor = (1.0 - smoothstep(0.0, 0.055, edge2)) * (0.25 + 0.75 * crack_gate) * 0.45
+    cracks = np.clip(crack_major + crack_minor, 0.0, 1.0)
+
+    # Fine mineral texture at exact same pixel scale as build_rock_base()
+    fine_rock = periodic_fbm(u, v, ((96, 0.45), (192, 0.35), (384, 0.20)), seed=327, smooth=False)
+
+    h_macro = (
+        0.24 * broad
+        + 0.26 * meso
+        + 0.16 * strata_ledge
+        + 0.14 * shale_ridge
+        + 0.08 * cell1
+        + 0.04 * cell2
+        + 0.08 * fine_rock
+        - 0.14 * cracks
+    )
+    ndotl_m, _, _ = shade_heightfield(h_macro, strength=3.6, pad=1)
+
+    h_micro = 0.58 * fine_rock + 0.42 * periodic_value_noise(u, v, MACRO, MACRO, seed=331, smooth=False)
+    ndotl_g, _, _ = shade_heightfield(h_micro, strength=1.85, pad=1)
+
+    # Exact same sunlit Arrakis sandstone palette as build_rock_base()
+    mid_rgb = np.array([150.0, 127.0, 99.0], dtype=np.float32)
+    dark_rgb = np.array([110.0, 91.0, 69.0], dtype=np.float32)
+    lit_rgb = np.array([190.0, 164.0, 130.0], dtype=np.float32)
+    crevice_rgb = np.array([88.0, 72.0, 54.0], dtype=np.float32)
+    dust_rgb = np.array([214.0, 178.0, 122.0], dtype=np.float32)
+
+    shade_m = np.clip((ndotl_m - LIGHT_DIR[2]) * 1.85, -1.0, 1.0)
+    rgb = np.where(
+        shade_m[..., None] >= 0.0,
+        mid_rgb + (lit_rgb - mid_rgb) * shade_m[..., None],
+        mid_rgb + (mid_rgb - dark_rgb) * shade_m[..., None],
+    )
+
+    shade_g = np.clip((ndotl_g - LIGHT_DIR[2]) * 2.15, -1.0, 1.0)
+    rgb += shade_g[..., None] * np.array([16.5, 14.0, 11.0], dtype=np.float32)
+
+    b_int = broad[1:-1, 1:-1]
+    td_int = tonal_drift[1:-1, 1:-1]
+    c1_int = cell1[1:-1, 1:-1]
+    c2_int = cell2[1:-1, 1:-1]
+    cr_int = cracks[1:-1, 1:-1]
+    fr_int = fine_rock[1:-1, 1:-1]
+
+    rgb[..., 0] += (td_int - 0.5) * 9.5 + (b_int - 0.5) * 7.0 + (c1_int - 0.5) * 6.5 + (c2_int - 0.5) * 5.0 + (fr_int - 0.5) * 11.5
+    rgb[..., 1] += (td_int - 0.5) * 8.0 + (b_int - 0.5) * 6.0 + (c1_int - 0.5) * 5.5 + (c2_int - 0.5) * 4.2 + (fr_int - 0.5) * 10.0
+    rgb[..., 2] += (td_int - 0.5) * 6.0 + (b_int - 0.5) * 4.5 + (c1_int - 0.5) * 4.2 + (c2_int - 0.5) * 3.5 + (fr_int - 0.5) * 8.0
+
+    # Organic sparse scree patches across the 3x3 plateau (side=71, coprime to 3!)
+    scree_env = smoothstep(0.35, 0.80, periodic_fbm(u_i, v_i, ((2, 0.55), (5, 0.45)), seed=337))
+    f1_peb, edge_peb, val_peb, vx_peb, vy_peb = periodic_voronoi_grid(u_i, v_i, side=71, seed=341, jitter=0.90)
+    peb_mask = ((val_peb > (0.90 - 0.08 * scree_env)) & (f1_peb < 0.30)).astype(np.float32) * smoothstep(0.02, 0.14, edge_peb)
+    peb_ndotl = np.clip((vx_peb * LIGHT_DIR[0] + vy_peb * LIGHT_DIR[1]) * 3.0, -1.0, 1.0)
+    peb_tint = np.where(
+        val_peb[..., None] > 0.93,
+        np.array([174.0, 152.0, 122.0], dtype=np.float32),
+        np.array([126.0, 107.0, 84.0], dtype=np.float32),
+    )
+    peb_rgb = peb_tint + peb_ndotl[..., None] * np.array([26.0, 22.0, 17.0], dtype=np.float32)
+    rgb = rgb * (1.0 - peb_mask[..., None] * 0.42) + peb_rgb * (peb_mask[..., None] * 0.42)
+
+    # Subtle hairline fractures + wind-blown golden sand dust tucked into shallow basins
+    rgb = rgb * (1.0 - cr_int[..., None] * 0.28) + crevice_rgb * (cr_int[..., None] * 0.28)
+    dust_pocket = cr_int * smoothstep(0.45, 0.85, td_int) * 0.24
+    sand_wisp = smoothstep(0.72, 0.95, td_int) * smoothstep(0.45, 0.85, b_int) * 0.11
+    rgb = rgb * (1.0 - dust_pocket[..., None]) + dust_rgb * dust_pocket[..., None]
+    rgb = rgb * (1.0 - sand_wisp[..., None]) + dust_rgb * sand_wisp[..., None]
+
+    # Exact same 1-2px mineral sandstone grit as build_rock_base()
+    px_grit1 = periodic_crisp_grain(u_i, v_i, MACRO, seed=347)
+    px_grit2 = periodic_crisp_grain(u_i, v_i, MACRO // 2, seed=353)
+    rgb += ((px_grit1 - 0.5) * 11.5 + (px_grit2 - 0.5) * 7.5)[..., None] * np.array([1.0, 0.90, 0.78], dtype=np.float32)
+
+    feldspar = np.clip((px_grit1 - 0.91) / 0.09, 0.0, 1.0) * 22.0
+    basalt = np.clip((0.08 - px_grit1) / 0.08, 0.0, 1.0) * 18.0
+    rgb += feldspar[..., None] * np.array([1.0, 0.94, 0.82], dtype=np.float32)
+    rgb -= basalt[..., None] * np.array([1.0, 0.90, 0.78], dtype=np.float32)
+
+    return np.clip(rgb, 0.0, 255.0).astype(np.float32)
 
 
 def build_spice_surfaces(
@@ -876,85 +1019,178 @@ def build_slabs(rock_rgb: np.ndarray, sand_rgb: np.ndarray) -> Tuple[np.ndarray,
 # Autotile Generators (144x144 Rock, Dunes, Mountain, Spice, ThickSpice)
 # ---------------------------------------------------------------------------
 
-def build_rock_autotile(mask: int, sand_rgb: np.ndarray, rock_rgb: np.ndarray) -> np.ndarray:
+def build_rock_alpha_tile(
+    mask: int,
+    rock_rgb: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Elevated sunlit Arrakis sandstone mesa with rugged craggy stratified cliff
-    escarpments, sharp rocky ledges, scree/talus pebbles at the cliff foot,
-    and seamless organic 45-degree diagonal corners across all 16 bitmasks.
+    True-HD 144x144 RGBA rock border autotile (mask 0..14; mask 15 is transparent in
+    terrain_rock_alpha.png since C++ draws terrain_rock_macro.png for RockFull).
+    Returns (rgb [0..255 float32], alpha [0..1 float32]).
+    - Smooth diagonal corners & gently tapered 1-tile peninsulas (NO mini half-circles!)
+    - Tight inset (0.052) so rock meets adjacent RockFull cleanly without giant square teeth
+    - Outside rock rim is 100% transparent so terrain_sand_macro.png flows continuously right
+      up to the curved sandstone rim with ZERO tonal seam
+    - Cast shadow strictly fades to alpha=0 well before exposed borders (zero square shadow!)
     """
     if mask == 0x0F:
-        return rock_rgb.copy()
+        return np.zeros((TILE, TILE, 3), dtype=np.float32), np.zeros((TILE, TILE), dtype=np.float32)
 
     u, v = make_padded_uv(TILE, pad=1)
     u_i = u[1:-1, 1:-1]
     v_i = v[1:-1, 1:-1]
-    sdf = autotile_sdf(u, v, mask, inset=0.135, corner_p=1.58)
 
-    # Multi-scale periodic craggy coastline perturbation (rocky jagged ledges, NOT smooth plastic!)
-    crag_macro = periodic_fbm(u, v, ((3, 0.50), (6, 0.30), (12, 0.20)), seed=503) - 0.5
-    crag_micro = periodic_fbm(u, v, ((24, 0.55), (48, 0.45)), seed=509, smooth=False) - 0.5
-    sdf_p = sdf + crag_macro * 0.105 + crag_micro * 0.026
+    inset = 0.044
+    corner_p = 1.36
+    p_cap = 1.54
+    p_island = 1.64
+    cap_start = 0.44
 
-    # Stepped sedimentary cliff terrace profile (two crisp geological shelves!)
-    ramp = smoothstep(-0.022, 0.095, sdf_p)
-    terrace = ramp + 0.075 * np.sin(ramp * 2.0 * math.pi) * (ramp * (1.0 - ramp) * 4.0)
+    sdf = autotile_sdf(
+        u, v, mask,
+        inset=inset,
+        corner_p=corner_p,
+        p_cap=p_cap,
+        p_island=p_island,
+        cap_start=cap_start,
+    )
+
+    # Organic rugged sandstone edge cragging (damped smoothly near exposed borders so edges
+    # undulate naturally like real desert mesas without straight clipping or large inner-corner steps!)
+    exp_d = exposed_edge_distance(u, v, mask)
+    crag_env = smoothstep(0.010, 0.056, exp_d)
+    crag_macro = periodic_fbm(u, v, ((3, 0.50), (6, 0.30), (12, 0.20)), seed=503) - 0.51
+    crag_ridge = periodic_ridged(u, v, ((4, 0.55), (8, 0.30), (16, 0.15)), seed=507, power=1.6) - 0.50
+    crag_micro = periodic_fbm(u, v, ((24, 0.55), (48, 0.45)), seed=509, smooth=False) - 0.50
+    crag_total = (crag_macro * 0.080 + crag_ridge * 0.032 + crag_micro * 0.020) * crag_env
+    sdf_p = sdf + crag_total
+
+    # Stepped sedimentary sandstone cliff terrace profile (carved naturally inward from rim)
+    ramp = smoothstep(-0.014, 0.114, sdf_p)
+    terrace = ramp + 0.068 * np.sin(ramp * 2.0 * math.pi) * (ramp * (1.0 - ramp) * 4.0)
     slope_crag = (periodic_ridged(u, v, ((12, 0.55), (24, 0.45)), seed=515) - 0.5) * 0.18
     slope_band = ramp * (1.0 - ramp) * 4.0
     rock_h_pad = np.clip(terrace + slope_crag * slope_band, 0.0, 1.0)
 
-    ndotl, _, rock_h = shade_heightfield(rock_h_pad, strength=12.5, pad=1)
+    ndotl, _, rock_h = shade_heightfield(rock_h_pad, strength=12.0, pad=1)
 
-    # Crisp rocky edge transition (sharper than before so cliff looks carved from stone!)
-    rock_alpha = smoothstep(0.14, 0.34, rock_h)
-    rgb = sand_rgb * (1.0 - rock_alpha[..., None]) + rock_rgb * rock_alpha[..., None]
+    # Crisp anti-aliased sandstone rock coverage (1.0 inside plateau, 0.0 in open sand)
+    rock_edge_guard = exposed_border_fade(u_i, v_i, mask, zero_margin=0.010, full_margin=0.028)
+    rock_cov = smoothstep(0.10, 0.30, rock_h) * rock_edge_guard
 
-    # Rugged sculpted cliff escarpment lighting
-    cliff_band = smoothstep(0.05, 0.28, rock_h) * (1.0 - smoothstep(0.74, 0.98, rock_h))
+    # Sculpted sunlit NW rim & warm SE beveled sandstone slope
+    rock_lit = rock_rgb.copy()
+    cliff_band = smoothstep(0.04, 0.24, rock_h) * (1.0 - smoothstep(0.76, 0.98, rock_h))
     light_delta = ndotl - LIGHT_DIR[2]
 
-    # Bright sunlit sandstone rim highlight on NW-facing ledges
-    lit = np.clip(light_delta * 2.3, 0.0, 1.0) * cliff_band
-    rgb += lit[..., None] * np.array([62.0, 52.0, 36.0], dtype=np.float32)
+    lit = np.clip(light_delta * 2.30, 0.0, 1.0) * cliff_band
+    rock_lit += lit[..., None] * np.array([60.0, 50.0, 35.0], dtype=np.float32)
 
-    # Defined rocky faceted shadow on SE-facing escarpments (warm desert stone, never black!)
-    shd = np.clip(-light_delta * 2.3, 0.0, 1.0) * cliff_band
-    rgb -= shd[..., None] * np.array([60.0, 51.0, 40.0], dtype=np.float32)
+    shd = np.clip(-light_delta * 2.30, 0.0, 1.0) * cliff_band
+    rock_lit -= shd[..., None] * np.array([58.0, 49.0, 38.0], dtype=np.float32)
 
-    # Crisp dark fracture crevice line at cliff base where stone meets desert sand
-    base_seam = smoothstep(0.04, 0.18, rock_h) * (1.0 - smoothstep(0.18, 0.34, rock_h))
-    rgb -= base_seam[..., None] * np.array([22.0, 18.0, 14.0], dtype=np.float32)
+    # Subtle dark contact lip right at the stone foot
+    base_seam = smoothstep(0.04, 0.17, rock_h) * (1.0 - smoothstep(0.17, 0.32, rock_h))
+    rock_lit -= base_seam[..., None] * np.array([22.0, 18.0, 13.0], dtype=np.float32)
+    rock_lit = np.clip(rock_lit, 0.0, 255.0)
 
-    # Soft cast drop shadow onto sand SE of exposed rock rim
-    u_sh = u_i - 0.055
-    v_sh = v_i - 0.055
-    sdf_sh = autotile_sdf(u_sh, v_sh, mask, inset=0.135, corner_p=1.58)
-    crag_sh = (periodic_fbm(u_sh, v_sh, ((3, 0.50), (6, 0.30), (12, 0.20)), seed=503) - 0.5) * 0.105
-    caster = smoothstep(-0.02, 0.075, sdf_sh + crag_sh)
+    # Soft organic cast shadow onto sand SE of exposed rock rim —
+    # strictly fades to alpha=0 well BEFORE any exposed tile edge (by 0.036!)
+    u_sh = u_i - 0.034
+    v_sh = v_i - 0.034
+    sdf_sh = autotile_sdf(
+        u_sh, v_sh, mask,
+        inset=inset,
+        corner_p=corner_p,
+        p_cap=p_cap,
+        p_island=p_island,
+        cap_start=cap_start,
+    )
+    crag_sh = (
+        (periodic_fbm(u_sh, v_sh, ((3, 0.50), (6, 0.30), (12, 0.20)), seed=503) - 0.51) * 0.080
+        + (periodic_ridged(u_sh, v_sh, ((4, 0.55), (8, 0.30), (16, 0.15)), seed=507, power=1.6) - 0.50) * 0.032
+    )
+    caster = smoothstep(-0.012, 0.065, sdf_sh + crag_sh)
 
-    # Fade cleanly inside exposed borders so neighboring sand tiles have zero seam
-    fade_e = np.ones_like(u_i)
-    if not (mask & 1):
-        fade_e *= smoothstep(0.0, 0.055, v_i)
-    if not (mask & 4):
-        fade_e *= smoothstep(0.0, 0.055, 1.0 - v_i)
-    if not (mask & 8):
-        fade_e *= smoothstep(0.0, 0.055, u_i)
-    if not (mask & 2):
-        fade_e *= smoothstep(0.0, 0.055, 1.0 - u_i)
+    fade_e = exposed_border_fade(u_i, v_i, mask, zero_margin=0.036, full_margin=0.095)
+    a_shd = np.clip(caster * (1.0 - rock_cov) * fade_e, 0.0, 1.0) * 0.28
+    shd_rgb = np.array([72.0, 52.0, 30.0], dtype=np.float32)
 
-    cast_shadow = np.clip(caster * (1.0 - rock_alpha) * fade_e, 0.0, 1.0) * 0.28
-    rgb = rgb * (1.0 - cast_shadow[..., None]) + np.array([92.0, 68.0, 40.0], dtype=np.float32) * cast_shadow[..., None]
+    # Layer 1: soft cast shadow
+    a_cur = a_shd
+    rgb_cur = np.broadcast_to(shd_rgb, (TILE, TILE, 3)).copy()
 
-    # Crisp 3D-shaded scree boulders & talus pebbles scattered along cliff foot!
+    # Layer 2: opaque sculpted rock OVER cast shadow
+    a_next = rock_cov + a_cur * (1.0 - rock_cov)
+    rgb_cur = (
+        rock_lit * rock_cov[..., None] + rgb_cur * (a_cur * (1.0 - rock_cov))[..., None]
+    ) / np.maximum(a_next[..., None], 1e-5)
+    a_cur = a_next
+
+    # Layer 3: sparse 3D-shaded sandstone talus pebbles scattered along cliff foot (strictly inside fade_e!)
     f1_t, _, val_t, vx_t, vy_t = periodic_voronoi_grid(u_i, v_i, side=22, seed=521, jitter=0.90)
-    skirt = smoothstep(-0.065, 0.015, sdf_p[1:-1, 1:-1]) * (1.0 - smoothstep(0.015, 0.085, sdf_p[1:-1, 1:-1])) * fade_e
-    talus_rad = 0.22 + 0.14 * ((val_t * 17.3) % 1.0)
-    talus_keep = (val_t > 0.56).astype(np.float32) * skirt
-    talus_core = (1.0 - smoothstep(talus_rad * 0.55, talus_rad, f1_t)) * talus_keep
+    sdf_pi = sdf_p[1:-1, 1:-1]
+    skirt = smoothstep(-0.048, 0.012, sdf_pi) * (1.0 - smoothstep(0.012, 0.070, sdf_pi)) * fade_e
+    talus_rad = 0.20 + 0.13 * ((val_t * 17.3) % 1.0)
+    talus_keep = (val_t > 0.64).astype(np.float32) * skirt
+    talus_core = (1.0 - smoothstep(talus_rad * 0.50, talus_rad, f1_t)) * talus_keep
     talus_ndotl = np.clip((vx_t * LIGHT_DIR[0] + vy_t * LIGHT_DIR[1]) / np.maximum(talus_rad, 1e-4) * 1.4, -1.0, 1.0)
-    talus_col = rock_rgb * 0.96 + talus_ndotl[..., None] * np.array([44.0, 37.0, 28.0], dtype=np.float32)
-    rgb = rgb * (1.0 - talus_core[..., None] * 0.84) + talus_col * (talus_core[..., None] * 0.84)
+    talus_col = np.clip(rock_rgb * 0.96 + talus_ndotl[..., None] * np.array([40.0, 34.0, 25.0], dtype=np.float32), 0.0, 255.0)
+    a_tal = talus_core * 0.86
 
+    a_next = a_tal + a_cur * (1.0 - a_tal)
+    rgb_cur = (
+        talus_col * a_tal[..., None] + rgb_cur * (a_cur * (1.0 - a_tal))[..., None]
+    ) / np.maximum(a_next[..., None], 1e-5)
+    a_cur = a_next
+
+    return np.clip(rgb_cur, 0.0, 255.0).astype(np.float32), np.clip(a_cur, 0.0, 1.0).astype(np.float32)
+
+
+def build_rock_concave_fillet(
+    corner_idx: int,
+    rock_rgb: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Cells 16..19 of terrain_rock_alpha.png (NW, NE, SE, SW concave inner-corner slots).
+    Left cleanly transparent (alpha = 0) because each rock border tile has a ~6px inset
+    margin for organic cragging & anti-aliasing, so drawing an opaque rock/shadow dot
+    on the adjacent Sand corner creates a detached '+' checkerboard mark (and floats in
+    open sand when the diagonal tile is Sand, e.g., next to a 1-tile rock island).
+    Keeping cells 16..19 transparent guarantees spotless sand at every inner elbow!
+    """
+    _ = corner_idx, rock_rgb
+    return np.zeros((TILE, TILE, 3), dtype=np.float32), np.zeros((TILE, TILE), dtype=np.float32)
+
+
+def build_rock_alpha_sheet(rock_rgb: np.ndarray) -> Image.Image:
+    """
+    20x1 RGBA32 sprite strip (2880x144):
+      Cells 0..14  : Rock border autotiles (4-bit cardinal mask 0..14) over alpha=0 sand
+      Cell  15     : Fully transparent (RockFull uses terrain_rock_macro.png)
+      Cells 16..19 : NW, NE, SE, SW concave inner-corner fillets for Sand tiles
+    """
+    sheet = np.zeros((TILE, 20 * TILE, 4), dtype=np.uint8)
+    for m in range(15):
+        rgb, alpha = build_rock_alpha_tile(m, rock_rgb)
+        sheet[:, m * TILE : (m + 1) * TILE] = to_uint8_rgba(rgb, alpha * 255.0)
+    # Cell 15 stays all-zero (transparent)
+    for c in range(4):
+        rgb, alpha = build_rock_concave_fillet(c, rock_rgb)
+        col = 16 + c
+        sheet[:, col * TILE : (col + 1) * TILE] = to_uint8_rgba(rgb, alpha * 255.0)
+    return Image.fromarray(sheet, mode="RGBA")
+
+
+def build_rock_autotile(mask: int, sand_rgb: np.ndarray, rock_rgb: np.ndarray) -> np.ndarray:
+    """
+    Fallback RGB rock autotile for terrain.png: composites the exact same smooth
+    terrain_rock_alpha tile over sand_rgb so fallback rendering matches 100%.
+    """
+    if mask == 0x0F:
+        return rock_rgb.copy()
+    fg_rgb, fg_a = build_rock_alpha_tile(mask, rock_rgb)
+    rgb = sand_rgb * (1.0 - fg_a[..., None]) + fg_rgb * fg_a[..., None]
     return np.clip(rgb, 0.0, 255.0).astype(np.float32)
 
 
@@ -1282,31 +1518,124 @@ def build_mesa_top_base() -> np.ndarray:
     return np.clip(rgb, 0.0, 255.0).astype(np.float32)
 
 
-def build_mountain_autotile(
-    mask: int,
-    rock_rgb: np.ndarray,
-    mesa_top_rgb: np.ndarray,
-) -> np.ndarray:
+def build_mesa_top_macro() -> np.ndarray:
     """
-    True-HD 144x144 Razor / Mega Drive Terraced Sandstone Mesa Cliffs (0x24..0x33)!
-    - Flat weathered rocky mesa plateau top (0x33 MountainFull and mesa interiors)
-    - Craggy, angular, fractured sandstone cliff rim with thin razor-sharp sunlit
-      pale-gold crest lip (NOT a smooth uniform yellow ribbon!)
-    - Asymmetric 2.5D cliff profile: bold steep dark-shadowed striated rock wall on
-      South & East faces, crisp warm sunlit sandstone escarpment slope on North & West
-    - Solid craggy desert mesa butte on island tile (0x24, NOT a hollow donut!)
-    - 100% mathematically seamless across all 16 bitmasks & lower rock plateau!
+    3x3 seamless macro-tile sheet (432x432 RGB) of flat weathered Arrakis
+    Razor sandstone mesa plateau top!
+    Strictly periodic over 432x432 using coprime frequencies (1, 2, 4, 5, 7, 11)
+    and coprime Voronoi grids (14, 31) so large mesas NEVER repeat 1x1 boulders.
+    Matches exact mean RGB & palette of build_mesa_top_base().
+    """
+    u, v = make_padded_uv(MACRO, pad=1)
+    u_i = u[1:-1, 1:-1]
+    v_i = v[1:-1, 1:-1]
+
+    broad = periodic_fbm(u, v, ((1, 0.42), (2, 0.36), (5, 0.22)), seed=713)
+    tonal_drift = periodic_fbm(u, v, ((2, 0.55), (4, 0.45)), seed=715)
+    meso = periodic_fbm(u, v, ((11, 0.40), (22, 0.35), (44, 0.25)), seed=721, smooth=False)
+    fine = periodic_fbm(u, v, ((96, 0.45), (192, 0.35), (384, 0.20)), seed=729, smooth=False)
+
+    # Coprime weathered sandstone bedrock plates with crisp hairline fractures
+    _, edge1, cell1, _, _ = periodic_voronoi_grid(u, v, side=14, seed=733, jitter=0.86)
+    _, edge2, cell2, _, _ = periodic_voronoi_grid(u, v, side=31, seed=741, jitter=0.88)
+    crack_gate = smoothstep(0.28, 0.74, periodic_fbm(u, v, ((2, 0.45), (5, 0.35), (7, 0.20)), seed=745))
+    cracks = np.clip(
+        (1.0 - smoothstep(0.0, 0.070, edge1)) * (0.45 + 0.55 * crack_gate)
+        + (1.0 - smoothstep(0.0, 0.060, edge2)) * (0.35 + 0.65 * crack_gate) * 0.50,
+        0.0, 1.0,
+    )
+
+    h_plat = 0.24 * broad + 0.26 * meso + 0.16 * cell1 + 0.10 * cell2 + 0.24 * fine - 0.18 * cracks
+    ndotl_p, _, _ = shade_heightfield(h_plat, strength=3.4, pad=1)
+    ndotl_f, _, _ = shade_heightfield(fine, strength=2.2, pad=1)
+
+    mid_rgb = np.array([138.0, 110.0, 74.0], dtype=np.float32)
+    dark_rgb = np.array([92.0, 70.0, 44.0], dtype=np.float32)
+    lit_rgb = np.array([182.0, 148.0, 100.0], dtype=np.float32)
+    crev_rgb = np.array([60.0, 44.0, 26.0], dtype=np.float32)
+
+    sh_p = np.clip((ndotl_p - LIGHT_DIR[2]) * 1.65, -1.0, 1.0)
+    rgb = np.where(
+        sh_p[..., None] >= 0.0,
+        mid_rgb + (lit_rgb - mid_rgb) * sh_p[..., None],
+        mid_rgb + (mid_rgb - dark_rgb) * sh_p[..., None],
+    )
+    rgb += np.clip((ndotl_f - LIGHT_DIR[2]) * 2.0, -1.0, 1.0)[..., None] * np.array([18.0, 15.0, 11.0], dtype=np.float32)
+
+    b_i = broad[1:-1, 1:-1]
+    td_i = tonal_drift[1:-1, 1:-1]
+    c1_i = cell1[1:-1, 1:-1]
+    cr_i = cracks[1:-1, 1:-1]
+    rgb[..., 0] += (td_i - 0.5) * 8.5 + (b_i - 0.5) * 7.0 + (c1_i - 0.5) * 9.0
+    rgb[..., 1] += (td_i - 0.5) * 7.0 + (b_i - 0.5) * 6.0 + (c1_i - 0.5) * 7.5
+    rgb[..., 2] += (td_i - 0.5) * 5.0 + (b_i - 0.5) * 4.5 + (c1_i - 0.5) * 5.5
+
+    rgb = rgb * (1.0 - cr_i[..., None] * 0.46) + crev_rgb * (cr_i[..., None] * 0.46)
+
+    # Multi-tile varied boulder clusters (coprime Voronoi grids 14 and 31 + macro cluster envelope!)
+    boulder_env = smoothstep(0.28, 0.80, periodic_fbm(u_i, v_i, ((2, 0.50), (5, 0.35), (7, 0.15)), seed=753))
+    for side, seed_b, keep_base, rad_base, rad_var, strength_b, sh_shift in [
+        (14, 755, 0.76, 0.21, 0.11, 0.90, 4),
+        (31, 763, 0.81, 0.19, 0.11, 0.76, 2),
+    ]:
+        f1_b, edge_b, val_b, vx_b, vy_b = periodic_voronoi_grid(u_i, v_i, side=side, seed=seed_b, jitter=0.86)
+        ang_mod = (fine[1:-1, 1:-1] - 0.5) * 0.07
+        b_rad = rad_base + rad_var * ((val_b * 13.37) % 1.0)
+        b_keep = (val_b > (keep_base - 0.09 * boulder_env)).astype(np.float32)
+        b_core = (1.0 - smoothstep(b_rad * 0.65, b_rad * 1.02, f1_b + ang_mod)) * smoothstep(0.01, 0.10, edge_b) * b_keep
+
+        b_shd = np.roll(np.roll(b_core, sh_shift, axis=0), sh_shift, axis=1) * (1.0 - b_core)
+        rgb *= (1.0 - b_shd[..., None] * 0.46)
+
+        b_dir = np.clip((vx_b * LIGHT_DIR[0] + vy_b * LIGHT_DIR[1]) / np.maximum(b_rad, 1e-4) * 1.50, -1.0, 1.0)
+        b_top = np.array([224.0, 196.0, 140.0], dtype=np.float32)
+        b_mid = np.array([158.0, 126.0, 82.0], dtype=np.float32)
+        b_dark = np.array([72.0, 52.0, 32.0], dtype=np.float32)
+        b_col = np.where(
+            b_dir[..., None] >= 0.0,
+            b_mid + (b_top - b_mid) * b_dir[..., None],
+            b_mid + (b_dark - b_mid) * (-b_dir[..., None]),
+        )
+        rgb = rgb * (1.0 - b_core[..., None] * strength_b) + b_col * (b_core[..., None] * strength_b)
+
+    px_g1 = periodic_crisp_grain(u_i, v_i, MACRO, seed=771)
+    px_g2 = periodic_crisp_grain(u_i, v_i, MACRO // 2, seed=775)
+    rgb += ((px_g1 - 0.5) * 16.0 + (px_g2 - 0.5) * 10.0)[..., None] * np.array([1.0, 0.90, 0.76], dtype=np.float32)
+
+    return np.clip(rgb, 0.0, 255.0).astype(np.float32)
+
+
+def build_mountain_alpha_tile(
+    mask: int,
+    mesa_top_rgb: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    True-HD 144x144 RGBA Razor Terraced Sandstone Mesa Cliffs (mask 0..15):
+    - Mask 15: opaque mesa_top_rgb (alpha = 255)
+    - Masks 0..14: crisp Razor cliff walls + flat mesa top with background outside
+      the cliff foot 100% transparent (alpha = 0), so mountains sitting directly on
+      Sand NEVER show jagged gray rock corners sticking out into the desert!
+    - Smooth diagonal corner geometry (inset=0.055, corner_p=1.28) — NO pinched half-circles!
+    - Warm cast shadow (RGB 42,28,16) + sandstone talus strictly fade to alpha=0 by 0.032
+      from every exposed tile border!
     """
     if mask == 0x0F:
-        return mesa_top_rgb.copy()
+        return mesa_top_rgb.copy(), np.ones((TILE, TILE), dtype=np.float32)
 
     pad = 2
     u, v = make_padded_uv(TILE, pad=pad)
     u_i = u[pad:-pad, pad:-pad]
     v_i = v[pad:-pad, pad:-pad]
 
-    inset = 0.045 if mask == 0 else 0.055
-    sdf = autotile_sdf(u, v, mask, inset=inset, corner_p=1.68)
+    inset = 0.064 if mask == 0 else 0.074
+    sdf = autotile_sdf(
+        u, v, mask,
+        inset=inset,
+        corner_p=1.38,
+        p_cap=1.52,
+        p_island=1.60,
+        cap_start=0.43,
+    )
 
     # Smooth outward downhill cliff direction from SDF gradient
     gx = (sdf[pad:-pad, pad + 1 : sdf.shape[1] - pad + 1] - sdf[pad:-pad, pad - 1 : sdf.shape[1] - pad - 1])
@@ -1318,27 +1647,25 @@ def build_mountain_autotile(
     # Sun from NW (-0.7071, -0.7071): +1 on NW sunlit slopes, -1 on SE dramatic dark cliff walls!
     sun_facing = (-(out_x + out_y) * 0.70710678).astype(np.float32)
 
-    # Asymmetric 2.5D ramp width modulated smoothly by sun_facing (100% seamless across every shared edge!):
-    # Sunlit North/West slopes are crisp (~0.24), shadowed South/East vertical cliffs are bold (~0.37)!
     shadow_side = smoothstep(0.24, -0.28, sun_facing)
     lit_side = 1.0 - shadow_side
-    ramp_w_i = (0.24 + 0.13 * shadow_side).astype(np.float32)
+    ramp_w_i = (0.19 + 0.11 * shadow_side).astype(np.float32)
     if mask == 0:
-        # Solid craggy island rock butte (wider mesa cap on NW, bold dark vertical cliff on SE!)
-        ramp_w_i = (0.17 + 0.13 * shadow_side).astype(np.float32)
+        ramp_w_i = (0.16 + 0.11 * shadow_side).astype(np.float32)
 
-    # Strong angular geological cragging on cliff perimeter & rim (breaks ruler-straight ribbons!)
-    crag_ridge = (periodic_ridged(u, v, ((4, 0.50), (8, 0.30), (16, 0.20)), seed=703, power=1.7) - 0.5) * 0.075
-    crag_macro = (periodic_fbm(u, v, ((3, 0.45), (6, 0.35), (12, 0.20)), seed=701) - 0.5) * 0.115
-    crag_micro = (periodic_fbm(u, v, ((24, 0.55), (48, 0.45)), seed=709, smooth=False) - 0.5) * 0.026
-    sdf_p = sdf + crag_macro + crag_ridge + crag_micro
+    # Craggy geological perimeter & rim with breathing room inside exposed borders
+    # so the sunlit North/West cliff foot undulates organically with ZERO straight horizontal clipping!
+    exp_d = exposed_edge_distance(u, v, mask)
+    crag_env = smoothstep(0.015, 0.058, exp_d)
+    crag_ridge = (periodic_ridged(u, v, ((4, 0.50), (8, 0.30), (16, 0.20)), seed=703, power=1.7) - 0.50) * 0.060
+    crag_macro = (periodic_fbm(u, v, ((3, 0.45), (6, 0.35), (12, 0.20)), seed=701) - 0.50) * 0.090
+    crag_micro = (periodic_fbm(u, v, ((24, 0.55), (48, 0.45)), seed=709, smooth=False) - 0.50) * 0.020
+    sdf_p = sdf + (crag_macro + crag_ridge + crag_micro) * crag_env
     sdf_pi = sdf_p[pad:-pad, pad:-pad]
 
-    # Separate crisp angular jaggedness for the upper crest rim itself!
-    rim_jagged = (periodic_ridged(u_i, v_i, ((8, 0.50), (16, 0.32), (32, 0.18)), seed=705, power=1.9) - 0.5) * 0.050
+    rim_jagged = (periodic_ridged(u_i, v_i, ((8, 0.50), (16, 0.32), (32, 0.18)), seed=705, power=1.9) - 0.5) * 0.048
 
     t_cliff = np.clip((sdf_pi + rim_jagged * smoothstep(0.45, 0.90, np.clip(sdf_pi / ramp_w_i, 0.0, 1.0))) / ramp_w_i, 0.0, 1.0)
-    # Padded cliff height approximation for normal-mapped rock facets
     ramp_w_pad = np.pad(ramp_w_i, pad, mode="edge")
     t_pad = np.clip(sdf_p / ramp_w_pad, 0.0, 1.0)
 
@@ -1347,7 +1674,7 @@ def build_mountain_autotile(
     strata_phase = (t_pad + terrace_wobble) * 3.0 * math.pi
     strata_step = np.sin(strata_phase) * 0.048 * (t_pad * (1.0 - t_pad) * 4.0)
 
-    # Downhill-aligned LIC (Line Integral Convolution) rock striations & fissure chutes!
+    # Downhill-aligned LIC rock striations & fissure chutes
     rib_acc = np.zeros_like(u_i, dtype=np.float32)
     fissure_acc = np.zeros_like(u_i, dtype=np.float32)
     step_lic = 0.010
@@ -1366,13 +1693,15 @@ def build_mountain_autotile(
     ndotl_c, _, _ = shade_heightfield(h_cliff_pad, strength=14.5, pad=pad)
     facet_d = np.clip((ndotl_c - LIGHT_DIR[2]) * 1.55, -1.0, 1.0)
 
-    in_mesa = smoothstep(0.02, 0.14, t_cliff)
+    # Strict exposed border guard so mesa foot never touches an exposed tile border
+    cliff_edge_guard = exposed_border_fade(u_i, v_i, mask, zero_margin=0.014, full_margin=0.036)
+    in_mesa = smoothstep(0.02, 0.14, t_cliff) * cliff_edge_guard
     on_top = smoothstep(0.89, 0.98, t_cliff)
     on_slope = in_mesa * (1.0 - on_top)
     strata_shelf_i = smoothstep(0.54, 0.92, np.cos(strata_phase[pad:-pad, pad:-pad]))
     fiss_cut = smoothstep(0.60, 0.88, fissure_lic)
 
-    # --- 1) Dramatic Dark-Shadowed Carved Cliff Wall (South & East faces — iconic Razor!) ---
+    # --- 1) Dramatic Dark-Shadowed Carved Cliff Wall (South & East faces) ---
     dark_crev = np.array([20.0, 13.0, 10.0], dtype=np.float32)
     dark_wall = np.array([46.0, 29.0, 19.0], dtype=np.float32)
     dark_buttress = np.array([108.0, 74.0, 46.0], dtype=np.float32)
@@ -1386,8 +1715,7 @@ def build_mountain_autotile(
     shd_wall_rgb += (strata_shelf_i * (1.0 - overhang_ao * 0.45))[..., None] * np.array([22.0, 15.0, 9.0], dtype=np.float32)
     shd_wall_rgb += facet_d[..., None] * np.array([16.0, 11.0, 7.0], dtype=np.float32)
 
-    # --- 2) Warm Sunlit Weathered Sandstone Escarpment Slope (North & West — Razor authentic!) ---
-    # Warm sandstone ochre-brown (NOT overly pale cream zebra-stripes!), with crisp dark erosion gullies!
+    # --- 2) Warm Sunlit Weathered Sandstone Escarpment Slope (North & West) ---
     lit_chute = np.array([86.0, 62.0, 36.0], dtype=np.float32)
     lit_slope = np.array([164.0, 132.0, 82.0], dtype=np.float32)
     lit_rib = np.array([214.0, 182.0, 124.0], dtype=np.float32)
@@ -1401,9 +1729,7 @@ def build_mountain_autotile(
 
     cliff_wall_rgb = lit_wall_rgb * lit_side[..., None] + shd_wall_rgb * shadow_side[..., None]
 
-    # --- 3) Thin, Sharp, Jagged Sunlit Pale-Gold Sandstone Crest Rim (Razor signature!) ---
-    # Thin (~5-8px) crisp fractured sandstone highlight lip right where the flat mesa top
-    # breaks into the cliff drop — broken naturally by rock fissures so it NEVER looks like paint!
+    # --- 3) Thin, Sharp, Jagged Sunlit Pale-Gold Sandstone Crest Rim ---
     rim_band = smoothstep(0.81, 0.90, t_cliff) * (1.0 - smoothstep(0.92, 0.985, t_cliff))
     rim_crag = np.clip(0.55 + 0.55 * rib_lic - 0.35 * fiss_cut, 0.18, 1.0)
     rim_strength = np.clip(rim_band * rim_crag * 1.12, 0.0, 1.0)
@@ -1411,44 +1737,85 @@ def build_mountain_autotile(
     rim_col_shd = np.array([228.0, 196.0, 132.0], dtype=np.float32)
     rim_col = rim_col_lit * lit_side[..., None] + rim_col_shd * shadow_side[..., None]
 
-    # Assemble: lower rock -> fractured terraced cliff wall -> flat mesa plateau -> crisp crest rim
-    rgb = rock_rgb * (1.0 - in_mesa[..., None]) + cliff_wall_rgb * in_mesa[..., None]
-    rgb = rgb * (1.0 - on_top[..., None]) + mesa_top_rgb * on_top[..., None]
-    rgb = rgb * (1.0 - rim_strength[..., None] * 0.88) + rim_col * (rim_strength[..., None] * 0.88)
+    # Mesa surface color (cliff wall -> flat mesa top -> crisp sunlit crest rim)
+    mesa_rgb = cliff_wall_rgb * (1.0 - on_top[..., None]) + mesa_top_rgb * on_top[..., None]
+    mesa_rgb = mesa_rgb * (1.0 - rim_strength[..., None] * 0.88) + rim_col * (rim_strength[..., None] * 0.88)
 
-    # Sharp dark undercut directly beneath the crest lip on SE faces for unmistakable 3D cliff overhang
+    # Sharp dark undercut directly beneath the crest lip on SE faces
     under_rim = smoothstep(0.68, 0.82, t_cliff) * (1.0 - smoothstep(0.82, 0.89, t_cliff)) * shadow_side
-    rgb = rgb * (1.0 - under_rim[..., None] * 0.58) + np.array([16.0, 10.0, 8.0], dtype=np.float32) * (under_rim[..., None] * 0.58)
-
-    # Fade cleanly inside exposed borders so neighboring lower-rock tiles have zero seam
-    fade_e = np.ones_like(u_i, dtype=np.float32)
-    if not (mask & 1):
-        fade_e *= smoothstep(0.0, 0.045, v_i)
-    if not (mask & 4):
-        fade_e *= smoothstep(0.0, 0.045, 1.0 - v_i)
-    if not (mask & 8):
-        fade_e *= smoothstep(0.0, 0.045, u_i)
-    if not (mask & 2):
-        fade_e *= smoothstep(0.0, 0.045, 1.0 - u_i)
-
-    # Cast drop shadow onto lower rock plateau along SE cliff foot
-    base_shd_band = smoothstep(-0.060, 0.03, sdf_pi) * (1.0 - in_mesa) * shadow_side * fade_e
-    rgb *= (1.0 - base_shd_band[..., None] * 0.44)
-
-    # Scattered talus boulders & fallen sandstone scree along cliff foot
-    f1_t, _, val_t, vx_t, vy_t = periodic_voronoi_grid(u_i, v_i, side=20, seed=811, jitter=0.90)
-    foot_band = smoothstep(-0.045, 0.02, sdf_pi) * (1.0 - smoothstep(0.04, 0.12, sdf_pi)) * fade_e
-    t_rad = 0.22 + 0.13 * ((val_t * 17.3) % 1.0)
-    t_keep = (val_t > 0.58).astype(np.float32) * foot_band
-    t_core = (1.0 - smoothstep(t_rad * 0.55, t_rad, f1_t)) * t_keep
-    t_ndotl = np.clip((vx_t * LIGHT_DIR[0] + vy_t * LIGHT_DIR[1]) / np.maximum(t_rad, 1e-4) * 1.4, -1.0, 1.0)
-    t_col = (rock_rgb * 0.85 + np.array([154.0, 124.0, 84.0], dtype=np.float32) * 0.15) + t_ndotl[..., None] * np.array([46.0, 38.0, 26.0], dtype=np.float32)
-    rgb = rgb * (1.0 - t_core[..., None] * 0.84) + t_col * (t_core[..., None] * 0.84)
+    mesa_rgb = mesa_rgb * (1.0 - under_rim[..., None] * 0.58) + np.array([16.0, 10.0, 8.0], dtype=np.float32) * (under_rim[..., None] * 0.58)
 
     # Crisp 1-2px fractured rock mineral grain across cliff face
     px_g = periodic_crisp_grain(u_i, v_i, TILE, seed=733)
-    rgb += ((px_g - 0.5) * 17.0 * on_slope)[..., None] * np.array([1.0, 0.90, 0.76], dtype=np.float32)
+    mesa_rgb += ((px_g - 0.5) * 17.0 * on_slope)[..., None] * np.array([1.0, 0.90, 0.76], dtype=np.float32)
+    mesa_rgb = np.clip(mesa_rgb, 0.0, 255.0)
 
+    # Soft warm cast shadow onto ground below along cliff foot (fades cleanly to 0 by 0.030!)
+    fade_e = exposed_border_fade(u_i, v_i, mask, zero_margin=0.030, full_margin=0.085)
+    base_shd_alpha = smoothstep(-0.072, 0.025, sdf_pi) * (1.0 - in_mesa) * (0.18 + 0.82 * shadow_side) * fade_e * 0.40
+    shd_rgb = np.array([42.0, 28.0, 16.0], dtype=np.float32)
+
+    # Layer 1: warm cast shadow
+    a_cur = base_shd_alpha
+    rgb_cur = np.broadcast_to(shd_rgb, (TILE, TILE, 3)).copy()
+
+    # Layer 2: opaque terraced mesa cliff + plateau OVER cast shadow
+    a_next = in_mesa + a_cur * (1.0 - in_mesa)
+    rgb_cur = (
+        mesa_rgb * in_mesa[..., None] + rgb_cur * (a_cur * (1.0 - in_mesa))[..., None]
+    ) / np.maximum(a_next[..., None], 1e-5)
+    a_cur = a_next
+
+    # Layer 3: scattered sandstone talus boulders along cliff foot (pure mesa sandstone tone,
+    # strictly inside fade_e so ZERO jagged gray pixels stick out into adjacent sand!)
+    f1_t, _, val_t, vx_t, vy_t = periodic_voronoi_grid(u_i, v_i, side=20, seed=811, jitter=0.90)
+    foot_band = smoothstep(-0.038, 0.020, sdf_pi) * (1.0 - smoothstep(0.035, 0.115, sdf_pi)) * fade_e
+    t_rad = 0.20 + 0.12 * ((val_t * 17.3) % 1.0)
+    t_keep = (val_t > 0.62).astype(np.float32) * foot_band
+    t_core = (1.0 - smoothstep(t_rad * 0.52, t_rad, f1_t)) * t_keep
+    t_ndotl = np.clip((vx_t * LIGHT_DIR[0] + vy_t * LIGHT_DIR[1]) / np.maximum(t_rad, 1e-4) * 1.4, -1.0, 1.0)
+    t_col = np.clip(
+        np.array([142.0, 114.0, 78.0], dtype=np.float32)
+        + t_ndotl[..., None] * np.array([46.0, 38.0, 26.0], dtype=np.float32),
+        0.0, 255.0,
+    )
+    a_tal = t_core * 0.88
+
+    a_next = a_tal + a_cur * (1.0 - a_tal)
+    rgb_cur = (
+        t_col * a_tal[..., None] + rgb_cur * (a_cur * (1.0 - a_tal))[..., None]
+    ) / np.maximum(a_next[..., None], 1e-5)
+    a_cur = a_next
+
+    return np.clip(rgb_cur, 0.0, 255.0).astype(np.float32), np.clip(a_cur, 0.0, 1.0).astype(np.float32)
+
+
+def build_mountain_alpha_sheet(mesa_top_rgb: np.ndarray) -> Image.Image:
+    """
+    16x1 RGBA32 sprite strip (2304x144):
+      Cells 0..14 : Razor terraced sandstone mesa cliffs with transparent ground outside
+      Cell  15    : Opaque mesa_top_rgb (alpha = 255)
+    """
+    sheet = np.zeros((TILE, 16 * TILE, 4), dtype=np.uint8)
+    for m in range(16):
+        rgb, alpha = build_mountain_alpha_tile(m, mesa_top_rgb)
+        sheet[:, m * TILE : (m + 1) * TILE] = to_uint8_rgba(rgb, alpha * 255.0)
+    return Image.fromarray(sheet, mode="RGBA")
+
+
+def build_mountain_autotile(
+    mask: int,
+    rock_rgb: np.ndarray,
+    mesa_top_rgb: np.ndarray,
+) -> np.ndarray:
+    """
+    Fallback RGB Razor mountain autotile for terrain.png: composites the exact same
+    terrain_mountain_alpha tile over rock_rgb so fallback rendering matches 100%.
+    """
+    if mask == 0x0F:
+        return mesa_top_rgb.copy()
+    fg_rgb, fg_a = build_mountain_alpha_tile(mask, mesa_top_rgb)
+    rgb = rock_rgb * (1.0 - fg_a[..., None]) + fg_rgb * fg_a[..., None]
     return np.clip(rgb, 0.0, 255.0).astype(np.float32)
 
 
@@ -2195,75 +2562,59 @@ def build_soft_mask_sheet(
 # ---------------------------------------------------------------------------
 
 def render_preview(
-    terrain_img: Image.Image,
-    green_img: Image.Image,
     sand_macro_img: Image.Image,
-    dunes_macro_img: Image.Image,
-    rock_dmg: Image.Image,
-    sand_dmg: Image.Image,
-    tracks_img: Image.Image,
-    rubble_img: Image.Image,
-    shroud_img: Image.Image,
-    fog_img: Image.Image,
+    rock_macro_img: Image.Image,
+    mtn_macro_img: Image.Image,
+    rock_alpha_img: Image.Image,
+    mtn_alpha_img: Image.Image,
     out_path: Path,
 ) -> None:
     """
-    Renders a crisp 1:1 native 144 px/tile showcase composite (14x11 tiles = 2016x1584)
-    demonstrating all 4 upgrades:
-      - 5x5 connected dune field using terrain_dunes_macro.png surrounded by TerrainTile_Dunes borders
-      - Large open sand field using terrain_sand_macro.png + varied dry sand craters
-      - Large Razor terraced mesa cliff formation (N/S/E/W cliffs, corners, island peak, flat mesa top!)
-      - Large Classic dry powdery orange spice + thick spice patch + green spice + bloom!
+    Renders a crisp 1:1 native 144 px/tile verification composite (16x11 tiles = 2304x1584)
+    using the EXACT C++ compositing pipeline across all 3 mandatory playtest scenes:
+      1) Left (cols 0..7, rows 0..10): Rock-to-sand staircase, corners, 1-tile peninsula,
+         1-tile rock island, and large 4x4 rock plateau using terrain_sand_macro +
+         terrain_rock_alpha (incl. concave fillets 16..19 on Sand) + terrain_rock_macro.
+      2) Top-right (cols 8..15, rows 0..5): Razor mountain cliff mass (corners, staircase,
+         1-tile peninsula, 1-tile island, multi-tile mesa top) sitting DIRECTLY ON SAND
+         using terrain_sand_macro + terrain_mountain_alpha + terrain_mountain_macro.
+      3) Bottom-right (cols 8..15, rows 6..10): Razor mountain cliff sitting on a
+         ROCK + SAND mixed corner using terrain_sand_macro + terrain_rock_alpha +
+         terrain_rock_macro + terrain_mountain_alpha + terrain_mountain_macro.
+    Legend:
+      S = Sand
+      R = Rock (over Sand)
+      M = Mountain directly on Sand (NO rock buffer!)
+      B = Mountain sitting on Rock (rock under mountain, mixed rock+sand neighbors!)
     """
-    W, H = 14, 11
     grid = [
-        list("SSRRRRRRSSDDDD"),
-        list("SRMMMMMRSDDDDD"),
-        list("SRMMMMCRSDDDDD"),
-        list("SRMMCCCRSDDDDD"),
-        list("SRRHCKRRSDDDDD"),
-        list("SSRRRRRRSSPPPP"),
-        list("SRMRSSSSSSPPTT"),
-        list("SSRRSSSBSSPPTT"),
-        list("SSSSSSSSSSPPPP"),
-        list("SSSSSSRRSSGGGE"),
-        list("SSSSSSRRSSGGEE"),
+        # 01234567 | 89012345
+        list("SSSSSSSSSSSSSSSS"),  # 0
+        list("SRRRRRSSTMMMMMSS".replace("T", "S")),  # 1
+        list("SRRRRRSSSMMMMMSS"),  # 2
+        list("SRRRRRRSSSMMMMSS"),  # 3
+        list("SRRRRRRSSSMMMSSS"),  # 4
+        list("SSRRRRSSSMSMMSSS"),  # 5
+        list("SSRRRSSSSSSSSSSS"),  # 6
+        list("SSRRSRSSSRRRSSSS"),  # 7
+        list("SSSRSSSSSRBBMMSS"),  # 8
+        list("SRSSSSSSSRBBMMSS"),  # 9
+        list("SSSSSSSSSRRRSSSS"),  # 10
     ]
+    H = len(grid)
+    W = len(grid[0])
 
     def is_rock(x: int, y: int) -> bool:
         if x < 0 or y < 0 or x >= W or y >= H:
             return False
-        return grid[y][x] in ("R", "M", "C", "H", "K")
+        # Note: 'M' is Mountain directly on Sand (does NOT trigger rock underneath)
+        # 'B' is Mountain on Rock (both rock and mountain)
+        return grid[y][x] in ("R", "B")
 
     def is_mtn(x: int, y: int) -> bool:
         if x < 0 or y < 0 or x >= W or y >= H:
             return False
-        return grid[y][x] == "M"
-
-    def is_dune(x: int, y: int) -> bool:
-        if x < 0 or y < 0 or x >= W or y >= H:
-            return False
-        return grid[y][x] == "D"
-
-    def is_spice(x: int, y: int) -> bool:
-        if x < 0 or y < 0 or x >= W or y >= H:
-            return False
-        return grid[y][x] in ("P", "T")
-
-    def is_thick(x: int, y: int) -> bool:
-        if x < 0 or y < 0 or x >= W or y >= H:
-            return False
-        return grid[y][x] == "T"
-
-    def is_gspice(x: int, y: int) -> bool:
-        if x < 0 or y < 0 or x >= W or y >= H:
-            return False
-        return grid[y][x] in ("G", "E")
-
-    def is_gthick(x: int, y: int) -> bool:
-        if x < 0 or y < 0 or x >= W or y >= H:
-            return False
-        return grid[y][x] == "E"
+        return grid[y][x] in ("M", "B")
 
     def bitmask(pred, x: int, y: int) -> int:
         return (
@@ -2273,10 +2624,8 @@ def render_preview(
             | (8 if pred(x - 1, y) else 0)
         )
 
-    def get_tile(sheet: Image.Image, idx: int, cols: int = COLS) -> Image.Image:
-        c = idx % cols
-        r = idx // cols
-        return sheet.crop((c * TILE, r * TILE, (c + 1) * TILE, (r + 1) * TILE))
+    def get_strip_cell(sheet: Image.Image, idx: int) -> Image.Image:
+        return sheet.crop((idx * TILE, 0, (idx + 1) * TILE, TILE))
 
     def get_macro_tile(macro_sheet: Image.Image, x: int, y: int) -> Image.Image:
         c = x % MACRO_TILES
@@ -2288,199 +2637,204 @@ def render_preview(
     for y in range(H):
         for x in range(W):
             ch = grid[y][x]
-            if ch == "S":
-                tile_im = get_macro_tile(sand_macro_img, x, y).convert("RGBA")
-            elif ch == "D":
-                dm = bitmask(is_dune, x, y)
-                if dm == 0x0F:
-                    tile_im = get_macro_tile(dunes_macro_img, x, y).convert("RGBA")
+            px, py = x * TILE, y * TILE
+
+            # 1) Base ground layer: continuous 3x3 sand macro underneath everything
+            canvas.paste(get_macro_tile(sand_macro_img, x, y).convert("RGBA"), (px, py))
+
+            # 2) Rock layer: RockFull uses 3x3 rock macro; rock borders alpha-composite over sand!
+            if ch in ("R", "B"):
+                rm = bitmask(is_rock, x, y)
+                if rm == 0x0F:
+                    canvas.paste(get_macro_tile(rock_macro_img, x, y).convert("RGBA"), (px, py))
                 else:
-                    tile_im = get_tile(terrain_img, 0x14 + dm).convert("RGBA")
-            else:
-                src_sheet = terrain_img
-                if ch == "C":
-                    idx = 0x02
-                elif ch == "H":
-                    idx = 0x00
-                elif ch == "K":
-                    idx = 0x01
-                elif ch == "B":
-                    idx = 0x54
-                elif ch == "X":
-                    idx = 0x55
-                elif ch == "R":
-                    idx = 0x04 + bitmask(is_rock, x, y)
-                elif ch == "M":
-                    idx = 0x24 + bitmask(is_mtn, x, y)
-                elif ch == "P":
-                    idx = 0x34 + bitmask(is_spice, x, y)
-                elif ch == "T":
-                    idx = 0x44 + bitmask(is_thick, x, y)
-                elif ch == "G":
-                    src_sheet = green_img
-                    idx = 0x34 + bitmask(is_gspice, x, y)
-                elif ch == "E":
-                    src_sheet = green_img
-                    idx = 0x44 + bitmask(is_gthick, x, y)
+                    canvas.alpha_composite(get_strip_cell(rock_alpha_img, rm), (px, py))
+            elif ch == "S":
+                # Concave inner-corner fillets (Cells 16..19) on Sand whenever two adjacent cardinal neighbors are Rock
+                up_r = is_rock(x, y - 1)
+                rt_r = is_rock(x + 1, y)
+                dn_r = is_rock(x, y + 1)
+                lt_r = is_rock(x - 1, y)
+                if up_r and lt_r:
+                    canvas.alpha_composite(get_strip_cell(rock_alpha_img, 16), (px, py))
+                if up_r and rt_r:
+                    canvas.alpha_composite(get_strip_cell(rock_alpha_img, 17), (px, py))
+                if dn_r and rt_r:
+                    canvas.alpha_composite(get_strip_cell(rock_alpha_img, 18), (px, py))
+                if dn_r and lt_r:
+                    canvas.alpha_composite(get_strip_cell(rock_alpha_img, 19), (px, py))
+
+            # 3) Mountain layer: MountainFull uses 3x3 mesa macro; cliff edges alpha-composite over sand OR rock!
+            if ch in ("M", "B"):
+                mm = bitmask(is_mtn, x, y)
+                if mm == 0x0F:
+                    canvas.paste(get_macro_tile(mtn_macro_img, x, y).convert("RGBA"), (px, py))
                 else:
-                    idx = 0x03
-                tile_im = get_tile(src_sheet, idx).convert("RGBA")
-            canvas.paste(tile_im, (x * TILE, y * TILE))
-
-    # Overlay 2x2 destroyed structure rubble on bottom-center rock plateau
-    for (rx, ry, ridx) in [(6, 9, 1), (7, 9, 11), (6, 10, 12), (7, 10, 13)]:
-        canvas.alpha_composite(get_tile(rubble_img, ridx, cols=14), (rx * TILE, ry * TILE))
-
-    # Overlay tank tracks crossing open macro sand
-    for (tx, ty, tidx) in [(2, 8, 2), (3, 8, 2), (4, 8, 2), (5, 8, 2)]:
-        canvas.alpha_composite(get_tile(tracks_img, tidx, cols=8), (tx * TILE, ty * TILE))
-
-    # Overlay rock & naturalized dry sand blast craters (on both sand & spice!)
-    canvas.alpha_composite(get_tile(rock_dmg, 1, cols=6), (6 * TILE, 0 * TILE))
-    canvas.alpha_composite(get_tile(sand_dmg, 0, cols=3), (4 * TILE, 6 * TILE))
-    canvas.alpha_composite(get_tile(sand_dmg, 1, cols=3), (5 * TILE, 6 * TILE))
-    canvas.alpha_composite(get_tile(sand_dmg, 2, cols=3), (4 * TILE, 7 * TILE))
-    canvas.alpha_composite(get_tile(sand_dmg, 0, cols=3), (11 * TILE, 6 * TILE))
-    canvas.alpha_composite(get_tile(sand_dmg, 2, cols=3), (12 * TILE, 8 * TILE))
-
-    # Soft rounded Shroud in bottom-left corner
-    def is_hidden(x: int, y: int) -> bool:
-        return (x <= 1 and y == 10) or (x == 0 and y >= 9)
-
-    for y in range(H):
-        for x in range(W):
-            hidx = 15 if is_hidden(x, y) else bitmask(is_hidden, x, y)
-            if hidx != 0:
-                canvas.alpha_composite(get_tile(shroud_img, hidx, cols=16), (x * TILE, y * TILE))
+                    canvas.alpha_composite(get_strip_cell(mtn_alpha_img, mm), (px, py))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     save_png(canvas.convert("RGB"), out_path)
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate DuneCity High Res (144px) terrain assets.")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Regenerate ALL terrain, spice strip, crater, track, rubble, and shroud sheets.",
+    )
+    args = parser.parse_args()
+
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
     print(f"Generating seamless true-HD base surfaces ({TILE}x{TILE}) & 3x3 macro sheets ({MACRO}x{MACRO})...")
     sand_rgb, _ = build_sand_base()
     rock_rgb, _ = build_rock_base()
+    rock_macro_rgb = build_rock_macro()
     mesa_top_rgb = build_mesa_top_base()
-    slab_half, slab_dest, slab_clean = build_slabs(rock_rgb, sand_rgb)
+    mesa_top_macro_rgb = build_mesa_top_macro()
 
-    sand_macro_rgb = build_sand_macro()
-    dunes_macro_rgb = build_dunes_macro(sand_macro_rgb)
-    sand_macro_img = Image.fromarray(to_uint8_rgb(sand_macro_rgb), mode="RGB")
-    dunes_macro_img = Image.fromarray(to_uint8_rgb(dunes_macro_rgb), mode="RGB")
-    save_png(sand_macro_img, OUT_DIR / "terrain_sand_macro.png")
-    save_png(dunes_macro_img, OUT_DIR / "terrain_dunes_macro.png")
+    rock_macro_img = Image.fromarray(to_uint8_rgb(rock_macro_rgb), mode="RGB")
+    mtn_macro_img = Image.fromarray(to_uint8_rgb(mesa_top_macro_rgb), mode="RGB")
+    save_png(rock_macro_img, OUT_DIR / "terrain_rock_macro.png")
+    save_png(mtn_macro_img, OUT_DIR / "terrain_mountain_macro.png")
 
     print(
-        f"  Mean RGBs -> Sand: {tuple(round(float(x), 1) for x in sand_rgb.mean(axis=(0, 1)))}, "
-        f"SandMacro: {tuple(round(float(x), 1) for x in sand_macro_rgb.mean(axis=(0, 1)))}, "
-        f"DunesMacro: {tuple(round(float(x), 1) for x in dunes_macro_rgb.mean(axis=(0, 1)))}, "
-        f"Rock: {tuple(round(float(x), 1) for x in rock_rgb.mean(axis=(0, 1)))}, "
-        f"MesaTop: {tuple(round(float(x), 1) for x in mesa_top_rgb.mean(axis=(0, 1)))}"
+        f"  Mean RGBs -> Rock: {tuple(round(float(x), 1) for x in rock_rgb.mean(axis=(0, 1)))}, "
+        f"RockMacro: {tuple(round(float(x), 1) for x in rock_macro_rgb.mean(axis=(0, 1)))}, "
+        f"MesaTop: {tuple(round(float(x), 1) for x in mesa_top_rgb.mean(axis=(0, 1)))}, "
+        f"MesaMacro: {tuple(round(float(x), 1) for x in mesa_top_macro_rgb.mean(axis=(0, 1)))}"
+    )
+    print(
+        f"  Std  RGBs -> Rock: {tuple(round(float(x), 1) for x in rock_rgb.std(axis=(0, 1)))}, "
+        f"RockMacro: {tuple(round(float(x), 1) for x in rock_macro_rgb.std(axis=(0, 1)))}, "
+        f"MesaTop: {tuple(round(float(x), 1) for x in mesa_top_rgb.std(axis=(0, 1)))}, "
+        f"MesaMacro: {tuple(round(float(x), 1) for x in mesa_top_macro_rgb.std(axis=(0, 1)))}"
     )
 
-    print("Generating Rock, Dunes, Razor Mesa Cliff autotiles (16 each)...")
+    print("Building alpha-composited rock & mountain cliff strips...")
+    rock_alpha_img = build_rock_alpha_sheet(rock_rgb)
+    mtn_alpha_img = build_mountain_alpha_sheet(mesa_top_rgb)
+    save_png(rock_alpha_img, OUT_DIR / "terrain_rock_alpha.png")
+    save_png(mtn_alpha_img, OUT_DIR / "terrain_mountain_alpha.png")
+
+    print("Generating Rock & Razor Mesa Cliff fallback autotiles for terrain.png...")
     rock_tiles = [build_rock_autotile(m, sand_rgb, rock_rgb) for m in range(16)]
-    dune_tiles = [build_dunes_autotile(m, sand_rgb) for m in range(16)]
     mtn_tiles = [build_mountain_autotile(m, rock_rgb, mesa_top_rgb) for m in range(16)]
-    special_bloom = build_spice_bloom(sand_rgb, SPICE_PALETTES["standard"], special=True)
 
-    terrain_sheets: Dict[str, Image.Image] = {}
-    variant_files = [
-        ("standard", "terrain.png"),
-        ("green", "terrain_green_spice_tiles.png"),
-        ("red", "terrain_red_spice_tiles.png"),
-        ("palelilac", "terrain_palelilac_spice_tiles.png"),
-        ("white", "terrain_white_spice_tiles.png"),
-    ]
-    for variant, filename in variant_files:
-        print(f"Building {filename}...")
-        img = build_terrain_sheet(
-            sand_rgb, rock_rgb, slab_half, slab_dest, slab_clean,
-            rock_tiles, dune_tiles, mtn_tiles, special_bloom, variant,
+    terrain_path = OUT_DIR / "terrain.png"
+    if args.all or not terrain_path.exists():
+        slab_half, slab_dest, slab_clean = build_slabs(rock_rgb, sand_rgb)
+        sand_macro_rgb = build_sand_macro()
+        dunes_macro_rgb = build_dunes_macro(sand_macro_rgb)
+        sand_macro_img = Image.fromarray(to_uint8_rgb(sand_macro_rgb), mode="RGB")
+        dunes_macro_img = Image.fromarray(to_uint8_rgb(dunes_macro_rgb), mode="RGB")
+        save_png(sand_macro_img, OUT_DIR / "terrain_sand_macro.png")
+        save_png(dunes_macro_img, OUT_DIR / "terrain_dunes_macro.png")
+
+        dune_tiles = [build_dunes_autotile(m, sand_rgb) for m in range(16)]
+        special_bloom = build_spice_bloom(sand_rgb, SPICE_PALETTES["standard"], special=True)
+
+        variant_files = [
+            ("standard", "terrain.png"),
+            ("green", "terrain_green_spice_tiles.png"),
+            ("red", "terrain_red_spice_tiles.png"),
+            ("palelilac", "terrain_palelilac_spice_tiles.png"),
+            ("white", "terrain_white_spice_tiles.png"),
+        ]
+        for variant, filename in variant_files:
+            print(f"Building {filename}...")
+            img = build_terrain_sheet(
+                sand_rgb, rock_rgb, slab_half, slab_dest, slab_clean,
+                rock_tiles, dune_tiles, mtn_tiles, special_bloom, variant,
+            )
+            if variant == "standard":
+                save_png(img, OUT_DIR / filename)
+            else:
+                arr = np.array(img)
+                strip = np.zeros((3 * TILE, COLS * TILE, 3), dtype=np.uint8)
+                for i in range(33):
+                    sr, sc = divmod(52 + i, COLS)
+                    dr, dc = divmod(i, COLS)
+                    strip[dr * TILE:(dr + 1) * TILE, dc * TILE:(dc + 1) * TILE] = (
+                        arr[sr * TILE:(sr + 1) * TILE, sc * TILE:(sc + 1) * TILE]
+                    )
+                save_png(Image.fromarray(strip, mode="RGB"), OUT_DIR / filename)
+
+        print("Building craters, tracks, rubble, shroud, and fog sheets...")
+        save_png(build_rock_damage(), OUT_DIR / "rock_damage.png")
+        save_png(build_sand_damage(), OUT_DIR / "sand_damage.png")
+        save_png(build_terrain_tracks(), OUT_DIR / "terrain_tracks.png")
+        save_png(build_destroyed_structures(), OUT_DIR / "destroyed_structure.png")
+        save_png(
+            build_soft_mask_sheet(rgb_color=(0, 0, 0), max_alpha=255, reach=0.31, noise_amp=0.09, seed=1501),
+            OUT_DIR / "terrain_hidden.png",
         )
-        terrain_sheets[variant] = img
-        if variant == "standard":
-            save_png(img, OUT_DIR / filename)
-        else:
-            # Only tiles 52..84 (33 spice & spice-bloom tiles) differ from terrain.png.
-            # Save a compact 11x3 strip; GFXManager patches them onto terrain.png lazily.
-            arr = np.array(img)
-            strip = np.zeros((3 * TILE, COLS * TILE, 3), dtype=np.uint8)
-            for i in range(33):
-                sr, sc = divmod(52 + i, COLS)
-                dr, dc = divmod(i, COLS)
-                strip[dr * TILE:(dr + 1) * TILE, dc * TILE:(dc + 1) * TILE] = (
-                    arr[sr * TILE:(sr + 1) * TILE, sc * TILE:(sc + 1) * TILE]
-                )
-            save_png(Image.fromarray(strip, mode="RGB"), OUT_DIR / filename)
+        save_png(
+            build_soft_mask_sheet(rgb_color=(12, 16, 28), max_alpha=122, reach=0.34, noise_amp=0.08, seed=1511),
+            OUT_DIR / "terrain_hiddenfog.png",
+        )
+        written_files = [
+            "terrain.png",
+            "terrain_sand_macro.png",
+            "terrain_dunes_macro.png",
+            "terrain_rock_macro.png",
+            "terrain_mountain_macro.png",
+            "terrain_rock_alpha.png",
+            "terrain_mountain_alpha.png",
+            "terrain_green_spice_tiles.png",
+            "terrain_red_spice_tiles.png",
+            "terrain_palelilac_spice_tiles.png",
+            "terrain_white_spice_tiles.png",
+            "rock_damage.png",
+            "sand_damage.png",
+            "terrain_hidden.png",
+            "terrain_hiddenfog.png",
+            "terrain_tracks.png",
+            "destroyed_structure.png",
+        ]
+    else:
+        # Patch ONLY Rock (0x04..0x13) and Mountain (0x24..0x33) onto existing terrain.png
+        # so slabs, dunes, and spice remain 100% intact!
+        print("Updating Rock (0x04..0x13) & Mountain (0x24..0x33) tiles in terrain.png (slabs/dunes/spice intact)...")
+        sheet = np.array(Image.open(terrain_path).convert("RGB"))
+        for m in range(16):
+            for base_idx, tile_rgb in ((0x04, rock_tiles[m]), (0x24, mtn_tiles[m])):
+                idx = base_idx + m
+                col = idx % COLS
+                row = idx // COLS
+                sheet[row * TILE : (row + 1) * TILE, col * TILE : (col + 1) * TILE] = to_uint8_rgb(tile_rgb)
+        save_png(Image.fromarray(sheet, mode="RGB"), terrain_path)
+        sand_macro_img = Image.open(OUT_DIR / "terrain_sand_macro.png").convert("RGB")
+        written_files = [
+            "terrain.png",
+            "terrain_rock_macro.png",
+            "terrain_mountain_macro.png",
+            "terrain_rock_alpha.png",
+            "terrain_mountain_alpha.png",
+        ]
 
-    print("Building craters, tracks, rubble, shroud, and fog sheets...")
-    rock_dmg = build_rock_damage()
-    save_png(rock_dmg, OUT_DIR / "rock_damage.png")
-
-    sand_dmg = build_sand_damage()
-    save_png(sand_dmg, OUT_DIR / "sand_damage.png")
-
-    tracks_img = build_terrain_tracks()
-    save_png(tracks_img, OUT_DIR / "terrain_tracks.png")
-
-    rubble_img = build_destroyed_structures()
-    save_png(rubble_img, OUT_DIR / "destroyed_structure.png")
-
-    shroud_img = build_soft_mask_sheet(
-        rgb_color=(0, 0, 0), max_alpha=255, reach=0.31, noise_amp=0.09, seed=1501
-    )
-    save_png(shroud_img, OUT_DIR / "terrain_hidden.png")
-
-    fog_img = build_soft_mask_sheet(
-        rgb_color=(12, 16, 28), max_alpha=122, reach=0.34, noise_amp=0.08, seed=1511
-    )
-    save_png(fog_img, OUT_DIR / "terrain_hiddenfog.png")
-
-    preview_path = PREVIEW_DIR / "preview.png"
+    preview_path = PREVIEW_DIR / "terrain_preview.png"
     print(f"Rendering 1:1 native 144px verification composite to {preview_path}...")
     render_preview(
-        terrain_sheets["standard"],
-        terrain_sheets["green"],
         sand_macro_img,
-        dunes_macro_img,
-        rock_dmg,
-        sand_dmg,
-        tracks_img,
-        rubble_img,
-        shroud_img,
-        fog_img,
+        rock_macro_img,
+        mtn_macro_img,
+        rock_alpha_img,
+        mtn_alpha_img,
         preview_path,
     )
 
-    print("Done! Generated files:")
+    print("Done! Written files:")
     total_bytes = 0
-    all_files = [
-        "terrain.png",
-        "terrain_sand_macro.png",
-        "terrain_dunes_macro.png",
-        "terrain_green_spice_tiles.png",
-        "terrain_red_spice_tiles.png",
-        "terrain_palelilac_spice_tiles.png",
-        "terrain_white_spice_tiles.png",
-        "rock_damage.png",
-        "sand_damage.png",
-        "terrain_hidden.png",
-        "terrain_hiddenfog.png",
-        "terrain_tracks.png",
-        "destroyed_structure.png",
-    ]
-    for fname in all_files:
+    for fname in written_files:
         p = OUT_DIR / fname
         sz = p.stat().st_size
         total_bytes += sz
         im = Image.open(p)
         print(f"  {fname:34s} {im.size[0]}x{im.size[1]} {im.mode:4s} ({sz / 1024:.1f} KB)")
-    print(f"  TOTAL ({len(all_files)} files): {total_bytes / (1024 * 1024):.2f} MB")
+    print(f"  TOTAL ({len(written_files)} files): {total_bytes / (1024 * 1024):.2f} MB")
 
 
 if __name__ == "__main__":

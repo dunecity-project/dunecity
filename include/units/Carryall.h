@@ -31,6 +31,7 @@ public:
     virtual ~Carryall();
 
     void checkPos() override;
+    void blitToScreen() override;
 
     /**
         Updates this carryall.

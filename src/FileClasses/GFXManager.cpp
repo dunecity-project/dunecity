@@ -4907,8 +4907,16 @@ void GFXManager::invalidateAllSpriteTextures() {
     }
     highResSandMacroTex.reset();
     highResDunesMacroTex.reset();
+    highResRockMacroTex.reset();
+    highResMountainMacroTex.reset();
+    highResRockAlphaTex.reset();
+    highResMountainAlphaTex.reset();
     highResSandMacroAttempted = false;
     highResDunesMacroAttempted = false;
+    highResRockMacroAttempted = false;
+    highResMountainMacroAttempted = false;
+    highResRockAlphaAttempted = false;
+    highResMountainAlphaAttempted = false;
     HighResBuildingDamage::reset();
     HighResBuildingDamage::resetGarrisonTextures();
     megaDriveCityDetailPicTex.clear();
@@ -8509,6 +8517,9 @@ void GFXManager::loadHighResSpriteOverrides() {
         { ObjPic_Bullet_SmallRocket,      "bullet_small_rocket",     false },
         { ObjPic_Bullet_MediumRocket,     "bullet_medium_rocket",    false },
         { ObjPic_Bullet_LargeRocket,      "bullet_large_rocket",     false },
+        { ObjPic_Bullet_Small,            "bullet_small",            false },
+        { ObjPic_Bullet_Medium,           "bullet_medium",           false },
+        { ObjPic_Bullet_Large,            "bullet_large",            false },
     };
 
     int loadedCount = 0;
@@ -8651,6 +8662,126 @@ SDL_Texture* GFXManager::getHighResDunesMacroTex() {
         }
     }
     return highResDunesMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResRockMacroTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResRockMacroTex) {
+        return highResRockMacroTex.get();
+    }
+    if(highResRockMacroAttempted) {
+        return nullptr;
+    }
+    highResRockMacroAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_rock_macro.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResRockMacroTex = convertSurfaceToTexture(rgba.get());
+                if(highResRockMacroTex) {
+                    SDL_SetTextureBlendMode(highResRockMacroTex.get(), SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(highResRockMacroTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResRockMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResMountainMacroTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResMountainMacroTex) {
+        return highResMountainMacroTex.get();
+    }
+    if(highResMountainMacroAttempted) {
+        return nullptr;
+    }
+    highResMountainMacroAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_mountain_macro.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResMountainMacroTex = convertSurfaceToTexture(rgba.get());
+                if(highResMountainMacroTex) {
+                    SDL_SetTextureBlendMode(highResMountainMacroTex.get(), SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(highResMountainMacroTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResMountainMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResRockAlphaTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResRockAlphaTex) {
+        return highResRockAlphaTex.get();
+    }
+    if(highResRockAlphaAttempted) {
+        return nullptr;
+    }
+    highResRockAlphaAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_rock_alpha.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResRockAlphaTex = convertSurfaceToTexture(rgba.get());
+                if(highResRockAlphaTex) {
+                    SDL_SetTextureBlendMode(highResRockAlphaTex.get(), SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(highResRockAlphaTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResRockAlphaTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResMountainAlphaTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResMountainAlphaTex) {
+        return highResMountainAlphaTex.get();
+    }
+    if(highResMountainAlphaAttempted) {
+        return nullptr;
+    }
+    highResMountainAlphaAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_mountain_alpha.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResMountainAlphaTex = convertSurfaceToTexture(rgba.get());
+                if(highResMountainAlphaTex) {
+                    SDL_SetTextureBlendMode(highResMountainAlphaTex.get(), SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(highResMountainAlphaTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResMountainAlphaTex.get();
 }
 
 void GFXManager::loadDuneCitySkinOverrides() {

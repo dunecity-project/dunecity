@@ -30,6 +30,9 @@
 #include <globals.h>
 
 #include <FileClasses/GFXManager.h>
+#include <misc/HighResTextureScale.h>
+#include <misc/MegaDriveGraphics.h>
+#include <cmath>
 #include <SoundPlayer.h>
 #include <ObjectBase.h>
 #include <Game.h>
@@ -432,8 +435,9 @@ void Bullet::save(OutputStream& stream) const
 
 void Bullet::blitToScreen() const
 {
-    int imageW = getWidth(graphic[currentZoomlevel])/numFrames;
-    int imageH = getHeight(graphic[currentZoomlevel]);
+    SDL_Texture* tex = graphic[currentZoomlevel];
+    int imageW = HighResTextureScale::logicalSizeFor(tex, getWidth(tex) / numFrames, currentZoomlevel);
+    int imageH = HighResTextureScale::logicalSizeFor(tex, getHeight(tex), currentZoomlevel);
 
     if(screenborder->isInsideScreen( Coord(lround(realX), lround(realY)), Coord(imageW, imageH)) == false) {
         return;
@@ -487,6 +491,14 @@ void Bullet::blitToScreen() const
             SDL_SetTextureColorMod(pBulletGraphic, 255, 125, 35);
             SDL_RenderCopy(renderer, pBulletGraphic, &source, &dest);
             SDL_SetTextureColorMod(pBulletGraphic, 255, 255, 255);
+        } else if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES && numFrames == 1) {
+            // Orient single-frame High Res artillery shells & tracer rounds along flight velocity!
+            const double vx = xSpeed.toDouble();
+            const double vy = ySpeed.toDouble();
+            const double deg = (vx != 0.0 || vy != 0.0)
+                ? (std::atan2(vy, vx) * 180.0 / 3.14159265358979323846)
+                : (-angle.toDouble() * 45.0);
+            SDL_RenderCopyEx(renderer, pBulletGraphic, &source, &dest, deg, nullptr, SDL_FLIP_NONE);
         } else {
             SDL_RenderCopy(renderer, pBulletGraphic, &source, &dest);
         }
