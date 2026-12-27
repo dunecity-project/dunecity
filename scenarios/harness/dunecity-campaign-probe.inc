@@ -462,12 +462,21 @@ int runDuneCityCampaignProbe() {
             musicPlayer->setMusic(wasOn, MUSIC_MENU);
         }
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
-        require(razorMenu.campaignMapsDropDown.getNumEntries() == 5, "Razor Missions menu did not offer the five hacks");
+        require(razorMenu.razorSetButtons.size() == 5, "Razor Missions menu did not offer the five hack tabs");
         int campaigns = 0;
         for(int set = static_cast<int>(RazorMissionsCampaign::kSets.size()) - 1; set >= 0; --set) {
             require(RazorMissionsCampaign::available(set), std::string("Missing maps of ") + RazorMissionsCampaign::kSets[set].name);
-            razorMenu.campaignMapsDropDown.setSelectedItem(set);
-            razorMenu.campaignMapsDropDown.pOnSelectionChange(true);
+            require(razorMenu.razorSetButtons[set].isVisible() && razorMenu.razorSetButtons[set].isEnabled(),
+                    "Razor hack tab was hidden or disabled");
+            razorMenu.razorSetButtons[set].pOnClick();
+            require(HouseChoiceMenu::getRazorSet() == set && razorMenu.razorSetButtons[set].getToggleState(),
+                    "Clicking Razor hack tab did not select it");
+            require(!razorMenu.houseLeftButton.isVisible() && !razorMenu.houseRightButton.isVisible(),
+                    "Razor house circle must show every house without scroll arrows");
+            int visibleHouses = 0;
+            for(const auto& button : razorMenu.razorHouseButtons) visibleHouses += button.isVisible() ? 1 : 0;
+            require(visibleHouses == razorMenu.houseChoices.count,
+                    "Not every house of the Razor pack was visible in the circle");
             require(razorMenu.startLevelDropDown.getNumEntries() == 9 && razorMenu.hostCoopButton.isEnabled(),
                     "Razor Missions menu did not offer nine missions");
             campaigns += razorMenu.houseChoices.count;

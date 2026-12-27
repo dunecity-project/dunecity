@@ -31,7 +31,9 @@
 #include <GUI/TextView.h>
 #include <mod/ModInfo.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <Network/CustomGamePlayerPolicy.h>
+#include <array>
 
 class HouseChoiceMenu : public MenuBase {
 public:
@@ -87,6 +89,7 @@ private:
 
     void onHouseLeft();
     void onHouseRight();
+    void selectRazorSet(int set);
     
     void onGameOptions();
     void onPartnerChanged(bool interactive);
@@ -104,6 +107,8 @@ private:
     PictureButton   house1Button;
     PictureButton   house2Button;
     PictureButton   house3Button;
+    std::array<PictureButton, 5> razorHouseButtons;
+    std::array<TextButton, RazorMissionsCampaign::kSets.size()> razorSetButtons;
 
     PictureButton   houseLeftButton;
     PictureButton   houseRightButton;
