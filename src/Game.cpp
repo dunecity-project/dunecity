@@ -84,6 +84,7 @@ std::mutex Game::performanceLogMutex;
 #include <CommandBufferPolicy.h>
 
 #include <Network/NetworkManager.h>
+#include <Network/ObserverStreamPolicy.h>
 #include <Network/MetaServerClient.h>
 #include <Network/PathBudgetSync.h>
 #include <PathWorkerPool.h>
@@ -4317,9 +4318,15 @@ void Game::runMainLoop() {
             return !catchUpBudgetSpent;
         };
 
+        const auto cycleStepMs = [&] {
+            return (isSpectating() && pNetworkManager)
+                ? ObserverStreamPolicy::playbackStepMs(getGameSpeed(), pNetworkManager->observerBufferedCycles())
+                : getGameSpeed();
+        };
+
         // No cycle runs once the end message has run out (finishedLevel): every peer then leaves
         // on the same cycle, however many cycles its last frame would have caught up.
-        while(((frameTime > getGameSpeed()) || (!finished && (gameCycleCount < skipToGameCycle)))
+        while(((frameTime > cycleStepMs()) || (!finished && (gameCycleCount < skipToGameCycle)))
               && !finishedLevel && !bQuitGame
               && cyclesExecuted < kMaxCyclesPerFrame && mayRunAnotherCycle()) {
             loopIterations++;
@@ -4385,7 +4392,7 @@ void Game::runMainLoop() {
                 if(gameCycleCount <= skipToGameCycle) {
                     frameTime = 0;
                 } else {
-                    frameTime -= getGameSpeed();
+                    frameTime -= cycleStepMs();
                 }
             } else if(bWaitForNetwork || isGamePaused() || (pNetworkManager && pNetworkManager->lateJoinPaused())) {
                 // When waiting for network or paused, measure only the network poll itself
@@ -4395,7 +4402,13 @@ void Game::runMainLoop() {
                     frameTiming.networkWaitMsThisFrame += networkUpdateMs;
                     if(networkUpdateMs > frameTiming.maxNetworkWaitMs) frameTiming.maxNetworkWaitMs = networkUpdateMs;
                     
-                    // Don't reset frameTime - let the game catch up naturally.
+                    if(isSpectating() && pNetworkManager && !pNetworkManager->observerCatchingUp()) {
+                        // After a live spectator underrun, play one cycle when the next burst
+                        // lands so the rest of the burst immediately rebuilds the jitter cushion.
+                        frameTime = std::min(frameTime, getGameSpeed());
+                        skipToGameCycle = 0;
+                    }
+                    // Don't reset frameTime for lockstep players - let the game catch up naturally.
                     // The guardrail (10 cycles/frame max) prevents excessive catch-up.
                 }
                 else if (isGamePaused()){
@@ -8960,7 +8973,9 @@ bool Game::handleNetworkUpdates() {
             cmdManager.discardCommandsFrom(gameCycleCount);
             for(const auto& command : commands) cmdManager.addCommand(command,gameCycleCount);
             observerCyclePrepared=true;
-            skipToGameCycle=pNetworkManager->observerFrontier();
+            skipToGameCycle=ObserverStreamPolicy::spectatorSkipTarget(
+                gameCycleCount, pNetworkManager->observerFrontier(),
+                pNetworkManager->observerCatchingUp(), getGameSpeed());
             return false;
         } catch(const std::exception& error) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Spectator stream stopped at cycle %u: %s",gameCycleCount,error.what());

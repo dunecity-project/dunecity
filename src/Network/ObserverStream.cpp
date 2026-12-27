@@ -59,6 +59,7 @@ bool NetworkManager::beginObserverSnapshot(Uint32 peer, const GameInitSettings& 
     transfer.epoch=simulationSeed+(++observerSnapshotSerial);
     if(transfer.epoch==0) transfer.epoch=++observerSnapshotSerial;
     transfer.nextCycle=transfer.ackCycle=cycle;
+    transfer.window=ObserverStreamPolicy::legacyReplayWindow;
     transfer.deadline=SDL_GetTicks()+120000;
     SDL_Log("Spectator checkpoint sending: peer=%u bytes=%u raw=%u cycle=%u",peer,
         static_cast<unsigned>(transfer.checkpoint.bytes.size()),static_cast<unsigned>(out.getDataLength()),cycle);
@@ -89,7 +90,7 @@ void NetworkManager::updateObservers() {
         return;
     }
     if(!direct || !bIsServer || lateJoinPaused()) return;
-    std::vector<Uint32> dropped, restart;
+    std::vector<Uint32> dropped;
     // A bounded per-update allowance across all viewers. Player traffic uses different
     // connections and is never included in these acknowledgements or deadlines.
     unsigned sends=0; std::size_t bytesSent=0;
@@ -139,11 +140,16 @@ void NetworkManager::updateObservers() {
                 peer,t.offset,t.sent,static_cast<unsigned>(t.checkpoint.bytes.size()),t.ready,t.nextCycle,
                 observerHistory.empty() ? t.nextCycle : observerHistory.front().first,
                 SDL_TICKS_PASSED(SDL_GetTicks(),t.deadline));
-            if(observerRestarts[peer]<ObserverStreamPolicy::maxRestarts) restart.push_back(peer);
-            else dropped.push_back(peer);
+            // Drop stalled spectators cleanly rather than triggering a synchronous full-save
+            // snapshot + compression retry on the host while active players are in-match.
+            dropped.push_back(peer);
             continue;
         }
         if(sends>=8 || bytesSent>=64u*1024) continue;
+        // Backpressure per spectator: if this viewer's outbound SCTP queue is already backed up,
+        // pause sending until it drains so a high-latency/congested spectator never saturates the
+        // host's uplink or delays active players.
+        if(direct->peerBufferedAmount(peer)>=ObserverStreamPolicy::maxChannelBufferedBytes) continue;
         observerSendCursor=peer;
         if(!t.began) {
             t.began=true; t.sent=~Uint32(0);
@@ -166,20 +172,20 @@ void NetworkManager::updateObservers() {
             if(!sendObserverPacket(peer,16,t.epoch,observerHistory.empty() ? t.nextCycle : observerHistory.back().first+1,{})) { dropped.push_back(peer); continue; }
             t.progressAt=SDL_GetTicks()+250; ++sends; bytesSent+=24;
         }
-        if(t.nextCycle-t.ackCycle>=ObserverStreamPolicy::replayWindow) continue;
-        for(const auto& frame : observerHistory) {
-            if(frame.first<t.nextCycle) continue;
-            if(sends>=8 || bytesSent+frame.second.size()+24>64u*1024 || t.nextCycle-t.ackCycle>=ObserverStreamPolicy::replayWindow) break;
-            if(frame.first!=t.nextCycle || !sendObserverPacket(peer,12,t.epoch,frame.first,frame.second)) {
-                dropped.push_back(peer); break;
+        if(t.nextCycle-t.ackCycle>=t.window) continue;
+        if(!observerHistory.empty() && t.nextCycle>=observerHistory.front().first
+           && t.nextCycle<=observerHistory.back().first) {
+            for(auto it=observerHistory.begin()+(t.nextCycle-observerHistory.front().first);
+                it!=observerHistory.end(); ++it) {
+                if(sends>=8 || bytesSent+it->second.size()+24>64u*1024
+                   || t.nextCycle-t.ackCycle>=t.window
+                   || direct->peerBufferedAmount(peer)>=ObserverStreamPolicy::maxChannelBufferedBytes) break;
+                if(it->first!=t.nextCycle || !sendObserverPacket(peer,12,t.epoch,it->first,it->second)) {
+                    dropped.push_back(peer); break;
+                }
+                ++t.nextCycle; ++sends; bytesSent+=it->second.size()+24;
             }
-            ++t.nextCycle; ++sends; bytesSent+=frame.second.size()+24;
         }
-    }
-    for(const auto peer : restart) {
-        ++observerRestarts[peer];
-        observerTransfers.erase(peer);
-        SDL_Log("Spectator transfer retry: peer=%u attempt=%u",peer,observerRestarts[peer]);
     }
     for(const auto peer : dropped) {
         observerTransfers.erase(peer);
@@ -223,6 +229,7 @@ void NetworkManager::receiveObserverPacket(Uint32 peer, Uint32 op, Uint32 epoch,
         }
         else if(op==14 && t.ready && offset>t.ackCycle && offset<=t.nextCycle) t.ackCycle=offset;
         else if(op==19 && t.endSent && offset==observerEndCycle) t.endAcked=true;
+        else if(op==21) t.window=ObserverStreamPolicy::negotiatedReplayWindow(offset);
         else return;
         t.deadline=SDL_GetTicks()+30000;
         return;
@@ -329,6 +336,8 @@ void NetworkManager::observerLoaded(Uint32 cycle) {
     observerStartCycle=observerAppliedCycle=observerAckedCycle=cycle; observerHostCycle=0; observerCatchup=true;
     SDL_Log("Spectator checkpoint loaded locally: cycle=%u bytes=%u",cycle,observerTotal);
     sendObserverPacket(relayHostPeerId(),13,observerEpoch,cycle,{});
+    // Advertise expanded receive window; older protocol-271 hosts ignore op=21 and stay at 64.
+    sendObserverPacket(relayHostPeerId(),21,observerEpoch,ObserverStreamPolicy::replayWindow,{});
 }
 
 bool NetworkManager::takeObserverCycle(Uint32 cycle, std::string& bytes) {
@@ -337,7 +346,8 @@ bool NetworkManager::takeObserverCycle(Uint32 cycle, std::string& bytes) {
     const Uint32 nextAck = cycle + 1;
     // op=14 is a cumulative ack; coalescing while queued cycles remain cuts per-tick
     // SCTP/DTLS sends during catch-up and steady-state playback without delaying drainage.
-    if(observerIncoming.empty() || observerAckedCycle == 0 || nextAck >= observerAckedCycle + 8) {
+    if(observerIncoming.empty() || observerAckedCycle == 0
+       || nextAck >= observerAckedCycle + ObserverStreamPolicy::ackInterval) {
         observerAckedCycle = nextAck;
         sendObserverPacket(relayHostPeerId(),14,observerEpoch,nextAck,{});
     }
