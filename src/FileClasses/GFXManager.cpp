@@ -36,6 +36,7 @@
 #include <mod/Dune2RLocalPack.h>
 #include <misc/Dune2RClassicSprite.h>
 #include <misc/HighResTextureScale.h>
+#include <HighResBuildingDamage.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/FontManager.h>
 #include <FileClasses/PictureFactory.h>
@@ -3354,6 +3355,8 @@ GFXManager::GFXManager() {
 }
 
 GFXManager::~GFXManager() {
+    HighResBuildingDamage::reset();
+    HighResBuildingDamage::resetGarrisonTextures();
     for(int id = 0; id < NUM_OBJPICS; ++id) {
         for(int h = 0; h < NUM_HOUSE_COLOR_SLOTS; ++h) {
             for(unsigned int z = 0; z < NUM_ZOOMLEVEL; ++z) {
@@ -4901,6 +4904,12 @@ void GFXManager::invalidateAllSpriteTextures() {
     for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
         for(auto& sheet : megaDriveMetatilesTex) sheet[z].reset();
     }
+    highResSandMacroTex.reset();
+    highResDunesMacroTex.reset();
+    highResSandMacroAttempted = false;
+    highResDunesMacroAttempted = false;
+    HighResBuildingDamage::reset();
+    HighResBuildingDamage::resetGarrisonTextures();
     megaDriveCityDetailPicTex.clear();
     for(auto& hd : hdObjPicOverrides) {
         hd = HDObjPicOverride{};
@@ -8493,6 +8502,66 @@ void GFXManager::loadHighResSpriteOverrides() {
     }
 
     SDL_Log("GFXManager: Loaded %d High Res sprite sheets from %s", loadedCount, hrDir.c_str());
+}
+
+SDL_Texture* GFXManager::getHighResSandMacroTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResSandMacroTex) {
+        return highResSandMacroTex.get();
+    }
+    if(highResSandMacroAttempted) {
+        return nullptr;
+    }
+    highResSandMacroAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_sand_macro.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResSandMacroTex = convertSurfaceToTexture(rgba.get());
+                if(highResSandMacroTex) {
+                    SDL_SetTextureBlendMode(highResSandMacroTex.get(), SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(highResSandMacroTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResSandMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResDunesMacroTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResDunesMacroTex) {
+        return highResDunesMacroTex.get();
+    }
+    if(highResDunesMacroAttempted) {
+        return nullptr;
+    }
+    highResDunesMacroAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_dunes_macro.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResDunesMacroTex = convertSurfaceToTexture(rgba.get());
+                if(highResDunesMacroTex) {
+                    SDL_SetTextureBlendMode(highResDunesMacroTex.get(), SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(highResDunesMacroTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResDunesMacroTex.get();
 }
 
 void GFXManager::loadDuneCitySkinOverrides() {

@@ -777,6 +777,8 @@ public:
     void             toggleDune2RVisuals();
     void             ensureMegaDriveSpritesLoaded();
     void             ensureHighResSpritesLoaded();
+    SDL_Texture*     getHighResSandMacroTex();
+    SDL_Texture*     getHighResDunesMacroTex();
     SDL_Texture*     getMegaDriveMetatilesTex(unsigned int zoomlevel, int sheet);
     static int       activeGraphicsStyle();
     /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
@@ -1072,6 +1074,10 @@ private:
     std::array<bool, NUM_OBJPICS> highResHasHouseMask{};
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPic;
     std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPicTex;
+    sdl2::texture_ptr highResSandMacroTex;
+    sdl2::texture_ptr highResDunesMacroTex;
+    bool highResSandMacroAttempted = false;
+    bool highResDunesMacroAttempted = false;
     std::string highResDirectory;
     bool highResLoaded = false;
     bool highResIs144PxPack = false;

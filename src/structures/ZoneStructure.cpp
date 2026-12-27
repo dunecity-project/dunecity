@@ -18,6 +18,9 @@
 #include <dunecity/ZonePower.h>
 #include <dunecity/ResidentialPopulation.h>
 #include <FileClasses/GFXManager.h>
+#include <HighResBuildingDamage.h>
+#include <misc/MegaDriveGraphics.h>
+#include <algorithm>
 
 #include <GUI/ObjectInterfaces/ZoneStructureInterface.h>
 #include <GUI/ObjectInterfaces/DefaultObjectInterface.h>
@@ -157,6 +160,21 @@ void ZoneStructure::drawZoneImage() {
             itemID, owner->getHouseID(), currentZoomlevel,
             skinDensity_, skinValueTier_, activity,
             elapsedMs, anchorX, anchorY)) {
+            if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES && getMaxHealth() > 0) {
+                const float ratio = std::clamp(getHealth().toFloat() / static_cast<float>(getMaxHealth()), 0.0f, 1.0f);
+                if(ratio < 0.78f) {
+                    const int tilePx = world2zoomedWorld(TILESIZE);
+                    const SDL_Rect lotRect{
+                        screenborder->world2screenX(lround(realX)),
+                        screenborder->world2screenY(lround(realY)),
+                        structureSize.x * tilePx,
+                        structureSize.y * tilePx
+                    };
+                    HighResBuildingDamage::drawDamageOverlay(
+                        renderer, lotRect, getObjectID(), structureSize.x, structureSize.y,
+                        ratio, currentGame->getGameCycleCount());
+                }
+            }
             return;
         }
     }

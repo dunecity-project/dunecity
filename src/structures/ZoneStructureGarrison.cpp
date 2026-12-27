@@ -23,11 +23,16 @@
 #include <Achievements/AchievementEvents.h>
 #include <dunecity/ZoneGarrisonPolicy.h>
 #include <FileClasses/TextManager.h>
+#include <FileClasses/GFXManager.h>
+#include <HighResBuildingDamage.h>
+#include <misc/MegaDriveGraphics.h>
+#include <misc/SDL2pp.h>
 #include <players/AIDecisionLog.h>
 #include <units/UnitBase.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace {
 
@@ -712,20 +717,222 @@ void ZoneStructure::updateGarrison() {
     }
 }
 
+namespace {
+SDL_Renderer* gGarrisonBagRenderer = nullptr;
+sdl2::texture_ptr gGarrisonBagH;
+sdl2::texture_ptr gGarrisonBagV;
+sdl2::texture_ptr gGarrisonHelmet;
+} // namespace
+
+namespace HighResBuildingDamage {
+void resetGarrisonTextures() {
+    gGarrisonBagH.reset();
+    gGarrisonBagV.reset();
+    gGarrisonHelmet.reset();
+    gGarrisonBagRenderer = nullptr;
+}
+} // namespace HighResBuildingDamage
+
 void ZoneStructure::drawGarrisonSandbags() const {
-    // Original pixel art, drawn rather than loaded: a ring of stacked sandbags hugging the lot's
-    // edge, two staggered courses on every side with a gap in the middle of each side as a firing
-    // slit and a helmet per soldier. Every surface uses the occupying house's
-    // remapped palette ramp, as unit and building owner colours do.
     const int x0 = screenborder->world2screenX(lround(realX));
     const int y0 = screenborder->world2screenY(lround(realY));
     const int w = screenborder->world2screenX(lround(realX) + structureSize.x * TILESIZE) - x0;
     const int h = screenborder->world2screenY(lround(realY) + structureSize.y * TILESIZE) - y0;
-    const int bagL = std::max(5, w / 7);        // a bag's long side
-    const int bagS = std::max(3, h / 10);       // its short side
     const House* house = getGarrisonHouse();
     const int houseColor = house ? house->getHouseID() : owner->getHouseID();
     const int colorSlot = getHouseVisualHouse(houseColor);
+
+    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES && w >= 16 && h >= 16) {
+        // High Res woven burlap sandbag fortifications with stitched seams, soft drop shadows,
+        // timber firing slits, house-coloured tactical pennant trim, and 3D-shaded helmets.
+        auto& sBagRenderer = gGarrisonBagRenderer;
+        auto& sBagH = gGarrisonBagH;
+        auto& sBagV = gGarrisonBagV;
+        auto& sHelmet = gGarrisonHelmet;
+
+        auto buildBagTex = [](SDL_Renderer* r, int bw, int bh, bool horiz) -> sdl2::texture_ptr {
+            sdl2::surface_ptr s{SDL_CreateRGBSurfaceWithFormat(0, bw, bh, 32, SDL_PIXELFORMAT_RGBA32)};
+            if(!s) return nullptr;
+            SDL_LockSurface(s.get());
+            const SDL_PixelFormat* fmt = s->format;
+            auto* px = static_cast<Uint8*>(s->pixels);
+            for(int y = 0; y < bh; ++y) {
+                auto* row = reinterpret_cast<Uint32*>(px + y * s->pitch);
+                for(int x = 0; x < bw; ++x) {
+                    const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(bw) * 2.0f - 1.0f;
+                    const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(bh) * 2.0f - 1.0f;
+                    const float lu = horiz ? u : v; // along bag length [-1..1]
+                    const float tv = horiz ? v : u; // across bag thickness [-1..1]
+                    // Plump pillow superellipse silhouette with slight pinch at center tie
+                    const float pinch = 1.0f - 0.14f * std::exp(-lu * lu * 22.0f);
+                    const float dist = std::pow(std::abs(lu), 3.4f) + std::pow(std::abs(tv) / pinch, 2.4f);
+                    if(dist > 1.08f) {
+                        row[x] = SDL_MapRGBA(fmt, 0, 0, 0, 0);
+                        continue;
+                    }
+                    // Soft outer shadow fringe vs opaque burlap sack
+                    if(dist > 0.94f) {
+                        const float fa = std::clamp((1.08f - dist) / 0.14f, 0.0f, 1.0f);
+                        row[x] = SDL_MapRGBA(fmt, 24, 18, 12, static_cast<Uint8>(fa * 165.0f));
+                        continue;
+                    }
+                    // 3D cylindrical normal lit from top-left + woven burlap fiber texture
+                    const float height = std::sqrt(std::max(0.0f, 1.0f - dist));
+                    const float nx = -u * 0.65f;
+                    const float ny = -v * 0.78f;
+                    const float nz = std::max(0.15f, height);
+                    const float ndotl = std::clamp((nx * -0.55f + ny * -0.62f + nz * 0.75f), 0.0f, 1.25f);
+                    // Burlap cross-weave micro-texture
+                    const float weave = (((x / 2 + y / 2) & 1) ? 0.05f : -0.05f)
+                                      + std::sin(x * 1.9f + y * 0.7f) * 0.025f;
+                    // Center cord tie crease + end seam pleats
+                    const float tieGroove = std::exp(-lu * lu * 60.0f) * 0.34f;
+                    const float endPleat = std::exp(-(1.0f - std::abs(lu)) * 12.0f) * 0.14f;
+                    const float shade = std::clamp(0.46f + 0.58f * ndotl + weave - tieGroove - endPleat, 0.20f, 1.12f);
+
+                    const Uint8 cr = static_cast<Uint8>(std::clamp(204.0f * shade, 0.0f, 255.0f));
+                    const Uint8 cg = static_cast<Uint8>(std::clamp(176.0f * shade, 0.0f, 255.0f));
+                    const Uint8 cb = static_cast<Uint8>(std::clamp(124.0f * shade, 0.0f, 255.0f));
+                    row[x] = SDL_MapRGBA(fmt, cr, cg, cb, 255);
+                }
+            }
+            SDL_UnlockSurface(s.get());
+            sdl2::texture_ptr tex{SDL_CreateTextureFromSurface(r, s.get())};
+            if(tex) {
+                SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(tex.get(), SDL_ScaleModeLinear);
+            }
+            return tex;
+        };
+
+        auto buildHelmetTex = [](SDL_Renderer* r, int sz) -> sdl2::texture_ptr {
+            sdl2::surface_ptr s{SDL_CreateRGBSurfaceWithFormat(0, sz, sz, 32, SDL_PIXELFORMAT_RGBA32)};
+            if(!s) return nullptr;
+            SDL_LockSurface(s.get());
+            const SDL_PixelFormat* fmt = s->format;
+            auto* px = static_cast<Uint8*>(s->pixels);
+            for(int y = 0; y < sz; ++y) {
+                auto* row = reinterpret_cast<Uint32*>(px + y * s->pitch);
+                const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(sz) * 2.0f - 1.0f;
+                for(int x = 0; x < sz; ++x) {
+                    const float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(sz) * 2.0f - 1.0f;
+                    const float d = std::sqrt(nx * nx + ny * ny);
+                    if(d > 0.96f) {
+                        row[x] = SDL_MapRGBA(fmt, 0, 0, 0, 0);
+                        continue;
+                    }
+                    if(d > 0.80f) {
+                        const float fa = std::clamp((0.96f - d) / 0.16f, 0.0f, 1.0f);
+                        row[x] = SDL_MapRGBA(fmt, 20, 20, 24, static_cast<Uint8>(fa * 220.0f));
+                        continue;
+                    }
+                    const float nz = std::sqrt(std::max(0.0f, 1.0f - (d / 0.82f) * (d / 0.82f)));
+                    const float lit = std::clamp(0.45f + (-nx * 0.45f - ny * 0.55f + nz * 0.72f) * 0.65f, 0.25f, 1.15f);
+                    // Specular dome glint + visor dark band near bottom
+                    const float spec = std::pow(std::max(0.0f, -nx * 0.45f - ny * 0.55f + nz * 0.70f), 8.0f) * 0.45f;
+                    const float visor = (ny > 0.30f && ny < 0.60f && std::abs(nx) < 0.58f) ? 0.35f : 1.0f;
+                    const Uint8 c = static_cast<Uint8>(std::clamp((lit * visor + spec) * 235.0f, 0.0f, 255.0f));
+                    row[x] = SDL_MapRGBA(fmt, c, c, c, 255);
+                }
+            }
+            SDL_UnlockSurface(s.get());
+            sdl2::texture_ptr tex{SDL_CreateTextureFromSurface(r, s.get())};
+            if(tex) {
+                SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(tex.get(), SDL_ScaleModeLinear);
+            }
+            return tex;
+        };
+
+        if(sBagRenderer != renderer) {
+            sBagH.reset();
+            sBagV.reset();
+            sHelmet.reset();
+            sBagRenderer = renderer;
+        }
+        if(!sBagH) sBagH = buildBagTex(renderer, 48, 22, true);
+        if(!sBagV) sBagV = buildBagTex(renderer, 22, 48, false);
+        if(!sHelmet) sHelmet = buildHelmetTex(renderer, 28);
+
+        if(sBagH && sBagV && sHelmet) {
+            const int bagL = std::max(8, w / 6);
+            const int bagS = std::max(5, h / 10);
+            const SDL_Color factionCol = getHouseColorSDL(colorSlot, 1);
+            const SDL_Color factionDark = getHouseColorSDL(colorSlot, 5);
+
+            // Subtle grounded drop shadow beneath perimeter parapet
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 16, 14, 12, 95);
+            const int pad = std::max(2, bagS + 2);
+            SDL_Rect shTop{x0 + 2, y0 + bagS + 1, w - 2, pad};
+            SDL_Rect shBot{x0 + 2, y0 + h - 2, w - 2, std::max(2, bagS / 2)};
+            SDL_Rect shLeft{x0 + bagS + 1, y0 + 2, pad, h - 2};
+            SDL_Rect shRight{x0 + w - 2, y0 + 2, std::max(2, bagS / 2), h - 2};
+            SDL_RenderFillRect(renderer, &shTop);
+            SDL_RenderFillRect(renderer, &shBot);
+            SDL_RenderFillRect(renderer, &shLeft);
+            SDL_RenderFillRect(renderer, &shRight);
+
+            auto drawBag = [&](int bx, int by, int bw, int bh, bool horiz) {
+                SDL_Rect dst{bx, by, bw, bh};
+                SDL_RenderCopy(renderer, horiz ? sBagH.get() : sBagV.get(), nullptr, &dst);
+            };
+            auto wallH = [&](int y, bool outerBelow) {
+                for(int course = 0; course < 2; ++course) {
+                    const int offset = (course == 0) ? 0 : bagL / 2;
+                    const int cy = outerBelow ? y + (1 - course) * (bagS - 2) : y + course * (bagS - 2);
+                    const int count = std::max(1, (w - offset) / bagL);
+                    for(int i = 0; i < count; ++i) {
+                        if(course == 0 && i == count / 2) continue; // firing slit
+                        drawBag(x0 + offset + i * bagL, cy, bagL + 1, bagS + 1, true);
+                    }
+                }
+            };
+            auto wallV = [&](int x, bool outerRight) {
+                for(int course = 0; course < 2; ++course) {
+                    const int offset = bagS + (course == 0 ? 0 : bagL / 2);
+                    const int cx = outerRight ? x + (1 - course) * (bagS - 2) : x + course * (bagS - 2);
+                    const int count = std::max(1, (h - 2 * offset) / bagL);
+                    for(int i = 0; i < count; ++i) {
+                        if(course == 0 && i == count / 2) continue; // firing slit
+                        drawBag(cx, y0 + offset + i * bagL, bagS + 1, bagL + 1, false);
+                    }
+                }
+            };
+
+            wallV(x0, false);
+            wallV(x0 + w - 2 * bagS + 2, true);
+            wallH(y0, false);
+            wallH(y0 + h - 2 * bagS + 2, true);
+
+            // Crisp house-coloured tactical pennant banner strip draped along front parapet
+            const int bannerH = std::max(3, bagS / 2);
+            SDL_Rect bannerBorder{x0 + bagL - 1, y0 + h - 2 * bagS - 1, std::max(4, w - 2 * bagL + 2), bannerH + 2};
+            SDL_Rect bannerFill{x0 + bagL, y0 + h - 2 * bagS, std::max(2, w - 2 * bagL), bannerH};
+            SDL_SetRenderDrawColor(renderer, factionDark.r, factionDark.g, factionDark.b, 235);
+            SDL_RenderFillRect(renderer, &bannerBorder);
+            SDL_SetRenderDrawColor(renderer, factionCol.r, factionCol.g, factionCol.b, 245);
+            SDL_RenderFillRect(renderer, &bannerFill);
+
+            // 3D-shaded house-coloured tactical soldier helmets behind the top parapet
+            const int helmetSz = std::max(5, std::min(bagS + 3, (w - 6) / DuneCity::ZoneGarrison::kMaxCapacity - 1));
+            const int firstHelmet = x0 + (w - getGarrisonSize() * (helmetSz + 2) + 2) / 2;
+            SDL_SetTextureColorMod(sHelmet.get(), factionCol.r, factionCol.g, factionCol.b);
+            for(int i = 0; i < getGarrisonSize(); ++i) {
+                SDL_Rect hDst{firstHelmet + i * (helmetSz + 2), y0 + bagS + 2, helmetSz, helmetSz};
+                SDL_RenderCopy(renderer, sHelmet.get(), nullptr, &hDst);
+            }
+            SDL_SetTextureColorMod(sHelmet.get(), 255, 255, 255);
+            return;
+        }
+    }
+
+    // Original pixel art, drawn rather than loaded: a ring of stacked sandbags hugging the lot's
+    // edge, two staggered courses on every side with a gap in the middle of each side as a firing
+    // slit and a helmet per soldier. Every surface uses the occupying house's
+    // remapped palette ramp, as unit and building owner colours do.
+    const int bagL = std::max(5, w / 7);        // a bag's long side
+    const int bagS = std::max(3, h / 10);       // its short side
     const SDL_Color highlight = getHouseColorSDL(colorSlot, 0);
     const SDL_Color body = getHouseColorSDL(colorSlot, 3);
     const SDL_Color tie = getHouseColorSDL(colorSlot, 5);

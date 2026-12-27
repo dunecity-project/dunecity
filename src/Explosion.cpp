@@ -23,6 +23,7 @@
 #include <Game.h>
 #include <Map.h>
 #include <ScreenBorder.h>
+#include <misc/MegaDriveGraphics.h>
 #include <misc/exceptions.h>
 #include <House.h>
 #include <mod/ModManager.h>
@@ -230,7 +231,19 @@ void Explosion::blitToScreen() const
             dest.h = side;
         }
         SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], currentFrame, numFrames);
-        SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
+        if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
+           && explosionID != Explosion_SpiceBloom) {
+            // Vary orientation deterministically per blast so simultaneous explosions don't look cloned.
+            Uint32 h = static_cast<Uint32>(position.x * 73856093)
+                     ^ static_cast<Uint32>(position.y * 19349663)
+                     ^ (explosionID * 83492791u);
+            h ^= h >> 16;
+            const double angle = static_cast<double>(h & 3u) * 90.0;
+            const SDL_RendererFlip flip = ((h >> 2) & 1u) ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+            SDL_RenderCopyEx(renderer, graphic[currentZoomlevel], &source, &dest, angle, nullptr, flip);
+        } else {
+            SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
+        }
     }
 }
 

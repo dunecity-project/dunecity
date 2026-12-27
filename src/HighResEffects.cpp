@@ -355,62 +355,85 @@ void HighResEffects::spawnExplosionBurst(const Coord& worldPos, bool majorSite) 
     const float wx = static_cast<float>(worldPos.x);
     const float wy = static_cast<float>(worldPos.y);
 
-    // 1. Expanding warm shockwave ring (ground layer)
-    {
+    // 1. Subtle, fast-fading warm heat-ripple only on major blasts (no bland soap-bubble rings)
+    if(majorSite) {
         Particle ring;
         ring.kind = Kind::Shockwave;
         ring.x = wx;
         ring.y = wy;
-        ring.lifetime = majorSite ? 0.42f : 0.30f;
-        ring.startSize = static_cast<float>(TILESIZE) * (majorSite ? 0.55f : 0.38f);
-        ring.endSize = static_cast<float>(TILESIZE) * (majorSite ? 4.4f : 2.9f);
-        ring.r0 = 255; ring.g0 = 236; ring.b0 = 180;
-        ring.r1 = 255; ring.g1 = 152; ring.b1 = 58;
-        ring.maxAlpha = majorSite ? 165 : 138;
+        ring.lifetime = 0.24f;
+        ring.startSize = static_cast<float>(TILESIZE) * 0.45f;
+        ring.endSize = static_cast<float>(TILESIZE) * 3.1f;
+        ring.r0 = 255; ring.g0 = 212; ring.b0 = 128;
+        ring.r1 = 220; ring.g1 = 96;  ring.b1 = 28;
+        ring.maxAlpha = 78;
         spawnParticle(ring);
     }
 
-    // 2. Flying glowing sparks / embers (air layer, additive)
-    const int sparkCount = majorSite ? 18 : 11;
+    // 2. Varied directional fiery sub-bursts (asymmetric orange/amber fireball puffs)
+    const int firePuffs = majorSite ? 6 : 4;
+    for(int i = 0; i < firePuffs; ++i) {
+        const float angle = randFloat(0.0f, 2.0f * kPi);
+        const float dist = randFloat(4.0f, majorSite ? 22.0f : 14.0f);
+        const float speed = randFloat(18.0f, majorSite ? 68.0f : 44.0f);
+        Particle fp;
+        fp.kind = Kind::EmberSpark;
+        fp.x = wx + std::cos(angle) * dist;
+        fp.y = wy + std::sin(angle) * dist;
+        fp.vx = std::cos(angle) * speed;
+        fp.vy = std::sin(angle) * speed - randFloat(6.0f, 20.0f);
+        fp.drag = randFloat(3.8f, 5.5f);
+        fp.lifetime = randFloat(0.18f, majorSite ? 0.42f : 0.30f);
+        fp.startSize = randFloat(20.0f, 34.0f) * (majorSite ? 1.25f : 0.95f);
+        fp.endSize = randFloat(8.0f, 16.0f);
+        fp.r0 = 255; fp.g0 = static_cast<Uint8>(randFloat(175.0f, 240.0f)); fp.b0 = static_cast<Uint8>(randFloat(45.0f, 125.0f));
+        fp.r1 = 215; fp.g1 = static_cast<Uint8>(randFloat(48.0f, 92.0f));   fp.b1 = 14;
+        fp.maxAlpha = majorSite ? 195 : 170;
+        spawnParticle(fp);
+    }
+
+    // 3. Flying incandescent sparks & shrapnel embers (air layer, additive)
+    const int sparkCount = majorSite ? 22 : 13;
     for(int i = 0; i < sparkCount; ++i) {
         const float angle = randFloat(0.0f, 2.0f * kPi);
-        const float speed = randFloat(75.0f, majorSite ? 240.0f : 175.0f);
+        const float speed = randFloat(65.0f, majorSite ? 255.0f : 185.0f);
         Particle sp;
         sp.kind = Kind::EmberSpark;
-        sp.x = wx + randFloat(-6.0f, 6.0f);
-        sp.y = wy + randFloat(-6.0f, 6.0f);
+        sp.x = wx + randFloat(-8.0f, 8.0f);
+        sp.y = wy + randFloat(-8.0f, 8.0f);
         sp.vx = std::cos(angle) * speed;
-        sp.vy = std::sin(angle) * speed - randFloat(15.0f, 50.0f);
-        sp.drag = randFloat(2.4f, 4.2f);
-        sp.lifetime = randFloat(0.28f, majorSite ? 0.72f : 0.55f);
-        sp.startSize = randFloat(11.0f, 18.0f);
-        sp.endSize = randFloat(4.0f, 8.0f);
-        sp.r0 = 255; sp.g0 = 232; sp.b0 = 135;
-        sp.r1 = 255; sp.g1 = 96;  sp.b1 = 26;
-        sp.maxAlpha = 225;
+        sp.vy = std::sin(angle) * speed - randFloat(18.0f, 58.0f);
+        sp.drag = randFloat(2.2f, 4.0f);
+        sp.lifetime = randFloat(0.26f, majorSite ? 0.78f : 0.56f);
+        sp.startSize = randFloat(9.0f, 17.0f);
+        sp.endSize = randFloat(3.0f, 7.0f);
+        sp.r0 = 255; sp.g0 = static_cast<Uint8>(randFloat(205.0f, 248.0f)); sp.b0 = static_cast<Uint8>(randFloat(90.0f, 165.0f));
+        sp.r1 = 245; sp.g1 = static_cast<Uint8>(randFloat(68.0f, 118.0f));  sp.b1 = 18;
+        sp.maxAlpha = 235;
         spawnParticle(sp);
     }
 
-    // 3. Lingering billowing dark explosion smoke (air layer)
-    const int smokeCount = majorSite ? 8 : 5;
+    // 4. Turbulent dark billowing explosion smoke (air layer, varied grays & soot)
+    const int smokeCount = majorSite ? 10 : 6;
     for(int i = 0; i < smokeCount; ++i) {
         const float angle = randFloat(0.0f, 2.0f * kPi);
-        const float dist = randFloat(4.0f, majorSite ? 28.0f : 18.0f);
+        const float dist = randFloat(5.0f, majorSite ? 30.0f : 18.0f);
         Particle sm;
         sm.kind = Kind::SmokePuff;
         sm.x = wx + std::cos(angle) * dist;
         sm.y = wy + std::sin(angle) * dist;
-        sm.vx = std::cos(angle) * randFloat(8.0f, 26.0f) + 14.0f; // Arrakis wind NE
-        sm.vy = std::sin(angle) * randFloat(6.0f, 20.0f) - randFloat(16.0f, 34.0f);
+        sm.vx = std::cos(angle) * randFloat(10.0f, 30.0f) + 14.0f; // Arrakis wind NE
+        sm.vy = std::sin(angle) * randFloat(8.0f, 22.0f) - randFloat(18.0f, 38.0f);
         sm.drag = 0.85f;
-        sm.lifetime = randFloat(1.05f, majorSite ? 2.15f : 1.65f);
-        sm.startSize = randFloat(22.0f, 34.0f) * (majorSite ? 1.25f : 1.0f);
-        sm.endSize = randFloat(58.0f, 86.0f) * (majorSite ? 1.28f : 1.0f);
+        sm.lifetime = randFloat(1.10f, majorSite ? 2.30f : 1.70f);
+        sm.startSize = randFloat(24.0f, 38.0f) * (majorSite ? 1.28f : 1.0f);
+        sm.endSize = randFloat(62.0f, 94.0f) * (majorSite ? 1.32f : 1.05f);
         sm.rotation = randFloat(0.0f, 360.0f);
-        sm.rotSpeed = randFloat(-32.0f, 32.0f);
-        sm.r0 = 56;  sm.g0 = 50;  sm.b0 = 46;
-        sm.r1 = 114; sm.g1 = 106; sm.b1 = 98;
-        sm.maxAlpha = majorSite ? 128 : 108;
+        sm.rotSpeed = randFloat(-38.0f, 38.0f);
+        const Uint8 soot = static_cast<Uint8>(randFloat(32.0f, 62.0f));
+        sm.r0 = soot; sm.g0 = static_cast<Uint8>(soot * 0.90f); sm.b0 = static_cast<Uint8>(soot * 0.84f);
+        sm.r1 = 112;  sm.g1 = 104; sm.b1 = 96;
+        sm.maxAlpha = majorSite ? 148 : 120;
         spawnParticle(sm);
     }
 }

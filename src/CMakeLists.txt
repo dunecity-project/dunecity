@@ -138,6 +138,7 @@ target_sources(dunecity
         Game.cpp
         GameInitSettings.cpp
         GameInterface.cpp
+        HighResBuildingDamage.cpp
         HighResEffects.cpp
         HighResLighting.cpp
         HighResTerrain.cpp

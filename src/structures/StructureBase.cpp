@@ -33,6 +33,7 @@
 
 #include <misc/draw_util.h>
 #include <misc/MegaDriveGraphics.h>
+#include <HighResBuildingDamage.h>
 
 #include <units/UnitBase.h>
 #include <structures/BuilderBase.h>
@@ -458,6 +459,16 @@ void StructureBase::blitToScreen() {
     if(!classicDrawn && !enhancedDrawn) {
         SDL_RenderCopy(renderer, structureTexture, &source, &dest);
         classicDrawn = true;
+    }
+
+    if(!fogged && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
+       && getMaxHealth() > 0) {
+        const float ratio = std::clamp(getHealth().toFloat() / static_cast<float>(getMaxHealth()), 0.0f, 1.0f);
+        if(ratio < 0.78f) {
+            HighResBuildingDamage::drawDamageOverlay(
+                renderer, dest, getObjectID(), structureSize.x, structureSize.y,
+                ratio, currentGame ? currentGame->getGameCycleCount() : 0u);
+        }
     }
 
     if(!fogged && (dune2rBlend < SDL_ALPHA_OPAQUE || !enhancedDrawn)) {

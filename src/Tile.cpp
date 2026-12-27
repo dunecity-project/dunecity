@@ -586,7 +586,24 @@ void Tile::blitGround(int xPos, int yPos) {
             }
         }
         if(!drewRawMegaDrive) {
-            SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
+            SDL_Texture* macroTex = nullptr;
+            if(terrainObjPic == ObjPic_Terrain && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
+                if(displayTile == TerrainTile_Sand) {
+                    macroTex = pGFXManager->getHighResSandMacroTex();
+                } else if(displayTile == TerrainTile_DunesFull) {
+                    macroTex = pGFXManager->getHighResDunesMacroTex();
+                }
+            }
+            if(macroTex != nullptr) {
+                const int cellW = std::max(1, getWidth(macroTex) / 3);
+                const int cellH = std::max(1, getHeight(macroTex) / 3);
+                const int cx = ((location.x % 3) + 3) % 3;
+                const int cy = ((location.y % 3) + 3) % 3;
+                SDL_Rect macroSrc = { cx * cellW, cy * cellH, cellW, cellH };
+                SDL_RenderCopy(renderer, macroTex, &macroSrc, &drawLocation);
+            } else {
+                SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
+            }
         }
 
         if(pGFXManager->isDune2RGraphicsActive() && pGFXManager->getDune2RVisualBlend() > 0) {
@@ -786,28 +803,54 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
                              | ((s && w && isDune(location.x - 1, location.y + 1)) ? 8 : 0);
                 displayTile = TerrainTile_Dunes + cm;
             }
-            SDL_Texture* baseTerrainTex = sprite[currentZoomlevel];
-            static SDL_Texture* cachedBaseTex = nullptr;
-            static int cachedBaseTileW = 16;
-            static int cachedBaseTileH = 16;
-            static int cachedBaseInset = 0;
-            if(baseTerrainTex != cachedBaseTex) {
-                int texW = 0, texH = 0;
-                SDL_QueryTexture(baseTerrainTex, nullptr, nullptr, &texW, &texH);
-                cachedBaseTex = baseTerrainTex;
-                cachedBaseTileW = std::max(1, texW / NUM_TERRAIN_TILES_X);
-                cachedBaseTileH = std::max(1, texH / NUM_TERRAIN_TILES_Y);
-                cachedBaseInset = (cachedBaseTileW >= 96) ? 1 : 0;
+            SDL_Texture* macroTex = nullptr;
+            if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
+                if(displayTile == TerrainTile_Sand) {
+                    macroTex = pGFXManager->getHighResSandMacroTex();
+                } else if(displayTile == TerrainTile_DunesFull) {
+                    macroTex = pGFXManager->getHighResDunesMacroTex();
+                }
             }
-            const int srcTileW = cachedBaseTileW;
-            const int srcTileH = cachedBaseTileH;
-            const int inset = cachedBaseInset;
-            SDL_Rect source = {
-                (displayTile % NUM_TERRAIN_TILES_X) * srcTileW + inset,
-                (displayTile / NUM_TERRAIN_TILES_X) * srcTileH + inset,
-                srcTileW - 2 * inset, srcTileH - 2 * inset
-            };
-            SDL_RenderCopy(renderer, baseTerrainTex, &source, &drawLocation);
+            if(macroTex != nullptr) {
+                static SDL_Texture* cachedMacroTex = nullptr;
+                static int cachedMacroCellW = 144;
+                static int cachedMacroCellH = 144;
+                if(macroTex != cachedMacroTex) {
+                    int mw = 0, mh = 0;
+                    SDL_QueryTexture(macroTex, nullptr, nullptr, &mw, &mh);
+                    cachedMacroTex = macroTex;
+                    cachedMacroCellW = std::max(1, mw / 3);
+                    cachedMacroCellH = std::max(1, mh / 3);
+                }
+                const int cx = ((location.x % 3) + 3) % 3;
+                const int cy = ((location.y % 3) + 3) % 3;
+                SDL_Rect macroSrc = { cx * cachedMacroCellW, cy * cachedMacroCellH,
+                                      cachedMacroCellW, cachedMacroCellH };
+                SDL_RenderCopy(renderer, macroTex, &macroSrc, &drawLocation);
+            } else {
+                SDL_Texture* baseTerrainTex = sprite[currentZoomlevel];
+                static SDL_Texture* cachedBaseTex = nullptr;
+                static int cachedBaseTileW = 16;
+                static int cachedBaseTileH = 16;
+                static int cachedBaseInset = 0;
+                if(baseTerrainTex != cachedBaseTex) {
+                    int texW = 0, texH = 0;
+                    SDL_QueryTexture(baseTerrainTex, nullptr, nullptr, &texW, &texH);
+                    cachedBaseTex = baseTerrainTex;
+                    cachedBaseTileW = std::max(1, texW / NUM_TERRAIN_TILES_X);
+                    cachedBaseTileH = std::max(1, texH / NUM_TERRAIN_TILES_Y);
+                    cachedBaseInset = (cachedBaseTileW >= 96) ? 1 : 0;
+                }
+                const int srcTileW = cachedBaseTileW;
+                const int srcTileH = cachedBaseTileH;
+                const int inset = cachedBaseInset;
+                SDL_Rect source = {
+                    (displayTile % NUM_TERRAIN_TILES_X) * srcTileW + inset,
+                    (displayTile / NUM_TERRAIN_TILES_X) * srcTileH + inset,
+                    srcTileW - 2 * inset, srcTileH - 2 * inset
+                };
+                SDL_RenderCopy(renderer, baseTerrainTex, &source, &drawLocation);
+            }
         }
     } else {
         lists.specialTerrain.push_back({this, xPos, yPos, tileIndex});
