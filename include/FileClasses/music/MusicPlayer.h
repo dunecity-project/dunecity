@@ -79,7 +79,22 @@ public:
     /// Folder of the active mod's soundtrack that is being used, empty for the player's own choice.
     virtual std::string getModSoundtrack() const { return ""; }
 
+    /// Unique identity of the active soundtrack, used to detect when settings or the active mod require a switch.
+    virtual std::string getSoundtrackKey() const { return ""; }
+
     MUSICTYPE getCurrentMusicType() const { return currentMusicType; }
+
+    /// Skips immediately to another in-game track in the active soundtrack.
+    virtual void nextTrack() {
+        if(!musicOn) return;
+        const MUSICTYPE target = (currentMusicType == MUSIC_ATTACK && hasMusic(MUSIC_ATTACK))
+            ? MUSIC_ATTACK : MUSIC_PEACE;
+        const int previousID = thisMusicID;
+        setMusic(false);
+        currentMusicType = MUSIC_RANDOM;
+        thisMusicID = previousID;
+        setMusic(true, target);
+    }
 
     /*!
         sets current music to MUSIC_PEACE if there's no

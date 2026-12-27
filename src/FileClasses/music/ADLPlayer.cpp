@@ -52,8 +52,10 @@ void ADLPlayer::changeMusic(MUSICTYPE musicType)
     switch(musicType)
     {
         case MUSIC_ATTACK: {
-
-            switch(getRandomInt(0, 5)) {
+            int track = getRandomInt(0, 5);
+            if(track == thisMusicID) track = (track + 1) % 6;
+            thisMusicID = track;
+            switch(track) {
                 case 0:     filename = "DUNE10.ADL";    musicNum = 7;   break;
                 case 1:     filename = "DUNE11.ADL";    musicNum = 7;   break;
                 case 2:     filename = "DUNE12.ADL";    musicNum = 7;   break;
@@ -65,8 +67,10 @@ void ADLPlayer::changeMusic(MUSICTYPE musicType)
         } break;
 
         case MUSIC_PEACE: {
-
-            switch(getRandomInt(0, 8)) {
+            int track = getRandomInt(0, 8);
+            if(track == thisMusicID) track = (track + 1) % 9;
+            thisMusicID = track;
+            switch(track) {
                 case 0:     filename = "DUNE1.ADL";     musicNum = 6;   break;
                 case 1:     filename = "DUNE2.ADL";     musicNum = 6;   break;
                 case 2:     filename = "DUNE3.ADL";     musicNum = 6;   break;
@@ -242,7 +246,7 @@ void ADLPlayer::setMusic(bool value, MUSICTYPE musicType) {
 
 void ADLPlayer::setMusicVolume(int newVolume) {
     MusicPlayer::setMusicVolume(newVolume);
-    if(musicOn) {
+    if(musicOn && pSoundAdlibPC != nullptr) {
         pSoundAdlibPC->setVolume(newVolume);
     }
 }

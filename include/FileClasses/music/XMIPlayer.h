@@ -68,6 +68,8 @@ public:
         Mix_VolumeMusic(newVolume);
     }
 
+    std::string getSoundtrackKey() const override { return "classic:xmi"; }
+
 private:
 
     std::string getTmpFileName();

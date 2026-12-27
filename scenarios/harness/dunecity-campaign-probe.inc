@@ -429,6 +429,26 @@ int runDuneCityCampaignProbe() {
                 && musicPlayer->getModSoundtrack().empty();
         };
         require(usualSounds(), "Another mod than Razor has the hack's sounds or music");
+        {
+            // Even in DuneCity (non-Razor), players can pick Sega Mega Drive or Razor soundtracks live.
+            const std::string prevTrack = settings.audio.soundtrack;
+            const bool prevOn = musicPlayer->isMusicOn();
+            settings.audio.playMusic = true;
+            settings.audio.soundtrack = "sega";
+            updateMusicPlayerForActiveMod();
+            auto* picked = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+            require(picked != nullptr && picked->pack.trackCount(MUSIC_PEACE) == 5,
+                    "DuneCity could not switch to Sega Mega Drive music");
+            settings.audio.soundtrack = "razor";
+            updateMusicPlayerForActiveMod();
+            picked = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+            require(picked != nullptr && picked->pack.trackCount(MUSIC_PEACE) == 10,
+                    "DuneCity could not switch to Razor Mega Drive music");
+            settings.audio.soundtrack = prevTrack;
+            settings.audio.playMusic = prevOn;
+            updateMusicPlayerForActiveMod();
+            musicPlayer->setMusic(prevOn, MUSIC_MENU);
+        }
         require(RandomSkirmish::activateMod("Razor"), "Could not activate the Razor mod");
         {
             // Every sound, voice and song that the importer took from the ROM is found, loads and is used.

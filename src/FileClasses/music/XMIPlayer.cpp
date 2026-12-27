@@ -69,8 +69,10 @@ void XMIPlayer::changeMusic(MUSICTYPE musicType)
 
     switch(musicType) {
         case MUSIC_ATTACK: {
-
-            switch(getRandomInt(0, 5)) {
+            int track = getRandomInt(0, 5);
+            if(track == thisMusicID) track = (track + 1) % 6;
+            thisMusicID = track;
+            switch(track) {
                 case 0:     filename = "DUNE10.XMI";    musicNum = 7;   break;
                 case 1:     filename = "DUNE11.XMI";    musicNum = 7;   break;
                 case 2:     filename = "DUNE12.XMI";    musicNum = 7;   break;
@@ -82,8 +84,10 @@ void XMIPlayer::changeMusic(MUSICTYPE musicType)
         } break;
 
         case MUSIC_PEACE: {
-
-            switch(getRandomInt(0, 8)) {
+            int track = getRandomInt(0, 8);
+            if(track == thisMusicID) track = (track + 1) % 9;
+            thisMusicID = track;
+            switch(track) {
                 case 0:     filename = "DUNE1.XMI";     musicNum = 6;   break;
                 case 1:     filename = "DUNE2.XMI";     musicNum = 6;   break;
                 case 2:     filename = "DUNE3.XMI";     musicNum = 6;   break;

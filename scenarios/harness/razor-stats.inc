@@ -20,6 +20,7 @@ inline void capture(Window& window, const std::string& name) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     window.draw(Point(0, 0));
+    window.drawOverlay(Point(0, 0));
     auto image = renderReadSurface(renderer);
     require(image && SavePNG(image.get(), (std::string(out) + "/" + name + ".png").c_str()) == 0, name + " capture failed");
 }
@@ -54,34 +55,74 @@ inline void checkStats(const std::vector<int>& fielded, const std::string& pictu
     capture(window, picture);
 }
 
-/// The music buttons are heard at once, and Cancel takes everything back.
+/// The music controls are heard at once, Next track advances, and Cancel takes everything back.
 inline void checkMusic(const std::string& picture) {
     const bool playMusic = settings.audio.playMusic, cd = settings.audio.cdSoundtrack;
+    const std::string savedSoundtrack = settings.audio.soundtrack;
     settings.audio.playMusic = settings.audio.cdSoundtrack = false;
+    settings.audio.soundtrack.clear();
     updateMusicPlayerForActiveMod();
     musicPlayer->setMusic(false);
     {
         InGameSettingsMenu menu;
-        require(menu.musicButton.getText() == "Music off", "The menu does not say that the music is off");
+        auto pick = [&](const std::string& id) {
+            for(std::size_t i = 0; i < menu.soundtrackChoices.size(); ++i) {
+                if(menu.soundtrackChoices[i].id == id) {
+                    menu.soundtrackDropDownBox.setSelectedItem(static_cast<int>(i), true);
+                    return;
+                }
+            }
+            require(false, "Soundtrack choice missing from in-game settings: " + id);
+        };
+
+        require(menu.musicButton.getText() == "Music off" && !menu.nextTrackButton.isEnabled(),
+                "The menu does not show music off and next track disabled");
         menu.musicButton.pOnClick();
-        require(musicPlayer->isMusicPlaying() && menu.musicButton.getText() == "Music on", "The menu did not start the music");
-        const std::string songs = musicPlayer->getModSoundtrack();
-        menu.soundtrackButton.pOnClick();
-        require(musicPlayer->isMusicPlaying() && musicPlayer->getModSoundtrack() == FileManager::getActiveModDataDirectory("music_cd")
-                && musicPlayer->getModSoundtrack() != songs, "The menu did not change to the CD soundtrack");
+        require(musicPlayer->isMusicPlaying() && menu.musicButton.getText() == "Music on" && menu.nextTrackButton.isEnabled(),
+                "The menu did not start the music");
+        const std::string defaultSongs = musicPlayer->getModSoundtrack();
+
+        pick("sega");
+        auto* sega = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+        require(sega != nullptr && musicPlayer->isMusicPlaying() && sega->pack.trackCount(MUSIC_PEACE) == 5,
+                "The menu did not switch to Sega Mega Drive music");
+
+        const int beforeTrack = sega->thisMusicID;
+        menu.nextTrackButton.pOnClick();
+        require(musicPlayer->isMusicPlaying() && sega->thisMusicID != beforeTrack,
+                "Next track did not advance to another song");
+
+        pick("razor_cd");
+        auto* razorCd = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+        require(razorCd != nullptr && musicPlayer->isMusicPlaying()
+                && musicPlayer->getModSoundtrack() == FileManager::getModDataDirectory("Razor", "music_cd")
+                && razorCd->pack.trackCount(MUSIC_ATTACK) == 10,
+                "The menu did not switch to the Razor CD soundtrack");
+
         capture(menu, picture);
+        menu.soundtrackDropDownBox.bShowListBox = true;
+        capture(menu, picture + "-open");
+        menu.soundtrackDropDownBox.bShowListBox = false;
+
+        pick("classic");
+        require(musicPlayer->getModSoundtrack().empty() && musicPlayer->isMusicPlaying(),
+                "The menu did not switch to Classic PC music");
+
         menu.onCancel();
-        require(!musicPlayer->isMusicPlaying() && !settings.audio.playMusic && !settings.audio.cdSoundtrack
-                && musicPlayer->getModSoundtrack() == songs, "Cancel did not take the music back");
+        require(!musicPlayer->isMusicPlaying() && !settings.audio.playMusic && settings.audio.soundtrack.empty()
+                && !settings.audio.cdSoundtrack && musicPlayer->getModSoundtrack() == defaultSongs,
+                "Cancel did not take the music back");
+
         menu.musicButton.pOnClick();
-        menu.soundtrackButton.pOnClick();
+        pick("sega");
         menu.onOK();
     }
     INIFile config(getConfigFilepath());
-    require(config.getBoolValue("Audio", "Play Music", false) && config.getBoolValue("Audio", "CD Soundtrack", false),
-            "The music switched on in the game is not remembered");
+    require(config.getBoolValue("Audio", "Play Music", false) && config.getStringValue("Audio", "Soundtrack") == "sega",
+            "The music selection made in the game is not remembered");
     settings.audio.playMusic = playMusic;
     settings.audio.cdSoundtrack = cd;
+    settings.audio.soundtrack = savedSoundtrack;
     updateMusicPlayerForActiveMod();
     musicPlayer->setMusic(playMusic, MUSIC_MENU);
 }

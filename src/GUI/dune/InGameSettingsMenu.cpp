@@ -35,7 +35,7 @@
 
 
 InGameSettingsMenu::InGameSettingsMenu() : Window(0,0,0,0) {
-    const int width=440,height=396;
+    const int width=440,height=444;
     setCurrentPosition((getRendererWidth()-width)/2,(getRendererHeight()-height)/2,width,height);
     setWindowWidget(&windowWidget);
     title.setText(_("Game settings"));title.setTextFontSize(24);title.setAlignment(Alignment_HCenter);
@@ -44,32 +44,49 @@ InGameSettingsMenu::InGameSettingsMenu() : Window(0,0,0,0) {
     auto addRow=[&](Label& label,TextButton& minus,ProgressBar& bar,TextButton& plus,
                    const char* text,int y,auto decrease,auto increase) {
         label.setText(_(text));label.setTextFontSize(18);label.setAlignment(Alignment_Left);
-        windowWidget.addWidget(&label,Point(24,y),Point(392,26));
+        windowWidget.addWidget(&label,Point(24,y),Point(392,24));
         minus.setText("-");minus.setOnClick(decrease);
-        windowWidget.addWidget(&minus,Point(24,y+30),Point(36,32));
+        windowWidget.addWidget(&minus,Point(24,y+28),Point(36,32));
         plus.setText("+");plus.setOnClick(increase);
-        windowWidget.addWidget(&plus,Point(380,y+30),Point(36,32));
+        windowWidget.addWidget(&plus,Point(380,y+28),Point(36,32));
         bar.setColor(MenuTheme::accent);
-        windowWidget.addWidget(&bar,Point(72,y+38),Point(296,16));
+        windowWidget.addWidget(&bar,Point(72,y+36),Point(296,16));
     };
     addRow(gameSpeedLabel,gameSpeedMinus,gameSpeedBar,gameSpeedPlus,N_("Game speed"),52,
         std::bind(&InGameSettingsMenu::onGameSpeedMinus,this),std::bind(&InGameSettingsMenu::onGameSpeedPlus,this));
-    addRow(volumeLabel,volumeMinus,volumeBar,volumePlus,N_("Sound volume"),122,
+    addRow(volumeLabel,volumeMinus,volumeBar,volumePlus,N_("Sound volume"),118,
         std::bind(&InGameSettingsMenu::onVolumeMinus,this),std::bind(&InGameSettingsMenu::onVolumePlus,this));
-    addRow(scrollSpeedLabel,scrollSpeedMinus,scrollSpeedBar,scrollSpeedPlus,N_("Scroll speed"),192,
+    addRow(scrollSpeedLabel,scrollSpeedMinus,scrollSpeedBar,scrollSpeedPlus,N_("Scroll speed"),184,
         std::bind(&InGameSettingsMenu::onScrollSpeedMinus,this),std::bind(&InGameSettingsMenu::onScrollSpeedPlus,this));
-    const bool twoSoundtracks=!FileManager::getActiveModDataDirectory("music_cd").empty();
-    musicButton.setOnClick([this] { setMusic(!musicPlayer->isMusicOn(),settings.audio.cdSoundtrack); });
-    windowWidget.addWidget(&musicButton,Point(24,264),Point(twoSoundtracks ? 190 : 392,32));
-    soundtrackButton.setOnClick([this] { setMusic(musicPlayer->isMusicOn(),!settings.audio.cdSoundtrack); });
-    if(twoSoundtracks) windowWidget.addWidget(&soundtrackButton,Point(226,264),Point(190,32));
+
+    musicLabel.setText(_("Music"));musicLabel.setTextFontSize(18);musicLabel.setAlignment(Alignment_Left);
+    windowWidget.addWidget(&musicLabel,Point(24,252),Point(392,24));
+    musicButton.setOnClick([this] { setMusic(!musicPlayer->isMusicOn(), selectedSoundtrackId(), settings.audio.cdSoundtrack); });
+    windowWidget.addWidget(&musicButton,Point(24,280),Point(190,32));
+    nextTrackButton.setText(_("Next track"));
+    nextTrackButton.setOnClick([this] { onNextTrack(); });
+    windowWidget.addWidget(&nextTrackButton,Point(226,280),Point(190,32));
+
+    soundtrackLabel.setText(_("Soundtrack"));soundtrackLabel.setTextFontSize(16);
+    soundtrackLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
+    windowWidget.addWidget(&soundtrackLabel,Point(24,320),Point(116,26));
+    soundtrackChoices = availableSoundtracks();
+    for(std::size_t i = 0; i < soundtrackChoices.size(); ++i) {
+        soundtrackDropDownBox.addEntry(soundtrackChoices[i].label, static_cast<int>(i));
+    }
+    soundtrackDropDownBox.setNumVisibleEntries(static_cast<int>(std::min<std::size_t>(soundtrackChoices.size(), 7)));
+    soundtrackDropDownBox.setOnSelectionChange([this](bool bInteractive) {
+        if(bInteractive) setMusic(musicPlayer->isMusicOn(), selectedSoundtrackId(), false);
+    });
+    windowWidget.addWidget(&soundtrackDropDownBox,Point(146,320),Point(270,26));
+
     playCreditsSFXCheckbox.setText(_("Credits sound"));
     playCreditsSFXCheckbox.setChecked(settings.audio.playCreditsSFX);
-    windowWidget.addWidget(&playCreditsSFXCheckbox,Point(24,304),Point(392,28));
+    windowWidget.addWidget(&playCreditsSFXCheckbox,Point(24,354),Point(392,28));
     okButton.setText(_("Apply"));okButton.setOnClick(std::bind(&InGameSettingsMenu::onOK,this));
     cancelButton.setText(_("Cancel"));cancelButton.setOnClick(std::bind(&InGameSettingsMenu::onCancel,this));
-    windowWidget.addWidget(&okButton,Point(24,344),Point(190,36));
-    windowWidget.addWidget(&cancelButton,Point(226,344),Point(190,36));
+    windowWidget.addWidget(&okButton,Point(24,392),Point(190,36));
+    windowWidget.addWidget(&cancelButton,Point(226,392),Point(190,36));
 
     init();
 }
@@ -88,25 +105,60 @@ void InGameSettingsMenu::init() {
 
     previousMusic = musicPlayer->isMusicOn(); // F11 switches it without changing the setting
     previousPlayMusic = settings.audio.playMusic;
+    previousSoundtrack = settings.audio.soundtrack;
     previousCdSoundtrack = settings.audio.cdSoundtrack;
-    updateMusicButtons();
+
+    std::string initialSelection = settings.audio.soundtrack;
+    if(initialSelection.empty() && settings.audio.cdSoundtrack
+       && !FileManager::getActiveModDataDirectory("music_cd").empty()) {
+        initialSelection = "razor_cd";
+    }
+    int selectedIndex = 0;
+    for(std::size_t i = 0; i < soundtrackChoices.size(); ++i) {
+        if(soundtrackChoices[i].id == initialSelection) {
+            selectedIndex = static_cast<int>(i);
+            break;
+        }
+    }
+    soundtrackDropDownBox.setSelectedItem(selectedIndex);
+    updateMusicControls();
 
     scrollSpeed = settings.general.scrollSpeed;
     scrollSpeedBar.setProgress(scrollSpeed);
 }
 
-void InGameSettingsMenu::updateMusicButtons() {
-    musicButton.setText(musicPlayer->isMusicOn() ? _("Music on") : _("Music off"));
-    soundtrackButton.setText(settings.audio.cdSoundtrack ? _("CD soundtrack") : _("Mega Drive songs"));
+std::string InGameSettingsMenu::selectedSoundtrackId() const {
+    const int index = soundtrackDropDownBox.getSelectedEntryIntData();
+    if(index >= 0 && index < static_cast<int>(soundtrackChoices.size())) {
+        return soundtrackChoices[index].id;
+    }
+    return "";
 }
 
-void InGameSettingsMenu::setMusic(bool on, bool cdSoundtrack) {
+void InGameSettingsMenu::updateMusicControls() {
+    const bool on = musicPlayer->isMusicOn();
+    musicButton.setText(on ? _("Music on") : _("Music off"));
+    nextTrackButton.setEnabled(on);
+}
+
+void InGameSettingsMenu::setMusic(bool on, const std::string& soundtrack, bool cdSoundtrack) {
     settings.audio.playMusic = on;
+    settings.audio.soundtrack = soundtrack;
     settings.audio.cdSoundtrack = cdSoundtrack;
-    updateMusicPlayerForActiveMod(); // a new player for the other soundtrack, which reads the settings
+    updateMusicPlayerForActiveMod(); // switches player if the soundtrack changed, preserving volume and occasion
     musicPlayer->setMusicVolume(volume);
-    if(musicPlayer->isMusicOn() != on) musicPlayer->setMusic(on, MUSIC_PEACE);
-    updateMusicButtons();
+    if(musicPlayer->isMusicOn() != on) {
+        musicPlayer->setMusic(on, MUSIC_PEACE);
+    } else if(on && !musicPlayer->isMusicPlaying()) {
+        musicPlayer->changeMusic(MUSIC_PEACE);
+    }
+    updateMusicControls();
+}
+
+void InGameSettingsMenu::onNextTrack() {
+    if(musicPlayer->isMusicOn()) {
+        musicPlayer->nextTrack();
+    }
 }
 
 bool InGameSettingsMenu::handleKeyPress(SDL_KeyboardEvent& key) {
@@ -131,8 +183,11 @@ bool InGameSettingsMenu::handleKeyPress(SDL_KeyboardEvent& key) {
 }
 
 void InGameSettingsMenu::onCancel() {
-    if(musicPlayer->isMusicOn() != previousMusic || settings.audio.cdSoundtrack != previousCdSoundtrack)
-        setMusic(previousMusic, previousCdSoundtrack);
+    if(musicPlayer->isMusicOn() != previousMusic
+       || settings.audio.soundtrack != previousSoundtrack
+       || settings.audio.cdSoundtrack != previousCdSoundtrack) {
+        setMusic(previousMusic, previousSoundtrack, previousCdSoundtrack);
+    }
     settings.audio.playMusic = previousPlayMusic;
     soundPlayer->setSfxVolume(previousVolume);
     musicPlayer->setMusicVolume(previousVolume);
@@ -158,6 +213,7 @@ void InGameSettingsMenu::onOK() {
     myINIFile.setIntValue("Audio","SFX Volume", settings.audio.sfxVolume);
     myINIFile.setBoolValue("Audio","Play Credits SFX", settings.audio.playCreditsSFX);
     myINIFile.setBoolValue("Audio","Play Music", settings.audio.playMusic);
+    myINIFile.setStringValue("Audio","Soundtrack", settings.audio.soundtrack);
     myINIFile.setBoolValue("Audio","CD Soundtrack", settings.audio.cdSoundtrack);
     myINIFile.saveChangesTo(getConfigFilepath());
     WebRuntime::syncPersistentFiles();

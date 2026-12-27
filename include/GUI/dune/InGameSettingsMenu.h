@@ -25,7 +25,12 @@
 #include <GUI/PictureButton.h>
 #include <GUI/ProgressBar.h>
 #include <GUI/Checkbox.h>
+#include <GUI/DropDownBox.h>
+#include <FileClasses/music/AlternativeMusicPlayer.h>
 #include "Definitions.h"
+
+#include <string>
+#include <vector>
 
 class InGameSettingsMenu : public Window
 {
@@ -67,12 +72,14 @@ private:
     void onScrollSpeedPlus();
     void onScrollSpeedMinus();
 
-    /// Switches the music on or off, or between the active mod's own two soundtracks, so that it is heard at once.
-    void setMusic(bool on, bool cdSoundtrack);
-    void updateMusicButtons();
+    /// Switches the music on or off, or changes the active soundtrack, so that it is heard at once.
+    void setMusic(bool on, const std::string& soundtrack, bool cdSoundtrack = false);
+    void onNextTrack();
+    void updateMusicControls();
+    std::string selectedSoundtrackId() const;
 
     StaticContainer windowWidget;
-    Label title, gameSpeedLabel, volumeLabel, scrollSpeedLabel;
+    Label title, gameSpeedLabel, volumeLabel, scrollSpeedLabel, musicLabel, soundtrackLabel;
 
     TextButton      cancelButton;
     TextButton      okButton;
@@ -90,16 +97,20 @@ private:
     TextProgressBar scrollSpeedBar;
 
     TextButton      musicButton;
-    TextButton      soundtrackButton;   ///< Only for a mod with two soundtracks (Razor).
+    TextButton      nextTrackButton;
+    DropDownBox     soundtrackDropDownBox;
     Checkbox        playCreditsSFXCheckbox;
 
-    int     newGamespeed;
-    int     previousVolume;
-    bool    previousMusic;
-    bool    previousPlayMusic;
-    bool    previousCdSoundtrack;
-    int     volume;
-    int     scrollSpeed;
+    std::vector<SoundtrackChoice> soundtrackChoices;
+
+    int         newGamespeed;
+    int         previousVolume;
+    bool        previousMusic;
+    bool        previousPlayMusic;
+    std::string previousSoundtrack;
+    bool        previousCdSoundtrack;
+    int         volume;
+    int         scrollSpeed;
 
 };
 

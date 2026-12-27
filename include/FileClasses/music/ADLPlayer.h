@@ -61,6 +61,8 @@ public:
     */
     void setMusicVolume(int newVolume) override;
 
+    std::string getSoundtrackKey() const override { return "classic:adl"; }
+
 private:
     SoundAdlibPC* pSoundAdlibPC;
 };

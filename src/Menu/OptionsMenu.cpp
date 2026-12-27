@@ -556,17 +556,26 @@ OptionsMenu::OptionsMenu() : MenuBase()
     pages[2].addWidget(VSpacer::create(6));
     pages[2].addWidget(&razorVoicesHBox, 32);
 
-    razorMusicHBox.addWidget(Spacer::create(), 0.5);
-    razorMusicHBox.addWidget(optionLabel(_("Razor music")), 190);
-    razorMusicDropDownBox.addEntry(_("Mega Drive"), 0);
-    razorMusicDropDownBox.addEntry(_("CD soundtrack"), 1);
-    razorMusicDropDownBox.setSelectedItem(settings.audio.cdSoundtrack ? 1 : 0);
-    razorMusicDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
-    razorMusicHBox.addWidget(&razorMusicDropDownBox, 290);
-    razorMusicHBox.addWidget(Spacer::create(), 0.5);
-    if(!FileManager::getModDataDirectory("Razor", "music_cd").empty()) {
+    soundtrackSelectHBox.addWidget(Spacer::create(), 0.5);
+    soundtrackSelectHBox.addWidget(optionLabel(_("Soundtrack")), 190);
+    soundtrackChoices = availableSoundtracks();
+    initialSoundtrack = settings.audio.soundtrack;
+    if(initialSoundtrack.empty() && settings.audio.cdSoundtrack
+       && !FileManager::getModDataDirectory("Razor", "music_cd").empty()) {
+        initialSoundtrack = "razor_cd";
+    }
+    int selectedSoundtrackIndex = 0;
+    for(std::size_t idx = 0; idx < soundtrackChoices.size(); ++idx) {
+        soundtrackDropDownBox.addEntry(soundtrackChoices[idx].label, static_cast<int>(idx));
+        if(soundtrackChoices[idx].id == initialSoundtrack) selectedSoundtrackIndex = static_cast<int>(idx);
+    }
+    soundtrackDropDownBox.setSelectedItem(selectedSoundtrackIndex);
+    soundtrackDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
+    soundtrackSelectHBox.addWidget(&soundtrackDropDownBox, 290);
+    soundtrackSelectHBox.addWidget(Spacer::create(), 0.5);
+    if(soundtrackChoices.size() > 1) {
         pages[2].addWidget(VSpacer::create(6));
-        pages[2].addWidget(&razorMusicHBox, 32);
+        pages[2].addWidget(&soundtrackSelectHBox, 32);
     }
     const char* audioDriver = SDL_GetCurrentAudioDriver();
     if(audioDriver && std::string(audioDriver) == "dummy") {
@@ -698,6 +707,11 @@ std::string OptionsMenu::getSelectedVoices() const {
     return (index >= 0 && index < static_cast<int>(voiceSets.size())) ? voiceSets[index] : "";
 }
 
+std::string OptionsMenu::getSelectedSoundtrack() const {
+    const int index = soundtrackDropDownBox.getSelectedEntryIntData();
+    return (index >= 0 && index < static_cast<int>(soundtrackChoices.size())) ? soundtrackChoices[index].id : "";
+}
+
 void OptionsMenu::onChangeOption(bool bInteractive) {
     bool bChanged = false;
 
@@ -756,7 +770,7 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= (settings.audio.playCreditsSFX != playCreditsSFXCheckbox.isChecked());
     bChanged |= (settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked());
     bChanged |= (settings.audio.modVoices != getSelectedVoices());
-    bChanged |= (settings.audio.cdSoundtrack != (razorMusicDropDownBox.getSelectedEntryIntData() == 1));
+    bChanged |= (initialSoundtrack != getSelectedSoundtrack());
 
     bChanged |= (settings.gameOptions != currentGameOptions);
 
@@ -882,10 +896,14 @@ void OptionsMenu::onOptionsOK() {
     const std::string modVoices = getSelectedVoices();
     const bool voicesChanged = settings.audio.modVoices != modVoices;
     settings.audio.modVoices = modVoices;
-    const bool cdSoundtrack = razorMusicDropDownBox.getSelectedEntryIntData() == 1;
+    const std::string selectedSoundtrack = getSelectedSoundtrack();
+    const bool soundtrackChoiceChanged = (initialSoundtrack != selectedSoundtrack);
     const bool soundtrackChanged = settings.audio.alternativeSoundtrack != alternativeSoundtrackCheckbox.isChecked()
-        || settings.audio.cdSoundtrack != cdSoundtrack;
-    settings.audio.cdSoundtrack = cdSoundtrack;
+        || soundtrackChoiceChanged;
+    if(soundtrackChoiceChanged) {
+        settings.audio.soundtrack = selectedSoundtrack;
+        settings.audio.cdSoundtrack = false;
+    }
     settings.audio.alternativeSoundtrack = alternativeSoundtrackCheckbox.isChecked();
     settings.audio.playSFX = playSFXCheckbox.isChecked();
     settings.audio.playMusic = playMusicCheckbox.isChecked();
@@ -1021,6 +1039,7 @@ void OptionsMenu::saveConfiguration2File() {
 
     myINIFile.setBoolValue("Audio","Play SFX",settings.audio.playSFX);
     myINIFile.setBoolValue("Audio","Play Music",settings.audio.playMusic);
+    myINIFile.setStringValue("Audio", "Soundtrack", settings.audio.soundtrack);
     myINIFile.setBoolValue("Audio", "Alternative Soundtrack", settings.audio.alternativeSoundtrack);
     myINIFile.setBoolValue("Audio", "CD Soundtrack", settings.audio.cdSoundtrack);
     myINIFile.setStringValue("Audio", "Mod Voices", settings.audio.modVoices);

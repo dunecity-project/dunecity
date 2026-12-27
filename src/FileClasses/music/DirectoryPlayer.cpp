@@ -93,7 +93,10 @@ void DirectoryPlayer::changeMusic(MUSICTYPE musicType)
     }
 
     if(musicType >= 0 && musicType < MUSIC_NUM_MUSIC_TYPES && !musicFileList[musicType].empty()) {
-        musicNum = getRandomInt(0, musicFileList[musicType].size()-1);
+        const int count = static_cast<int>(musicFileList[musicType].size());
+        musicNum = getRandomInt(0, count - 1);
+        if(count > 1 && musicNum == thisMusicID) musicNum = (musicNum + 1) % count;
+        thisMusicID = musicNum;
         filename = musicFileList[musicType][musicNum];
         currentMusicType = musicType;
     } else {

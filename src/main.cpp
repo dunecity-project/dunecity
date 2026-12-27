@@ -768,6 +768,7 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "#              The \"music\"-directory should contain 5 subdirectories named attack, intro, peace, win and lose\n"
                                 "#              Put any mp3, ogg or mid file there and it will be played in the particular situation\n"
                                 "Music Type = adl\n"
+                                "Soundtrack =                # Empty = active mod default; classic, sega, razor, razor_cd, full_version, alternative\n"
                                 "Alternative Soundtrack = false # Optional local music/dune2-remake/manifest.ini; missing slots use Music Type\n"
                                 "ADL Harmonic Stereo = false # Legacy detuned stereo effect; false gives clean, pitch-stable playback\n"
                                 "Play Music = true\n"
@@ -1428,6 +1429,7 @@ int main(int argc, char *argv[]) {
             settings.video.startMenuMode = validatedStartMenuMode(myINIFile.getIntValue("Video", "Start Menu Mode", 0));
             settings.video.cursorScale = myINIFile.getIntValue("Video","Cursor Scale",0);
             settings.audio.musicType = myINIFile.getStringValue("Audio","Music Type","adl");
+            settings.audio.soundtrack = myINIFile.getStringValue("Audio", "Soundtrack", "");
             settings.audio.alternativeSoundtrack = myINIFile.getBoolValue("Audio", "Alternative Soundtrack", false);
             settings.audio.cdSoundtrack = myINIFile.getBoolValue("Audio", "CD Soundtrack", false);
             settings.audio.modVoices = myINIFile.getStringValue("Audio", "Mod Voices", "");

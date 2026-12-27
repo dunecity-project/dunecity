@@ -67,6 +67,8 @@ public:
         Mix_VolumeMusic(newVolume);
     }
 
+    std::string getSoundtrackKey() const override { return "classic:directory"; }
+
 private:
 
     /*!

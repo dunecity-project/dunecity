@@ -19,6 +19,7 @@
 #define OPTIONSMENU_H
 
 #include <FileClasses/TextManager.h>
+#include <FileClasses/music/AlternativeMusicPlayer.h>
 #include "MenuBase.h"
 #include <GUI/StaticContainer.h>
 #include <GUI/HBox.h>
@@ -84,10 +85,13 @@ private:
 
     void selectVoices(const std::string& voiceSet);
     std::string getSelectedVoices() const;
+    std::string getSelectedSoundtrack() const;
     void rebuildGraphicsStyleChoices(int preferredStyle);
 
     std::vector<TextManager::Language> availLanguages;
     std::vector<std::string> voiceSets;     ///< the choices of razorVoicesDropDownBox, as stored in settings.audio.modVoices
+    std::vector<SoundtrackChoice> soundtrackChoices;
+    std::string initialSoundtrack;
 
     SettingsClass::GameOptionsClass currentGameOptions;
 
@@ -163,9 +167,9 @@ private:
     Checkbox    playCreditsSFXCheckbox;
     HBox        soundtrackHBox;
     HBox        razorVoicesHBox;
-    HBox        razorMusicHBox;
+    HBox        soundtrackSelectHBox;
     DropDownBox razorVoicesDropDownBox;
-    DropDownBox razorMusicDropDownBox;
+    DropDownBox soundtrackDropDownBox;
     Checkbox    alternativeSoundtrackCheckbox;
 
     HBox        networkPortHBox;

@@ -3417,12 +3417,15 @@ void Game::drawScreen()
 
     if(pWaitingForOtherPlayers != nullptr) {
         pWaitingForOtherPlayers->draw();
+        pWaitingForOtherPlayers->drawOverlay();
     }
 
     if(pInGameMenu != nullptr) {
         pInGameMenu->draw();
+        pInGameMenu->drawOverlay();
     } else if(pInGameMentat != nullptr) {
         pInGameMentat->draw();
+        pInGameMentat->drawOverlay();
     }
 
     // Update cursor
