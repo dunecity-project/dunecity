@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the Razor mod and its 17 campaigns (153 missions) from the original ROM hacks.
+"""Generate the Razor and Full Version mods and their 22 campaigns (198 missions) from the original ROM hacks.
 
-Input is a folder with the ROMs of Razor's "Dune Razor Missions" series, R82 V25 of 19.03.2026
+Input is M3tro's "Full Version" R82c in English (FullVersion_R82c_EN.gen, https://dunemod.tk) and
+a folder with the ROMs of Razor's "Dune Razor Missions" series, R82 V25 of 19.03.2026
 (the complete pack, https://disk.yandex.ru/d/AUCPxPjITtd6fQ), plus the English builds of
 10.01.2026 (https://disk.yandex.ru/d/NgrSVqebRpeMIA), which only supply the mission texts:
 
@@ -14,10 +15,10 @@ Input is a folder with the ROMs of Razor's "Dune Razor Missions" series, R82 V25
 Every table, map, damage multiplier and tile comes straight from the ROMs. Nothing in the output is
 written by hand except the engine mapping below and the translation of Missions 2.
 
-Writes data/maps/singleplayer/RAZOR*_<H|A|O|F|S>0<1-9>.INI, mods/Razor/ObjectData.ini,
+Writes data/maps/singleplayer/{RAZOR*,FULLV}_<H|A|O|F|S>0<1-9>.INI, mods/{Razor,FullVersion}/ObjectData.ini,
 include/players/RazorAIRomData.h, include/units/RazorMovementRomData.h and imported_sprites/megadrive/razor/*.png.
 
-    uv run --no-project --with pillow python3 scripts/import-razor-missions.py FOLDER
+    uv run --no-project --with pillow python3 scripts/import-razor-missions.py FOLDER FullVersion_R82c_EN.gen
 """
 
 from __future__ import annotations
@@ -51,6 +52,8 @@ SETS = (
     Campaigns("RAZORD", "Razor Missions Dynasty", "dune_razor_missions_dynasty", "HAO"),
     Campaigns("RAZORR", "Razor Missions Remix", "dune_razor_missions_remix", "HAOF"),
 )
+
+FULL_VERSION_SET = Campaigns("FULLV", "Full Version", "FullVersion_R82c_EN", "HAOFS")
 
 # --- ROM addresses, the same in every ROM of R82 V25. Rom.at() gives another hack's address of the same table ----
 MAPS, MISSIONS, TEXTS = 0x83C04, 0x83CB8, 0x83D6C
@@ -89,7 +92,7 @@ RAZOR_MOUNTAIN_BITMASK = [
 ]
 
 # --- What each ROM item is in DuneCity --------------------------------------------------------
-HOUSES = ("Harkonnen", "Atreides", "Ordos", "Fremen", "Sardaukar")
+HOUSES = ("Harkonnen", "Atreides", "Ordos", "Fremen", "Sardaukar", "Mercenary")      # the last one: Full Version only
 LETTERS = "HAOFS"
 # DuneCity's names of the ground units: C++ enumerator, or two for a squad and its single man.
 GROUND_UNITS = {
@@ -114,7 +117,7 @@ STRUCTURES = (
     "Rocket-Turret", "Spice Silo", "Radar",
 )
 MAP_NAMES = {"Slab1": "Concrete", "Construction Yard": "Const Yard", "Radar": "Outpost"}
-MODES = {3: "Guard", 4: "Area Guard", 7: "Stop", 8: "Ambush", 11: "Hunt"}
+MODES = {3: "Guard", 4: "Area Guard", 5: "Harvest", 7: "Stop", 8: "Ambush", 9: "Hunt", 11: "Hunt"}
 TEAM_MODES = {78: "Normal", 75: "Kamikaze", 71: "Guard", 83: "Staging", 70: "Flee"}
 TEAM_TYPES = {70: "Foot", 87: "Wheeled", 84: "Tracked"}
 LAYOUTS = {0: (1, 1), 3: (2, 2), 5: (3, 2), 6: (3, 3)}
@@ -131,24 +134,35 @@ TERRAIN = {0: "-", 1: "%", 2: "^", 3: "^", 4: "%", 5: "%", 6: "@", 7: "%", 8: "~
 class Hack(NamedTuple):
     """What differs between the ROM hacks that share this engine (include/mod/MegaDriveHack.h)."""
     mod: str
+    author: str
+    credits: str                                 # of the generated missions
+    source: str                                  # of the generated object data
     versions: tuple[bytes, ...]                  # one of these texts is in the ROM
     address: Callable[[int], int]                # Razor's address of a table -> this hack's
     units: dict[int, str]                        # ROM unit -> DuneCity's name in ObjectData.ini and maps
     ground: dict[int, tuple[str, ...]]           # the ones that walk or drive -> C++ enumerators
+    weapons: tuple[tuple[str, int], ...]         # ObjectData::kRazorWeaponClasses -> row of DAMAGE_MULTIPLIERS
 
 
-RAZOR = Hack("Razor", (ROM_VERSION.encode(), b"R82 V25 10.01.2026"), lambda at: at, UNITS, GROUND_UNITS)
+RAZOR = Hack("Razor", "Razor", f"Razor, Ti_ and Zenon ({ROM_VERSION})",
+             f'"Razor Missions" ({ROM_VERSION})', (ROM_VERSION.encode(), b"R82 V25 10.01.2026"), lambda at: at,
+             UNITS, GROUND_UNITS, (("SmallArms", 0), ("LightRocket", 2), ("HeavyRocket", 3), ("CannonShell", 16),
+                                   ("StingrayOrka", 17), ("SonicWave", 20)))
 
 # M3tro's Full Version R82c is built from the same engine as Razor R82; its code and tables are only moved. Its units
 # 4 and 5 are the single men of the squads 2 and 3, and it uses slots 14 and 27 to 31 for other units than Razor.
 FULL_VERSION = Hack(
-    "FullVersion", (b"DUNEHACK R82c: FULL VERSION",),
+    "FullVersion", "M3tro", "M3tro (Full Version R82c)", '"Dune 2 Alternate: Full Version" (R82c)',
+    (b"DUNEHACK R82c: FULL VERSION",),
     lambda at: at if at < 0x1000 else at - 80 if at < 0x21F00 else at if at < 0x25960 else at - 4,
     UNITS | {4: "Soldier", 5: "Trooper", 14: "Raider Trike", 27: "Elite Launcher", 28: "Gas Infantry",
              29: "Sonic Trike", 30: "Chemical Siege Tank"},
     GROUND_UNITS | {2: ("Unit_Infantry",), 3: ("Unit_Troopers",), 4: ("Unit_Soldier",), 5: ("Unit_Trooper",),
                     14: ("Unit_RaiderTrike",), 28: ("Unit_GasInfantry",), 29: ("Unit_SonicTrike",),
-                    30: ("Unit_ChemicalSiegeTank",)})
+                    30: ("Unit_ChemicalSiegeTank",)},
+    # Rockets that hit open sand use other rows (0x1D2C2): the anti-air rocket's is the cannon shell's.
+    (("SmallArms", 0), ("LightRocket", 2), ("HeavyRocket", 3), ("CannonShell", 1), ("SonicWave", 20),
+     ("HeavyRocketOnSand", 8), ("AntiAirRocket", 5), ("DeathHand", 11)))
 
 
 class Rom:
@@ -166,7 +180,8 @@ class Rom:
         if not self.wide and (first, cells) != (1, 62):
             raise SystemExit(f"{path}: unexpected map size table")
         if hack is not RAZOR:
-            self.tiles = ()                      # not located yet: (address, first tile number, count)
+            # Address, first tile number, count: its map loader 0x280A8 and the four copies of 0x5DDC.
+            self.tiles = ((0x1BFCA2, 0, 944), (0x1C9F0C, 0x3B0, 588), (0x1C92EC, 0x6C0, 41), (0x1C980C, 0x7CC, 36))
         elif self.wide:
             self.tiles = ((0x85486, 0, 924), (0x8F496, 0x39C, 605), (0x8E876, 0x6C0, 41), (0x8ED96, 0x7CC, 36))
         else:
@@ -189,16 +204,41 @@ class Rom:
     def u32(self, at: int) -> int:
         return int.from_bytes(self.bytes(at, 4), "big")
 
+    def sprite(self, number: int) -> int:
+        """Address of a sprite's list of pieces."""
+        return self.u32(self.at(SPRITES) + 8 * number + 4) & 0xFFFFFF
+
     def text(self, index: int) -> str:
         at = self.u32(self.at(TEXTS) + 4 * index)
         raw = self.bytes(at, self.data.index(0, at) - at).decode("latin1").replace("`", "'")
         text = re.sub(r"\s+", " ", raw).strip()
         text = re.sub(r"([.!?,;:])(?=[A-Za-z])", r"\1 ", text)        # the ROM breaks lines after punctuation
-        for name in HOUSES + ("Arrakis",):
+        if self.hack is not RAZOR:
+            text = sentence_case(text)
+        for name in HOUSES[:5] + ("Arrakis",):
             text = re.sub(rf"\b{name}\b", name, text, flags=re.I)
         text = re.sub(r"\bhouse (?=" + "|".join(HOUSES) + ")", "House ", text)
         text = re.sub(r"\bshai[- ]hulud", "Shai-Hulud", text, flags=re.I)
         return re.sub(r"(^|[.!?] )([a-z])", lambda m: m[1] + m[2].upper(), text)
+
+
+CAPITALS = {name.lower(): name for name in (
+    "Radnor", "Cyril", "Ammon", "Syaksa", "Paul", "Muad'Dib", "Shaddam", "Vladimir", "Corrino", "Dune", "Harkonnens",
+    "Emperor", "Paddishah-Emperor", "Baron", "Mentat", "I", "IV", "WoR", "MLRS", "APC", "IX", "Ixian")}
+
+
+def sentence_case(text: str) -> str:
+    """Full Version mixes the console game's all-capital sentences with new ones in small letters. One style for all."""
+    def word(match: re.Match) -> str:
+        raw = match[0]
+        base, ending = (raw[:-2], raw[-2:].lower()) if raw[-2:].lower() == "'s" else (raw, "")
+        if base.lower() in CAPITALS:
+            return CAPITALS[base.lower()] + ending
+        if "J" in raw:                           # M3tro's small letters have no j
+            return raw.lower()
+        return raw if raw[1:].islower() or len(raw) == 1 and raw.lower() != "a" else raw.lower()
+    text = re.sub(r"[A-Za-z][A-Za-z'-]*", word, text)
+    return re.sub(r"(^|[.!?] )([a-z])", lambda m: m[1] + m[2].upper(), text)
 
 
 # --- Missions ---------------------------------------------------------------------------------
@@ -253,6 +293,8 @@ def parse_mission(rom: Rom, p: int) -> dict:
 
 def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[str], house: int, number: int) -> str:
     d = parse_mission(rom, rom.u32(rom.at(MISSIONS) + 4 * (house * 9 + number - 1)))
+    if campaigns.prefix == "FULLV" and (house, number) == (4, 4):          # an Atreides Palace in the frame around the map
+        d["structures"] = [s for s in d["structures"] if s[0] is None or s[4] != 4095]
     basic, small = d["basic"], d["basic"]["scale"] == 1
     # The large maps have a frame of cells that are not in play.
     first, stride, wide, high = (0, 32, 32, 32) if small else (rom.first, rom.stride, rom.cells, rom.cells)
@@ -266,7 +308,11 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
     # Positions of a small map still count 64 cells to a row.
     row = max(stride, 64)
     raw_rows = [[rom.u8(at + (y + first) * stride + x + first) for x in range(wide)] for y in range(high)]
-    rows = [[TERRAIN[types[mid]] for mid in raw_row] for raw_row in raw_rows]
+    razor = rom.hack is RAZOR
+    # Full Version also paints walls, concrete and pieces of buildings on its maps, which no house owns: the walls and the
+    # concrete go to the house of the nearest building, the pieces are obstacles. Metatile 254 has no type; it is rock.
+    terrain = TERRAIN if razor else TERRAIN | {12: "@", 255: "%"}
+    rows = [[terrain[types[mid]] for mid in raw_row] for raw_row in raw_rows]
 
     def cell(pos: int) -> int | None:
         x, y = pos % row - first, pos // row - first
@@ -290,27 +336,36 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
 
     out = [
         f"; {campaigns.name}, House {HOUSES[house]}, mission {number}. Generated by scripts/import-razor-missions.py",
-        f"; from the ROM hack by Razor, Ti_ and Zenon ({ROM_VERSION}). Do not edit by hand.",
-        "", "[BASIC]", "Version=2", "Author=Razor", f"TechLevel={number}",
+        f"; from the ROM hack by {rom.hack.credits}. Do not edit by hand.",
+        "", "[BASIC]", "Version=2", f"Author={rom.hack.author}", f"TechLevel={number}",
         # The hack's own win and lose rules (include/misc/RazorMissionRules.h) sit above the classic flags.
         f"WinFlags={basic['win'] << 16}", f"LoseFlags={basic['lose'] << 16}",
         f"TimeoutSeconds={basic['timeout'] * 5}",
         *(f"{key}={basic[key]}" for key in ("LosePicture", "WinPicture", "BriefPicture")),
-        f"Name=House {HOUSES[house]}, mission {number}", "Mod=Razor",
+        f"Name=House {HOUSES[house]}, mission {number}", f"Mod={rom.hack.mod}",
         *changes,
         "", "[MAP]", f"SizeX={wide}", f"SizeY={high}", *(f"{y:03}={''.join(row)}" for y, row in enumerate(rows)),
         "", "[MEGADRIVE_TILES]", *(["Sheet=dynasty"] if campaigns.prefix == "RAZORD" else []), *(f"{y:03}={''.join(f'{mid:02X}' for mid in raw_row)}" for y, raw_row in enumerate(raw_rows)),
     ]
 
+    units = rom.hack.units
     side = {house} | ({1, 3} if house in (1, 3) else set())      # the hack allies Atreides and Fremen with each other
     # A house that only owns a worm has no section in the ROM; DuneCity needs one to know its side.
     extras = {h for h, *_ in d["units"]} - set(d["houses"])
+    if not razor:                                # Full Version gives such houses whole bases, but still no commander
+        extras |= {h for _, h, *_ in (s for s in d["structures"] if s[0] is not None)} - set(d["houses"])
+
+    def team(h: int) -> int:
+        """0x58C: Atreides and Fremen fight all the others, also when neither is the player. The Razor mod has never
+        told the player's enemies apart."""
+        return 1 if h in side else 2 if razor or h not in (1, 3) else 3
+
     for h, info in sorted((d["houses"] | {h: {"B": 0, "C": 0, "Q": 0, "M": 0} for h in extras}).items()):
         if chr(info["B"]) == "H" and h != house:
             raise SystemExit(f"{HOUSES[house]} {number}: unexpected human house {h}")
         out += ["", f"[{HOUSES[h]}]", f"Credits={info['C']}", f"Quota={info['Q']}", f"MaxUnit={info['M']}",
-                f"Brain=Team{1 if h in side else 2}"]
-    out += ["", "[CHOAM]", *(f"{UNITS[unit]}={count}" for unit, count in sorted(d["choam"].items()) if unit in UNITS)]
+                f"Brain=Team{team(h)}", *(["Players=None"] if h in extras and not razor else [])]
+    out += ["", "[CHOAM]", *(f"{units[unit]}={count}" for unit, count in sorted(d["choam"].items()) if unit in units)]
     out += ["", "[TEAMS]", *(f"{i}={HOUSES[h]},{TEAM_MODES[ai]},{TEAM_TYPES[kind]},{low},{high}"
                              for i, (h, ai, kind, low, high) in enumerate(d["teams"], 1))]
     def start(unit: str, pos: int) -> int:
@@ -321,7 +376,7 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
         return min((y * wide + x for y in range(high) for x in range(wide) if rows[y][x] in SANDY),
                    key=lambda c: ((c % wide - at % wide) ** 2 + (c // wide - at // wide) ** 2, c))
 
-    out += ["", "[UNITS]", *(f"ID{i:03}={HOUSES[h]},{UNITS[unit]},{health},{start(UNITS[unit], pos)},{angle & 255},{MODES[mode]}"
+    out += ["", "[UNITS]", *(f"ID{i:03}={HOUSES[h]},{units[unit]},{health or 1},{start(units[unit], pos)},{angle & 255},{MODES[mode]}"
                              for i, (h, unit, health, pos, angle, mode) in enumerate(d["units"], 1))]
     out += ["", "[STRUCTURES]"]
     covered = set()                              # a building replaces the walls and slabs drawn beneath it
@@ -338,6 +393,12 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
         # Health 0 marks the hack's planned buildings: the house has to build them itself, from its MCV.
         if health:
             out.append(f"ID{index:03}={HOUSES[h]},{MAP_NAMES.get(STRUCTURES[kind], STRUCTURES[kind])},{health},{must(pos)}")
+    standing = [(must(pos), h) for index, h, _, health, pos in (r for r in d["structures"] if r[0] is not None) if health]
+    placed = covered | {must(r[1]) for r in d["structures"] if r[0] is None}
+    for spot, kind in ((y * wide + x, types[mid]) for y, line in enumerate(raw_rows) for x, mid in enumerate(line)):
+        if not razor and kind in (10, 11) and spot not in placed and standing:
+            nearest = min(standing, key=lambda s: ((s[0] % wide - spot % wide) ** 2 + (s[0] // wide - spot // wide) ** 2, s))
+            out.append(f"GEN{spot}={HOUSES[nearest[1]]},{'Wall' if kind == 11 else 'Concrete'}")
     out += ["", "[REINFORCEMENTS]"]
     count = 0
     for h, unit, pos, delay, repeat in d["reinforcements"]:
@@ -345,7 +406,7 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
         endless = repeat >= 10
         for turn in range(1 if endless else repeat + 1):
             count += 1
-            out.append(f"{count}={HOUSES[h]},{UNITS[unit]},{where},{delay * (turn + 1)}{'+' if endless else ''}")
+            out.append(f"{count}={HOUSES[h]},{units[unit]},{where},{delay * (turn + 1)}{'+' if endless else ''}")
 
     brief, win, lose, advice = texts
     out += ["", "[BRIEFING]", f"Text={brief} {advice}",
@@ -385,18 +446,27 @@ AIR_TILES_PER_FRAME = {"Carryall": 0.133, "Ornithopter": 0.057, "Elite Ornithopt
 
 
 def object_data(rom: Rom) -> str:
-    """mods/Razor/ObjectData.ini: the hack's numbers in DuneCity's units."""
+    """mods/<the hack's>/ObjectData.ini: its numbers in DuneCity's units."""
+    razor = rom.hack is RAZOR
 
     def requires(mask: int, skip: tuple[str, ...] = ()) -> str:
         return ", ".join(s for i, s in enumerate(STRUCTURES) if mask >> i & 1 and s not in skip) or "Invalid"
 
     factory = {unit: STRUCTURES[row]                     # the first factory that lists a unit builds it
-               for row in (10, 7, 5, 3, 4) for unit in rom.bytes(rom.at(FACTORY_LISTS) + (row - 3) * 16, 16) if unit != 255}
+               for row in (6, 10, 7, 5, 3, 4) for unit in rom.bytes(rom.at(FACTORY_LISTS) + (row - 3) * 16, 16) if unit != 255}
     factory[3] = "WOR"                                   # both squads come from either infantry building
     factory[2] = "Barracks"
+    if not razor:                                        # and so do Full Version's single men
+        factory[4], factory[5] = "Barracks", "WOR"
+
+    def barred(info: int) -> dict:
+        """The upgrade the factory needs first, and the houses that cannot build the item."""
+        houses, level = rom.u8(info + 0x32), rom.u8(info + 0x21)
+        return ({"UpgradeLevel": level} if level else {}) | \
+            {f"Builder({LETTERS[h]})": "Invalid" for h in range(5) if not houses >> h & 1}
 
     out = [
-        f"# Razor mod: units and structures of the Mega Drive hack \"Razor Missions\" ({ROM_VERSION}).",
+        f"# {rom.hack.mod} mod: units and structures of the Mega Drive hack {rom.hack.source}.",
         "# Generated by scripts/import-razor-missions.py from the hack's own tables. Do not edit by hand.",
         "", "[Map Settings]", "UnitLimitSmallMap = 50", "UnitLimitMediumMap = 50", "UnitLimitLargeMap = 100",
         "UnitLimitHugeMap = 200", "",
@@ -419,6 +489,8 @@ def object_data(rom: Rom) -> str:
         }
         if yard:
             del entry["TechLevel"]                # it is never built, only unpacked from an MCV
+        else:
+            entry |= barred(a)
         if name.startswith("Slab"):
             entry = {k: v for k, v in entry.items() if k not in ("HitPoints", "Capacity", "InfSpawnProp")}
         if name == "Gun-Turret":
@@ -428,14 +500,14 @@ def object_data(rom: Rom) -> str:
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
 
     squads = {"Infantry": "Soldier", "Troopers": "Trooper"}
-    for i, name in sorted(UNITS.items()):
+    for i, name in sorted(rom.hack.units.items()):
         a = rom.u32(rom.at(UNIT_INFO) + 4 * i)
         air = rom.u16(a + 0x3E) == 4
-        ground = i in GROUND_UNITS
+        ground = i in rom.hack.ground
         built = i in factory
         entry = {
             "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
-            "ViewRange": max(rom.u16(a + 0x12), 5 if air else 1), "WeaponDamage": rom.u16(a + 0x54),
+            "ViewRange": rom.u16(a + 0x12) or (5 if air else 1), "WeaponDamage": rom.u16(a + 0x54),
             "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": reload_cycles(rom.u16(a + 0x50)),
             # Ground units: the speed on rock (RazorMovement.h does the rest); 61.44 = 64 units per tile, 16 ms per
             # cycle, 60 frames a second. Aircraft: their mean way over all directions on a running ROM.
@@ -445,7 +517,10 @@ def object_data(rom: Rom) -> str:
             "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
             "BuildTime": rom.u16(a + 0x18),
             "InfSpawnProp": 100 if name == "MCV" else 0,      # its crew: one squad of Rocket Troopers
-            "Builder": factory.get(i, "Invalid"), "TechLevel": max(1, rom.u16(a + 0x1A)),
+            "Builder": factory.get(i, "Invalid"),
+            # The hack counts missions from 0 for units and from 1 for buildings (0xA50C, 0xA580), as M3tro's own tables
+            # say. The Razor mod has always read both from 1.
+            "TechLevel": max(1, rom.u16(a + 0x1A) + (not razor)),
             "Prerequisite": requires(rom.u32(a + 0x1C)),
         }
         if name in ("Ornithopter", "Elite Ornithopter"):
@@ -455,25 +530,22 @@ def object_data(rom: Rom) -> str:
         if name == "Frigate":
             entry |= {"HitPoints": 10000, "Price": 0}
         if built:
-            houses = rom.u8(a + 0x32)
-            entry |= {f"Builder({LETTERS[h]})": "Invalid" for h in range(5) if not houses >> h & 1}
-        if name in squads:
+            entry |= barred(a)
+        if razor and name in squads:
             # The hack's squad is one unit. The factories sell "Infantry"; what walks out is DuneCity's Soldier with
             # the whole squad's numbers. The equal price tells the engine so (Game::usesRazorUnitRules).
             squad = dict(entry, Builder="Invalid")
             out += [f"[{squads[name]}]", *(f"{k} = {v}" for k, v in squad.items()), ""]
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
-    out += ["[Sandworm]", "Enabled = true", "HitPoints = 3000", "ViewRange = 2", "WeaponDamage = 5000",
+    worm = rom.u32(rom.at(UNIT_INFO) + 4 * 25)           # the hacks have one worm, wild or called
+    out += ["[Sandworm]", "Enabled = true", f"HitPoints = {rom.u16(worm + 0x10)}", "ViewRange = 2", "WeaponDamage = 5000",
             "WeaponReloadTime = 60", f"MaxSpeed = {WORM_SPEED}", "TurnSpeed = 0.06", ""]
     out += [
-        "# V25 projectile-type vs movement-class damage multipliers (ROM 0x25C3A, 256 = 100%).",
+        f"# {'V25 p' if razor else 'P'}rojectile-type vs movement-class damage multipliers (ROM 0x{rom.at(DAMAGE_MULTIPLIERS):X}, 256 = 100%).",
         "# Columns: Foot, Tracked, Harvester, Wheeled, Air, Sandworm.",
         "[RazorDamageMultipliers]",
     ]
-    for key, row in (
-        ("SmallArms", 0), ("LightRocket", 2), ("HeavyRocket", 3),
-        ("CannonShell", 16), ("StingrayOrka", 17), ("SonicWave", 20),
-    ):
+    for key, row in rom.hack.weapons:
         vals = [rom.u16(rom.at(DAMAGE_MULTIPLIERS) + row * 12 + 2 * col) for col in range(6)]
         out.append(f"{key} = {', '.join(str(v) for v in vals)}")
     out.append("")
@@ -534,6 +606,34 @@ BUILDINGS = {
 BUILDING_SITES = {(3, 3): range(318, 327), (3, 2): range(327, 333), (2, 2): range(333, 337)}
 
 
+def icon_look(rom: Rom, lines: int, item: int) -> tuple[int, int | None, list[int]]:
+    """Of a build icon: its palette line's first colour, where its last three colours are if not in that line, and
+    the three colours that only an icon has."""
+    colours = rom.u8(rom.at(lines) + item)
+    return (48 if colours == 0 else 16), {254: 67, 255: 64}.get(colours), \
+        [rom.u16(rom.at(ICON_COLOURS) + 2 * k) for k in range(3)]
+
+
+class Art(NamedTuple):
+    """Which picture of a ROM is what. scripts/import-megadrive-hack-art.py has those of the other hacks."""
+    turreted: dict[str, int]                     # name of the sheets -> first sprite, of 64 frames with a turret
+    vehicles: dict[str, int]                     # one picture, 3 sprites for 8 directions
+    wheeled: dict[str, int]                      # the same with 5 sprites for 16 directions
+    foot: dict[str, int]
+    buildings: dict[str, tuple[int, int, int, range]]
+    unit_icons: dict[int, str]
+    orka: str | None = "orka"                    # sheet of the second aircraft, sprite 372
+    ornithopter: Callable[[int, int], int] = lambda view, frame: 419 + view + 3 * frame    # sprite per direction, wings
+    own_tiles: Callable[[int], bool] = lambda source: source != 1 and source >> 24 != 0x7F     # or else they are in the video memory
+    recoil: Callable[[Rom, int], int] = lambda rom, sid: rom.sprite(sid + 1)       # the frames of a gun going off
+    more_tiles: Callable[[Rom, int], dict[int, bytes]] = lambda rom, sid: {}        # uploaded by the sprite's own code
+    badge: int | None = None                     # metatile of the house's sphere on a building; None: the 1993 one
+    icon_look: Callable[[Rom, int, int], tuple[int, int | None, list[int]]] = icon_look
+
+
+RAZOR_ART = Art(TURRETED, VEHICLES, WHEELED, FOOT, BUILDINGS, UNIT_ICON_NAMES)
+
+
 def megadrive_importer():
     spec = importlib.util.spec_from_file_location("megadrive", ROOT / "scripts/import-megadrive-sprites.py")
     module = importlib.util.module_from_spec(spec)
@@ -576,80 +676,107 @@ def export_metatiles(rom: Rom, path: Path) -> None:
     sheet.save(path, optimize=True)
 
 
-def export_sprites(rom: Rom, out: Path) -> None:
-    """Sheets in the layout of scripts/import-megadrive-sprites.py: palette 0-63 CRAM, 64-66 house colours."""
-    out.mkdir(parents=True, exist_ok=True)
-    tiles, palette = tiles_and_palette(rom)
+class Sheets:
+    """Draws sprites into sheets in the layout of scripts/import-megadrive-sprites.py: palette 0-63 CRAM, 64-66 house
+    colours."""
 
-    def load(sid: int, frame: int = 0):
+    def __init__(self, rom: Rom, out: Path, art: Art):
+        out.mkdir(parents=True, exist_ok=True)
+        self.rom, self.out, self.art = rom, out, art
+        self.tiles, self.palette = tiles_and_palette(rom)
+
+    def load(self, sid: int, frame: int = 0):
+        rom = self.rom
         source = rom.u32(rom.at(SPRITES) + 8 * sid)
-        at = (frame or rom.u32(rom.at(SPRITES) + 8 * sid + 4)) & 0xFFFFFF
+        at = frame & 0xFFFFFF or rom.sprite(sid)
         pieces = [struct.unpack(">hhhHHh", rom.bytes(at + 2 + 12 * k, 12)) for k in range(rom.u16(at) + 1)]
-        own = {}
-        if source not in (1, 0x7F000000):                 # own tiles, uploaded at the first piece's tile number
+        own = self.art.more_tiles(rom, sid)
+        if self.art.own_tiles(source):                    # own tiles, uploaded at the first piece's tile number
             cols, high = (pieces[0][3] >> 10 & 3) + 1, (pieces[0][3] >> 8 & 3) + 1
             raw = rom.bytes(source & 0xFFFFFF, cols * high * 32)
-            own = {(pieces[0][4] & 0x7FF) + t: raw[t * 32:t * 32 + 32] for t in range(cols * high)}
+            own |= {(pieces[0][4] & 0x7FF) + t: raw[t * 32:t * 32 + 32] for t in range(cols * high)}
         return pieces, own
 
-    def pixels(pieces, own, flip_x=0, flip_y=0, house=True):
+    def pixels(self, pieces, own, flip_x=0, flip_y=0, house=True, plain_line=0):
         """Colour index per (x, y) from the sprite's centre; piece 0 is on top."""
         shown = {}
         for _, _, py, size, tile, px in reversed(pieces):
             cols, high = (size >> 10 & 3) + 1, (size >> 8 & 3) + 1
-            fx, fy, line = bool(tile & 0x800) ^ flip_x, bool(tile & 0x1000) ^ flip_y, tile >> 13 & 3
+            fx, fy, line = bool(tile & 0x800) ^ flip_x, bool(tile & 0x1000) ^ flip_y, tile >> 13 & 3 or plain_line
             left, top = (-px - cols * 8 if flip_x else px), (-py - high * 8 if flip_y else py)
             for y in range(high * 8):
                 for x in range(cols * 8):
                     sx, sy = cols * 8 - 1 - x if fx else x, high * 8 - 1 - y if fy else y
                     number = (tile & 0x7FF) + sx // 8 * high + sy // 8
-                    raw = own.get(number) or tiles[number]
+                    raw = own.get(number) or self.tiles[number]
                     value = raw[sy % 8 * 4 + (sx % 8 >> 1)] >> (0 if sx & 1 else 4) & 15
                     if value:
                         shown[left + x, top + y] = 64 + value - 13 if house and value >= 13 else line * 16 + value
         return shown
 
-    def sheet(name: str, grid: list[list[dict]], least: int = 32) -> None:
+    def save(self, name: str, grid: list[list[dict]], least: int = 32) -> None:
         reach = max((max(-x, x + 1, -y, y + 1) for row in grid for c in row for x, y in c), default=16)
         cell = max(least, -(-reach * 2 // 4) * 4)
         img = Image.new("P", (cell * len(grid[0]), cell * len(grid)), 0)
-        img.putpalette(palette)
+        img.putpalette(self.palette)
         for r, row in enumerate(grid):
             for c, shape in enumerate(row):
                 for (x, y), value in shape.items():
                     img.putpixel((c * cell + cell // 2 + x, r * cell + cell // 2 + y), value)
-        img.save(out / f"{name}.png", optimize=True)
+        img.save(self.out / f"{name}.png", optimize=True)
 
-    def facing(sid: int) -> list[dict]:                      # columns E, NE, N, NW, W, SW, S, SE
-        return [pixels(*load(sid + v), fx, fy) for v, fx, fy in (OCTANTS[(2 - a) % 8] for a in range(8))]
+    def facing(self, sid: Callable[[int], int]) -> list[dict]:   # columns E, NE, N, NW, W, SW, S, SE
+        return [self.pixels(*self.load(sid(v)), fx, fy) for v, fx, fy in (OCTANTS[(2 - a) % 8] for a in range(8))]
 
-    for name, sid in TURRETED.items():
-        at = rom.u32(rom.at(SPRITES) + 8 * sid + 4) & 0xFFFFFF       # 64 frames: body octant * 8 + turret octant
+
+def export_sprites(rom: Rom, out: Path, art: Art = RAZOR_ART) -> None:
+    sheets = Sheets(rom, out, art)
+    tiles, palette, load, pixels, sheet = sheets.tiles, sheets.palette, sheets.load, sheets.pixels, sheets.save
+
+    def facing(sid: int) -> list[dict]:
+        return sheets.facing(lambda view: sid + view)
+
+    for name, sid in art.turreted.items():
+        at, fired = rom.sprite(sid), art.recoil(rom, sid)    # 64 frames: body octant * 8 + turret octant
         part = lambda angle, k, shot=0: pixels([struct.unpack(                # piece 0 is the turret, piece 1 the chassis
-            ">hhhHHh", rom.bytes(at + 64 * 26 * shot + (2 - angle) % 8 * 9 * 26 + 2 + 12 * k, 12))], {})
+            ">hhhHHh", rom.bytes((fired if shot else at) + (2 - angle) % 8 * 9 * 26 + 2 + 12 * k, 12))], {})
         # The next 64 frames are the same tank as its gun goes off: the second row of the turret sheet.
         if any(part(angle, 1) != part(angle, 1, 1) for angle in range(8)):
             raise SystemExit(f"{name}: the chassis changes when the gun fires")
         sheet(f"{name}_gun", [[part(angle, 0, shot) for angle in range(8)] for shot in (0, 1)])
         sheet(f"{name}_base", [[part(angle, 1) for angle in range(8)]])
-    for name, sid in VEHICLES.items():
+    for name, sid in art.vehicles.items():
         sheet(name, [facing(sid)])
-    for name, sid in WHEELED.items():
+    for name, sid in art.wheeled.items():
         sheet(name, [[pixels(*load(sid + v), fx, fy) for v, fx, fy in (SECTORS[(4 - 2 * a) % 16] for a in range(8))]])
     sheet("carryall", [facing(283), facing(286)])
     # The dust a harvester throws up behind it, already in its place: columns E, NE, N, ...; rows are the frames.
     sheet("harvester_sand", [[pixels(*load(223 + layer, rom.u32(rom.at(HARVEST_DUST) + 32 * layer + 4 * ((2 - angle) % 8))), house=False)
                               for angle in range(8)] for layer in range(3)])
-    sheet("ornithopter", [facing(419 + 3 * frame) for frame in range(3)])      # wing frames
-    sheet("orka", [facing(372)] * 3)
-    for name, sid in FOOT.items():                           # columns E, N, W, S; rows are the walk frames
+    sheet("ornithopter", [sheets.facing(lambda view: art.ornithopter(view, frame)) for frame in range(3)])      # wing frames
+    if art.orka:
+        sheet(art.orka, [facing(372)] * 3)
+    for name, sid in art.foot.items():                           # columns E, N, W, S; rows are the walk frames
         sheet(name, [[pixels(*load(sid + 3 * v + frame), fx) for v, fx in ((1, 0), (0, 0), (1, 1), (2, 0))]
                      for frame in ((0, 1, 2, 1) if name in SQUADS else (0, 1, 2))], 20)      # DuneCity's squads have 4
     worm = [222, 221, 218, 219, 220, 219, 218, 221, 222]
     sheet("sandworm", [[pixels(*load(sid), house=False)] for sid in worm], 48)
 
-    stamp_badge = megadrive_importer().stamp_house_badge
-    for name, (wide, high, frames, idle) in BUILDINGS.items():
+    def stamp_badge(img: Image.Image, left: int, top: int) -> None:
+        if art.badge is None:
+            megadrive_importer().stamp_house_badge(img, left, top)
+            return
+        for k in range(16):                              # in its own place: the picture is a metatile of the building
+            word = rom.u16(rom.at(METATILES) + art.badge * 32 + 2 * k)
+            raw = tiles[word & 0x7FF]
+            for y in range(8):
+                for x in range(8):
+                    sx, sy = 7 - x if word & 0x800 else x, 7 - y if word & 0x1000 else y
+                    value = raw[sy * 4 + (sx >> 1)] >> (0 if sx & 1 else 4) & 15
+                    if value:
+                        img.putpixel((left - 2 + k % 4 * 8 + x, top - 17 + k // 4 * 8 + y),
+                                     64 + value - 13 if value >= 13 else (word >> 13 & 3) * 16 + value)
+    for name, (wide, high, frames, idle) in art.buildings.items():
         img = Image.new("P", (frames * wide * 32, high * 32), 0)
         img.putpalette(palette)
         for frame in range(frames):
@@ -667,6 +794,8 @@ def export_sprites(rom: Rom, out: Path) -> None:
                 stamp_badge(img, frame * wide * 32 + 2, high * 32 - 15)
         img.save(out / f"{name}.png", optimize=True)
 
+    export_metatiles(rom, out / "metatiles.png")
+    export_icons(rom, out, art, palette)
     # Export Razor terrain sheet (11x8 of 32x32 = tiles 124..209) with clean bitmask-mapped dunes & mountains.
     terrain = Image.new("P", (11 * 32, 8 * 32), 0)
     terrain.putpalette(palette)
@@ -708,20 +837,20 @@ def export_sprites(rom: Rom, out: Path) -> None:
                     terrain.putpixel((bx + ox, by + ty + y), (word >> 13 & 3) * 16 + value if value else 12)
     terrain.save(out / "terrain.png", optimize=True)
 
-    export_metatiles(rom, out / "metatiles.png")
 
+
+def export_icons(rom: Rom, out: Path, art: Art, palette: list[int]) -> None:
     # The build menu's pictures. The menu colours each with palette line 3 or 1; two units replace the last three
     # colours of line 1: the Devastator by three of its own, the Hurricane by the player's house colours.
     level = (0, 36, 72, 109, 145, 182, 218, 255)
-    special = [level[rom.u16(rom.at(ICON_COLOURS) + 2 * k) >> shift & 7] for k in range(3) for shift in (1, 5, 9)]
-    for table, lines, icons in ((rom.at(UNIT_ICONS), rom.at(UNIT_ICON_LINES), UNIT_ICON_NAMES),
-                                (rom.at(STRUCTURE_ICONS), rom.at(STRUCTURE_ICON_LINES), STRUCTURE_ICON_NAMES)):
+    for table, lines, icons in ((rom.at(UNIT_ICONS), UNIT_ICON_LINES, art.unit_icons),
+                                (rom.at(STRUCTURE_ICONS), STRUCTURE_ICON_LINES, STRUCTURE_ICON_NAMES)):
         for item, name in icons.items():
-            raw, colours = rom.bytes(rom.u32(table + 4 * item), 12 * 32), rom.u8(lines + item)
-            first = 48 if colours == 0 else 16
-            last = {254: 67, 255: 64}.get(colours, first + 13)
+            raw = rom.bytes(rom.u32(table + 4 * item), 12 * 32)
+            first, last, special = art.icon_look(rom, lines, item)
+            last = last or first + 13
             icon = Image.new("P", (32, 24), 0)
-            icon.putpalette(palette + special)
+            icon.putpalette(palette + [level[word >> shift & 7] for word in special for shift in (1, 5, 9)])
             for y in range(24):
                 for x in range(32):
                     value = raw[(x // 8 * 3 + y // 8) * 32 + y % 8 * 4 + (x % 8 >> 1)] >> (0 if x & 1 else 4) & 15
@@ -891,23 +1020,31 @@ def export_ai_header(roms: list[Rom]) -> str:
     return "\n".join(out)
 
 
+def write_missions(rom: Rom, campaigns: Campaigns, changes: list[str], english: Rom | None, translated: dict) -> None:
+    for letter in campaigns.houses:
+        house = LETTERS.index(letter)
+        for number in range(1, 10):
+            texts = translated[f"{letter}{number}"] if english is None else \
+                [english.text(5 + (TEXT_ORDER[house] * 9 + number - 1) * 4 + k) for k in range(4)]
+            path = ROOT / "data/maps/singleplayer" / f"{campaigns.prefix}_{letter}{number:02}.INI"
+            path.write_text(mission_ini(rom, campaigns, texts, changes, house, number))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("roms", type=Path, help="the folder with the ROMs named above")
-    folder = parser.parse_args().roms
+    parser.add_argument("roms", type=Path, help="the folder with the ROMs of Razor's series named above")
+    parser.add_argument("full_version", type=Path, help="the ROM of Full Version R82c, in English")
+    args = parser.parse_args()
+    folder, full_version = args.roms, Rom(args.full_version, FULL_VERSION)
     roms = [Rom(folder / f"{campaigns.rom}_rus.bin") for campaigns in SETS]
     translated = json.loads((ROOT / "scripts/razor-missions-2-english.json").read_text())
     for campaigns, rom in zip(SETS, roms):
         english = Rom(folder / f"{campaigns.rom}.bin") if campaigns.prefix != "RAZOR2" else None
         changes = object_changes(rom, roms[0])
-        for letter in campaigns.houses:
-            house = LETTERS.index(letter)
-            for number in range(1, 10):
-                texts = translated[f"{letter}{number}"] if english is None else \
-                    [english.text(5 + (TEXT_ORDER[house] * 9 + number - 1) * 4 + k) for k in range(4)]
-                path = ROOT / "data/maps/singleplayer" / f"{campaigns.prefix}_{letter}{number:02}.INI"
-                path.write_text(mission_ini(rom, campaigns, texts, changes, house, number))
+        write_missions(rom, campaigns, changes, english, translated)
+    write_missions(full_version, FULL_VERSION_SET, [], full_version, {})
     (ROOT / "mods/Razor/ObjectData.ini").write_text(object_data(roms[0]))
+    (ROOT / "mods/FullVersion/ObjectData.ini").write_text(object_data(full_version))
     (ROOT / "include/players/RazorAIRomData.h").write_text(export_ai_header(roms))
     (ROOT / "include/units/RazorMovementRomData.h").write_text(export_movement_header(roms))
     sprites = ROOT / "imported_sprites/megadrive/razor"
