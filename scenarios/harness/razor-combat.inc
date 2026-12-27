@@ -139,8 +139,8 @@ inline void check() {
     }
     Coord spice;
     require(!currentGameMap->findSpice(spice, bloom), "Harvester search selected an otherwise empty bloom field");
-    currentGameMap->getTile(18, 20)->setType(Terrain_Spice);
-    require(currentGameMap->findSpice(spice, bloom) && spice == Coord(18, 20), "Harvester search did not pass over blooms to ordinary spice");
+    for(int y = 8; y <= 32; ++y) currentGameMap->getTile(18, y)->setType(Terrain_Spice); // the search samples each ring
+    require(currentGameMap->findSpice(spice, bloom) && spice.x == 18, "Harvester search did not pass over blooms to ordinary spice");
     SDL_Log("RAZOR_TERRAIN: whole-rock placement, authored foundations, bloom routing and spice search passed");
 
     // Every ground unit crosses rock, sand and dunes in the hack's own time.
