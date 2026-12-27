@@ -50,12 +50,15 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <misc/fnkdat.h>
+#include <misc/MobilePlatform.h>
 
 /* version is automatically generated
    #define FNKDAT_VERSION "0.0.8"
  */
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string>
 
 #include "config.h"
 
@@ -109,6 +112,27 @@
 
 
 
+/* The folder a player sees the game in, ending with a separator; empty when unknown. */
+static std::string gameFolder();
+
+/* See fnkdat.h. The answer is fixed for the whole run: files must not change place mid-game. */
+const char* fnkdatPortableDir(void) {
+   static const std::string directory = [] {
+      const std::string folder = gameFolder();
+      if (!folder.empty()) {
+         /* Windows hides ".txt", so a file named "portable.txt" by hand is often the second. */
+         for (const char* marker : { "portable.txt", "portable.txt.txt" }) {
+            struct stat info;
+            if (stat((folder + marker).c_str(), &info) == 0)
+               return folder + "UserData";
+         }
+      }
+      return std::string();
+   }();
+   return directory.empty() ? NULL : directory.c_str();
+}
+
+
 /************************
  * WIN32 IMPLEMENTATION *
  ************************/
@@ -141,6 +165,17 @@
 
 /* defined below */
 static int fnkdat_mkdirs(_TCHAR* buffer, int rlevel);
+
+/* In the ANSI code page, like every path here until fnkdat() returns it. */
+static std::string gameFolder() {
+   char path[MAX_PATH];
+   const DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH);
+   if (length == 0 || length >= MAX_PATH)
+      return "";
+   const std::string file(path, length);
+   const size_t separator = file.find_last_of("\\/");
+   return separator == std::string::npos ? "" : file.substr(0, separator + 1);
+}
 
 /* pointer to function types*/
 typedef BOOL (WINAPI *LPGETUSERNAME) (LPTSTR,LPDWORD);
@@ -247,6 +282,12 @@ int fnkdat(const _TCHAR* target, _TCHAR* buffer, int len, int flags) {
       if (!absolute || strlen(userOverride) >= (size_t) len)
          return -1;
       FNKDAT_S(_tcsncpy(buffer, userOverride, len));
+      FNKDAT_S(_tcsncat(buffer, _T("\\"), len));
+
+   } else if (rawflags == FNKDAT_USER && fnkdatPortableDir()) {
+      if (strlen(fnkdatPortableDir()) >= (size_t) len)
+         return -1;
+      FNKDAT_S(_tcsncpy(buffer, fnkdatPortableDir(), len));
       FNKDAT_S(_tcsncat(buffer, _T("\\"), len));
 
    /* Get the user conf directory using the silly-ass function if it
@@ -411,6 +452,11 @@ int fnkdat(const _TCHAR* target, _TCHAR* buffer, int len, int flags) {
 #include <misc/MacFunctions.h>
 #endif
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(DUNECITY_IOS)
+#include <SDL_filesystem.h>
+#include <SDL_stdinc.h>
+#endif
+
 #ifndef FNKDAT_DIRMODE
 #   define FNKDAT_DIRMODE 0775
 #endif
@@ -427,6 +473,35 @@ int fnkdat(const _TCHAR* target, _TCHAR* buffer, int len, int flags) {
 
 /* defined below */
 static int fnkdat_mkdirs(_TCHAR* buffer, int rlevel);
+
+
+static std::string gameFolder() {
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(DUNECITY_IOS)
+   return "";
+#else
+   std::string folder;
+#  ifdef __linux__
+   /* An AppImage runs from a read-only mount; the player sees the AppImage file. */
+   const char* appImage = getenv("APPIMAGE");
+   if (appImage && appImage[0] == '/') {
+      folder = appImage;
+      return folder.substr(0, folder.rfind('/') + 1);
+   }
+#  endif
+   char* base = SDL_GetBasePath();
+   if (base) {
+      folder = base;
+      SDL_free(base);
+   }
+#  ifdef __APPLE__
+   /* Beside the application, never inside its signed bundle. */
+   const size_t bundle = folder.rfind(".app/Contents/");
+   if (bundle != std::string::npos)
+      folder.erase(folder.rfind('/', bundle) + 1);
+#  endif
+   return folder;
+#endif
+}
 
 
 int fnkdat(const char* target, char* buffer, int len, int flags) {
@@ -463,6 +538,9 @@ int fnkdat(const char* target, char* buffer, int len, int flags) {
    if(rawflags == FNKDAT_USER && userOverride && userOverride[0]) {
       if(userOverride[0] != '/' || strlen(userOverride) >= static_cast<size_t>(len)) return -1;
       FNKDAT_S(strncpy(buffer, userOverride, len));
+   } else if (rawflags == FNKDAT_USER && fnkdatPortableDir()) {
+      if (strlen(fnkdatPortableDir()) >= static_cast<size_t>(len)) return -1;
+      FNKDAT_S(strncpy(buffer, fnkdatPortableDir(), len));
    } else if (rawflags == FNKDAT_USER) {
 
 #ifdef __APPLE__

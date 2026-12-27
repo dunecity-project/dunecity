@@ -145,6 +145,21 @@ class Problem(Exception):
     """Something the user has to fix; printed without a traceback."""
 
 
+def portable_directory():
+    """UserData beside the game when portable.txt is there (fnkdatPortableDir in src/misc/fnkdat.cpp), or None."""
+    if os.name == 'nt':
+        game = HERE.parent
+    elif sys.platform == 'darwin':
+        game = next((folder.parent for folder in HERE.parents if folder.suffix == '.app'), None)
+    elif os.environ.get('APPIMAGE'):
+        game = Path(os.environ['APPIMAGE']).parent
+    else:
+        game = HERE.parents[2] / 'bin'  # <prefix>/share/DuneCity/agent and <prefix>/bin/dunecity
+    if game and any((game / name).exists() for name in ('portable.txt', 'portable.txt.txt')):
+        return game / 'UserData'
+    return None
+
+
 def user_directory():
     """The game's user directory, found the way the game finds it."""
     override = os.environ.get('DUNECITY_USERDIR')
@@ -152,6 +167,9 @@ def user_directory():
         if not os.path.isabs(override):
             raise Problem('DUNECITY_USERDIR must be an absolute path')
         return Path(override)
+    portable = portable_directory()
+    if portable:
+        return portable
     if os.name == 'nt':
         if not os.environ.get('APPDATA'):
             raise Problem('APPDATA is not set: the game keeps its files in %APPDATA%\\dunecity')

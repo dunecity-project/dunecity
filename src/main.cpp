@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <globals.h>
 #include <FormationPlanner.h>
 
@@ -418,6 +419,28 @@ void toogleFullscreen()
 
     // wait a bit to avoid immediately switching back
     SDL_Delay(100);
+}
+
+// Portable mode keeps everything beside the game. Say so plainly when that folder is read-only,
+// as under Program Files, instead of failing later on the log or a save.
+static void checkPortableFolder()
+{
+    const char* folder = fnkdatPortableDir();
+    if(folder == nullptr) return;
+
+    char path[FILENAME_MAX];
+    bool writable = fnkdat("write-test.tmp", path, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT) >= 0;
+    if(writable) {
+        SDL_RWops* file = SDL_RWFromFile(path, "wb");
+        writable = file != nullptr;
+        if(file != nullptr) SDL_RWclose(file);
+        std::error_code ignored;
+        std::filesystem::remove(std::filesystem::u8path(path), ignored);
+    }
+    if(!writable) {
+        THROW(std::runtime_error, "Portable mode is on (portable.txt), but DuneCity cannot write to '%s'. "
+              "Move the game to a folder you can write to, or delete portable.txt.", folder);
+    }
 }
 
 std::string getConfigFilepath()
@@ -1139,6 +1162,7 @@ int main(int argc, char *argv[]) {
         if(fnkdat(nullptr, nullptr, 0, FNKDAT_INIT) < 0) {
             THROW(std::runtime_error, "Cannot initialize fnkdat!");
         }
+        checkPortableFolder();
 
         bool bShowDebugLog = false;
         for(int i=1; i < argc; i++) {
@@ -1249,6 +1273,9 @@ int main(int argc, char *argv[]) {
 #endif
 
         SDL_Log("Starting DuneCity %s on %s", getDisplayVersion().c_str(), SDL_GetPlatform());
+        if(fnkdatPortableDir() != nullptr) {
+            SDL_Log("Portable mode: user files are in '%s'", fnkdatPortableDir());
+        }
 
         // First check for missing files
         std::vector<std::string> missingFiles = FileManager::getMissingFiles();

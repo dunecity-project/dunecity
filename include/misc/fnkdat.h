@@ -88,6 +88,14 @@ int fnkdat(const char* target, char* buffer, int len, int flags);
 
 
 
+/*
+ * Portable mode: with a file named portable.txt beside the game, the user directory is the folder
+ * UserData beside it instead of the one in the player's profile. Returns that folder in the
+ * platform's own encoding, or NULL when portable mode is off.
+ */
+const char* fnkdatPortableDir(void);
+
+
 #ifdef __cplusplus
 }
 #endif

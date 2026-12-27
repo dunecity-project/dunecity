@@ -385,6 +385,22 @@ running game after a change made there.
 
 ---
 
+## Keep everything in one folder
+
+DuneCity normally keeps your settings, saves, maps, mods and logs in your user profile. In portable
+mode they stay with the game, so you can move it to another drive or a USB stick.
+
+1. Put the game in a folder you can write to. On Windows, use the ZIP download, not `Program Files`.
+2. Create an empty file named `portable.txt` beside the game: next to `dunecity.exe` on Windows, next to
+   the AppImage or the `dunecity` program on Linux, or next to `Dune City.app` on macOS.
+3. Start the game. It creates a `UserData` folder there and puts everything in it.
+
+To bring your existing settings and saves along, copy them into `UserData` from
+`%APPDATA%\dunecity` (Windows), `~/.config/DuneCity` (Linux) or
+`~/Library/Application Support/Dune City` (macOS). Delete `portable.txt` to turn portable mode off.
+
+---
+
 ## Hard constraints worth knowing
 
 A few simulation rules that are not obvious from the UI:
