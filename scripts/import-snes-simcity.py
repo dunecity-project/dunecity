@@ -3,8 +3,7 @@
 DuneCity's 1993 Sega Mega Drive graphics style (native zoom-1 = 32 px/tile).
 
 Reads an unmodified SimCity (USA).sfc LoROM (512 KiB, SHA1 9140ae08...) and
-writes all 13 DuneCity city/civic/aircraft sheets into
-imported_sprites/megadrive/:
+writes all 13 DuneCity city/civic/aircraft sheets into --out:
 
     city_residential.png   15 x 8  cells of 64x64   (2x2 footprint)
     city_commercial.png     6 x 4  cells of 64x64   (2x2 footprint)
@@ -28,8 +27,14 @@ Style alignment with Sega Mega Drive Dune II:
     catchlights, 1px bottom-right dark bevel/shadow definition, and crisp 1px
     outer lot grounding so city blocks match Mega Drive Dune II's 32 px/tile craft.
 
+These sheets are the layout reference, not the shipped art. The ROM draws a 2x2 zone in
+24x24 px, so enlarging it leaves flat, blocky buildings beside Dune's real 64x64 ones.
+The sheets in imported_sprites/megadrive/ are redraws at true 32 px/tile over these same
+cells (same footprint, silhouette and colours); the roads come from
+scripts/draw-megadrive-city-roads.py. --out is therefore required and must be elsewhere.
+
 Usage:
-    python3 scripts/import-snes-simcity.py /path/to/SimCity.sfc
+    python3 scripts/import-snes-simcity.py /path/to/SimCity.sfc --out /tmp/snes-city
 """
 
 from __future__ import annotations
@@ -41,7 +46,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUT = ROOT / "imported_sprites/megadrive"
+SHIPPED = ROOT / "imported_sprites/megadrive"
 DEFAULT_HELI = ROOT / "imported_sprites/micropolis/aircraft/city_helicopter.png"
 
 # Exact SNES SimCity (USA) LoROM addresses (verified against SHA1 9140ae08d62a562ccb98576ba89f381f9f4f1439)
@@ -765,11 +770,12 @@ class SnesSimCityExtractor:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", type=Path, help="Path to SimCity (USA).sfc ROM (512 KiB)")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT,
-                        help="Output directory (default: imported_sprites/megadrive)")
+    parser.add_argument("--out", type=Path, required=True, help="Output directory for the reference sheets")
     parser.add_argument("--micropolis-helicopter", type=Path, default=DEFAULT_HELI,
                         help="Path to Micropolis city_helicopter.png")
     args = parser.parse_args()
+    if args.out.resolve() == SHIPPED.resolve():
+        parser.error("--out would overwrite the redrawn sheets the game ships")
     rom = args.rom.read_bytes()
     if len(rom) != 524288:
         raise SystemExit(f"Expected 524288-byte unheadered SNES LoROM, got {len(rom)} bytes")
