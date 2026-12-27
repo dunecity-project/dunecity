@@ -20,6 +20,7 @@
 
 #include <Colors.h>
 
+#include <algorithm>
 #include <cstdint>
 
 /// Constructor
@@ -63,7 +64,18 @@ void TTFFont::drawTextOnSurface(SDL_Surface* pSurface, const std::string& text, 
             THROW(std::invalid_argument, "TTFFont::drawTextOnSurface(): TTF_RenderUTF8() failed: %s!", TTF_GetError());
         }
 
-        SDL_Rect dest { 0, -2, pTextSurface->w, pTextSurface->h };
+        // The top two rows are normally empty and trimmed; a capital's accent (Й, É) may need them.
+        int trimmedRows = 2;
+        if(!antialias) {
+            const auto* pixels = static_cast<const Uint8*>(pTextSurface->pixels);
+            const auto isEmptyRow = [&](int row) {
+                const auto* begin = pixels + row * pTextSurface->pitch;
+                return std::all_of(begin, begin + pTextSurface->w, [](Uint8 pixel) { return pixel == 0; });
+            };
+            trimmedRows = 0;
+            while(trimmedRows < std::min(2, pTextSurface->h) && isEmptyRow(trimmedRows)) ++trimmedRows;
+        }
+        SDL_Rect dest { 0, -trimmedRows, pTextSurface->w, pTextSurface->h };
         // Preserve straight alpha until the label is composited on its control.
         if(antialias) SDL_SetSurfaceBlendMode(pTextSurface.get(), SDL_BLENDMODE_NONE);
         SDL_BlitSurface(pTextSurface.get(), nullptr, pSurface, &dest);
