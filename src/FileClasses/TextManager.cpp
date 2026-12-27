@@ -128,7 +128,8 @@ std::string TextManager::replaceHouseNames(const std::string& original, const st
                     if(i + word.size() < original.size() && isLetter(original[i + word.size()])) continue;
                     bestLength = word.size();
                     // "the Emperor" stays one person: the head (in this form) of the house (second form, genitive)
-                    const auto patterns = splitStringToStringVector(pattern, ",");
+                    // Splitting an empty pattern gives one empty string, which would erase the first form.
+                    const auto patterns = pattern.empty() ? std::vector<std::string>() : splitStringToStringVector(pattern, ",");
                     replacement = form < patterns.size()
                         ? replaceAll(patterns[form], { { "%s", formOf(house, 1) } })
                         : formOf(house, form);

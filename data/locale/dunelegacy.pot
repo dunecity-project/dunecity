@@ -1527,1010 +1527,1010 @@ msgstr ""
 msgid "The remake is called Dune City!"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:187
+#: src/FileClasses/TextManager.cpp:188
 #, c-format
 msgid "Objective: %d credits."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:190
+#: src/FileClasses/TextManager.cpp:191
 #, c-format
 msgid "House %s."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:192 src/FileClasses/TextManager.cpp:201
+#: src/FileClasses/TextManager.cpp:193 src/FileClasses/TextManager.cpp:202
 msgid "Establish your spice economy and protect your harvesters."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:193
+#: src/FileClasses/TextManager.cpp:194
 #, c-format
 msgid "First opponent: %s."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:198
+#: src/FileClasses/TextManager.cpp:199
 msgid "Your starport and small spice operation replace the initial construction yard. Buy an MCV from CHOAM to begin construction."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:200
+#: src/FileClasses/TextManager.cpp:201
 msgid "Scout with your loaned aircraft, use the Carryall for logistics and keep your aircraft clear of missiles."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:203
+#: src/FileClasses/TextManager.cpp:204
 #, c-format
 msgid "Main opponent: %s, supported by %s."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:204
+#: src/FileClasses/TextManager.cpp:205
 msgid "Two small enemy bases and staggered reinforcements threaten your operation. You start with 1,500 credits; the quota counts refined spice."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:222
+#: src/FileClasses/TextManager.cpp:223
 #, c-format
 msgid "Main opponent: %s. Persistent support: %s."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:225
+#: src/FileClasses/TextManager.cpp:226
 #, c-format
 msgid "Additional opponent: %s."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:232
+#: src/FileClasses/TextManager.cpp:233
 #, c-format
 msgid "%s has won this battle."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:233
+#: src/FileClasses/TextManager.cpp:234
 #, c-format
 msgid "%s must rebuild its forces and try again."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:234
+#: src/FileClasses/TextManager.cpp:235
 #, c-format
 msgid "%s: protect your harvesters and develop your base."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:239
+#: src/FileClasses/TextManager.cpp:240
 msgid "Wildspade takes to the skies to strike its opponents on Arrakis."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:241
+#: src/FileClasses/TextManager.cpp:242
 msgid "Kleshmersh follows its own path on Arrakis through military strength and the spice trade."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:243
+#: src/FileClasses/TextManager.cpp:244
 msgid "Tharpique combines mobility and specialized technologies to conquer Arrakis."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:244
+#: src/FileClasses/TextManager.cpp:245
 msgid "Corruptique deploys a heavy arsenal to take control of the spice."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:245
+#: src/FileClasses/TextManager.cpp:246
 #, c-format
 msgid "House %s"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:247
+#: src/FileClasses/TextManager.cpp:248
 #, c-format
 msgid "%s has won this operation on Arrakis."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:248
+#: src/FileClasses/TextManager.cpp:249
 #, c-format
 msgid "%s has lost this battle. Rebuild your forces and try again."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:249
+#: src/FileClasses/TextManager.cpp:250
 #, c-format
 msgid "Command House %s."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:250
+#: src/FileClasses/TextManager.cpp:251
 msgid "Develop your base, protect your harvesters and complete the mission objectives."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:258
+#: src/FileClasses/TextManager.cpp:259
 msgid "@TEXTH.ENG|0#Description of House Harkonnen"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:259
+#: src/FileClasses/TextManager.cpp:260
 msgid "@TEXTH.ENG|4#Description of Harkonnen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:260
+#: src/FileClasses/TextManager.cpp:261
 msgid "@TEXTH.ENG|8#Description of Harkonnen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:261
+#: src/FileClasses/TextManager.cpp:262
 msgid "@TEXTH.ENG|12#Description of Harkonnen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:262
+#: src/FileClasses/TextManager.cpp:263
 msgid "@TEXTH.ENG|16#Description of Harkonnen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:263
+#: src/FileClasses/TextManager.cpp:264
 msgid "@TEXTH.ENG|20#Description of Harkonnen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:264
+#: src/FileClasses/TextManager.cpp:265
 msgid "@TEXTH.ENG|24#Description of Harkonnen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:265
+#: src/FileClasses/TextManager.cpp:266
 msgid "@TEXTH.ENG|28#Description of Harkonnen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:266
+#: src/FileClasses/TextManager.cpp:267
 msgid "@TEXTH.ENG|32#Description of Harkonnen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:267
+#: src/FileClasses/TextManager.cpp:268
 msgid "@TEXTH.ENG|36#Description of Harkonnen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:274
+#: src/FileClasses/TextManager.cpp:275
 msgid "@TEXTH.ENG|5#Winning text of Harkonnen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:275
+#: src/FileClasses/TextManager.cpp:276
 msgid "@TEXTH.ENG|9#Winning text of Harkonnen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:276
+#: src/FileClasses/TextManager.cpp:277
 msgid "@TEXTH.ENG|13#Winning text of Harkonnen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:277
+#: src/FileClasses/TextManager.cpp:278
 msgid "@TEXTH.ENG|17#Winning text of Harkonnen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:278
+#: src/FileClasses/TextManager.cpp:279
 msgid "@TEXTH.ENG|21#Winning text of Harkonnen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:279
+#: src/FileClasses/TextManager.cpp:280
 msgid "@TEXTH.ENG|25#Winning text of Harkonnen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:280
+#: src/FileClasses/TextManager.cpp:281
 msgid "@TEXTH.ENG|29#Winning text of Harkonnen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:281
+#: src/FileClasses/TextManager.cpp:282
 msgid "@TEXTH.ENG|33#Winning text of Harkonnen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:282
+#: src/FileClasses/TextManager.cpp:283
 msgid "@TEXTH.ENG|37#Winning text of Harkonnen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:289
+#: src/FileClasses/TextManager.cpp:290
 msgid "@TEXTH.ENG|6#Losing text of Harkonnen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:290
+#: src/FileClasses/TextManager.cpp:291
 msgid "@TEXTH.ENG|10#Losing text of Harkonnen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:291
+#: src/FileClasses/TextManager.cpp:292
 msgid "@TEXTH.ENG|14#Losing text of Harkonnen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:292
+#: src/FileClasses/TextManager.cpp:293
 msgid "@TEXTH.ENG|18#Losing text of Harkonnen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:293
+#: src/FileClasses/TextManager.cpp:294
 msgid "@TEXTH.ENG|22#Losing text of Harkonnen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:294
+#: src/FileClasses/TextManager.cpp:295
 msgid "@TEXTH.ENG|26#Losing text of Harkonnen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:295
+#: src/FileClasses/TextManager.cpp:296
 msgid "@TEXTH.ENG|30#Losing text of Harkonnen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:296
+#: src/FileClasses/TextManager.cpp:297
 msgid "@TEXTH.ENG|34#Losing text of Harkonnen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:297
+#: src/FileClasses/TextManager.cpp:298
 msgid "@TEXTH.ENG|38#Losing text of Harkonnen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:304
+#: src/FileClasses/TextManager.cpp:305
 msgid "@TEXTH.ENG|7#Advice text for Harkonnen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:305
+#: src/FileClasses/TextManager.cpp:306
 msgid "@TEXTH.ENG|11#Advice text for Harkonnen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:306
+#: src/FileClasses/TextManager.cpp:307
 msgid "@TEXTH.ENG|15#Advice text for Harkonnen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:307
+#: src/FileClasses/TextManager.cpp:308
 msgid "@TEXTH.ENG|19#Advice text for Harkonnen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:308
+#: src/FileClasses/TextManager.cpp:309
 msgid "@TEXTH.ENG|23#Advice text for Harkonnen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:309
+#: src/FileClasses/TextManager.cpp:310
 msgid "@TEXTH.ENG|27#Advice text for Harkonnen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:310
+#: src/FileClasses/TextManager.cpp:311
 msgid "@TEXTH.ENG|31#Advice text for Harkonnen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:311
+#: src/FileClasses/TextManager.cpp:312
 msgid "@TEXTH.ENG|35#Advice text for Harkonnen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:312
+#: src/FileClasses/TextManager.cpp:313
 msgid "@TEXTH.ENG|39#Advice text for Harkonnen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:327
+#: src/FileClasses/TextManager.cpp:328
 msgid "@TEXTA.ENG|0#Description of House Atreides"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:328
+#: src/FileClasses/TextManager.cpp:329
 msgid "@TEXTA.ENG|4#Description of Atreides mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:329
+#: src/FileClasses/TextManager.cpp:330
 msgid "@TEXTA.ENG|8#Description of Atreides mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:330
+#: src/FileClasses/TextManager.cpp:331
 msgid "@TEXTA.ENG|12#Description of Atreides mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:331
+#: src/FileClasses/TextManager.cpp:332
 msgid "@TEXTA.ENG|16#Description of Atreides mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:332
+#: src/FileClasses/TextManager.cpp:333
 msgid "@TEXTA.ENG|20#Description of Atreides mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:333
+#: src/FileClasses/TextManager.cpp:334
 msgid "@TEXTA.ENG|24#Description of Atreides mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:334
+#: src/FileClasses/TextManager.cpp:335
 msgid "@TEXTA.ENG|28#Description of Atreides mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:335
+#: src/FileClasses/TextManager.cpp:336
 msgid "@TEXTA.ENG|32#Description of Atreides mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:336
+#: src/FileClasses/TextManager.cpp:337
 msgid "@TEXTA.ENG|36#Description of Atreides mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:343
+#: src/FileClasses/TextManager.cpp:344
 msgid "@TEXTA.ENG|5#Winning text of Atreides mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:344
+#: src/FileClasses/TextManager.cpp:345
 msgid "@TEXTA.ENG|9#Winning text of Atreides mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:345
+#: src/FileClasses/TextManager.cpp:346
 msgid "@TEXTA.ENG|13#Winning text of Atreides mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:346
+#: src/FileClasses/TextManager.cpp:347
 msgid "@TEXTA.ENG|17#Winning text of Atreides mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:347
+#: src/FileClasses/TextManager.cpp:348
 msgid "@TEXTA.ENG|21#Winning text of Atreides mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:348
+#: src/FileClasses/TextManager.cpp:349
 msgid "@TEXTA.ENG|25#Winning text of Atreides mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:349
+#: src/FileClasses/TextManager.cpp:350
 msgid "@TEXTA.ENG|29#Winning text of Atreides mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:350
+#: src/FileClasses/TextManager.cpp:351
 msgid "@TEXTA.ENG|33#Winning text of Atreides mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:351
+#: src/FileClasses/TextManager.cpp:352
 msgid "@TEXTA.ENG|37#Winning text of Atreides mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:358
+#: src/FileClasses/TextManager.cpp:359
 msgid "@TEXTA.ENG|6#Losing text of Atreides mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:359
+#: src/FileClasses/TextManager.cpp:360
 msgid "@TEXTA.ENG|10#Losing text of Atreides mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:360
+#: src/FileClasses/TextManager.cpp:361
 msgid "@TEXTA.ENG|14#Losing text of Atreides mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:361
+#: src/FileClasses/TextManager.cpp:362
 msgid "@TEXTA.ENG|18#Losing text of Atreides mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:362
+#: src/FileClasses/TextManager.cpp:363
 msgid "@TEXTA.ENG|22#Losing text of Atreides mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:363
+#: src/FileClasses/TextManager.cpp:364
 msgid "@TEXTA.ENG|26#Losing text of Atreides mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:364
+#: src/FileClasses/TextManager.cpp:365
 msgid "@TEXTA.ENG|30#Losing text of Atreides mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:365
+#: src/FileClasses/TextManager.cpp:366
 msgid "@TEXTA.ENG|34#Losing text of Atreides mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:366
+#: src/FileClasses/TextManager.cpp:367
 msgid "@TEXTA.ENG|38#Losing text of Atreides mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:373
+#: src/FileClasses/TextManager.cpp:374
 msgid "@TEXTA.ENG|7#Advice text for Atreides mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:374
+#: src/FileClasses/TextManager.cpp:375
 msgid "@TEXTA.ENG|11#Advice text for Atreides mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:375
+#: src/FileClasses/TextManager.cpp:376
 msgid "@TEXTA.ENG|15#Advice text for Atreides mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:376
+#: src/FileClasses/TextManager.cpp:377
 msgid "@TEXTA.ENG|19#Advice text for Atreides mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:377
+#: src/FileClasses/TextManager.cpp:378
 msgid "@TEXTA.ENG|23#Advice text for Atreides mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:378
+#: src/FileClasses/TextManager.cpp:379
 msgid "@TEXTA.ENG|27#Advice text for Atreides mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:379
+#: src/FileClasses/TextManager.cpp:380
 msgid "@TEXTA.ENG|31#Advice text for Atreides mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:380
+#: src/FileClasses/TextManager.cpp:381
 msgid "@TEXTA.ENG|35#Advice text for Atreides mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:381
+#: src/FileClasses/TextManager.cpp:382
 msgid "@TEXTA.ENG|39#Advice text for Atreides mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:396
+#: src/FileClasses/TextManager.cpp:397
 msgid "@TEXTO.ENG|0#Description of House Ordos"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:397
+#: src/FileClasses/TextManager.cpp:398
 msgid "@TEXTO.ENG|4#Description of Ordos mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:398
+#: src/FileClasses/TextManager.cpp:399
 msgid "@TEXTO.ENG|8#Description of Ordos mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:399
+#: src/FileClasses/TextManager.cpp:400
 msgid "@TEXTO.ENG|12#Description of Ordos mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:400
+#: src/FileClasses/TextManager.cpp:401
 msgid "@TEXTO.ENG|16#Description of Ordos mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:401
+#: src/FileClasses/TextManager.cpp:402
 msgid "@TEXTO.ENG|20#Description of Ordos mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:402
+#: src/FileClasses/TextManager.cpp:403
 msgid "@TEXTO.ENG|24#Description of Ordos mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:403
+#: src/FileClasses/TextManager.cpp:404
 msgid "@TEXTO.ENG|28#Description of Ordos mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:404
+#: src/FileClasses/TextManager.cpp:405
 msgid "@TEXTO.ENG|32#Description of Ordos mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:405
+#: src/FileClasses/TextManager.cpp:406
 msgid "@TEXTO.ENG|36#Description of Ordos mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:412
+#: src/FileClasses/TextManager.cpp:413
 msgid "@TEXTO.ENG|5#Winning text of Ordos mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:413
+#: src/FileClasses/TextManager.cpp:414
 msgid "@TEXTO.ENG|9#Winning text of Ordos mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:414
+#: src/FileClasses/TextManager.cpp:415
 msgid "@TEXTO.ENG|13#Winning text of Ordos mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:415
+#: src/FileClasses/TextManager.cpp:416
 msgid "@TEXTO.ENG|17#Winning text of Ordos mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:416
+#: src/FileClasses/TextManager.cpp:417
 msgid "@TEXTO.ENG|21#Winning text of Ordos mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:417
+#: src/FileClasses/TextManager.cpp:418
 msgid "@TEXTO.ENG|25#Winning text of Ordos mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:418
+#: src/FileClasses/TextManager.cpp:419
 msgid "@TEXTO.ENG|29#Winning text of Ordos mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:419
+#: src/FileClasses/TextManager.cpp:420
 msgid "@TEXTO.ENG|33#Winning text of Ordos mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:420
+#: src/FileClasses/TextManager.cpp:421
 msgid "@TEXTO.ENG|37#Winning text of Ordos mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:427
+#: src/FileClasses/TextManager.cpp:428
 msgid "@TEXTO.ENG|6#Losing text of Ordos mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:428
+#: src/FileClasses/TextManager.cpp:429
 msgid "@TEXTO.ENG|10#Losing text of Ordos mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:429
+#: src/FileClasses/TextManager.cpp:430
 msgid "@TEXTO.ENG|14#Losing text of Ordos mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:430
+#: src/FileClasses/TextManager.cpp:431
 msgid "@TEXTO.ENG|18#Losing text of Ordos mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:431
+#: src/FileClasses/TextManager.cpp:432
 msgid "@TEXTO.ENG|22#Losing text of Ordos mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:432
+#: src/FileClasses/TextManager.cpp:433
 msgid "@TEXTO.ENG|26#Losing text of Ordos mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:433
+#: src/FileClasses/TextManager.cpp:434
 msgid "@TEXTO.ENG|30#Losing text of Ordos mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:434
+#: src/FileClasses/TextManager.cpp:435
 msgid "@TEXTO.ENG|34#Losing text of Ordos mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:435
+#: src/FileClasses/TextManager.cpp:436
 msgid "@TEXTO.ENG|38#Losing text of Ordos mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:442
+#: src/FileClasses/TextManager.cpp:443
 msgid "@TEXTO.ENG|7#Advice text for Ordos mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:443
+#: src/FileClasses/TextManager.cpp:444
 msgid "@TEXTO.ENG|11#Advice text for Ordos mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:444
+#: src/FileClasses/TextManager.cpp:445
 msgid "@TEXTO.ENG|15#Advice text for Ordos mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:445
+#: src/FileClasses/TextManager.cpp:446
 msgid "@TEXTO.ENG|19#Advice text for Ordos mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:446
+#: src/FileClasses/TextManager.cpp:447
 msgid "@TEXTO.ENG|23#Advice text for Ordos mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:447
+#: src/FileClasses/TextManager.cpp:448
 msgid "@TEXTO.ENG|27#Advice text for Ordos mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:448
+#: src/FileClasses/TextManager.cpp:449
 msgid "@TEXTO.ENG|31#Advice text for Ordos mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:449
+#: src/FileClasses/TextManager.cpp:450
 msgid "@TEXTO.ENG|35#Advice text for Ordos mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:450
+#: src/FileClasses/TextManager.cpp:451
 msgid "@TEXTO.ENG|39#Advice text for Ordos mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:465
+#: src/FileClasses/TextManager.cpp:466
 msgid ""
 "House Fremen\n"
 "Arrakis, the home planet of House Fremen, is one giant sand desert. Perfectly adapted to the warm, dry climate, the Fremen have huge advantage in defending their planet."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:466
+#: src/FileClasses/TextManager.cpp:467
 msgid "@TEXTA.ENG|4|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:467
+#: src/FileClasses/TextManager.cpp:468
 msgid "@TEXTA.ENG|8|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:468
+#: src/FileClasses/TextManager.cpp:469
 msgid "@TEXTA.ENG|12|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:469
+#: src/FileClasses/TextManager.cpp:470
 msgid "@TEXTA.ENG|16|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:470
+#: src/FileClasses/TextManager.cpp:471
 msgid "@TEXTA.ENG|20|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:471
+#: src/FileClasses/TextManager.cpp:472
 msgid "@TEXTA.ENG|24|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:472
+#: src/FileClasses/TextManager.cpp:473
 msgid "@TEXTA.ENG|28|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:473
+#: src/FileClasses/TextManager.cpp:474
 msgid "@TEXTA.ENG|32|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Description of Fremen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:474
+#: src/FileClasses/TextManager.cpp:475
 msgid "@TEXTA.ENG|36|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary|remaining Ordos and Harkonnen troops->remaining Ordos, Mercenary and Harkonnen troops#Description of Fremen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:481
+#: src/FileClasses/TextManager.cpp:482
 msgid "@TEXTA.ENG|5|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:482
+#: src/FileClasses/TextManager.cpp:483
 msgid "@TEXTA.ENG|9|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:483
+#: src/FileClasses/TextManager.cpp:484
 msgid "@TEXTA.ENG|13|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:484
+#: src/FileClasses/TextManager.cpp:485
 msgid "@TEXTA.ENG|17|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:485
+#: src/FileClasses/TextManager.cpp:486
 msgid "@TEXTA.ENG|21|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:486
+#: src/FileClasses/TextManager.cpp:487
 msgid "@TEXTA.ENG|25|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:487
+#: src/FileClasses/TextManager.cpp:488
 msgid "@TEXTA.ENG|29|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:488
+#: src/FileClasses/TextManager.cpp:489
 msgid "@TEXTA.ENG|33|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:489
+#: src/FileClasses/TextManager.cpp:490
 msgid "@TEXTA.ENG|37|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Winning text of Fremen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:496
+#: src/FileClasses/TextManager.cpp:497
 msgid "@TEXTA.ENG|6|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:497
+#: src/FileClasses/TextManager.cpp:498
 msgid "@TEXTA.ENG|10|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:498
+#: src/FileClasses/TextManager.cpp:499
 msgid "@TEXTA.ENG|14|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:499
+#: src/FileClasses/TextManager.cpp:500
 msgid "@TEXTA.ENG|18|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:500
+#: src/FileClasses/TextManager.cpp:501
 msgid "@TEXTA.ENG|22|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:501
+#: src/FileClasses/TextManager.cpp:502
 msgid "@TEXTA.ENG|26|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:502
+#: src/FileClasses/TextManager.cpp:503
 msgid "@TEXTA.ENG|30|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:503
+#: src/FileClasses/TextManager.cpp:504
 msgid "@TEXTA.ENG|34|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:504
+#: src/FileClasses/TextManager.cpp:505
 msgid "@TEXTA.ENG|38|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Losing text of Fremen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:511
+#: src/FileClasses/TextManager.cpp:512
 msgid "@TEXTA.ENG|7|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:512
+#: src/FileClasses/TextManager.cpp:513
 msgid "@TEXTA.ENG|11|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:513
+#: src/FileClasses/TextManager.cpp:514
 msgid "@TEXTA.ENG|15|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:514
+#: src/FileClasses/TextManager.cpp:515
 msgid "@TEXTA.ENG|19|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:515
+#: src/FileClasses/TextManager.cpp:516
 msgid "@TEXTA.ENG|23|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:516
+#: src/FileClasses/TextManager.cpp:517
 msgid "@TEXTA.ENG|27|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:517
+#: src/FileClasses/TextManager.cpp:518
 msgid "@TEXTA.ENG|31|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:518
+#: src/FileClasses/TextManager.cpp:519
 msgid "@TEXTA.ENG|35|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:519
+#: src/FileClasses/TextManager.cpp:520
 msgid "@TEXTA.ENG|39|Atreides->Fremen|Ordos->Sardaukar|Harkonnen->Mercenary#Advice text for Fremen mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:534
+#: src/FileClasses/TextManager.cpp:535
 msgid ""
 "House Sardaukar\n"
 "Originating from an forgotten planet, House Sardaukar has moved from planet to planet since then. Conquering foreign planets has specialized their combat skills which got them a reputation of being cruel."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:535
+#: src/FileClasses/TextManager.cpp:536
 msgid "@TEXTH.ENG|4|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:536
+#: src/FileClasses/TextManager.cpp:537
 msgid "@TEXTH.ENG|8|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:537
+#: src/FileClasses/TextManager.cpp:538
 msgid "@TEXTH.ENG|12|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:538
+#: src/FileClasses/TextManager.cpp:539
 msgid "@TEXTH.ENG|16|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:539
+#: src/FileClasses/TextManager.cpp:540
 msgid "@TEXTH.ENG|20|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar|the Emperor was->the Atreides were#Description of Sardaukar mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:540
+#: src/FileClasses/TextManager.cpp:541
 msgid "@TEXTH.ENG|24|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:541
+#: src/FileClasses/TextManager.cpp:542
 msgid "@TEXTH.ENG|28|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:542
+#: src/FileClasses/TextManager.cpp:543
 msgid "@TEXTH.ENG|32|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Description of Sardaukar mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:543
+#: src/FileClasses/TextManager.cpp:544
 msgid "@TEXTH.ENG|36|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar|the Emperor's->their leader's#Description of Sardaukar mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:550
+#: src/FileClasses/TextManager.cpp:551
 msgid "@TEXTH.ENG|5|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:551
+#: src/FileClasses/TextManager.cpp:552
 msgid "@TEXTH.ENG|9|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:552
+#: src/FileClasses/TextManager.cpp:553
 msgid "@TEXTH.ENG|13|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:553
+#: src/FileClasses/TextManager.cpp:554
 msgid "@TEXTH.ENG|17|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:554
+#: src/FileClasses/TextManager.cpp:555
 msgid "@TEXTH.ENG|21|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:555
+#: src/FileClasses/TextManager.cpp:556
 msgid "@TEXTH.ENG|25|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:556
+#: src/FileClasses/TextManager.cpp:557
 msgid "@TEXTH.ENG|29|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:557
+#: src/FileClasses/TextManager.cpp:558
 msgid "@TEXTH.ENG|33|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Winning text of Sardaukar mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:558
+#: src/FileClasses/TextManager.cpp:559
 msgid "@TEXTH.ENG|37|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar|the Emperor->the leader#Winning text of Sardaukar mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:565
+#: src/FileClasses/TextManager.cpp:566
 msgid "@TEXTH.ENG|6|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:566
+#: src/FileClasses/TextManager.cpp:567
 msgid "@TEXTH.ENG|10|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:567
+#: src/FileClasses/TextManager.cpp:568
 msgid "@TEXTH.ENG|14|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:568
+#: src/FileClasses/TextManager.cpp:569
 msgid "@TEXTH.ENG|18|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:569
+#: src/FileClasses/TextManager.cpp:570
 msgid "@TEXTH.ENG|22|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:570
+#: src/FileClasses/TextManager.cpp:571
 msgid "@TEXTH.ENG|26|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:571
+#: src/FileClasses/TextManager.cpp:572
 msgid "@TEXTH.ENG|30|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:572
+#: src/FileClasses/TextManager.cpp:573
 msgid "@TEXTH.ENG|34|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:573
+#: src/FileClasses/TextManager.cpp:574
 msgid "@TEXTH.ENG|38|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Losing text of Sardaukar mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:580
+#: src/FileClasses/TextManager.cpp:581
 msgid "@TEXTH.ENG|7|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:581
+#: src/FileClasses/TextManager.cpp:582
 msgid "@TEXTH.ENG|11|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:582
+#: src/FileClasses/TextManager.cpp:583
 msgid "@TEXTH.ENG|15|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:583
+#: src/FileClasses/TextManager.cpp:584
 msgid "@TEXTH.ENG|19|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:584
+#: src/FileClasses/TextManager.cpp:585
 msgid "@TEXTH.ENG|23|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:585
+#: src/FileClasses/TextManager.cpp:586
 msgid "@TEXTH.ENG|27|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:586
+#: src/FileClasses/TextManager.cpp:587
 msgid "@TEXTH.ENG|31|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:587
+#: src/FileClasses/TextManager.cpp:588
 msgid "@TEXTH.ENG|35|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:588
+#: src/FileClasses/TextManager.cpp:589
 msgid "@TEXTH.ENG|39|Atreides->Mercenary|Ordos->Fremen|Harkonnen->Sardaukar#Advice text for Sardaukar mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:603
+#: src/FileClasses/TextManager.cpp:604
 msgid ""
 "House Neutral\n"
 "The Neutral forces operate between the great powers of Arrakis, holding ground through caution, trade, and opportunism."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:618
+#: src/FileClasses/TextManager.cpp:619
 msgid ""
 "House Rebels\n"
 "The Rebels fight from hidden strongholds and stolen supply lines, striking the old powers wherever Arrakis gives them an opening."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:634
+#: src/FileClasses/TextManager.cpp:635
 msgid ""
 "House Mercenary\n"
 "The home planet of the Mercenary consists of huge oceans and large deserts. House Mercenary is one of the oldest and most influencial intergalactical trading organization. To strengthen their power they don't hesitate to use military force."
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:635
+#: src/FileClasses/TextManager.cpp:636
 msgid "@TEXTO.ENG|4|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:636
+#: src/FileClasses/TextManager.cpp:637
 msgid "@TEXTO.ENG|8|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:637
+#: src/FileClasses/TextManager.cpp:638
 msgid "@TEXTO.ENG|12|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:638
+#: src/FileClasses/TextManager.cpp:639
 msgid "@TEXTO.ENG|16|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:639
+#: src/FileClasses/TextManager.cpp:640
 msgid "@TEXTO.ENG|20|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:640
+#: src/FileClasses/TextManager.cpp:641
 msgid "@TEXTO.ENG|24|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:641
+#: src/FileClasses/TextManager.cpp:642
 msgid "@TEXTO.ENG|28|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:642
+#: src/FileClasses/TextManager.cpp:643
 msgid "@TEXTO.ENG|32|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:643
+#: src/FileClasses/TextManager.cpp:644
 msgid "@TEXTO.ENG|36|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Description of Mercenary mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:650
+#: src/FileClasses/TextManager.cpp:651
 msgid "@TEXTO.ENG|5|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:651
+#: src/FileClasses/TextManager.cpp:652
 msgid "@TEXTO.ENG|9|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:652
+#: src/FileClasses/TextManager.cpp:653
 msgid "@TEXTO.ENG|13|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:653
+#: src/FileClasses/TextManager.cpp:654
 msgid "@TEXTO.ENG|17|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:654
+#: src/FileClasses/TextManager.cpp:655
 msgid "@TEXTO.ENG|21|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:655
+#: src/FileClasses/TextManager.cpp:656
 msgid "@TEXTO.ENG|25|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:656
+#: src/FileClasses/TextManager.cpp:657
 msgid "@TEXTO.ENG|29|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:657
+#: src/FileClasses/TextManager.cpp:658
 msgid "@TEXTO.ENG|33|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:658
+#: src/FileClasses/TextManager.cpp:659
 msgid "@TEXTO.ENG|37|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Winning text of Mercenary mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:665
+#: src/FileClasses/TextManager.cpp:666
 msgid "@TEXTO.ENG|6|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:666
+#: src/FileClasses/TextManager.cpp:667
 msgid "@TEXTO.ENG|10|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:667
+#: src/FileClasses/TextManager.cpp:668
 msgid "@TEXTO.ENG|14|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:668
+#: src/FileClasses/TextManager.cpp:669
 msgid "@TEXTO.ENG|18|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:669
+#: src/FileClasses/TextManager.cpp:670
 msgid "@TEXTO.ENG|22|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:670
+#: src/FileClasses/TextManager.cpp:671
 msgid "@TEXTO.ENG|26|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:671
+#: src/FileClasses/TextManager.cpp:672
 msgid "@TEXTO.ENG|30|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:672
+#: src/FileClasses/TextManager.cpp:673
 msgid "@TEXTO.ENG|34|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:673
+#: src/FileClasses/TextManager.cpp:674
 msgid "@TEXTO.ENG|38|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Losing text of Mercenary mission 9"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:680
+#: src/FileClasses/TextManager.cpp:681
 msgid "@TEXTO.ENG|7|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 1"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:681
+#: src/FileClasses/TextManager.cpp:682
 msgid "@TEXTO.ENG|11|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 2"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:682
+#: src/FileClasses/TextManager.cpp:683
 msgid "@TEXTO.ENG|15|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 3"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:683
+#: src/FileClasses/TextManager.cpp:684
 msgid "@TEXTO.ENG|19|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 4"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:684
+#: src/FileClasses/TextManager.cpp:685
 msgid "@TEXTO.ENG|23|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 5"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:685
+#: src/FileClasses/TextManager.cpp:686
 msgid "@TEXTO.ENG|27|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 6"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:686
+#: src/FileClasses/TextManager.cpp:687
 msgid "@TEXTO.ENG|31|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 7"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:687
+#: src/FileClasses/TextManager.cpp:688
 msgid "@TEXTO.ENG|35|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 8"
 msgstr ""
 
-#: src/FileClasses/TextManager.cpp:688
+#: src/FileClasses/TextManager.cpp:689
 msgid "@TEXTO.ENG|39|Atreides->Sardaukar|Ordos->Mercenary|Harkonnen->Fremen#Advice text for Mercenary mission 9"
 msgstr ""
 

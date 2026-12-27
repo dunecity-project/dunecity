@@ -117,13 +117,21 @@ static std::string gameFolder();
 
 /* See fnkdat.h. The answer is fixed for the whole run: files must not change place mid-game. */
 const char* fnkdatPortableDir(void) {
+   const char* userOverride = getenv("DUNECITY_USERDIR");
+   if (userOverride && userOverride[0])
+      return NULL;
    static const std::string directory = [] {
       const std::string folder = gameFolder();
       if (!folder.empty()) {
          /* Windows hides ".txt", so a file named "portable.txt" by hand is often the second. */
          for (const char* marker : { "portable.txt", "portable.txt.txt" }) {
+#ifdef _WIN32
+            struct _stat info;
+            if (_stat((folder + marker).c_str(), &info) == 0)
+#else
             struct stat info;
             if (stat((folder + marker).c_str(), &info) == 0)
+#endif
                return folder + "UserData";
          }
       }
