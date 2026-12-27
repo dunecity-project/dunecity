@@ -220,6 +220,15 @@ public:
         int antiAirFloorBps = 0;
         /// Aggregate infantry admission quota, separate from the unit-mix slots.
         int infantryQuotaBps = 0;
+        /// Separate WOR (Trooper) and Barracks (Soldier) shares and explored scores used by planUnitMix.
+        struct InfantryLine {
+            Uint32 itemID = 0;
+            int64_t score = 0;
+            int targetBps = 0;
+            bool allocated = false;
+        };
+        InfantryLine trooper{};
+        InfantryLine soldier{};
         /// The unit types behind the slots, in slot order: one each in Dune II, several where a mod's units
         /// share a slot (kMixVariants). Not saved: empty from a load until the next production pass.
         struct Type {
@@ -3183,7 +3192,7 @@ private:
     bool cityHarvesterReplacementFactoryReady(BuildPass& pass);
     bool buildCityHarvesterReplacement(BuildPass& pass, BuilderTurn& turn);
     Uint32 chooseCityEconomy(BuildPass& pass, const BuilderBase* builder, bool opening);
-    bool infantryQuotaAdmits(BuildPass& pass, int value);
+    bool infantryQuotaAdmits(BuildPass& pass, int value, Uint32 item = NONE_ID);
     bool cityInfantryItem(BuildPass& pass, Uint32 item);
     bool troopContentExists(BuildPass& pass, const BuilderBase* builder);
     int rocketMen(Uint32 item) const;    // Rocket Troopers that walk out of an order for this item

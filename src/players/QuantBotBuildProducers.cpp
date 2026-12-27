@@ -466,7 +466,7 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
         return false;
     }
     if (cityInfantryItem(pass, itemID) && ((!pass.cityAntiAirInfantryDemand && !supportTroop && !cityInfantryShare())
-        || (!supportTroop && !infantryQuotaAdmits(pass, infantryDemandValue(itemID, data[itemID][houseID].price)))
+        || (!supportTroop && !infantryQuotaAdmits(pass, infantryDemandValue(itemID, data[itemID][houseID].price), itemID))
         || int64_t(quotedPrice) + pass.cityWorkingReserve
             > pass.money)) return false;
     if (pass.citySimEnabled && itemID == Structure_WOR) {
@@ -1528,12 +1528,18 @@ bool QuantBot::buildCapitalUnits(BuildPass& pass, BuilderTurn& turn) {
             const bool worker = customItem == Unit_CapacityHarvester || customItem == Unit_FastHarvester;
             if ((military && int64_t(pass.militaryValue) + value > pass.lightBudget)
                 || (worker && pass.itemCount[Unit_Harvester] >= harvesterLimit)
-                || (infantry && !infantryQuotaAdmits(pass, value))
+                || (infantry && !infantryQuotaAdmits(pass, value, customItem))
                 || !produceItemWithLogging(pass, turn, customItem, __LINE__)) return false;
             ++pass.itemCount[customItem];
             if (military) pass.militaryValue += value;
             if (worker) { ++pass.itemCount[Unit_Harvester]; pass.orderedSpiceHarvester = true; }
-            if (infantry) { ++pass.infantryCount; pass.infantryValue += value; }
+            if (infantry) {
+                ++pass.infantryCount;
+                pass.infantryValue += value;
+                if (customItem == Unit_Soldier || customItem == Unit_Infantry || customItem == Unit_Infantry5)
+                    pass.soldierValue += value;
+                else pass.trooperValue += value;
+            }
             if (QuantBotBuildPolicy::isLightRaider(customItem)) {
                 ++pass.lightVehicleCount;
                 pass.lightVehicleValue += value;
@@ -1705,12 +1711,14 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
         && !turn.pBuilder->isUpgrading()
         && turn.pBuilder->getProductionQueueSize() < 1
         && turn.pBuilder->getBuildListSize() > 0
-        && pass.money > (pass.vanillaBoomArmy || (pass.techSavings && pass.militaryEmergency) ? 0 : 450)
+        && pass.money > (pass.vanillaBoomArmy || (pass.techSavings && pass.militaryEmergency) ? 0 : 300)
         && pass.militaryValue < pass.lightBudget
         && !getHouse()->isGroundUnitLimitReached()
-        && ((!pass.citySimEnabled && pass.infantryCount < 3)
-            || pass.infantryPercent >= 100
-            || pass.infantryValue * 100 < std::max(pass.militaryValue, 1) * pass.infantryPercent)) {
+        && ((!pass.citySimEnabled && pass.infantryCount < 3 && pass.trooperPercent > 0)
+            || pass.trooperPercent >= 100
+            || (pass.infantryPercent >= 100 && pass.trooperPercent > 0
+                && pass.trooperValue * 100 <= std::max(pass.militaryValue, 1) * pass.trooperPercent)
+            || pass.trooperValue * 100 < std::max(pass.militaryValue, 1) * pass.trooperPercent)) {
         Uint32 itemID = NONE_ID;
         // A wanted single is replaced unconditionally by its available squad. Demand uses the
         // original single; cash and accounting charge the full actual squad, preserving working cash.
@@ -1721,11 +1729,11 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
             const int value = data[candidate][houseID].price;
             if (pass.vanillaBoomArmy && purchasePrice(turn.pBuilder, candidate) > pass.money) continue;
             if (candidate >= Unit_Troopers5
-                && (purchasePrice(turn.pBuilder,candidate) > pass.money || !infantryQuotaAdmits(pass, value))) continue;
+                && (purchasePrice(turn.pBuilder,candidate) > pass.money || !infantryQuotaAdmits(pass, value, candidate))) continue;
             if (int64_t(pass.militaryValue)+infantryDemandValue(candidate, value) > pass.lightBudget) continue;
             if (pass.citySimEnabled
                 && (purchasePrice(turn.pBuilder,candidate) > pass.money - pass.cityWorkingReserve
-                    || !infantryQuotaAdmits(pass, infantryDemandValue(candidate, value)))) continue;
+                    || !infantryQuotaAdmits(pass, infantryDemandValue(candidate, value), candidate))) continue;
             offered.push_back(candidate);
             if (botConfig().force.squadOrders) {
                 if (itemID == NONE_ID || DuneCity::InfantrySquad::threeManSquad(candidate)) itemID = candidate;
@@ -1743,6 +1751,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
             pass.itemCount[itemID]++;
             pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
                 ? 1 : std::max(1, currentGame->menPerOrder(itemID));
+            pass.trooperValue += data[itemID][houseID].price;
             pass.infantryValue += data[itemID][houseID].price;
             pass.militaryValue += data[itemID][houseID].price;
             if (turn.capitalSupplier
@@ -1771,6 +1780,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
                 turn.pBuilder->getObjectID(), item, supportReason, currentGame->getGameCycleCount());
             ++pass.itemCount[item];
             pass.infantryCount += rocketMen(item);
+            pass.trooperValue += data[item][houseID].price;
             pass.infantryValue += data[item][houseID].price;
             pass.militaryValue += data[item][houseID].price;
             if (floorSupplier) pass.capitalConsumed = true;
@@ -1792,9 +1802,11 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
         && pass.money > (pass.vanillaBoomArmy || (pass.techSavings && pass.militaryEmergency) ? 0 : 300)
         && pass.militaryValue < pass.lightBudget
         && !getHouse()->isGroundUnitLimitReached()
-        && ((!pass.citySimEnabled && pass.infantryCount < 3)
-            || pass.infantryPercent >= 100
-            || pass.infantryValue * 100 < std::max(pass.militaryValue, 1) * pass.infantryPercent)) {
+        && ((!pass.citySimEnabled && pass.infantryCount < 3 && pass.soldierPercent > 0)
+            || pass.soldierPercent >= 100
+            || (pass.infantryPercent >= 100 && pass.soldierPercent > 0
+                && pass.soldierValue * 100 <= std::max(pass.militaryValue, 1) * pass.soldierPercent)
+            || pass.soldierValue * 100 < std::max(pass.militaryValue, 1) * pass.soldierPercent)) {
         Uint32 itemID = NONE_ID;
         std::vector<Uint32> offered;
         for (Uint32 candidate : {Unit_Soldier, Unit_Infantry, Unit_Infantry5, Unit_GasInfantry, Unit_FlameTrooper}) {
@@ -1802,13 +1814,13 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
             if (squadOrderRefusal(pass, turn.pBuilder, candidate)) continue;
             // A city keeps its working reserve and buys inside the measured share, as the WOR does.
             if (cityShare && (purchasePrice(turn.pBuilder, candidate) > pass.money - pass.cityWorkingReserve
-                    || !infantryQuotaAdmits(pass, infantryDemandValue(candidate, data[candidate][houseID].price)))) continue;
+                    || !infantryQuotaAdmits(pass, infantryDemandValue(candidate, data[candidate][houseID].price), candidate))) continue;
             if (pass.vanillaBoomArmy && (purchasePrice(turn.pBuilder, candidate) > pass.money
                 || int64_t(pass.militaryValue) + infantryDemandValue(candidate, data[candidate][houseID].price) > pass.lightBudget)) continue;
             if (candidate >= Unit_Troopers5
                 && (purchasePrice(turn.pBuilder,candidate) > pass.money
                     || int64_t(pass.militaryValue) + infantryDemandValue(candidate, data[candidate][houseID].price) > pass.lightBudget
-                    || !infantryQuotaAdmits(pass, data[candidate][houseID].price))) continue;
+                    || !infantryQuotaAdmits(pass, data[candidate][houseID].price, candidate))) continue;
             if (!campaignAvailableToBuild(turn.pBuilder,candidate)) continue;
             offered.push_back(candidate);
             if (botConfig().force.squadOrders) {
@@ -1830,6 +1842,7 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
             pass.itemCount[itemID]++;
             pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
                 ? 1 : std::max(1, currentGame->menPerOrder(itemID));
+            pass.soldierValue += data[itemID][houseID].price;
             pass.infantryValue += data[itemID][houseID].price;
             pass.militaryValue += data[itemID][houseID].price;
 
@@ -2436,9 +2449,6 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
             int effectiveBps;
             bool blocked = false;
         };
-        const auto& trooperData = data[Unit_Trooper][houseID];
-        const bool trooperFielded = trooperData.enabled && trooperData.price > 0
-            && trooperData.techLevel <= getHouse()->getTechLevel();
         const bool applyResearchPrice = !ModManager::instance().isTornieFamilyContentActive();
         std::vector<StarportCandidate> candidates;
         for (const auto& offer : pStarPort->getBuildList()) {
@@ -2459,9 +2469,9 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
             if (slot < UnitMixPolicy::kSlots) {
                 baseBps = pass.unitMix[slot];
             } else if (infantry) {
-                if (trooperFielded && !QuantBotBuildPolicy::rocketInfantry(unit)) continue;
                 if (infantryOrderFor(turn.pBuilder, unit) != unit) continue;
-                baseBps = pass.infantryPercent * 100;
+                const bool soldier = unit == Unit_Soldier || unit == Unit_Infantry || unit == Unit_Infantry5;
+                baseBps = (soldier ? pass.soldierPercent : pass.trooperPercent) * 100;
             } else {
                 continue;
             }
@@ -2499,7 +2509,10 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
                     || getHouse()->isUnitLimitReached(c.unit)) continue;
                 if (c.isInfantry && !infantryCapAdmits(turn.pBuilder, c.unit)) continue;
                 const int horizon = c.isInfantry ? portFundedArmy : portVehicleHorizon;
-                const int64_t committed = c.isInfantry ? int64_t(pass.infantryValue) : slotCommitted[c.slot];
+                const bool soldier = c.unit == Unit_Soldier || c.unit == Unit_Infantry || c.unit == Unit_Infantry5;
+                const int64_t committed = c.isInfantry
+                    ? int64_t(soldier ? pass.soldierValue : pass.trooperValue)
+                    : slotCommitted[c.slot];
                 const int64_t deficitScaled = int64_t(horizon) * c.effectiveBps - committed * 10000;
                 if (deficitScaled <= 0) continue;
                 const int64_t priority = StarportBuyingPolicy::purchasePriority(
@@ -2531,6 +2544,9 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
                 houseID, chosen.unit, chosen.price, chosen.fairPrice, chosen.baseBps, chosen.effectiveBps,
                 currentGame->getGameCycleCount());
             if (chosen.isInfantry) {
+                const bool soldier = chosen.unit == Unit_Soldier || chosen.unit == Unit_Infantry || chosen.unit == Unit_Infantry5;
+                if (soldier) pass.soldierValue += chosen.value;
+                else pass.trooperValue += chosen.value;
                 pass.infantryValue += chosen.value;
                 pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
                     ? 1 : std::max(1, currentGame->menPerOrder(chosen.unit));

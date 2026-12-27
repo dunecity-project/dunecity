@@ -666,6 +666,12 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     s.writeSint32(allocationSnapshot.militaryValue);
     s.writeSint32(allocationSnapshot.antiAirFloorBps);
     s.writeSint32(allocationSnapshot.infantryQuotaBps);
+    for(const auto* line : {&allocationSnapshot.trooper, &allocationSnapshot.soldier}) {
+        s.writeUint32(line->itemID);
+        s.writeSint64(line->score);
+        s.writeSint32(line->targetBps);
+        s.writeBool(line->allocated);
+    }
     for(const auto& slot : allocationSnapshot.slots) {
         s.writeUint32(slot.itemID);
         s.writeSint64(slot.score);
@@ -748,6 +754,12 @@ void QuantBot::loadObserverRuntime(InputStream& s, bool hasKnowledgeProvenance) 
     allocationSnapshot.militaryValue=s.readSint32();
     allocationSnapshot.antiAirFloorBps=s.readSint32();
     allocationSnapshot.infantryQuotaBps=s.readSint32();
+    for(auto* line : {&allocationSnapshot.trooper, &allocationSnapshot.soldier}) {
+        line->itemID=s.readUint32();
+        line->score=s.readSint64();
+        line->targetBps=s.readSint32();
+        line->allocated=s.readBool();
+    }
     for(auto& slot : allocationSnapshot.slots) {
         slot.itemID=s.readUint32();
         slot.score=s.readSint64();

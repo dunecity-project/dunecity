@@ -243,6 +243,8 @@ struct QuantBot::BuildPass {
 
     // planUnitMix()
     int infantryPercent{};
+    int trooperPercent{};
+    int soldierPercent{};
     const QuantBotStrategy::MixProfile* strategyMixProfile = nullptr;
     bool learningUnitMix{};
     UnitMixPolicy::Mix unitMix{};
@@ -262,6 +264,8 @@ struct QuantBot::BuildPass {
     int lightVehicleBps{};
     int lightVehicleValue{};
     int infantryValue{};
+    int trooperValue{};
+    int soldierValue{};
     int lightVehicleCount{};
     int infantryCount{};
     int64_t cityWorCashReserve{};

@@ -83,7 +83,7 @@ void QuantBot::planInfantrySquadSavings(BuildPass& pass) {
         if (squad == single || !campaignAvailableToBuild(builder, single)) continue;
         const int value = currentGame->objectData.data[single][houseID].price;
         const bool share = (!pass.citySimEnabled || cityInfantryShare() || pass.cityAntiAirInfantryDemand)
-            && ((!pass.citySimEnabled && pass.infantryCount < 3) || infantryQuotaAdmits(pass, value));
+            && ((!pass.citySimEnabled && pass.infantryCount < 3) || infantryQuotaAdmits(pass, value, single));
         const bool support = single == Unit_Trooper && pass.trooperSupport && pass.trooperCount < pass.trooperTarget;
         if ((!share && !support) || int64_t(pass.militaryValue) + value > pass.lightBudget
             || (openingWorkersNeeded(pass) && pass.hostileAircraft == 0)

@@ -425,7 +425,13 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
 
     const int houseID = house->getHouseID();
     const auto& trooper = currentGame->objectData.data[Unit_Trooper][houseID];
-    const bool showTrooper = trooper.enabled && trooper.price > 0;
+    const auto& soldier = currentGame->objectData.data[Unit_Soldier][houseID];
+    const bool hasInfantrySnapshot = snapshot.trooper.itemID != 0 || snapshot.soldier.itemID != 0;
+    const bool trooperAllocated = hasInfantrySnapshot
+        ? snapshot.trooper.allocated : (trooper.enabled && trooper.price > 0);
+    const bool soldierAllocated = hasInfantrySnapshot && snapshot.soldier.allocated;
+    const int trooperQuotaBps = hasInfantrySnapshot ? snapshot.trooper.targetBps : snapshot.infantryQuotaBps;
+    const int soldierQuotaBps = hasInfantrySnapshot ? snapshot.soldier.targetBps : 0;
     UnitMixPolicy::Mix rawVehicleBps{};
     UnitMixPolicy::Slots allocatedSlots{};
     for(size_t slot = 0; slot < snapshot.slots.size(); ++slot) {
@@ -433,7 +439,7 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
         allocatedSlots[slot] = snapshot.slots[slot].allocated;
     }
     const auto displayShares = UnitMixPolicy::displayArmyShares(
-        rawVehicleBps, allocatedSlots, snapshot.infantryQuotaBps, showTrooper);
+        rawVehicleBps, allocatedSlots, trooperQuotaBps, trooperAllocated, soldierQuotaBps, soldierAllocated);
 
     for(auto* label : {&allocationNameHeader, &allocationPerformanceHeader, &allocationGoalHeader})
         label->setVisible(true);
@@ -464,15 +470,33 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
             if(lines[i].allocated && (largest == nullptr || lines[i].goalBps > largest->goalBps)) largest = &lines[i];
         if(largest != nullptr) largest->goalBps += left;
     }
-    // Troopers are budgeted alongside vehicles as part of the 100% army value share above.
-    if(showTrooper) {
-        const int64_t score = UnitMixPolicy::performanceScore(
-            house->getCombatReward(Unit_Trooper).total(),
-            int64_t(house->getNumLostItems(Unit_Trooper)) * trooper.price * 1000, trooper.price * 1000);
-        lines.push_back({unitName(Unit_Trooper), score, displayShares.trooperBps, true});
+    // Soldiers/Raiders (Barracks) and Troopers/Rocket Troopers (WOR) each carry their own
+    // explored snapshot score and whole-army share, alongside vehicles, adding up to 100%.
+    const bool hadSoldier = house->getNumItems(Unit_Soldier) > 0 || house->getNumLostItems(Unit_Soldier) > 0
+        || house->getCombatReward(Unit_Soldier).total() > 0;
+    const bool barracksAllowed = currentGame->objectData.data[Structure_Barracks][houseID].builder != ItemID_Invalid;
+    if(soldierAllocated || (hadSoldier && barracksAllowed && soldier.enabled && soldier.price > 0)) {
+        const int64_t score = hasInfantrySnapshot ? snapshot.soldier.score
+            : UnitMixPolicy::performanceScore(
+                house->getCombatReward(Unit_Soldier).total(),
+                int64_t(house->getNumLostItems(Unit_Soldier)) * soldier.price * 1000, soldier.price * 1000);
+        lines.push_back({unitName(Unit_Soldier), score, displayShares.soldierBps, soldierAllocated});
     }
-    // On a low screen the smallest shares go first; the note says so.
-    const size_t room = allocationRows.size() - 1;
+    const bool hadTrooper = house->getNumItems(Unit_Trooper) > 0 || house->getNumLostItems(Unit_Trooper) > 0
+        || house->getCombatReward(Unit_Trooper).total() > 0;
+    if(trooperAllocated || (hadTrooper && trooper.enabled && trooper.price > 0)) {
+        const int64_t score = hasInfantrySnapshot ? snapshot.trooper.score
+            : UnitMixPolicy::performanceScore(
+                house->getCombatReward(Unit_Trooper).total(),
+                int64_t(house->getNumLostItems(Unit_Trooper)) * trooper.price * 1000, trooper.price * 1000);
+        lines.push_back({unitName(Unit_Trooper), score, displayShares.trooperBps, trooperAllocated});
+    }
+    const int flights = house->getNumLostItems(Unit_AmbientAirplane);
+    const bool planes = currentGame->isCitySimEnabled()
+        && (flights > 0 || house->getNumItems(Structure_Airport) > 0 || house->getNumItems(Unit_AmbientAirplane) > 0);
+    // On a low screen the smallest shares go first; the note says so. Reserve the bottom row
+    // for City Airplane only when planes are actually shown.
+    const size_t room = planes ? allocationRows.size() - 1 : allocationRows.size();
     size_t leftOut = 0;
     for(; lines.size() > room; ++leftOut)
         lines.erase(std::min_element(lines.begin(), lines.end(),
@@ -494,9 +518,6 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
     // effective it is compared to other units"). It is bought when that score reaches the house's
     // buy score, so its per cent is the score as a share of the buy score: 100 or more and the
     // house buys. Shown once the house has an Airport or has flown a plane.
-    const int flights = house->getNumLostItems(Unit_AmbientAirplane);
-    const bool planes = currentGame->isCitySimEnabled()
-        && (flights > 0 || house->getNumItems(Structure_Airport) > 0 || house->getNumItems(Unit_AmbientAirplane) > 0);
     const int64_t buyScore = bot->getCityPlaneBuyScore();
     {
         if(planes) {
@@ -516,10 +537,12 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
 
     // Short legend matching the table above.
     std::string note = std::string(_("Performance x: score. Goal %: share of army value.")) + "\n";
-    if(snapshot.antiAirFloorBps > 0)
+    if(snapshot.antiAirFloorBps > 0) {
+        const int vehicleBudget = std::max(0, 10000 - displayShares.trooperBps - displayShares.soldierBps);
+        const int displayFloorBps = static_cast<int>(int64_t(snapshot.antiAirFloorBps) * vehicleBudget / 10000);
         note += fmt::sprintf("%s %d.%02d%%", _("Anti-air floor:"),
-                             snapshot.antiAirFloorBps / 100, snapshot.antiAirFloorBps % 100);
-    else note += _("- = can't be built now.");
+                             displayFloorBps / 100, displayFloorBps % 100);
+    } else note += _("- = can't be built now.");
     if(leftOut > 0) note += " " + fmt::sprintf(_("%d smaller ones not shown."), static_cast<int>(leftOut));
     if(planes && buyScore > 0)
         note += "\n" + fmt::sprintf(_("City Airplane %%: of its buy score x%.1f; buys at 100."),

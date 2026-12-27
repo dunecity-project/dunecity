@@ -772,7 +772,11 @@
 // 270: Razor mod: aircraft fire from the hack's distance, rockets leave and turn as in the hack, the second shot comes
 //      after its varying pause, the Frigate flies at the hack's speed and an Atreides Palace's squads are the Fremen
 //      ally's. Other mods play as before. No save change.
-#define NETWORK_PROTOCOL_VERSION            270
+// 271: QuantBot uses one adaptive evidence-weighted unit mix across all mods (no vanilla-only branch in
+//      UnitMixPolicy::allocate), scores Barracks (Soldier/Raider) and WOR (Trooper/Rocket Trooper) infantry
+//      separately with the same evidence ramp-up, funds WOR ahead of Barracks at the same cash floor, and
+//      carries both infantry lines in the observer snapshot. No save change.
+#define NETWORK_PROTOCOL_VERSION            271
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

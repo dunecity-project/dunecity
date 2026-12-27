@@ -3617,10 +3617,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     // The strategy's hold scales the fielded army the evidence is weighed against (100 = as is).
     const int64_t priorArmyValue = pass.strategyMixProfile
         ? int64_t(pass.militaryValue) * pass.strategyMixProfile->holdPercent / 100 : int64_t(pass.militaryValue);
-    // Funding a powered classic economy must not change its existing learning model.
-    const bool evidenceWeightedLearning = !pass.citySimEnabled && !pass.powerRules;
-    pass.unitMix = UnitMixPolicy::allocate(scores, defaults, pass.learningUnitMix, evidenceWeightedLearning,
-                                                  totalLostValue, priorArmyValue);
+    pass.unitMix = UnitMixPolicy::allocate(scores, defaults, pass.learningUnitMix,
+                                           totalLostValue, priorArmyValue);
     // Test-only play styles (docs/ai-play-styles.md): inert in every real game.
     pass.unitMix = styledUnitMix(pass.unitMix, available);
     // VanillaArmyCounters: re-weight the buildable part of the mix toward the
@@ -3673,52 +3671,115 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     allocationSnapshot.militaryValue = pass.militaryValue;
     allocationSnapshot.antiAirFloorBps = launcherFloorAuthorised ? launcherFloorBps : 0;
     recordAllocatedTypes(pass);
-    // The infantry share of the army's value (Stefan, 2026-11-26: "i want it on - i never wanted a 10%
-    // rule for troopers"; the fixed 18/15/12/10% difficulty quota is gone). Infantry is one more slot
-    // of the mix (UnitMixPolicy::measuredInfantryBps): once the mix is learning, its measured score
-    // (the infantry the house buys) against the slots' scores; before that, an
-    // untested type's share of the starting mix (the mean of its weights, as exploredScores gives an
-    // untested slot). An Infantry strategy keeps its own share.
+    // Separate WOR (Trooper) and Barracks (Soldier) shares of the army's value (UnitMixPolicy::
+    // measuredInfantryShares): each channel is scored from its own combat results against the
+    // vehicle slots, using the same evidence-weighted ramp-up as vehicles, so a strong Rocket
+    // Trooper never drives Barracks to spam weak Raiders (and vice versa). An Infantry strategy
+    // keeps its own total share split across its active infantry channels.
+    const int tech = getHouse()->getTechLevel();
+    const auto unitReady = [&](Uint32 item) {
+        const auto& spec = data[item][houseID];
+        return spec.enabled && spec.price > 0 && spec.techLevel <= tech;
+    };
+    const bool hasWOR = getHouse()->getNumItems(Structure_WOR) > 0
+        || (ModManager::instance().isTornieFamilyContentActive() && getHouse()->getNumItems(Structure_Worfinery) > 0)
+        || getHouse()->getNumLostItems(Structure_WOR) > 0;
+    const bool hasBarracks = getHouse()->getNumItems(Structure_Barracks) > 0
+        || getHouse()->getNumLostItems(Structure_Barracks) > 0;
+    const auto producerObtainable = [&](Uint32 producer, bool owned) {
+        if (owned) return true;
+        const auto& spec = data[producer][houseID];
+        return spec.enabled && spec.builder != ItemID_Invalid && spec.techLevel <= tech;
+    };
+    const bool trooperBuildable = (unitReady(Unit_Trooper) || unitReady(Unit_Troopers))
+        && producerObtainable(Structure_WOR, hasWOR);
+    const bool soldierBuildable = (unitReady(Unit_Soldier) || unitReady(Unit_Infantry))
+        && producerObtainable(Structure_Barracks, hasBarracks);
+    // When a house has already built (or lost) an infantry producer, allocate only the channel(s)
+    // it actually produces. Before either producer exists, plan for whichever it can build.
+    const bool trooperAllocated = trooperBuildable && (hasWOR || !hasBarracks);
+    const bool soldierAllocated = soldierBuildable && (hasBarracks || !hasWOR);
+    const int trooperPrice = std::max(1, data[Unit_Trooper][houseID].price);
+    const int soldierPrice = std::max(1, data[Unit_Soldier][houseID].price);
+    int64_t trooperReward = 0, trooperLoss = 0, soldierReward = 0, soldierLoss = 0;
+    {
+        static constexpr std::array<Uint32, 3> troopers{Unit_Trooper, Unit_Troopers, Unit_Troopers5};
+        static constexpr std::array<Uint32, 3> soldiers{Unit_Soldier, Unit_Infantry, Unit_Infantry5};
+        const auto addTo = [&](Uint32 item, int64_t& r, int64_t& l) {
+            r += std::max<int64_t>(0, getHouse()->getCombatReward(item).total());
+            l += int64_t(getHouse()->getNumLostItems(item)) * std::max(0, data[item][houseID].price) * 1000;
+        };
+        for (const Uint32 item : troopers) addTo(item, trooperReward, trooperLoss);
+        if (ModManager::instance().usesExtendedUnits())
+            for (const Uint32 item : {Unit_GasInfantry, Unit_FlameTrooper}) addTo(item, trooperReward, trooperLoss);
+        for (const Uint32 item : soldiers) addTo(item, soldierReward, soldierLoss);
+    }
+    const int64_t trooperRawScore = UnitMixPolicy::performanceScore(
+        trooperReward, trooperLoss, int64_t(trooperPrice) * 1000);
+    const int64_t soldierRawScore = UnitMixPolicy::performanceScore(
+        soldierReward, soldierLoss, int64_t(soldierPrice) * 1000);
+
     int mixBps = -1;
     int64_t mixReward = 0, mixLoss = 0, mixScore = 0;
     bool mixTroopers = false;
+    int trooperBps = 0, soldierBps = 0;
+    int64_t displayTrooperScore = trooperRawScore, displaySoldierScore = soldierRawScore;
     if (!(pass.strategyMixProfile && pass.strategyMixProfile->infantryPercent > 0)) {
-        const auto& trooper = data[Unit_Trooper][houseID];
-        const bool trooperFielded = trooper.enabled && trooper.price > 0 && trooper.techLevel <= getHouse()->getTechLevel();
-        const int infantryPrice = std::max(1, trooperFielded ? trooper.price : data[Unit_Soldier][houseID].price);
-        int bps = 0;
-        int64_t reward = 0, loss = 0, infantryScore = 0;
-        if (pass.learningUnitMix) {
-            // The types the house buys: Troopers and their squads once it can field them, the
-            // Barracks' foot soldiers before that. A Soldier that walks out of a destroyed building
-            // was never bought, so its losses do not count against the Trooper.
-            static constexpr std::array<Uint32, 3> troopers{Unit_Trooper, Unit_Troopers, Unit_Troopers5};
-            static constexpr std::array<Uint32, 5> soldiers{Unit_Soldier, Unit_Infantry, Unit_Infantry5,
-                                                            Unit_GasInfantry, Unit_FlameTrooper};
-            const auto add = [&](Uint32 item) {
-                reward += std::max<int64_t>(0, getHouse()->getCombatReward(item).total());
-                loss += int64_t(getHouse()->getNumLostItems(item)) * std::max(0, data[item][houseID].price) * 1000;
-            };
-            if (trooperFielded) {
-                for (const Uint32 item : troopers) add(item);
-                if (ModManager::instance().usesExtendedUnits())
-                    for (const Uint32 item : {Unit_GasInfantry, Unit_FlameTrooper}) add(item);
-            }
-            else for (const Uint32 item : soldiers) add(item);
-            infantryScore = UnitMixPolicy::performanceScore(reward, loss, int64_t(infantryPrice) * 1000);
-            bps = UnitMixPolicy::measuredInfantryBps(scores, available, infantryScore, reward + loss, int64_t(infantryPrice) * 1000);
-        } else {
-            bps = UnitMixPolicy::measuredInfantryBps(defaults, available, 0, 0, int64_t(infantryPrice) * 1000);
-        }
-        pass.infantryPercent = UnitMixPolicy::measuredInfantryPercent(bps);
+        const UnitMixPolicy::InfantryChannelInput trooperIn{
+            trooperAllocated, trooperRawScore, trooperReward + trooperLoss, int64_t(trooperPrice) * 1000};
+        const UnitMixPolicy::InfantryChannelInput soldierIn{
+            soldierAllocated, soldierRawScore, soldierReward + soldierLoss, int64_t(soldierPrice) * 1000};
+        const int64_t infantryLostValue = (trooperAllocated ? trooperLoss : 0) / 1000
+            + (soldierAllocated ? soldierLoss : 0) / 1000;
+        const auto infShares = UnitMixPolicy::measuredInfantryShares(
+            scores, defaults, available, trooperIn, soldierIn,
+            pass.learningUnitMix,
+            totalLostValue + infantryLostValue, priorArmyValue);
+        trooperBps = infShares.trooperBps;
+        soldierBps = infShares.soldierBps;
+        displayTrooperScore = infShares.trooperScore;
+        displaySoldierScore = infShares.soldierScore;
         // Nothing but infantry to buy: the share's 80% cap would stop at the third man.
         const auto none = [](const UnitMixPolicy::Slots& slots) {
             return std::none_of(slots.begin(), slots.end(), [](bool slot) { return slot; });
         };
-        if (costlyEconomy() && none(available) && none(fieldableMixSlots())) pass.infantryPercent = 100;
-        mixBps = bps; mixReward = reward; mixLoss = loss; mixScore = infantryScore; mixTroopers = trooperFielded;
+        if (costlyEconomy() && none(available) && none(fieldableMixSlots())) {
+            const int64_t sum = int64_t(trooperBps) + soldierBps;
+            if (sum > 0) {
+                trooperBps = static_cast<int>(int64_t(trooperBps) * 10000 / sum);
+                soldierBps = 10000 - trooperBps;
+            } else if (trooperAllocated && soldierAllocated) {
+                trooperBps = 5000; soldierBps = 5000;
+            } else if (trooperAllocated) {
+                trooperBps = 10000;
+            } else if (soldierAllocated) {
+                soldierBps = 10000;
+            }
+        }
+        pass.trooperPercent = UnitMixPolicy::measuredInfantryPercent(trooperBps);
+        pass.soldierPercent = UnitMixPolicy::measuredInfantryPercent(soldierBps);
+        pass.infantryPercent = UnitMixPolicy::measuredInfantryPercent(trooperBps + soldierBps);
+        mixBps = trooperBps + soldierBps;
+        mixTroopers = trooperAllocated;
+        mixReward = trooperAllocated ? trooperReward : soldierReward;
+        mixLoss = trooperAllocated ? trooperLoss : soldierLoss;
+        mixScore = trooperAllocated ? displayTrooperScore : displaySoldierScore;
+    } else {
+        const int strategyBps = std::clamp(pass.infantryPercent * 100, 0, 10000);
+        if (trooperAllocated && soldierAllocated) {
+            trooperBps = (strategyBps + 1) / 2;
+            soldierBps = strategyBps - trooperBps;
+        } else if (soldierAllocated && !trooperAllocated) {
+            soldierBps = strategyBps;
+        } else {
+            trooperBps = strategyBps;
+        }
+        pass.trooperPercent = UnitMixPolicy::measuredInfantryPercent(trooperBps);
+        pass.soldierPercent = UnitMixPolicy::measuredInfantryPercent(soldierBps);
     }
-    allocationSnapshot.infantryQuotaBps = pass.infantryPercent * 100;
+    allocationSnapshot.trooper = {Unit_Trooper, displayTrooperScore, trooperBps, trooperAllocated};
+    allocationSnapshot.soldier = {Unit_Soldier, displaySoldierScore, soldierBps, soldierAllocated};
+    allocationSnapshot.infantryQuotaBps = trooperBps + soldierBps;
     const int rawOrnithopterBps = rawMix[kOrnithopterSlot];
     pass.tankPercent = FixPoint(pass.unitMix[0])/10000;
     pass.siegePercent = FixPoint(pass.unitMix[1])/10000;
@@ -3732,16 +3793,18 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     pass.lightVehicleValue = data[Unit_Trike][houseID].price * pass.itemCount[Unit_Trike]
         + data[Unit_RaiderTrike][houseID].price * pass.itemCount[Unit_RaiderTrike]
         + data[Unit_Quad][houseID].price * pass.itemCount[Unit_Quad];
-    pass.infantryValue = data[Unit_Soldier][houseID].price * pass.itemCount[Unit_Soldier]
-        + data[Unit_Infantry][houseID].price * pass.itemCount[Unit_Infantry]
-        + data[Unit_Trooper][houseID].price * pass.itemCount[Unit_Trooper]
+    pass.soldierValue = data[Unit_Soldier][houseID].price * pass.itemCount[Unit_Soldier]
+        + data[Unit_Infantry][houseID].price * pass.itemCount[Unit_Infantry];
+    pass.trooperValue = data[Unit_Trooper][houseID].price * pass.itemCount[Unit_Trooper]
         + data[Unit_Troopers][houseID].price * pass.itemCount[Unit_Troopers];
     pass.lightVehicleCount = pass.itemCount[Unit_Trike] + pass.itemCount[Unit_RaiderTrike] + pass.itemCount[Unit_Quad];
     pass.infantryCount = pass.itemCount[Unit_Soldier] + pass.itemCount[Unit_Infantry]
         + pass.itemCount[Unit_Trooper] + pass.itemCount[Unit_Troopers];
     if (ModManager::instance().usesExtendedUnits()) {
-        for (const Uint32 item : {Unit_Troopers5, Unit_Infantry5, Unit_GasInfantry, Unit_FlameTrooper}) {
-            pass.infantryValue += data[item][houseID].price * pass.itemCount[item];
+        pass.soldierValue += data[Unit_Infantry5][houseID].price * pass.itemCount[Unit_Infantry5];
+        pass.infantryCount += pass.itemCount[Unit_Infantry5];
+        for (const Uint32 item : {Unit_Troopers5, Unit_GasInfantry, Unit_FlameTrooper}) {
+            pass.trooperValue += data[item][houseID].price * pass.itemCount[item];
             pass.infantryCount += pass.itemCount[item];
         }
         for (const Uint32 item : kMixVariants) {
@@ -3751,6 +3814,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
             pass.lightVehicleCount += pass.itemCount[item];
         }
     }
+    pass.infantryValue = pass.soldierValue + pass.trooperValue;
     if (pass.techSavings || AITelemetry::log().enabled()) {
         for (Uint32 item = Unit_FirstID; item <= ItemID_LastID; ++item) {
             const size_t slot = compositionSlot(item);
@@ -3794,10 +3858,10 @@ void QuantBot::planUnitMix(BuildPass& pass) {
             pass.trooperTarget = std::max(pass.trooperTarget,
                 (pass.techSavings ? pass.militaryValue : pass.lightBudget)
                     / std::max(1, data[Unit_Trooper][houseID].price));
-        // InfantryInMix: a city's Troopers are wanted up to the measured infantry share too.
+        // InfantryInMix: a city's Troopers are wanted up to their measured share too.
         if (cityInfantryShare() && pass.citySimEnabled)
             pass.trooperTarget = std::max(pass.trooperTarget, pass.trooperCount + int(std::max<int64_t>(0,
-                (int64_t(pass.militaryValue) * pass.infantryPercent / 100 - pass.infantryValue
+                (int64_t(pass.militaryValue) * pass.trooperPercent / 100 - pass.trooperValue
                  + data[Unit_Trooper][houseID].price - 1) / std::max(1, data[Unit_Trooper][houseID].price))));
     }
 
@@ -3826,8 +3890,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         pass.trooperReserveValue = int(std::min<int64_t>(INT_MAX, int64_t(missing) * trooper.price));
         if (pass.techSavings && pass.hostileAircraft == 0) {
             const int quotaRoom = int(std::max<int64_t>(0,
-                int64_t(std::max(0, pass.militaryValue - pass.infantryValue)) * pass.infantryPercent
-                    / std::max(1, 100 - pass.infantryPercent) - pass.infantryValue));
+                int64_t(std::max(0, pass.militaryValue - pass.trooperValue)) * pass.trooperPercent
+                    / std::max(1, 100 - pass.trooperPercent) - pass.trooperValue));
             pass.trooperReserveValue = std::min(pass.trooperReserveValue, quotaRoom);
         }
         // InfantryCap: no reserve beyond the infantry the cap still admits.
@@ -3842,7 +3906,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     pass.vehiclePlanValue = pass.techSavings ? pass.compositionArmyValue
         : std::max(0, fundedArmyValue - plannedInfantryValue);
     if (pass.emitStatsLog && AITelemetry::log().enabled()) {
-        traceDecision("unit_mix", AITelemetry::Record().set("basis", !pass.learningUnitMix ? "configured" : evidenceWeightedLearning ? "lifetime_evidence_weighted_value_per_loss" : "lifetime_value_per_loss")
+        traceDecision("unit_mix", AITelemetry::Record().set("basis", !pass.learningUnitMix ? "configured" : "lifetime_evidence_weighted_value_per_loss")
             .set("tank_bps", (pass.tankPercent * 10000).lround()).set("siege_bps", (pass.siegePercent * 10000).lround())
             .set("special_bps", specialBps).set("devastator_bps", pass.unitMix[3]).set("sonic_tank_bps", pass.unitMix[4])
             .set("deviator_bps", pass.unitMix[5]).set("launcher_bps", (pass.launcherPercent * 10000).lround())
@@ -4062,16 +4126,26 @@ UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const 
 // overshoot the share is refused rather than placed and then regretted. Both totals
 // already include every queued order and this pass updates them as it accepts more,
 // so several producers share one quota instead of each claiming a full share.
-bool QuantBot::infantryQuotaAdmits(BuildPass& pass, int value) {
+bool QuantBot::infantryQuotaAdmits(BuildPass& pass, int value, Uint32 item) {
     // Low-tech infantry-only openings still need a dispatchable defence. Once
-    // a vehicle type is available, every ordinary infantry order uses the
-    // actual army share; the distant cap never creates a standing entitlement.
+    // a vehicle type is available, every ordinary infantry order uses its own
+    // channel's army share (Barracks vs WOR); the distant cap never creates a
+    // standing entitlement.
     if (pass.techSavings && pass.militaryValue < std::max(3000, minWaveValue())
         && std::none_of(pass.compositionAvailable.begin(), pass.compositionAvailable.end(),
             [](bool available) { return available; })) return value > 0 && value <= infantryCapRoom();
-    return value > 0 && (int64_t(pass.infantryValue) + value) * 100
-        <= (int64_t(pass.militaryValue) + value) * pass.infantryPercent
-        && value <= infantryCapRoom();
+    const bool soldierItem = item == Unit_Soldier || item == Unit_Infantry || item == Unit_Infantry5;
+    const bool trooperItem = item == Unit_Trooper || item == Unit_Troopers || item == Unit_Troopers5
+        || item == Unit_GasInfantry || item == Unit_FlameTrooper;
+    const int channelValue = soldierItem ? pass.soldierValue
+        : trooperItem ? pass.trooperValue : pass.infantryValue;
+    const int channelPercent = soldierItem ? pass.soldierPercent
+        : trooperItem ? pass.trooperPercent : pass.infantryPercent;
+    if (value <= 0 || value > infantryCapRoom()) return false;
+    if (pass.infantryPercent >= 100 && channelPercent > 0
+        && int64_t(channelValue) * 100 <= int64_t(pass.militaryValue) * channelPercent) return true;
+    return (int64_t(channelValue) + value) * 100
+        <= (int64_t(pass.militaryValue) + value) * channelPercent;
 }
 
 // Without TrooperSupport, a city raises infantry only for the observed wing.
@@ -4117,7 +4191,7 @@ bool QuantBot::trooperOrderAdmitted(BuildPass& pass, Uint32 item, int value) {
         : pass.trooperCount + people <= QuantBotBuildPolicy::trooperSupportFloor(pass.hostileAircraft);
     value = infantryDemandValue(item, value);
     return people > 0 && wanted
-        && ((supportFloor && (!pass.techSavings || pass.hostileAircraft > 0)) || infantryQuotaAdmits(pass, value))
+        && ((supportFloor && (!pass.techSavings || pass.hostileAircraft > 0)) || infantryQuotaAdmits(pass, value, item))
         && int64_t(pass.militaryValue) + value <= pass.lightBudget;
 }
 
@@ -5452,7 +5526,7 @@ QuantBot::MixChoice QuantBot::measuredChoice(const BuildPass& pass, const std::v
     UnitMixPolicy::Weights evidencePrices{};
     for (size_t i = 0; i < count; ++i) evidencePrices[i] = prices[i] * 1000;
     if (pass.learningUnitMix) scores = UnitMixPolicy::exploredScores(scores, reward, loss, evidencePrices, available);
-    const auto mix = UnitMixPolicy::allocate(scores, equal, pass.learningUnitMix, true, lostValue, fieldedValue);
+    const auto mix = UnitMixPolicy::allocate(scores, equal, pass.learningUnitMix, lostValue, fieldedValue);
     if (shares) *shares = mix;
     if (measured) *measured = scores;
     size_t choice = UnitMixPolicy::nextExistingSlot(mix, value, prices, available);
@@ -5469,7 +5543,7 @@ bool QuantBot::compositionAdmits(BuildPass& pass, Uint32 item) {
             || QuantBotBuildPolicy::rocketInfantry(item)))) return false;
     if (isInfantryUnit(item))
         return (pass.trooperSupport && QuantBotBuildPolicy::rocketInfantry(item) && pass.hostileAircraft > 0)
-            || infantryQuotaAdmits(pass, infantryDemandValue(item, currentGame->objectData.data[item][getHouse()->getHouseID()].price));
+            || infantryQuotaAdmits(pass, infantryDemandValue(item, currentGame->objectData.data[item][getHouse()->getHouseID()].price), item);
     const size_t slot = compositionSlot(item);
     return slot == UnitMixPolicy::kSlots
         || slot == UnitMixPolicy::nextExistingSlot(pass.unitMix, pass.compositionValue,
@@ -6564,7 +6638,8 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             const size_t slot = compositionSlot(item);
             const MixChoice choice = slot < UnitMixPolicy::kSlots ? mixItem(pass, slot, builder) : MixChoice{NONE_ID, 0, 0};
             if (choice.item==item) bps=choice.targetBps;
-            if (item==Unit_Soldier || item==Unit_Infantry || item==Unit_Trooper || item==Unit_Troopers) bps=pass.infantryPercent*100;
+            if (item==Unit_Soldier || item==Unit_Infantry) bps=pass.soldierPercent*100;
+            else if (item==Unit_Trooper || item==Unit_Troopers) bps=pass.trooperPercent*100;
             if (port) bps = StarportBuyingPolicy::effectiveTargetBps(bps, price, fairPrice);
             // A squad's men are fielded as singles: count them, at the single's value, as the squad's commitment.
             const Uint32 squadSingle = item==Unit_Infantry ? Unit_Soldier : item==Unit_Troopers ? Unit_Trooper : item;
@@ -6587,7 +6662,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 && !trooperOrderAdmitted(pass, item, value)) reason="trooper_support_satisfied";
             else if (cityInfantryItem(pass, item) && !pass.cityAntiAirInfantryDemand && !botConfig().force.infantryInMix
                 && !(pass.trooperSupport && QuantBotBuildPolicy::rocketInfantry(item))) reason="no_observed_air";
-            else if (cityInfantryItem(pass, item) && !infantryQuotaAdmits(pass, infantryDemandValue(item, value))) reason="infantry_quota_satisfied";
+            else if (cityInfantryItem(pass, item) && !infantryQuotaAdmits(pass, infantryDemandValue(item, value), item)) reason="infantry_quota_satisfied";
             else if (item==Unit_Ornithopter && pass.citySimEnabled && cityLauncherArmyEnabled()) reason="city_launcher_army";
             else if (item==Unit_Ornithopter && int64_t(pass.itemCount[item]+1)*value*10000
                 > int64_t(pass.militaryValue+value)*2000) reason="air_composition_cap";

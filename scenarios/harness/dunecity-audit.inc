@@ -345,11 +345,16 @@ inline void sampleComposition(Game& game, const House* house, const QuantBot* bo
             allocatedSlots[i]=allocation.slots[i].allocated;
         }
         const auto& trooper=game.objectData.data[Unit_Trooper][houseID];
+        const bool hasInfantry=allocation.trooper.itemID!=0 || allocation.soldier.itemID!=0;
         const auto shares=UnitMixPolicy::displayArmyShares(
-            rawVehicleBps,allocatedSlots,allocation.infantryQuotaBps,trooper.enabled && trooper.price>0);
+            rawVehicleBps,allocatedSlots,
+            hasInfantry ? allocation.trooper.targetBps : allocation.infantryQuotaBps,
+            hasInfantry ? allocation.trooper.allocated : (trooper.enabled && trooper.price>0),
+            hasInfantry ? allocation.soldier.targetBps : 0,
+            hasInfantry && allocation.soldier.allocated);
         for (size_t i=0; i<UnitMixPolicy::kSlots; ++i)
             if (allocatedSlots[i]) displayGoalTotalBps+=shares.slots[i];
-        displayGoalTotalBps+=shares.trooperBps;
+        displayGoalTotalBps+=shares.trooperBps+shares.soldierBps;
     }
     SDL_Log("DUNECITY_TECH_SAMPLE: minute=%d cycle=%u house=%d credits=%d"
             " military_live_count=%lld military_live_value=%lld military_queued_count=%lld military_queued_value=%lld"

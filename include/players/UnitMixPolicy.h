@@ -176,12 +176,12 @@ inline Mix blendByEvidence(const Mix& baseline, const Mix& performance,
                  + int64_t(performance[i]) * confidence;
     return normalize(blend);
 }
-inline Mix allocate(const Weights& scores, const Weights& defaults, bool learning, bool vanilla,
+inline Mix allocate(const Weights& scores, const Weights& defaults, bool learning,
                     int64_t lostValue = 0, int64_t armyValue = 0) {
     const Mix baseline = normalize(defaults);
     Mix result = normalize(sharpenScores(scores));
     if (!learning || *std::max_element(result.begin(), result.end()) == 0) return baseline;
-    if (vanilla) result = blendByEvidence(baseline, result, lostValue, armyValue);
+    result = blendByEvidence(baseline, result, lostValue, armyValue);
     auto cap = [&](size_t index, int limit) {
         if (result[index] <= limit) return;
         Weights others{};
@@ -202,7 +202,6 @@ inline Mix allocate(const Weights& scores, const Weights& defaults, bool learnin
         result[recipient] += 10000-assigned;
     };
     for (size_t i=0; i<result.size(); ++i) cap(i,8000);
-    if (vanilla) cap(kOrnithopterSlot,2500);
     return result;
 }
 /// The infantry share of the army's value. Stefan, 2026-11-26: "why do troopers have a fixed 10% ratio
@@ -213,28 +212,106 @@ inline Mix allocate(const Weights& scores, const Weights& defaults, bool learnin
 /// starting mix's weights before the mix learns). Capped like a slot (allocate: 8000). 0 when no slot
 /// and no infantry has a score.
 constexpr int kMeasuredInfantryCapBps = 8000;
-inline int measuredInfantryBps(const Weights& slotScores, const Slots& available, int64_t trooperScore,
-                               int64_t trooperEvidence, int64_t trooperPriceMilli) {
+struct InfantryChannelInput {
+    bool available = false;
+    int64_t score = 0;
+    int64_t evidence = 0;
+    int64_t priceMilli = 1;
+};
+struct InfantryShares {
+    int trooperBps = 0;
+    int soldierBps = 0;
+    int64_t trooperScore = 0;
+    int64_t soldierScore = 0;
+};
+inline InfantryShares rawInfantryShares(const Weights& slotScores, const Slots& available,
+                                        const InfantryChannelInput& trooperIn,
+                                        const InfantryChannelInput& soldierIn) {
+    InfantryShares out{};
+    if (!trooperIn.available && !soldierIn.available) return out;
     int64_t prior = 0, count = 0;
     for (size_t i = 0; i < kSlots; ++i) if (available[i] && slotScores[i] > 0) { prior += slotScores[i]; ++count; }
     prior = count ? prior / count : 1000000;
-    const int64_t trooper = std::max<int64_t>(0, blendWithPrior(trooperScore, std::max<int64_t>(0, trooperEvidence),
-                                                                 prior, std::max<int64_t>(1, trooperPriceMilli) * 4));
-    std::array<int64_t, kSlots + 1> all{};
+    auto explored = [&](const InfantryChannelInput& in) -> int64_t {
+        if (!in.available) return 0;
+        return std::max<int64_t>(0, blendWithPrior(in.score, std::max<int64_t>(0, in.evidence),
+                                                   prior, std::max<int64_t>(1, in.priceMilli) * 4));
+    };
+    out.trooperScore = explored(trooperIn);
+    out.soldierScore = explored(soldierIn);
+    std::array<int64_t, kSlots + 2> all{};
     for (size_t i = 0; i < kSlots; ++i) all[i] = available[i] ? std::max<int64_t>(0, slotScores[i]) : 0;
-    all[kSlots] = trooper;
+    all[kSlots] = out.trooperScore;
+    all[kSlots + 1] = out.soldierScore;
     int64_t total = 0;
     for (const int64_t value : all) total += value;
-    if (total == 0) return 0;
-    int64_t sharpened = 0, own = 0;
+    if (total == 0) return out;
+    int64_t sharpened = 0, ownTrooper = 0, ownSoldier = 0;
     for (size_t i = 0; i < all.size(); ++i) {
         const int64_t share = all[i] * 10000 / total;
         const int64_t weight = share * int64_t(integerSqrt(uint64_t(share) * 1000000));
         sharpened += weight;
-        if (i == kSlots) own = weight;
+        if (i == kSlots) ownTrooper = weight;
+        else if (i == kSlots + 1) ownSoldier = weight;
     }
-    if (sharpened == 0) return 0;
-    return static_cast<int>(std::min<int64_t>(kMeasuredInfantryCapBps, own * 10000 / sharpened));
+    if (sharpened == 0) return out;
+    int trooperBps = trooperIn.available ? static_cast<int>(ownTrooper * 10000 / sharpened) : 0;
+    int soldierBps = soldierIn.available ? static_cast<int>(ownSoldier * 10000 / sharpened) : 0;
+    if (trooperBps + soldierBps > kMeasuredInfantryCapBps) {
+        const int64_t sum = int64_t(trooperBps) + soldierBps;
+        const int scaledTrooper = static_cast<int>(int64_t(trooperBps) * kMeasuredInfantryCapBps / sum);
+        const int scaledSoldier = static_cast<int>(int64_t(soldierBps) * kMeasuredInfantryCapBps / sum);
+        const int rem = kMeasuredInfantryCapBps - scaledTrooper - scaledSoldier;
+        trooperBps = scaledTrooper;
+        soldierBps = scaledSoldier;
+        if (rem > 0) {
+            if (trooperBps >= soldierBps && trooperIn.available) trooperBps += rem;
+            else if (soldierIn.available) soldierBps += rem;
+            else trooperBps += rem;
+        }
+    }
+    out.trooperBps = std::min(kMeasuredInfantryCapBps, trooperBps);
+    out.soldierBps = std::min(kMeasuredInfantryCapBps, soldierBps);
+    return out;
+}
+/// Separate WOR (Trooper) and Barracks (Soldier) infantry shares against the vehicle slots,
+/// using the same evidence-weighted ramp-up (\a blendByEvidence) as UnitMixPolicy::allocate()
+/// across every mod.
+inline InfantryShares measuredInfantryShares(const Weights& slotScores, const Weights& defaults,
+                                             const Slots& available,
+                                             const InfantryChannelInput& trooperIn,
+                                             const InfantryChannelInput& soldierIn,
+                                             bool learning,
+                                             int64_t totalLostValue = 0, int64_t armyValue = 0) {
+    InfantryChannelInput openingTrooper = trooperIn;
+    openingTrooper.score = 0; openingTrooper.evidence = 0;
+    InfantryChannelInput openingSoldier = soldierIn;
+    openingSoldier.score = 0; openingSoldier.evidence = 0;
+    const InfantryShares opening = rawInfantryShares(defaults, available, openingTrooper, openingSoldier);
+    if (!learning) {
+        InfantryShares out = opening;
+        out.trooperScore = trooperIn.available ? std::max<int64_t>(0, trooperIn.score) : 0;
+        out.soldierScore = soldierIn.available ? std::max<int64_t>(0, soldierIn.score) : 0;
+        return out;
+    }
+    const InfantryShares measured = rawInfantryShares(slotScores, available, trooperIn, soldierIn);
+    const int confidence = evidenceConfidenceBps(totalLostValue, armyValue);
+    InfantryShares out = measured;
+    out.trooperBps = static_cast<int>((int64_t(opening.trooperBps) * (10000 - confidence)
+                                       + int64_t(measured.trooperBps) * confidence + 5000) / 10000);
+    out.soldierBps = static_cast<int>((int64_t(opening.soldierBps) * (10000 - confidence)
+                                       + int64_t(measured.soldierBps) * confidence + 5000) / 10000);
+    if (out.trooperBps + out.soldierBps > kMeasuredInfantryCapBps) {
+        const int excess = out.trooperBps + out.soldierBps - kMeasuredInfantryCapBps;
+        if (out.trooperBps >= out.soldierBps) out.trooperBps -= excess;
+        else out.soldierBps -= excess;
+    }
+    return out;
+}
+inline int measuredInfantryBps(const Weights& slotScores, const Slots& available, int64_t trooperScore,
+                               int64_t trooperEvidence, int64_t trooperPriceMilli) {
+    return rawInfantryShares(slotScores, available,
+                             {true, trooperScore, trooperEvidence, trooperPriceMilli}, {}).trooperBps;
 }
 /// The infantry quota in per cent from measuredInfantryBps, rounded. Like a slot it can reach 0; the
 /// mean-score prior (blendWithPrior) keeps an infantry type with little evidence from vanishing.
@@ -353,10 +430,12 @@ inline std::array<bool, kGroupSlots> groupSlots(const Slots& slots) {
 struct DisplayArmyShares {
     Mix slots{};
     int trooperBps = 0;
+    int soldierBps = 0;
 };
 
 inline DisplayArmyShares displayArmyShares(const Mix& vehicleBps, const Slots& allocated,
-                                           int infantryQuotaBps, bool showTrooper) {
+                                           int trooperQuotaBps, bool showTrooper,
+                                           int soldierQuotaBps = 0, bool showSoldier = false) {
     DisplayArmyShares out{};
     bool anyAllocated = false;
     int64_t vehicleSum = 0;
@@ -365,13 +444,27 @@ inline DisplayArmyShares displayArmyShares(const Mix& vehicleBps, const Slots& a
         anyAllocated = true;
         vehicleSum += std::max(0, vehicleBps[i]);
     }
-    const int clampedInfantry = showTrooper ? std::clamp(infantryQuotaBps, 0, 10000) : 0;
+    const int clampedTrooper = showTrooper ? std::clamp(trooperQuotaBps, 0, 10000) : 0;
+    const int clampedSoldier = showSoldier ? std::clamp(soldierQuotaBps, 0, 10000 - clampedTrooper) : 0;
+    auto fillInfantryOnly = [&]() {
+        const int64_t infSum = int64_t(clampedTrooper) + clampedSoldier;
+        if (infSum <= 0) return;
+        out.trooperBps = static_cast<int>(int64_t(clampedTrooper) * 10000 / infSum);
+        out.soldierBps = static_cast<int>(int64_t(clampedSoldier) * 10000 / infSum);
+        const int rem = 10000 - out.trooperBps - out.soldierBps;
+        if (rem > 0) {
+            if (clampedTrooper >= clampedSoldier && showTrooper) out.trooperBps += rem;
+            else if (showSoldier) out.soldierBps += rem;
+            else out.trooperBps += rem;
+        }
+    };
     if (!anyAllocated) {
-        out.trooperBps = (showTrooper && clampedInfantry > 0) ? 10000 : 0;
+        fillInfantryOnly();
         return out;
     }
-    out.trooperBps = clampedInfantry;
-    const int vehicleBudget = 10000 - out.trooperBps;
+    out.trooperBps = clampedTrooper;
+    out.soldierBps = clampedSoldier;
+    const int vehicleBudget = 10000 - out.trooperBps - out.soldierBps;
     if (vehicleBudget > 0 && vehicleSum > 0) {
         std::array<int64_t, kSlots> rem{};
         int assigned = 0;
@@ -396,8 +489,8 @@ inline DisplayArmyShares displayArmyShares(const Mix& vehicleBps, const Slots& a
             ++out.slots[best];
             bumped[best] = true;
         }
-    } else if (vehicleBudget > 0 && showTrooper && clampedInfantry > 0) {
-        out.trooperBps = 10000;
+    } else if (vehicleBudget > 0 && (clampedTrooper > 0 || clampedSoldier > 0)) {
+        fillInfantryOnly();
     }
     return out;
 }

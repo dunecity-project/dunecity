@@ -91,11 +91,12 @@ inline void check() {
     House* house = game->getHouse(HOUSE_ATREIDES);
     int x = 8;
     for(const int item : {Structure_ConstructionYard, Structure_Refinery, Structure_WindTrap, Structure_WindTrap, Structure_WindTrap,
-                          Structure_Radar, Structure_HighTechFactory, Structure_LightFactory, Structure_HeavyFactory, Structure_WOR}) {
+                          Structure_Radar, Structure_HighTechFactory, Structure_LightFactory, Structure_HeavyFactory,
+                          Structure_Barracks, Structure_WOR}) {
         require(house->placeStructure(NONE_ID, item, x % 32 + 4, 8 + x/32*5, true, true) != nullptr, "Could not place " + resolveItemName(item));
         x += 4;
     }
-    const std::vector<int> fielded{Unit_Trooper, Unit_FlameTank, Unit_RocketTrike, Unit_Tank};
+    const std::vector<int> fielded{Unit_Soldier, Unit_Trooper, Unit_FlameTank, Unit_RocketTrike, Unit_Tank};
     x = 8;
     for(const int item : fielded) RazorCombatProbe::place(*game, HOUSE_ATREIDES, item, Coord(x += 2, 30));
     const QuantBot* bot = nullptr;
@@ -104,6 +105,45 @@ inline void check() {
     for(int cycle = 0; cycle < 6000 && !bot->getAllocationSnapshot().ready; ++cycle) game->updateGameState();
     require(bot->getAllocationSnapshot().ready, "QuantBot planned no army");
     checkStats(fielded, "stats-razor");
+
+    // Simulate strong Rocket Troopers vs weak Raiders + moderate Tanks and visible enemy air:
+    // Rocket Trooper and Raider must be scored and budgeted separately, infantry must ramp up with
+    // evidence rather than snapping to 80% on low losses, and the Stats Anti-air floor note must
+    // match the whole-army scale shown in the table.
+    CombatReward::Totals trooperReward{}; trooperReward.damageMilli = 16000000; trooperReward.hpRemovedMilli = 16000000; trooperReward.kills = 20;
+    CombatReward::Totals soldierReward{}; soldierReward.damageMilli = 2000000; soldierReward.hpRemovedMilli = 2000000; soldierReward.kills = 4;
+    CombatReward::Totals tankReward{}; tankReward.damageMilli = 12000000; tankReward.hpRemovedMilli = 12000000; tankReward.kills = 15;
+    house->addCombatReward(Unit_Trooper, trooperReward);
+    house->addCombatReward(Unit_Soldier, soldierReward);
+    house->addCombatReward(Unit_Tank, tankReward);
+    for(int i = 0; i < 3; ++i) { house->incrementUnits(Unit_Trooper); house->decrementUnits(Unit_Trooper, true); }
+    for(int i = 0; i < 20; ++i) { house->incrementUnits(Unit_Soldier); house->decrementUnits(Unit_Soldier, true); }
+    for(int i = 0; i < 10; ++i) { house->incrementUnits(Unit_Tank); house->decrementUnits(Unit_Tank, true); }
+    // Field enough army value so evidence confidence is partial (~40-55%), verifying the ramp-up.
+    for(int i = 0; i < 20; ++i) RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(6 + (i % 10) * 2, 34 + (i / 10) * 2));
+    auto* enemyAir = game->getHouse(HOUSE_HARKONNEN)->createUnit(Unit_EliteOrnithopter, true);
+    require(enemyAir != nullptr, "Could not create enemy Orka");
+    enemyAir->deploy(Coord(16, 20));
+    const Uint32 beforeCycle = bot->getAllocationSnapshot().cycle;
+    for(int cycle = 0; cycle < 6000 && (bot->getAllocationSnapshot().cycle == beforeCycle || !bot->getAllocationSnapshot().learning); ++cycle)
+        game->updateGameState();
+    const auto& snap = bot->getAllocationSnapshot();
+    require(snap.learning, "QuantBot did not enter measured learning mode");
+    require(snap.trooper.allocated && snap.soldier.allocated, "Both Rocket Trooper and Raider must be allocated");
+    require(snap.trooper.score > snap.soldier.score * 4, "Rocket Trooper score must reflect its own performance, separate from Raider");
+    require(snap.trooper.targetBps > snap.soldier.targetBps * 2, "Rocket Trooper share must exceed weak Raider share");
+    require(snap.trooper.targetBps > 2000 && snap.trooper.targetBps < 7500,
+            "Rocket Trooper share should ramp with evidence instead of snapping to 80%: got " + std::to_string(snap.trooper.targetBps));
+    checkStats(fielded, "stats-razor-measured");
+    if(snap.antiAirFloorBps > 0) {
+        HouseStatsWindow window;
+        const int vehicleBudget = std::max(0, 10000 - snap.trooper.targetBps - snap.soldier.targetBps);
+        const int expectedFloor = static_cast<int>(int64_t(snap.antiAirFloorBps) * vehicleBudget / 10000);
+        const std::string expectedText = fmt::sprintf("%d.%02d%%", expectedFloor / 100, expectedFloor % 100);
+        require(window.allocationNoteLabel.getText().find(expectedText) != std::string::npos,
+                "Anti-air floor note (" + window.allocationNoteLabel.getText() + ") did not match whole-army scale " + expectedText);
+    }
+
     checkMusic("ingame-settings-razor");
     SDL_Log("RAZOR_STATS: passed");
 

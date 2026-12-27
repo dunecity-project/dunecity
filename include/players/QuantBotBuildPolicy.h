@@ -333,12 +333,14 @@ inline bool storageCapacityNeeded(int earned, int capacity, int receipts,
 }
 
 // Keep city construction first; then fund air before ground factories can
-// repeatedly consume its allocation. Light factories still precede heavy ones.
+// repeatedly consume its allocation. Light factories still precede heavy ones,
+// and WOR precedes Barracks so rocket infantry is funded ahead of basic foot soldiers.
 inline int productionPlanningPriority(bool city, Uint32 item, bool waitingToPlace, bool firstTransport = false) {
     if (firstTransport && item == Structure_HighTechFactory) return 4;
     if ((city || firstTransport) && item == Structure_ConstructionYard) return waitingToPlace ? 3 : 2;
     if (item == Structure_HighTechFactory) return 1;
     if (item == Structure_LightFactory) return 0;
+    if (item == Structure_Barracks) return -2;
     return -1;
 }
 
