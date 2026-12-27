@@ -770,7 +770,7 @@ int QuantBot::rockFormationBuildTiles(Coord at, int cap) const {
         const size_t idx = static_cast<size_t>(y) * w + x;
         if (seen[idx]) return;
         const auto* tile = map.getTile(x, y);
-        if (!tile->isRock() || tile->isMountain() || planningHasStructure(tile)) return;
+        if (!map.isBuildableRock(x, y) || tile->isMountain() || planningHasStructure(tile)) return;
         seen[idx] = 1;
         q.push_back(static_cast<int>(idx));
     };
@@ -962,7 +962,7 @@ Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
 						if (getMap().tileExists(x, y)) {
 							const Tile* pTile = getMap().getTile(x, y);
 							// Count rock tiles that aren't mountains (buildable with concrete)
-							if (pTile->isRock() && !pTile->isMountain() && !planningHasGroundObject(pTile)) {
+							if (getMap().isBuildableRock(x, y) && !pTile->isMountain() && !planningHasGroundObject(pTile)) {
 								availableRock++;
 							}
 						}
