@@ -852,16 +852,19 @@ void drawCityCars(const std::vector<GroundTileDraw>& roads, bool observing, int 
 
     trafficView.update(*currentGameMap, *city, gameCycle);
     const int cell = zoomedTileSize * 3 / 8, drawnCell = drawnTileSize * 3 / 8;
+    float scaleX = 1, scaleY = 1;
+    SDL_RenderGetScale(renderer, &scaleX, &scaleY);
     for(const auto& entry : roads) {
         const Tile* tile = entry.tile;
         if(!observing && tile->isFoggedByTeam(localTeam)) continue;
         trafficView.forCarsOn(tile->getLocation().x, tile->getLocation().y, [&](const auto& car, const auto& pose) {
             const SDL_Rect source = { pose.heading * cell, car.colour * cell, cell, cell };
-            const SDL_Rect dest = { entry.xPos + static_cast<int>(std::lround(pose.x * drawnTileSize - drawnCell / 2.f)),
-                                    entry.yPos + static_cast<int>(std::lround(pose.y * drawnTileSize - drawnCell / 2.f)),
-                                    drawnCell, drawnCell };
+            // On whole pixels of the board, which has more of them than map units on a high-density screen.
+            const SDL_FRect dest = { entry.xPos + std::round((pose.x * drawnTileSize - drawnCell / 2.f) * scaleX) / scaleX,
+                                     entry.yPos + std::round((pose.y * drawnTileSize - drawnCell / 2.f) * scaleY) / scaleY,
+                                     static_cast<float>(drawnCell), static_cast<float>(drawnCell) };
             SDL_SetTextureAlphaMod(cars, static_cast<Uint8>(car.opacity * 255));
-            SDL_RenderCopy(renderer, cars, &source, &dest);
+            SDL_RenderCopyF(renderer, cars, &source, &dest);
         });
     }
     SDL_SetTextureAlphaMod(cars, 255);
