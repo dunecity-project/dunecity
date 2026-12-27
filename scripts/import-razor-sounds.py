@@ -280,13 +280,16 @@ def sound(job: tuple[str, str, int, Path]) -> str:
     return f"sound {path.name}: {len(samples) / rate:.2f} s, peak {np.abs(samples).max() * GAIN:.2f}"
 
 
-def song(job: tuple[str, str, int, Path]) -> str:
+def song(job: tuple[str, str, int, Path], limit: bool = False) -> str:
+    """Record a song; with limit, one that would go beyond full scale gets quieter instead of being cut off."""
     core, rom_file, sequence, path = job
     samples, rate, ended = record(core, rom_file, sequence, 300)
     how = "ends"
     if not ended:
         samples, likeness = one_round(samples, rate)
         how = f"one round (likeness {likeness:.2f})"
+    if limit:
+        samples = samples / max(1, np.abs(samples).max() * GAIN)
     write(path, samples, rate, 0.1)
     return f"song {sequence}: {len(samples) / rate:.2f} s, {how}, peak {np.abs(samples).max() * GAIN:.2f}, " \
            f"{path.stat().st_size // 1024} KiB"
