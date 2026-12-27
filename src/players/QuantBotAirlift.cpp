@@ -1050,7 +1050,7 @@ Coord QuantBot::colonistTurretSite(Coord yard,Uint32 supplier) const {
         const bool knownLand = !knowledge || (owner >= 0 && owner < NUM_HOUSES && getHouse(owner)
                 && getHouse(owner)->getTeamID() == getHouse()->getTeamID())
             || (tile->isExploredByTeam(getHouse()->getTeamID()) && !tile->isFoggedByTeam(getHouse()->getTeamID()));
-        if (!tile->isRock() || tile->isMountain() || (knownLand && tile->hasCityZone())
+        if (!getMap().isBuildableRock(x, y) || tile->isMountain() || (knownLand && tile->hasCityZone())
             || (knowledge ? knownGroundOccupied(getMap(), at, *knowledge, getHouse()->getTeamID())
                           : tile->hasAGroundObject())) continue;
         bool reserved=false;
@@ -1236,7 +1236,7 @@ bool QuantBot::buildColonistTurret(BuildPass& pass,BuilderTurn& turn) {
                 const bool knownLand = (owner >= 0 && owner < NUM_HOUSES && getHouse(owner)
                         && getHouse(owner)->getTeamID() == team)
                     || (tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team));
-                return tile->isRock() && !tile->isMountain() && !(knownLand && tile->hasCityZone())
+                return getMap().isBuildableRock(site.x, site.y) && !tile->isMountain() && !(knownLand && tile->hasCityZone())
                     && !knownGroundOccupied(getMap(), site, knowledge, team)
                     && getMap().isWithinBuildRange(site.x, site.y, getHouse());
             };

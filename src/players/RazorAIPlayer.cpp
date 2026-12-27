@@ -1051,7 +1051,7 @@ Coord RazorAIPlayer::findMcvDeployLocation(const MCV* pMCV) const {
             for(int dy = -3; dy <= 5; ++dy) {
                 for(int dx = -3; dx <= 5; ++dx) {
                     if(getMap().tileExists(x + dx, y + dy)
-                       && getMap().getTile(x + dx, y + dy)->isRock()) {
+                       && getMap().isBuildableRock(x + dx, y + dy)) {
                         ++rockCount;
                     }
                 }

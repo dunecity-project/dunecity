@@ -4711,7 +4711,7 @@ QuantBotFoundationPolicy::Plan QuantBot::foundationPlan(const BuilderBase* build
             const bool cleared=occupant && std::find(clearedZones.begin(),clearedZones.end(),
                 occupant->getObjectID())!=clearedZones.end();
             // Our own traffic does not stop paving (the footprint rule).
-            state.paveable=tile->isRock() && !tile->isMountain()
+            state.paveable=getMap().isBuildableRock(x, y) && !tile->isMountain()
                 && (!tileBlocksOwnPlacement(tile) || cleared) && (!planningHasCityZone(tile) || cleared);
             state.inBuildRange=getMap().isWithinBuildRange(x,y,getHouse());
             return state;
@@ -7323,7 +7323,7 @@ std::vector<std::pair<int,int>> QuantBot::cityRoadRepairSites() {
         if (!getMap().tileExists(x,y) || planned.count({x,y})) return false;
         const Tile* tile=getMap().getTile(x,y);
         return !tile->isRoadConnection() && !planningHasCityZone(tile) && !planningHasGroundObject(tile)
-            && tile->isRock() && !tile->isMountain()
+            && getMap().isBuildableRock(x, y) && !tile->isMountain()
             && !overlapsReservedStructure(x,y,1,1)
             && (getHouse()->isAI() || !RefineryPlacement::sandFrontageAt(getMap(), x, y, planningOccupancy()))
             && planningOkayToPlaceStructure(x,y,1,1,false,getHouse(),false,Structure_Road);

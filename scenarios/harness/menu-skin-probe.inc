@@ -110,36 +110,43 @@ int runMenuSkinProbe() {
     if(!mdTank || mdTank->format->BytesPerPixel != 4)
         throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to survive invalidateAllSpriteTextures");
     // Verify Atreides and Harkonnen Refineries keep authentic neutral Mega Drive bodies
-    // while preserving their per-house bottom-left 13x13 glossy orb across invalidateAllSpriteTextures().
+    // while the animated bottom-left lamp keeps each house's colour across invalidateAllSpriteTextures().
     SDL_Surface* refHark = mdGfx->megaDriveObjPic[ObjPic_Refinery][HOUSE_HARKONNEN][1].get();
     SDL_Surface* refAtr  = mdGfx->megaDriveObjPic[ObjPic_Refinery][HOUSE_ATREIDES][1].get();
     if(!refHark || !refAtr) throw std::runtime_error("Mega Drive per-house Refinery surface missing after invalidation");
     constexpr int kRefFrameW = 96; // 3x2 tiles at zoom 1 (32px per tile)
     constexpr int kFrame2X = 2 * kRefFrameW;
-    const int orbY0 = refHark->h - 15, orbY1 = refHark->h - 2;
+    SDL_Surface* lampHark = mdGfx->megaDriveObjPic[ObjPic_MegaDriveHouseLamp][HOUSE_HARKONNEN][1].get();
+    SDL_Surface* lampAtr  = mdGfx->megaDriveObjPic[ObjPic_MegaDriveHouseLamp][HOUSE_ATREIDES][1].get();
+    if(!lampHark || !lampAtr || lampHark->w != 8 * lampHark->h)
+        throw std::runtime_error("Mega Drive house lamp must survive invalidation with its eight frames");
     long long hBadgeR = 0, hBadgeB = 0, aBadgeR = 0, aBadgeB = 0;
+    for(int y = 0; y < lampHark->h; ++y) {
+        const Uint32* hRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(lampHark->pixels) + y * lampHark->pitch);
+        const Uint32* aRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(lampAtr->pixels) + y * lampAtr->pitch);
+        for(int x = 0; x < lampHark->w; ++x) {
+            Uint8 hr, hg, hb, ha, ar, ag, ab, aa;
+            SDL_GetRGBA(hRow[x], lampHark->format, &hr, &hg, &hb, &ha);
+            SDL_GetRGBA(aRow[x], lampAtr->format, &ar, &ag, &ab, &aa);
+            if(ha == 0 || aa == 0) continue;
+            hBadgeR += hr; hBadgeB += hb;
+            aBadgeR += ar; aBadgeB += ab;
+        }
+    }
     int bodySame = 0, bodyTotal = 0;
     for(int y = 0; y < refHark->h; ++y) {
         const Uint32* hRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(refHark->pixels) + y * refHark->pitch);
         const Uint32* aRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(refAtr->pixels) + y * refAtr->pitch);
         for(int lx = 0; lx < kRefFrameW; ++lx) {
             const int x = kFrame2X + lx;
-            if(lx >= 2 && lx < 15 && y >= orbY0 && y < orbY1) {
-                Uint8 hr, hg, hb, ha, ar, ag, ab, aa;
-                SDL_GetRGBA(hRow[x], refHark->format, &hr, &hg, &hb, &ha);
-                SDL_GetRGBA(aRow[x], refAtr->format, &ar, &ag, &ab, &aa);
-                hBadgeR += hr; hBadgeB += hb;
-                aBadgeR += ar; aBadgeB += ab;
-            } else {
-                ++bodyTotal;
-                if(hRow[x] == aRow[x]) ++bodySame;
-            }
+            ++bodyTotal;
+            if(hRow[x] == aRow[x]) ++bodySame;
         }
     }
     if(!(hBadgeR > hBadgeB && aBadgeB > aBadgeR))
-        throw std::runtime_error("Mega Drive Harkonnen/Atreides Refinery bottom-left house orb lost after invalidateAllSpriteTextures");
+        throw std::runtime_error("Mega Drive house lamp lost its house colour after invalidateAllSpriteTextures");
     if(bodySame != bodyTotal)
-        throw std::runtime_error("Mega Drive building body outside bottom-left house orb was unexpectedly recolored");
+        throw std::runtime_error("Mega Drive building body was unexpectedly recolored");
     // Real Mega Drive turrets carry no house orb (identical across houses), and Fremen uses bright CRAM yellow.
     const auto fremenRamp = MegaDriveGraphics::houseRamp(HOUSE_FREMEN);
     if(!(fremenRamp[0].r == 255 && fremenRamp[0].g == 255 && fremenRamp[0].b == 0

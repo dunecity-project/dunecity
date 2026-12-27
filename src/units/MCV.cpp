@@ -135,7 +135,7 @@ bool MCV::canDeploy(int x, int y) const {
             const Tile* pTile = currentGameMap->getTile(x+i, y+j);
             if(!pTile->isBlocked() || ((i == 0) && (j == 0))) {
                 // tile is not blocked or we're checking the tile with the MCV on
-                if(!pTile->isRock()) {
+                if(!currentGameMap->isBuildableRock(x+i, y+j)) {
                     return false;
                 }
             } else {

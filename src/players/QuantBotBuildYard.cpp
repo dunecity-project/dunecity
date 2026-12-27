@@ -4230,7 +4230,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 const int x = site.x + dx, y = site.y + dy;
                 if (!getMap().tileExists(x, y)) return false;
                 const Tile* tile = getMap().getTile(x, y);
-                if (tile->isRoad() || !tile->isRock() || tile->isMountain()
+                if (tile->isRoad() || !getMap().isBuildableRock(x, y) || tile->isMountain()
                     || planningHasCityZone(tile)) return false;
             }
             // Nothing standing on it but our own traffic (the footprint rule).
