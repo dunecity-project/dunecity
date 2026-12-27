@@ -198,7 +198,7 @@ const RENDERER_JS = `
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Builder } from '/da/src/render/models/builder.js';
-import { getMaterial } from '/da/src/render/models/materials.js';
+import { getMaterial, NO_AO } from '/da/src/render/models/materials.js';
 import { UNIT_DEFS } from '/da/src/render/models/units.js';
 import { STRUCT_DEFS } from '/da/src/render/models/structures.js';
 
@@ -209,8 +209,10 @@ function setStatus(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// Material overrides: neutral steel/sandstone + pure-white house-colored
-// materials for Pass 1, and flat unlit white/black materials for Pass 2 mask.
+// Material overrides: rich dark gunmetal military steel + calibrated white
+// house-paint base for Pass 1, and flat unlit white/black for Pass 2 mask.
+// IMPORTANT: clear src.envMap so scene.environment + scene.environmentIntensity
+// actually govern IBL instead of dune-arrakis's bright built-in sky envMap!
 // ---------------------------------------------------------------------------
 const neutralMatCache = new Map();
 
@@ -225,6 +227,12 @@ const MASK_BLACK = new THREE.MeshBasicMaterial({
   toneMapped: false,
 });
 
+function boostNormal(m, scale) {
+  if (m.normalMap) {
+    m.normalScale = new THREE.Vector2(scale, scale);
+  }
+}
+
 function getNeutralMaterial(key, extra = {}) {
   const ck = key + ':' + (extra.emissiveScale ?? 1) + ':' + (extra.tint || '');
   if (neutralMatCache.has(ck)) return neutralMatCache.get(ck);
@@ -232,69 +240,149 @@ function getNeutralMaterial(key, extra = {}) {
   // Clone from dune-arrakis base material (house 1 = atreides base textures/normals)
   const src = getMaterial(key, 1);
   const m = src.clone();
+  // Remove per-material bright desert envMap so scene.environmentIntensity controls reflection level
+  m.envMap = null;
+  m.envMapIntensity = 0.55;
 
-  // Neutral desert-military palette that looks great under ANY house color tint
+  // High-contrast, dark gunmetal military palette — never pale or pastelly!
   switch (key) {
     case 'accent':
-      // PURE WHITE albedo with full PBR plating texture + normal + roughness!
-      // Runtime tintHighResHouseSurface reads luminance and multiplies by house color.
-      m.color = new THREE.Color(0xffffff);
-      m.metalness = 0.24;
-      m.roughness = 0.42;
-      m.envMapIntensity = 0.72;
+      // Calibrated mid-bright white albedo with crisp plating seams/rivets!
+      // Lit top faces land around ~0.78-0.88 lum and shaded sides ~0.35-0.50 lum
+      // so C++ tintHighResHouseSurface produces deep, saturated house paint with 3D form.
+      m.color = new THREE.Color(0xd8d8d8);
+      m.metalness = 0.28;
+      m.roughness = 0.44;
+      m.envMapIntensity = 0.42;
+      boostNormal(m, 1.30);
       break;
     case 'accentGlow':
-      m.color = new THREE.Color(0xffffff);
-      m.emissive = new THREE.Color(0xffffff);
-      m.emissiveIntensity = 1.15 * (extra.emissiveScale ?? 1);
+      m.color = new THREE.Color(0xe6e6e6);
+      m.emissive = new THREE.Color(0xe6e6e6);
+      m.emissiveIntensity = 0.95 * (extra.emissiveScale ?? 1);
       break;
     case 'hull':
-      m.color = new THREE.Color(0x7c848f);
-      m.metalness = 0.56;
-      m.roughness = 0.48;
-      m.envMapIntensity = 0.85;
+      // Deep charcoal military gunmetal armor with crisp metallic specular edge
+      m.color = new THREE.Color(0x474e58);
+      m.metalness = 0.70;
+      m.roughness = 0.36;
+      m.envMapIntensity = 0.86;
+      boostNormal(m, 1.42);
       break;
     case 'hullLight':
-      m.color = new THREE.Color(0xb6bcc4);
-      m.metalness = 0.36;
-      m.roughness = 0.50;
-      m.envMapIntensity = 0.72;
+      // Weathered medium military steel (never milky/white plastic, even on angled roofs!)
+      m.color = new THREE.Color(0x5f6772);
+      m.metalness = 0.50;
+      m.roughness = 0.48;
+      m.envMapIntensity = 0.58;
+      boostNormal(m, 1.38);
       break;
     case 'trim':
-      m.color = new THREE.Color(0xcfa958);
-      m.metalness = 0.82;
-      m.roughness = 0.32;
-      m.envMapIntensity = 1.05;
+      // Burnished military brass/bronze trim
+      m.color = new THREE.Color(0xb88b3a);
+      m.metalness = 0.84;
+      m.roughness = 0.28;
+      m.envMapIntensity = 1.00;
+      boostNormal(m, 0.75);
       break;
     case 'dark':
-      m.color = new THREE.Color(0x2f333b);
-      m.metalness = 0.60;
-      m.roughness = 0.50;
-      m.envMapIntensity = 0.70;
+      // Deep dark gunmetal recesses, mantlets, vents, grates
+      m.color = new THREE.Color(0x1c2026);
+      m.metalness = 0.66;
+      m.roughness = 0.44;
+      m.envMapIntensity = 0.52;
+      boostNormal(m, 1.30);
+      break;
+    case 'metal':
+    case 'metal2':
+      // Forged gunmetal barrels, struts, road wheels: dark steel core + crisp bright specular edge
+      m.color = new THREE.Color(0x747d89);
+      m.metalness = 0.88;
+      m.roughness = 0.25;
+      m.envMapIntensity = 1.12;
+      boostNormal(m, 1.05);
+      break;
+    case 'chrome':
+      m.color = new THREE.Color(0xb2bac4);
+      m.metalness = 0.94;
+      m.roughness = 0.16;
+      m.envMapIntensity = 1.25;
+      break;
+    case 'brass':
+      m.color = new THREE.Color(0xb38636);
+      m.metalness = 0.90;
+      m.roughness = 0.26;
+      m.envMapIntensity = 1.05;
+      break;
+    case 'tread':
+      // Deep dark iron/rubber tank tracks with bold grouser normal contrast
+      m.color = new THREE.Color(0x181a1d);
+      m.metalness = 0.36;
+      m.roughness = 0.76;
+      m.envMapIntensity = 0.30;
+      boostNormal(m, 1.55);
+      break;
+    case 'rubber':
+      m.color = new THREE.Color(0x121417);
+      m.metalness = 0.06;
+      m.roughness = 0.88;
+      m.envMapIntensity = 0.22;
+      break;
+    case 'hazard':
+      m.color = new THREE.Color(0xd29818);
+      m.metalness = 0.28;
+      m.roughness = 0.46;
+      m.envMapIntensity = 0.45;
+      boostNormal(m, 0.95);
+      break;
+    case 'glass':
+      m.color = new THREE.Color(0x0f2436);
+      m.metalness = 0.42;
+      m.roughness = 0.08;
+      m.emissive = new THREE.Color(0x164c6e);
+      m.emissiveIntensity = 0.45;
+      m.envMapIntensity = 1.25;
       break;
     case 'cloth':
-      m.color = new THREE.Color(0x747062);
+      m.color = new THREE.Color(0x524f45);
       m.roughness = 0.90;
+      m.envMapIntensity = 0.25;
       break;
     case 'clothDark':
-      m.color = new THREE.Color(0x413e36);
+      m.color = new THREE.Color(0x2b2923);
       m.roughness = 0.92;
+      m.envMapIntensity = 0.20;
       break;
     case 'concrete':
-      m.color = new THREE.Color(0x9b9181);
-      m.roughness = 0.90;
+      m.color = new THREE.Color(0x7c7468);
+      m.roughness = 0.88;
+      m.envMapIntensity = 0.28;
+      boostNormal(m, 1.30);
       break;
     case 'concreteDark':
-      m.color = new THREE.Color(0x686054);
+      m.color = new THREE.Color(0x4d473e);
       m.roughness = 0.92;
+      m.envMapIntensity = 0.22;
+      boostNormal(m, 1.30);
       break;
     case 'sandstone':
-      m.color = new THREE.Color(0xc49c6c);
+      m.color = new THREE.Color(0xa17c54);
       m.roughness = 0.86;
+      m.envMapIntensity = 0.26;
+      boostNormal(m, 1.30);
       break;
     case 'membrane':
-      m.color = new THREE.Color(0xe6eaec);
-      m.opacity = 0.74;
+      m.color = new THREE.Color(0xd0d6dc);
+      m.metalness = 0.20;
+      m.roughness = 0.30;
+      m.opacity = 0.84;
+      m.envMapIntensity = 0.75;
+      break;
+    case 'rocket':
+      m.color = new THREE.Color(0xb0aaa0);
+      m.metalness = 0.46;
+      m.roughness = 0.36;
+      m.envMapIntensity = 0.72;
       break;
     case 'glowCyan':
     case 'glowAmber':
@@ -319,10 +407,27 @@ function buildTemplate(kind, name, style, extraFn = null) {
   const defs = kind === 'unit' ? UNIT_DEFS : STRUCT_DEFS;
   const fn = defs[name];
   if (!fn) throw new Error('Missing model def: ' + kind + ':' + name);
-  const b = new Builder({ style, aoHeight: kind === 'unit' ? 0.14 : 0.28 });
+  const b = new Builder({ style, aoHeight: kind === 'unit' ? 0.16 : 0.30 });
   fn(b, style);
   if (extraFn) extraFn(b, style);
   const t = b.build();
+
+  // Deepen baked vertex-color AO on non-emissive meshes so underside bevels,
+  // treads, and panel recesses have rich metallic weight instead of flat pastel gray.
+  const aoGamma = kind === 'unit' ? 1.42 : 1.32;
+  for (const pdef of Object.values(t)) {
+    for (const { mat, geo } of pdef.meshes) {
+      if (NO_AO.has(mat)) continue;
+      const colAttr = geo.attributes.color;
+      if (!colAttr) continue;
+      const arr = colAttr.array;
+      for (let i = 0; i < arr.length; i++) {
+        arr[i] = Math.pow(Math.max(0, Math.min(1, arr[i])), aoGamma);
+      }
+      colAttr.needsUpdate = true;
+    }
+  }
+
   templateCache.set(key, t);
   return t;
 }
@@ -402,7 +507,7 @@ glRenderer.setSize(MAX_CELL, MAX_CELL, false);
 glRenderer.shadowMap.enabled = true;
 glRenderer.shadowMap.type = THREE.PCFShadowMap;
 glRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-glRenderer.toneMappingExposure = 1.18;
+glRenderer.toneMappingExposure = 1.04;
 
 const pmrem = new THREE.PMREMGenerator(glRenderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -410,37 +515,183 @@ const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 function createBaseScene() {
   const scene = new THREE.Scene();
   scene.environment = envTex;
-  scene.environmentIntensity = 0.58;
+  // Cut ambient studio fill way down so dark gunmetal stays rich & contrasty!
+  scene.environmentIntensity = 0.26;
 
-  // Warm Arrakis sun from screen top-left (-X, +Y, -Z) casting shadows down-right (+X, +Z)
-  const sun = new THREE.DirectionalLight(0xfff1d6, 3.0);
-  sun.position.set(-6, 10, -4);
+  // Strong crisp Arrakis key sun from screen top-left (-X, +Y, -Z) at dramatic raking angle
+  const sun = new THREE.DirectionalLight(0xfff0d4, 3.20);
+  sun.position.set(-7.5, 9.5, -5.0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.015;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.012;
   Object.assign(sun.shadow.camera, {
     left: -3.5, right: 3.5, top: 3.5, bottom: -3.5, near: 0.5, far: 30,
   });
   scene.add(sun);
 
-  // Cool sky fill from opposite bottom-right side so shadow faces retain rich form
-  const fill = new THREE.DirectionalLight(0x9ec5f0, 0.85);
-  fill.position.set(5, 6, 6);
+  // Subtle cool fill from opposite side so shadow faces stay deep gunmetal (never milky)
+  const fill = new THREE.DirectionalLight(0x7ca6d8, 0.34);
+  fill.position.set(5.5, 4.5, 6.0);
   scene.add(fill);
 
-  // Warm Arrakis sand bounce + clear blue zenith
-  const hemi = new THREE.HemisphereLight(0xc2daf6, 0xd4a46a, 0.72);
+  // Crisp top-back rim light to catch top bevels, gun barrels, hatches, and armor seams
+  const rim = new THREE.DirectionalLight(0xffe6bd, 0.56);
+  rim.position.set(4.5, 8.5, -7.5);
+  scene.add(rim);
+
+  // Low hemisphere ambient so recessed undersides and treads stay deep & weighty
+  const hemi = new THREE.HemisphereLight(0x9ab8dc, 0x664e34, 0.28);
   scene.add(hemi);
 
-  return { scene, sun, fill, hemi };
+  return { scene, sun, fill, rim, hemi };
+}
+
+// ---------------------------------------------------------------------------
+// Post-processing: crisp alpha-aware unsharp mask + razor silhouette contour
+// (C&C Remastered / Factorio-style readability against both sand and rock!)
+// ---------------------------------------------------------------------------
+function postProcessCell(baseCanvas, maskCanvas, opts = {}) {
+  const {
+    sharpen = 0.54,         // unsharp mask strength (0..1)
+    tightenAlpha = true,    // strip fuzzy 2px outer fringe halo
+    outlineAlpha = 0,       // 4-neighbor dark armor contour alpha (0 = off)
+    outlineDiagAlpha = 0,   // 8-neighbor diagonal dark armor contour alpha
+    skipBottomRows = 0,     // skip exterior outline on bottom foundation rows (structures)
+  } = opts;
+
+  const w = baseCanvas.width;
+  const h = baseCanvas.height;
+  const bctx = baseCanvas.getContext('2d', { willReadFrequently: true });
+  const img = bctx.getImageData(0, 0, w, h);
+  const d = img.data;
+
+  // 1. Tighten outer alpha fringe (eliminates soft fuzzy 2px semi-transparent halo)
+  if (tightenAlpha) {
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3];
+      if (a < 22) {
+        d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0;
+      } else if (a < 235) {
+        d[i + 3] = Math.max(0, Math.min(255, Math.round((a - 16) * 1.15)));
+      }
+    }
+  }
+
+  // 2. Alpha-aware 3x3 unsharp mask (radius 1px, only blending over opaque/semi-opaque pixels
+  //    so transparent background never bleeds fringes into the sharpening kernel!)
+  if (sharpen > 0) {
+    const src = new Uint8ClampedArray(d);
+    const kWeights = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const a0 = src[idx + 3];
+        if (a0 <= 40) continue;
+
+        let sr = 0, sg = 0, sb = 0, sw = 0;
+        let ki = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          for (let dx = -1; dx <= 1; dx++, ki++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+            const nidx = (ny * w + nx) * 4;
+            const na = src[nidx + 3];
+            if (na <= 24) continue;
+            const wt = kWeights[ki] * (na / 255);
+            sr += src[nidx] * wt;
+            sg += src[nidx + 1] * wt;
+            sb += src[nidx + 2] * wt;
+            sw += wt;
+          }
+        }
+        if (sw > 0) {
+          const br = sr / sw;
+          const bg = sg / sw;
+          const bb = sb / sw;
+          // Boost local micro-contrast on gun barrels, treads, armor seams & rivets
+          const amt = sharpen * Math.min(1, (a0 - 40) / 140);
+          d[idx]     = Math.max(0, Math.min(255, Math.round(src[idx]     + amt * (src[idx]     - br))));
+          d[idx + 1] = Math.max(0, Math.min(255, Math.round(src[idx + 1] + amt * (src[idx + 1] - bg))));
+          d[idx + 2] = Math.max(0, Math.min(255, Math.round(src[idx + 2] + amt * (src[idx + 2] - bb))));
+        }
+      }
+    }
+  }
+
+  // 3. Crisp dark armor-edge silhouette contour around vehicles/infantry/turrets
+  const outlineMaskClear = outlineAlpha > 0 ? new Uint8Array(w * h) : null;
+  if (outlineAlpha > 0) {
+    const src = new Uint8ClampedArray(d);
+    const maxY = h - skipBottomRows;
+    const OR = 18, OG = 16, OB = 14;
+    for (let y = 0; y < maxY; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const a0 = src[idx + 3];
+        if (a0 >= 160) continue;
+
+        let maxOrth = 0;
+        let maxDiag = 0;
+        if (x > 0)     maxOrth = Math.max(maxOrth, src[idx - 4 + 3]);
+        if (x < w - 1) maxOrth = Math.max(maxOrth, src[idx + 4 + 3]);
+        if (y > 0)     maxOrth = Math.max(maxOrth, src[idx - w * 4 + 3]);
+        if (y < h - 1) maxOrth = Math.max(maxOrth, src[idx + w * 4 + 3]);
+
+        if (outlineDiagAlpha > 0 && maxOrth < 160) {
+          if (x > 0 && y > 0)         maxDiag = Math.max(maxDiag, src[idx - w * 4 - 4 + 3]);
+          if (x < w - 1 && y > 0)     maxDiag = Math.max(maxDiag, src[idx - w * 4 + 4 + 3]);
+          if (x > 0 && y < h - 1)     maxDiag = Math.max(maxDiag, src[idx + w * 4 - 4 + 3]);
+          if (x < w - 1 && y < h - 1) maxDiag = Math.max(maxDiag, src[idx + w * 4 + 4 + 3]);
+        }
+
+        let ca = 0;
+        if (maxOrth >= 160) {
+          ca = Math.round(outlineAlpha * Math.min(1, (maxOrth - 140) / 80));
+        } else if (outlineDiagAlpha > 0 && maxDiag >= 165) {
+          ca = Math.round(outlineDiagAlpha * Math.min(1, (maxDiag - 145) / 80));
+        }
+        if (ca <= 0) continue;
+
+        // Composite existing semi-transparent edge pixel OVER the dark contour pixel
+        const fa = a0 / 255;
+        const ba = ca / 255;
+        const outA = fa + ba * (1 - fa);
+        if (outA > 0) {
+          const fr = src[idx], fg = src[idx + 1], fb = src[idx + 2];
+          d[idx]     = Math.round((fr * fa + OR * ba * (1 - fa)) / outA);
+          d[idx + 1] = Math.round((fg * fa + OG * ba * (1 - fa)) / outA);
+          d[idx + 2] = Math.round((fb * fa + OB * ba * (1 - fa)) / outA);
+          d[idx + 3] = Math.max(0, Math.min(255, Math.round(outA * 255)));
+          if (a0 < 80) outlineMaskClear[y * w + x] = 1;
+        }
+      }
+    }
+  }
+
+  bctx.putImageData(img, 0, 0);
+
+  // Keep house mask clean: zero out mask where base alpha is 0 or newly added dark contour
+  if (maskCanvas) {
+    const mctx = maskCanvas.getContext('2d', { willReadFrequently: true });
+    const mImg = mctx.getImageData(0, 0, w, h);
+    const md = mImg.data;
+    for (let p = 0, i = 0; i < d.length; p++, i += 4) {
+      if (d[i + 3] === 0 || (outlineMaskClear && outlineMaskClear[p])) {
+        md[i] = md[i + 1] = md[i + 2] = 0;
+        md[i + 3] = 255;
+      }
+    }
+    mctx.putImageData(mImg, 0, 0);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Helper: render one cell (Pass 1 RGBA + optional Pass 2 grayscale mask)
-// with 2x supersampling for crisp anti-aliased edges at zoom-2!
+// with 2x supersampling + crisp post-processing!
 // ---------------------------------------------------------------------------
-function renderCellPair(scene, camera, cellW, cellH, rootObj, wantMask, opaqueBgColor = null) {
+function renderCellPair(scene, camera, cellW, cellH, rootObj, wantMask, opaqueBgColor = null, postOpts = null) {
   const SS = 2; // 2x supersampling -> super crisp edges & thin barrels/antennas
   const rw = cellW * SS;
   const rh = cellH * SS;
@@ -491,6 +742,10 @@ function renderCellPair(scene, camera, cellW, cellH, rootObj, wantMask, opaqueBg
     }
     mctx.putImageData(mImg, 0, 0);
     setMaskPass(rootObj, false);
+  }
+
+  if (postOpts) {
+    postProcessCell(baseCanvas, maskCanvas, postOpts);
   }
 
   return { baseCanvas, maskCanvas };
@@ -627,9 +882,10 @@ function makeConstructionFrame(w, h, stage, st) {
 // 1. RENDER ALL 21 HOUSE-COLORED UNITS (including split tank hulls + turrets)
 // ---------------------------------------------------------------------------
 // Consistent pixels-per-world-unit for tanks and their turrets!
-const TANK_PPU = 54;       // tank_base (48px), tank_gun (48px), launcher/sonic/deviator_gun (54px)
-const SIEGE_PPU = 49;      // siegetank_base/gun (48px)
-const DEV_PPU = 50;        // devastator_base/gun (60px)
+// Sized to fill each cell boldly while guaranteeing >=1px margin around gun muzzles + contour!
+const TANK_PPU = 52;       // tank_base (48px), tank_gun (48px), launcher/sonic/deviator_gun (54px)
+const SIEGE_PPU = 44;      // siegetank_base/gun (48px) — full unclipped twin muzzle brakes!
+const DEV_PPU = 46;        // devastator_base/gun (60px) — full unclipped twin plasma cannons!
 
 function makeSplitFilter(mode) {
   // mode: 'base' hides turret+barrel; 'gun' hides body
@@ -709,21 +965,21 @@ const UNIT_SPECS = [
   // Light wheeled vehicles
   {
     stem: 'quad', model: 'quad', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: 68,
+    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: 70,
   },
   {
     stem: 'trike', model: 'trike', style: 'atreides',
-    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: 72,
+    cols: 8, rows: 1, cellW: 48, cellH: 48, ppu: 71,
   },
 
   // Heavy support vehicles
   {
     stem: 'harvester', model: 'harvester', style: 'atreides',
-    cols: 8, rows: 1, cellW: 66, cellH: 66, ppu: 54,
+    cols: 8, rows: 1, cellW: 66, cellH: 66, ppu: 56,
   },
   {
     stem: 'mcv', model: 'mcv', style: 'atreides',
-    cols: 8, rows: 1, cellW: 66, cellH: 66, ppu: 54,
+    cols: 8, rows: 1, cellW: 66, cellH: 66, ppu: 56,
   },
 
   // Air units
@@ -775,7 +1031,7 @@ const UNIT_SPECS = [
   },
   {
     stem: 'ornithopter', model: 'ornithopter', style: 'atreides',
-    cols: 8, rows: 3, cellW: 48, cellH: 48, ppu: 43, yOffset: 0.02,
+    cols: 8, rows: 3, cellW: 48, cellH: 48, ppu: 40, yOffset: 0.02,
     // Bold house-colored wing root & fuselage accents so ornithopters read crisply over desert sand
     remapPartMat: (part, mat) => {
       if (part === 'body' && mat === 'hull') return 'dark';
@@ -802,12 +1058,12 @@ async function renderUnits() {
     const baseSheet = document.createElement('canvas');
     baseSheet.width = spec.cols * spec.cellW;
     baseSheet.height = spec.rows * spec.cellH;
-    const bctx = baseSheet.getContext('2d');
+    const bctx = baseSheet.getContext('2d', { willReadFrequently: true });
 
     const maskSheet = document.createElement('canvas');
     maskSheet.width = baseSheet.width;
     maskSheet.height = baseSheet.height;
-    const mctx = maskSheet.getContext('2d');
+    const mctx = maskSheet.getContext('2d', { willReadFrequently: true });
 
     const holder = new THREE.Group();
     const inst = instantiateModel('unit', spec.model, {
@@ -828,12 +1084,16 @@ async function renderUnits() {
     const targetY = spec.yOffset ?? 0.14;
     const cam = makeOrthoCamera(halfW, halfH, 58, 0, targetY, 0);
 
+    const unitPostOpts = spec.split === 'gun'
+      ? { sharpen: 0.56, tightenAlpha: true, outlineAlpha: 132, outlineDiagAlpha: 54 }
+      : { sharpen: 0.56, tightenAlpha: true, outlineAlpha: 152, outlineDiagAlpha: 72 };
+
     for (let row = 0; row < spec.rows; row++) {
       if (spec.onRow) spec.onRow(row, inst.root, inst.parts, extraGroup);
       for (let col = 0; col < spec.cols; col++) {
         // ANGLETYPE: 0=RIGHT (+X), 1=RIGHTUP, 2=UP (-Z), 3=LEFTUP, 4=LEFT (-X), 5=LEFTDOWN, 6=DOWN (+Z), 7=RIGHTDOWN
         holder.rotation.y = col * (Math.PI / 4);
-        const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true);
+        const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true, null, unitPostOpts);
         bctx.drawImage(baseCanvas, col * spec.cellW, row * spec.cellH);
         mctx.drawImage(maskCanvas, col * spec.cellW, row * spec.cellH);
       }
@@ -869,12 +1129,12 @@ async function renderInfantry() {
     const baseSheet = document.createElement('canvas');
     baseSheet.width = spec.cols * spec.cellW;
     baseSheet.height = spec.rows * spec.cellH;
-    const bctx = baseSheet.getContext('2d');
+    const bctx = baseSheet.getContext('2d', { willReadFrequently: true });
 
     const maskSheet = document.createElement('canvas');
     maskSheet.width = baseSheet.width;
     maskSheet.height = baseSheet.height;
-    const mctx = maskSheet.getContext('2d');
+    const mctx = maskSheet.getContext('2d', { willReadFrequently: true });
 
     const holder = new THREE.Group();
     const figures = [];
@@ -908,6 +1168,8 @@ async function renderInfantry() {
     // InfantryBase.cpp: col 0=RIGHT, col 1=UP, col 2=LEFT, col 3=DOWN
     const dirAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
 
+    const infPostOpts = { sharpen: 0.54, tightenAlpha: true, outlineAlpha: 148, outlineDiagAlpha: 64 };
+
     for (let row = 0; row < spec.rows; row++) {
       for (let col = 0; col < spec.cols; col++) {
         const theta = dirAngles[col];
@@ -919,7 +1181,7 @@ async function renderInfantry() {
           sub.position.set(ox + Math.cos(theta) * stride, bob, oz - Math.sin(theta) * stride);
           sub.rotation.set(0, theta, lean * 0.6);
         });
-        const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true);
+        const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, spec.cellW, spec.cellH, holder, true, null, infPostOpts);
         bctx.drawImage(baseCanvas, col * spec.cellW, row * spec.cellH);
         mctx.drawImage(maskCanvas, col * spec.cellW, row * spec.cellH);
       }
@@ -1303,12 +1565,14 @@ async function renderStructures() {
     const zStretch = 1.08;
     const cam = makeStructureCamera(spec.tw, spec.th * zStretch, spec.pitch, spec.headroom);
 
+    const structPostOpts = { sharpen: 0.44, tightenAlpha: true, outlineAlpha: 72, outlineDiagAlpha: 0, skipBottomRows: 3 };
+
     // Build frames 0 and 1
     for (const stage of [0, 1]) {
       const buildRoot = makeConstructionFrame(spec.tw, spec.th, stage, spec.style);
       buildRoot.scale.set(1, 1, zStretch);
       scene.add(buildRoot);
-      const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, cellW, cellH, buildRoot, true);
+      const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, cellW, cellH, buildRoot, true, null, structPostOpts);
       bctx.drawImage(baseCanvas, stage * cellW, 0);
       mctx.drawImage(maskCanvas, stage * cellW, 0);
       scene.remove(buildRoot);
@@ -1327,7 +1591,7 @@ async function renderStructures() {
 
     for (let f = 2; f < spec.frames; f++) {
       if (spec.animate) spec.animate(f, inst.root, inst.parts, extraGroup);
-      const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, cellW, cellH, inst.root, true);
+      const { baseCanvas, maskCanvas } = renderCellPair(scene, cam, cellW, cellH, inst.root, true, null, structPostOpts);
       bctx.drawImage(baseCanvas, f * cellW, 0);
       mctx.drawImage(maskCanvas, f * cellW, 0);
     }
@@ -1465,11 +1729,12 @@ async function renderWall() {
   const zStretch = 1 / Math.sin((pitch * Math.PI) / 180);
   const cam = makeOrthoCamera(0.5, 0.5, pitch, 0.5, 0.14, 0.5 * zStretch);
 
+  const wallPostOpts = { sharpen: 0.42, tightenAlpha: false, outlineAlpha: 0 };
   for (let idx = 0; idx < 75; idx++) {
     const mesh = buildWallTileMesh(table[idx]);
     mesh.scale.set(1, 1, zStretch);
     scene.add(mesh);
-    const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, mesh, false, 0x8f8574);
+    const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, mesh, false, 0x6f675b, wallPostOpts);
     const col = idx % cols;
     const row = Math.floor(idx / cols);
     ctx.drawImage(baseCanvas, col * cellW, row * cellH);
@@ -1545,7 +1810,9 @@ async function renderSandworm() {
     }
 
     scene.add(holder);
-    const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false);
+    const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false, null, {
+      sharpen: 0.42, tightenAlpha: true, outlineAlpha: 0,
+    });
     ctx.drawImage(baseCanvas, 0, r * cellH);
     scene.remove(holder);
   }
@@ -1625,7 +1892,9 @@ async function renderRockets() {
     for (let col = 0; col < cols; col++) {
       // Bullet.cpp: col 0 = RIGHT (+X), col 4 = UP (-Z), col 8 = LEFT (-X), col 12 = DOWN (+Z)
       holder.rotation.y = col * (Math.PI / 8);
-      const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false);
+      const { baseCanvas } = renderCellPair(scene, cam, cellW, cellH, holder, false, null, {
+        sharpen: 0.48, tightenAlpha: true, outlineAlpha: 96, outlineDiagAlpha: 36,
+      });
       ctx.drawImage(baseCanvas, col * cellW, 0);
     }
 
@@ -1829,8 +2098,9 @@ async function renderEffects() {
 }
 
 // ---------------------------------------------------------------------------
-// 8. VISUAL CONTACT SHEET (for inspection: units across angles + buildings +
-//    Atreides blue / Harkonnen red / Ordos green runtime-matched tinting!)
+// 8. VISUAL CONTACT SHEET — EXACT match to C++ GFXManager::tintHighResHouseSurface
+//    composited on REAL High Res sand + rock (imported_sprites/highres/terrain.png)
+//    at BOTH 1:1 native zoom-2 AND 2:1 zoomed-in nearest-neighbor!
 // ---------------------------------------------------------------------------
 function tintPreview(baseCanvas, maskCanvas, rgb) {
   const out = document.createElement('canvas');
@@ -1850,80 +2120,150 @@ function tintPreview(baseCanvas, maskCanvas, rgb) {
     if (mv === 0) continue;
     const t = mv / 255;
     const lum = (0.299 * bd[i] + 0.587 * bd[i + 1] + 0.114 * bd[i + 2]) / 255;
-    let tr = hr * lum * 1.18;
-    let tg = hg * lum * 1.18;
-    let tb = hb * lum * 1.18;
-    if (lum > 0.78) {
-      const sp = ((lum - 0.78) / 0.22) * 0.55;
+    // EXACT C++ formula from GFXManager.cpp::tintHighResHouseSurface
+    const shapedLum = Math.pow(Math.max(0, Math.min(1, lum)), 1.18);
+    const litScale = 1.14;
+    let tr = hr * shapedLum * litScale;
+    let tg = hg * shapedLum * litScale;
+    let tb = hb * shapedLum * litScale;
+    if (lum > 0.93) {
+      const sp = ((lum - 0.93) / 0.07) * 0.24;
       tr += (255 - tr) * sp;
       tg += (255 - tg) * sp;
       tb += (255 - tb) * sp;
     }
-    bd[i]     = Math.max(0, Math.min(255, bd[i] * (1 - t) + tr * t));
-    bd[i + 1] = Math.max(0, Math.min(255, bd[i + 1] * (1 - t) + tg * t));
-    bd[i + 2] = Math.max(0, Math.min(255, bd[i + 2] * (1 - t) + tb * t));
+    bd[i]     = Math.max(0, Math.min(255, Math.round(bd[i] * (1 - t) + tr * t)));
+    bd[i + 1] = Math.max(0, Math.min(255, Math.round(bd[i + 1] * (1 - t) + tg * t)));
+    bd[i + 2] = Math.max(0, Math.min(255, Math.round(bd[i + 2] * (1 - t) + tb * t)));
   }
   ctx.putImageData(bImg, 0, 0);
   return out;
 }
 
+function logMaskLumStats(stems) {
+  for (const stem of stems) {
+    const entry = renderedSheets.get(stem);
+    if (!entry || !entry.mask) continue;
+    const bd = entry.base.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, entry.base.width, entry.base.height).data;
+    const md = entry.mask.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, entry.mask.width, entry.mask.height).data;
+    const lums = [];
+    for (let i = 0; i < bd.length; i += 4) {
+      if (bd[i + 3] > 200 && md[i] > 200) {
+        lums.push((0.299 * bd[i] + 0.587 * bd[i + 1] + 0.114 * bd[i + 2]) / 255);
+      }
+    }
+    if (lums.length) {
+      lums.sort((a, b) => a - b);
+      const p10 = lums[Math.floor(lums.length * 0.10)].toFixed(2);
+      const p50 = lums[Math.floor(lums.length * 0.50)].toFixed(2);
+      const p90 = lums[Math.floor(lums.length * 0.90)].toFixed(2);
+      const p99 = lums[Math.floor(lums.length * 0.99)].toFixed(2);
+      console.log('[RENDER] MASK_LUM ' + stem + ': p10=' + p10 + ' p50=' + p50 + ' p90=' + p90 + ' p99=' + p99);
+    }
+  }
+}
+
+async function loadImage(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function fillTerrainRect(ctx, terrainImg, sx, sy, rx, ry, rw, rh, fallbackHex) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rx, ry, rw, rh);
+  ctx.clip();
+  if (terrainImg) {
+    for (let y = ry; y < ry + rh; y += 48) {
+      for (let x = rx; x < rx + rw; x += 48) {
+        ctx.drawImage(terrainImg, sx, sy, 48, 48, x, y, 48, 48);
+      }
+    }
+  } else {
+    ctx.fillStyle = fallbackHex;
+    ctx.fillRect(rx, ry, rw, rh);
+  }
+  ctx.restore();
+}
+
 async function renderContactSheet() {
   setStatus('Building visual contact sheet...');
-  const W = 1580, H = 1320;
+  logMaskLumStats(['tank_base', 'tank_gun', 'siegetank_base', 'devastator_base', 'quad', 'harvester', 'construction_yard']);
+
+  const terrainImg = await loadImage('/terrain.png');
+  // In imported_sprites/highres/terrain.png (48x48 grid):
+  //   Flat sand tile: col 3, row 0 -> (144, 0)
+  //   Solid rock tile: col 8, row 1 -> (384, 48)
+  const SAND_SX = 144, SAND_SY = 0;
+  const ROCK_SX = 384, ROCK_SY = 48;
+
+  const W = 1660, H = 1780;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
 
-  // Warm Arrakis desert sand backdrop so sprites read as they will in-game
-  ctx.fillStyle = '#c89e64';
-  ctx.fillRect(0, 0, W, H);
-  // Subtle tile grid lines every 48px
-  ctx.strokeStyle = 'rgba(80,55,30,0.14)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let y = 0; y < H; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  // Fill top half left=sand, right=rock, plus alternating sand/rock stripes for 2x showcase
+  fillTerrainRect(ctx, terrainImg, SAND_SX, SAND_SY, 0, 0, W, H, '#c89e64');
 
-  const ATREIDES = [52, 134, 232];
-  const HARKONNEN = [214, 44, 38];
-  const ORDOS = [46, 192, 116];
+  // Subtle tile grid lines every 48px
+  const drawGrid = (x0, y0, gw, gh) => {
+    ctx.strokeStyle = 'rgba(20,14,8,0.14)';
+    ctx.lineWidth = 1;
+    for (let x = x0; x <= x0 + gw; x += 48) { ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + gh); ctx.stroke(); }
+    for (let y = y0; y <= y0 + gh; y += 48) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + gw, y); ctx.stroke(); }
+  };
+
+  // EXACT updated C++ house colors from GFXManager.cpp::highResHouseColor
+  const ATREIDES  = [24, 88, 218];
+  const HARKONNEN = [202, 24, 20];
+  const ORDOS     = [20, 168, 78];
 
   const drawLabel = (text, x, y) => {
-    ctx.fillStyle = 'rgba(20,16,12,0.82)';
-    ctx.fillRect(x - 2, y - 12, text.length * 6.8 + 8, 15);
+    ctx.fillStyle = 'rgba(14,12,10,0.88)';
+    ctx.fillRect(x - 2, y - 12, text.length * 6.7 + 8, 15);
     ctx.fillStyle = '#fff5dc';
     ctx.font = 'bold 11px monospace';
     ctx.fillText(text, x + 2, y - 1);
   };
 
-  // Section 1: Angle verification strips (cols 0..7: R, RU, U, LU, L, LD, D, RD)
-  drawLabel('UNITS ACROSS 8 ANGLES (0=RIGHT, 1=RU, 2=UP, 3=LU, 4=LEFT, 5=LD, 6=DOWN, 7=RD) — COMPOSITED HULL+TURRET', 16, 22);
+  // Section 1: 1:1 native zoom-2 angle strips (left 4 angles on REAL SAND, right 4 angles on REAL ROCK!)
+  // Paint rock backdrop behind angles 4..7 in both left and right columns
+  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 16 + 160 + 4 * 62, 28, 4 * 68 + 16, 445, '#7c6a56');
+  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 820 + 160 + 4 * 62, 28, 4 * 76 + 16, 445, '#7c6a56');
+  drawGrid(0, 0, W, 476);
+
+  drawLabel('1:1 NATIVE ZOOM-2 UNITS — ANGLES 0..3 ON REAL SAND | ANGLES 4..7 ON REAL ROCK (EXACT C++ TINT FORMULA)', 16, 20);
   const anglePairs = [
-    ['tank (Atreides)',       'tank_base',       'tank_gun',       ATREIDES,  48],
-    ['siegetank (Harkonnen)', 'siegetank_base',  'siegetank_gun',  HARKONNEN, 48],
+    ['tank (Harkonnen)',      'tank_base',       'tank_gun',       HARKONNEN, 48],
+    ['siegetank (Atreides)',  'siegetank_base',  'siegetank_gun',  ATREIDES,  48],
     ['devastator (Hark)',     'devastator_base', 'devastator_gun', HARKONNEN, 60],
     ['launcher (Atreides)',   'tank_base',       'launcher_gun',   ATREIDES,  54],
     ['sonictank (Atreides)',  'tank_base',       'sonictank_gun',  ATREIDES,  54],
     ['deviator (Ordos)',      'tank_base',       'deviator_gun',   ORDOS,     54],
-    ['harvester (Atreides)',  'harvester',       null,             ATREIDES,  66],
+    ['harvester (Harkonnen)', 'harvester',       null,             HARKONNEN, 66],
     ['mcv (Ordos)',           'mcv',             null,             ORDOS,     66],
-    ['quad / trike',          'quad',            null,             HARKONNEN, 48],
+    ['quad (Harkonnen)',      'quad',            null,             HARKONNEN, 48],
     ['trike (Ordos)',         'trike',           null,             ORDOS,     48],
-    ['carryall (r0/r1)',      'carryall',        null,             ATREIDES,  72],
-    ['ornithopter (r0)',      'ornithopter',     null,             ATREIDES,  48],
+    ['carryall (Atreides)',   'carryall',        null,             ATREIDES,  72],
+    ['ornithopter (Atreides)','ornithopter',     null,             ATREIDES,  48],
     ['frigate (Harkonnen)',   'frigate',         null,             HARKONNEN, 72],
   ];
 
-  let y = 34;
+  let y = 32;
   for (let i = 0; i < anglePairs.length; i++) {
     const [label, baseStem, gunStem, rgb, rowH] = anglePairs[i];
-    const colOff = i < 7 ? 16 : 750;
-    if (i === 7) y = 34;
+    const colOff = i < 7 ? 16 : 820;
+    if (i === 7) y = 32;
     const bEntry = renderedSheets.get(baseStem);
     const gEntry = gunStem ? renderedSheets.get(gunStem) : null;
     const bTint = tintPreview(bEntry.base, bEntry.mask, rgb);
     const gTint = gEntry ? tintPreview(gEntry.base, gEntry.mask, rgb) : null;
 
-    drawLabel(label, colOff, y + 12);
+    drawLabel(label, colOff, y + 14);
     const bCellW = bTint.width / 8;
     const bCellH = bTint.height / (baseStem === 'carryall' ? 2 : baseStem === 'ornithopter' ? 3 : 1);
     const gCellW = gTint ? gTint.width / 8 : 0;
@@ -1935,7 +2275,6 @@ async function renderContactSheet() {
       const cy = y + rowH / 2 + 2;
       ctx.drawImage(bTint, a * bCellW, 0, bCellW, bCellH, cx - bCellW / 2, cy - bCellH / 2, bCellW, bCellH);
       if (gTint) {
-        // Rotate turret +1 angle ahead on odd frames to verify independent turret alignment!
         const ga = (a + (a % 2)) % 8;
         ctx.drawImage(gTint, ga * gCellW, 0, gCellW, gCellH, cx - gCellW / 2, cy - gCellH / 2, gCellW, gCellH);
       }
@@ -1943,9 +2282,61 @@ async function renderContactSheet() {
     y += rowH + 8;
   }
 
+  // Section 1B: 2:1 ZOOMED-IN NEAREST-NEIGHBOR VEHICLE SHOWCASE (SAND vs ROCK!)
+  const yZoom = 486;
+  fillTerrainRect(ctx, terrainImg, SAND_SX, SAND_SY, 0, yZoom, W, 196, '#c89e64');
+  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 0, yZoom + 196, W, 196, '#7c6a56');
+  drawLabel('2:1 ZOOMED-IN VEHICLE CRISPNESS CHECK (NEAREST-NEIGHBOR) — ROW 1: REAL SAND | ROW 2: REAL ROCK', 16, yZoom + 18);
+
+  const zoomItems = [
+    ['tank',       'tank_base',       'tank_gun',       HARKONNEN, 0, 1],
+    ['tank B',     'tank_base',       'tank_gun',       ATREIDES,  7, 7],
+    ['siege',      'siegetank_base',  'siegetank_gun',  HARKONNEN, 7, 0],
+    ['devast',     'devastator_base', 'devastator_gun', HARKONNEN, 7, 7],
+    ['launch',     'tank_base',       'launcher_gun',   ATREIDES,  1, 1],
+    ['sonic',      'tank_base',       'sonictank_gun',  ATREIDES,  7, 7],
+    ['deviat',     'tank_base',       'deviator_gun',   ORDOS,     1, 1],
+    ['quad',       'quad',            null,             HARKONNEN, 7, 0],
+    ['trike',      'trike',           null,             ORDOS,     7, 0],
+    ['harv',       'harvester',       null,             ATREIDES,  7, 0],
+    ['mcv',        'mcv',             null,             ORDOS,     7, 0],
+    ['carry',      'carryall',        null,             ATREIDES,  1, 0],
+    ['orni',       'ornithopter',     null,             HARKONNEN, 1, 0],
+    ['frig',       'frigate',         null,             HARKONNEN, 7, 0],
+  ];
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  for (let pass = 0; pass < 2; pass++) {
+    const rowTop = yZoom + 30 + pass * 196;
+    let zx = 16;
+    for (const [shortLabel, baseStem, gunStem, rgb, ang, gunAng] of zoomItems) {
+      const bEntry = renderedSheets.get(baseStem);
+      const gEntry = gunStem ? renderedSheets.get(gunStem) : null;
+      const bTint = tintPreview(bEntry.base, bEntry.mask, rgb);
+      const gTint = gEntry ? tintPreview(gEntry.base, gEntry.mask, rgb) : null;
+      const bCellW = bTint.width / 8;
+      const bCellH = bTint.height / (baseStem === 'carryall' ? 2 : baseStem === 'ornithopter' ? 3 : 1);
+      const gCellW = gTint ? gTint.width / 8 : 0;
+      const gCellH = gTint ? gTint.height : 0;
+      const boxW = Math.max(bCellW, gCellW) * 2;
+      const cx = zx + boxW / 2;
+      const cy = rowTop + 76;
+      ctx.drawImage(bTint, ang * bCellW, 0, bCellW, bCellH,
+        Math.round(cx - bCellW), Math.round(cy - bCellH), bCellW * 2, bCellH * 2);
+      if (gTint) {
+        ctx.drawImage(gTint, gunAng * gCellW, 0, gCellW, gCellH,
+          Math.round(cx - gCellW), Math.round(cy - gCellH), gCellW * 2, gCellH * 2);
+      }
+      if (pass === 0) drawLabel(shortLabel, zx + 4, rowTop + 158);
+      zx += Math.max(106, boxW + 4);
+    }
+  }
+  ctx.restore();
+
   // Section 2: Infantry + Sandworm + Rockets + Effects
-  const yFx = 486;
-  drawLabel('INFANTRY (4 DIRS: R, U, L, D) + SANDWORM + ROCKETS + EXPLOSIONS / SMOKE / GAS', 16, yFx);
+  const yFx = 892;
+  drawLabel('INFANTRY (4 DIRS: R, U, L, D) + 2x INFANTRY + SANDWORM + ROCKETS + EXPLOSIONS / SMOKE / GAS', 16, yFx);
   let xInf = 16;
   for (const [stem, rgb] of [['soldier', ATREIDES], ['trooper', HARKONNEN], ['saboteur', ORDOS], ['infantry', ATREIDES], ['troopers', HARKONNEN]]) {
     const e = renderedSheets.get(stem);
@@ -1954,7 +2345,7 @@ async function renderContactSheet() {
     drawLabel(stem, xInf, yFx + 10 + t.height + 14);
     xInf += t.width + 16;
   }
-  // Sandworm peak frames 0, 2, 4
+  // Sandworm peak frames 0..4
   const worm = renderedSheets.get('sandworm').base;
   for (let k = 0; k < 5; k++) {
     ctx.drawImage(worm, 0, k * 72, 72, 72, xInf + k * 74, yFx + 16, 72, 72);
@@ -1970,13 +2361,15 @@ async function renderContactSheet() {
   ctx.drawImage(renderedSheets.get('hit_gas').base, 1110, yExp + 106);
   ctx.drawImage(renderedSheets.get('smoke').base, 1360, yExp + 106);
 
-  // Section 3: Structures across all 3 houses (showing active frames + build frames + wall tiles)
-  const ySt = 795;
-  drawLabel('STRUCTURES (3 HOUSES: ATREIDES BLUE, HARKONNEN RED, ORDOS GREEN) + TURRET ANGLES + WALLS', 16, ySt);
+  // Section 3: Structures across all 3 houses on REAL ROCK backdrop + Turrets + Walls
+  const ySt = 1210;
+  fillTerrainRect(ctx, terrainImg, ROCK_SX, ROCK_SY, 0, ySt - 14, W, H - (ySt - 14), '#7c6a56');
+  drawGrid(0, ySt - 14, W, H - (ySt - 14));
+  drawLabel('STRUCTURES ON REAL ROCK (3 HOUSES: ATREIDES BLUE, HARKONNEN RED, ORDOS GREEN) + TURRET ANGLES + WALLS', 16, ySt);
 
   const bldRow1 = [
-    ['construction_yard', 2, ATREIDES],
-    ['windtrap', 3, ATREIDES],
+    ['construction_yard', 2, HARKONNEN],
+    ['windtrap', 3, HARKONNEN],
     ['refinery', 2, ATREIDES],
     ['refinery', 8, HARKONNEN],
     ['barracks', 2, ATREIDES],
@@ -2006,7 +2399,7 @@ async function renderContactSheet() {
     ['palace', 2, HARKONNEN],
     ['starport', 5, ORDOS],
   ];
-  bx = 16; by = ySt + 140;
+  bx = 16; by = ySt + 142;
   for (const [stem, frame, rgb] of bldRow2) {
     const e = renderedSheets.get(stem);
     const t = tintPreview(e.base, e.mask, rgb);
@@ -2018,7 +2411,7 @@ async function renderContactSheet() {
   }
 
   // Gun Turret & Rocket Turret full strips + build frames + Wall sample
-  const yTur = ySt + 312;
+  const yTur = ySt + 318;
   const gt = tintPreview(renderedSheets.get('gun_turret').base, renderedSheets.get('gun_turret').mask, ATREIDES);
   const rt = tintPreview(renderedSheets.get('rocket_turret').base, renderedSheets.get('rocket_turret').mask, HARKONNEN);
   ctx.drawImage(gt, 16, yTur);
@@ -2104,6 +2497,10 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/da/')) {
     const rel = url.pathname.slice('/da/'.length);
     serveStaticFile(res, path.join(DA_DIR, rel));
+    return;
+  }
+  if (url.pathname === '/terrain.png') {
+    serveStaticFile(res, path.join(OUT_DIR, 'terrain.png'));
     return;
   }
   if (url.pathname === '/upload' && req.method === 'POST') {

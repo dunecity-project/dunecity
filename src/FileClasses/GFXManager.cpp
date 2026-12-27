@@ -6636,10 +6636,23 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
                         || id == ObjPic_Terrain_PaleLilacSpice
                         || id == ObjPic_Terrain_WhiteSpice
                         || id == ObjPic_Wall;
+                    const bool softEffectAtlas =
+                        id == ObjPic_Terrain_Hidden
+                        || id == ObjPic_Terrain_HiddenFog
+                        || id == ObjPic_Smoke
+                        || id == ObjPic_ExplosionSmall
+                        || id == ObjPic_ExplosionMedium1
+                        || id == ObjPic_ExplosionMedium2
+                        || id == ObjPic_ExplosionLarge1
+                        || id == ObjPic_ExplosionLarge2
+                        || id == ObjPic_ExplosionSpiceBloom
+                        || id == ObjPic_Hit_Gas;
                     SDL_SetTextureBlendMode(highResObjPicTex[id][targetSlot][z].get(),
                                             packedOpaqueAtlas ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+                    // Keep vehicles, structures, and terrain razor-crisp at native pixel steps;
+                    // use linear filtering only for soft volumetric effects and feathered fog.
                     SDL_SetTextureScaleMode(highResObjPicTex[id][targetSlot][z].get(),
-                                            packedOpaqueAtlas ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+                                            softEffectAtlas ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
                 }
             }
             return highResObjPicTex[id][targetSlot][z].get();
@@ -8087,12 +8100,12 @@ namespace {
 
 SDL_Color highResHouseColor(int slot) {
     switch(slot) {
-        case HOUSE_HARKONNEN: return SDL_Color{216,  42,  36, 255};
-        case HOUSE_ATREIDES:  return SDL_Color{ 44, 122, 232, 255};
-        case HOUSE_ORDOS:     return SDL_Color{ 44, 190, 110, 255};
-        case HOUSE_FREMEN:    return SDL_Color{222, 174,  58, 255};
-        case HOUSE_SARDAUKAR: return SDL_Color{156,  64, 214, 255};
-        case HOUSE_MERCENARY: return SDL_Color{230, 148,  42, 255};
+        case HOUSE_HARKONNEN: return SDL_Color{202,  24,  20, 255};
+        case HOUSE_ATREIDES:  return SDL_Color{ 24,  88, 218, 255};
+        case HOUSE_ORDOS:     return SDL_Color{ 20, 168,  78, 255};
+        case HOUSE_FREMEN:    return SDL_Color{212, 150,  26, 255};
+        case HOUSE_SARDAUKAR: return SDL_Color{138,  40, 202, 255};
+        case HOUSE_MERCENARY: return SDL_Color{216, 124,  20, 255};
         default:              return getHouseColorSDL(slot, 1);
     }
 }
@@ -8238,13 +8251,15 @@ sdl2::surface_ptr tintHighResHouseSurface(SDL_Surface* baseRGBA, SDL_Surface* ma
 
             const float t = maskVal / 255.0f;
             const float lum = (0.299f * br + 0.587f * bg + 0.114f * bb) / 255.0f;
-            const float litScale = 1.18f;
-            float tr = houseColor.r * lum * litScale;
-            float tg = houseColor.g * lum * litScale;
-            float tb = houseColor.b * lum * litScale;
-            // Preserve glossy specular highlights on sunlit painted metal.
-            if(lum > 0.78f) {
-                const float spec = ((lum - 0.78f) / 0.22f) * 0.55f;
+            // S-curve contrast on luminance keeps shadowed paint deep & saturated and avoids pastel washout.
+            const float shapedLum = std::pow(std::clamp(lum, 0.0f, 1.0f), 1.18f);
+            const float litScale = 1.14f;
+            float tr = houseColor.r * shapedLum * litScale;
+            float tg = houseColor.g * shapedLum * litScale;
+            float tb = houseColor.b * shapedLum * litScale;
+            // Only crisp metallic edge glints near pure white add specular lift (never broad pastel white-wash).
+            if(lum > 0.93f) {
+                const float spec = ((lum - 0.93f) / 0.07f) * 0.24f;
                 tr = tr + (255.0f - tr) * spec;
                 tg = tg + (255.0f - tg) * spec;
                 tb = tb + (255.0f - tb) * spec;
