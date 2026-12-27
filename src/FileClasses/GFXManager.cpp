@@ -4961,6 +4961,7 @@ void GFXManager::invalidateAllSpriteTextures() {
     for(unsigned int z = 0; z < NUM_ZOOMLEVEL; z++) {
         for(auto& sheet : megaDriveMetatilesTex) sheet[z].reset();
     }
+    megaDriveCityDetailPicTex.clear();
     for(auto& hd : hdObjPicOverrides) {
         hd = HDObjPicOverride{};
     }
@@ -6305,6 +6306,7 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
     megaDriveMetatilesTex = std::move(refreshedGraphics->megaDriveMetatilesTex);
     megaDriveLoaded = refreshedGraphics->megaDriveLoaded;
     megaDriveSheets = refreshedGraphics->megaDriveSheets;
+    megaDriveCityDetailPicTex = std::move(refreshedGraphics->megaDriveCityDetailPicTex);
     greenWindtrapTex = std::move(refreshedGraphics->greenWindtrapTex);
     factionTrooperProductionPortraits = std::move(refreshedGraphics->factionTrooperProductionPortraits);
     factionTrooperSelectionPortraits = std::move(refreshedGraphics->factionTrooperSelectionPortraits);
@@ -6842,6 +6844,7 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id) {
         return nullptr;
     }
     if(auto* icon = getRazorDetailPic(id)) return icon;
+    if(auto* icon = getMegaDriveCityDetailPic(id)) return icon;
     return smallDetailPicTex[id].get();
 }
 
@@ -6857,6 +6860,8 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id, int house) {
        && duneCityDune2DetailPicTex[id][house]) {
         return duneCityDune2DetailPicTex[id][house].get();
     }
+
+    if(auto* icon = getMegaDriveCityDetailPic(id)) return icon;
 
     const int visualHouse = getHouseVisualHouse(house);
     if(!isValidHouseColorSlot(visualHouse)
@@ -7479,6 +7484,89 @@ bool GFXManager::isRazorDetailPic(const SDL_Texture* texture) const {
                                              [&](const auto& entry) { return entry.second.get() == texture; });
 }
 
+SDL_Texture* GFXManager::getMegaDriveCityDetailPic(unsigned int id) {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_MEGADRIVE || HeadlessAssets::enabled()) return nullptr;
+    ensureMegaDriveSpritesLoaded();
+    if(const auto it = megaDriveCityDetailPicTex.find(id); it != megaDriveCityDetailPicTex.end()) {
+        return it->second.get();
+    }
+
+    auto makeCanvasFromSurface = [&](SDL_Surface* cell, float maxScale) -> sdl2::texture_ptr {
+        if(!cell) return nullptr;
+        sdl2::surface_ptr canvas{ SDL_CreateRGBSurface(0, 91, 55, SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+        if(!canvas) return nullptr;
+        SDL_FillRect(canvas.get(), nullptr, SDL_MapRGBA(canvas->format, 0, 0, 0, 0));
+        const int leftGutter = 16, bottomGutter = 14, topMargin = 2, rightMargin = 4;
+        const int usableW = 91 - leftGutter - rightMargin;
+        const int usableH = 55 - topMargin - bottomGutter;
+        float scale = std::min(static_cast<float>(usableW) / cell->w,
+                               static_cast<float>(usableH) / cell->h);
+        if(scale > maxScale) scale = maxScale;
+        const int destW = std::max(1, static_cast<int>(cell->w * scale));
+        const int destH = std::max(1, static_cast<int>(cell->h * scale));
+        SDL_Rect dst{ leftGutter + (usableW - destW) / 2, topMargin + (usableH - destH) / 2, destW, destH };
+        SDL_BlendMode prev = SDL_BLENDMODE_NONE;
+        SDL_GetSurfaceBlendMode(cell, &prev);
+        SDL_SetSurfaceBlendMode(cell, SDL_BLENDMODE_NONE);
+        blitScaled(cell, nullptr, canvas.get(), &dst);
+        SDL_SetSurfaceBlendMode(cell, prev);
+        auto tex = convertSurfaceToTexture(canvas.get());
+        if(tex) SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
+        return tex;
+    };
+
+    const int z1Tile = 2 * D2_TILESIZE; // 32 px/tile at native Mega Drive zoom-1
+    sdl2::texture_ptr built;
+    if(id == Picture_Park) {
+        if(SDL_Surface* parkAtlas = megaDriveObjPic[ObjPic_Park][HOUSE_HARKONNEN][1].get()) {
+            sdl2::surface_ptr patch{ SDL_CreateRGBSurface(0, 3 * z1Tile, 2 * z1Tile,
+                SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+            if(patch) {
+                static constexpr int cells[6] = {0, 1, DuneCity::CitySprites::parkFountainFrame, 2, 3, 1};
+                SDL_BlendMode prev = SDL_BLENDMODE_NONE;
+                SDL_GetSurfaceBlendMode(parkAtlas, &prev);
+                SDL_SetSurfaceBlendMode(parkAtlas, SDL_BLENDMODE_NONE);
+                for(int n = 0; n < 6; ++n) {
+                    SDL_Rect from{ cells[n] * z1Tile, 0, z1Tile, z1Tile };
+                    SDL_Rect to{ (n % 3) * z1Tile, (n / 3) * z1Tile, z1Tile, z1Tile };
+                    SDL_BlitSurface(parkAtlas, &from, patch.get(), &to);
+                }
+                SDL_SetSurfaceBlendMode(parkAtlas, prev);
+                built = makeCanvasFromSurface(patch.get(), 1.0f);
+            }
+        }
+    } else {
+        struct CityIconSpec { unsigned int picId; unsigned int objId; int col; int row; int tiles; };
+        static const CityIconSpec specs[] = {
+            { Picture_ZoneResidential, ObjPic_ZoneResidential, 12, 1, 2 }, // Representative developed residence
+            { Picture_ZoneCommercial,  ObjPic_ZoneCommercial,   3, 2, 2 }, // Representative commercial tower
+            { Picture_ZoneIndustrial,  ObjPic_ZoneIndustrial,   3, 0, 2 }, // Representative factory
+            { Picture_Road,            ObjPic_CityRoad,        15, 0, 1 }, // 4-way crossroad
+            { Picture_NuclearPlant,    ObjPic_NuclearPlant,     0, 0, 3 },
+            { Picture_PoliceStation,   ObjPic_PoliceStation,    0, 0, 2 },
+            { Picture_Stadium,         ObjPic_Stadium,          1, 0, 3 },
+            { Picture_Airport,         ObjPic_Airport,          0, 0, 4 },
+            { Picture_Hospital,        ObjPic_Hospital,         0, 0, 2 },
+            { Picture_Church,          ObjPic_Church,           0, 0, 2 },
+            { Picture_CityAirplane,    ObjPic_CityAirplane,     0, 0, 3 },
+            { Picture_CityHelicopter,  ObjPic_CityHelicopter,   0, 0, 2 },
+        };
+        for(const auto& s : specs) {
+            if(s.picId != id) continue;
+            if(SDL_Surface* sheet = megaDriveObjPic[s.objId][HOUSE_HARKONNEN][1].get()) {
+                const int cellPx = s.tiles * z1Tile;
+                auto sub = getSubPicture(sheet, s.col * cellPx, s.row * cellPx, cellPx, cellPx);
+                built = makeCanvasFromSurface(sub.get(), 1.25f);
+            }
+            break;
+        }
+    }
+    if(!built) return nullptr;
+    auto& slot = megaDriveCityDetailPicTex[id];
+    slot = std::move(built);
+    return slot.get();
+}
+
 void GFXManager::loadMegaDriveSpriteOverrides() {
     if(activeGraphicsStyle() != GRAPHICS_STYLE_MEGADRIVE) {
         return;
@@ -7487,6 +7575,7 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         return;
     }
     megaDriveLoaded = true;
+    megaDriveCityDetailPicTex.clear();
 
     megaDriveSheets = ModManager::instance().getMegaDriveHack();
 
@@ -7804,6 +7893,53 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
                 auto zooms = buildZooms(indexedToRGBA(indexed.get(), false, nullptr));
                 for(int z = 0; z < NUM_ZOOMLEVEL; ++z) megaDriveMetatiles[sheet][z] = std::move(zooms[z]);
             }
+        }
+    }
+
+    // Load Sega Mega Drive refined SNES SimCity sheets (native zoom-1 = 32 px/tile RGBA).
+    {
+        struct MegaDriveCitySpec { unsigned int id; const char* file; };
+        static const MegaDriveCitySpec citySpecs[] = {
+            { ObjPic_ZoneResidential, "city_residential.png" },
+            { ObjPic_ZoneCommercial,  "city_commercial.png"  },
+            { ObjPic_ZoneIndustrial,  "city_industrial.png"  },
+            { ObjPic_CityRoad,        "city_roads.png"       },
+            { ObjPic_Stadium,         "city_stadium.png"     },
+            { ObjPic_Airport,         "city_airport.png"     },
+            { ObjPic_NuclearPlant,    "city_nuclear.png"     },
+            { ObjPic_Park,            "city_park.png"        },
+            { ObjPic_PoliceStation,   "city_police.png"      },
+            { ObjPic_Hospital,        "city_hospital.png"    },
+            { ObjPic_Church,          "city_church.png"      },
+            { ObjPic_CityAirplane,    "city_airplane.png"    },
+            { ObjPic_CityHelicopter,  "city_helicopter.png"  },
+        };
+        for(const auto& spec : citySpecs) {
+            auto rw = sdl2::RWops_ptr{ SDL_RWFromFile((mdDir + spec.file).c_str(), "rb") };
+            if(!rw) continue;
+            auto raw = LoadPNG_RW(rw.get());
+            if(!raw) continue;
+            sdl2::surface_ptr rgba{ SDL_CreateRGBSurface(0, raw->w, raw->h,
+                                                         SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+            if(!rgba) continue;
+            SDL_SetSurfaceBlendMode(raw.get(), SDL_BLENDMODE_NONE);
+            SDL_SetSurfaceBlendMode(rgba.get(), SDL_BLENDMODE_NONE);
+            SDL_BlitSurface(raw.get(), nullptr, rgba.get(), nullptr);
+            auto zooms = buildZooms(std::move(rgba));
+            const bool shared = usesSharedCityAtlas(spec.id);
+            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                megaDriveObjPic[spec.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
+                megaDriveObjPicTex[spec.id][HOUSE_HARKONNEN][z].reset();
+            }
+            for(int slot = 1; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
+                for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                    megaDriveObjPic[spec.id][slot][z] = (!shared && megaDriveObjPic[spec.id][HOUSE_HARKONNEN][z])
+                        ? copySurface(megaDriveObjPic[spec.id][HOUSE_HARKONNEN][z].get())
+                        : nullptr;
+                    megaDriveObjPicTex[spec.id][slot][z].reset();
+                }
+            }
+            ++loadedCount;
         }
     }
 

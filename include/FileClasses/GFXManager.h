@@ -1046,7 +1046,9 @@ private:
     bool megaDriveLoaded = false;
     MegaDriveHack megaDriveSheets = MegaDriveHack::None;     ///< the loaded sheets include this hack's own
     std::map<std::pair<unsigned int, int>, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id and player's house
+    std::map<unsigned int, sdl2::texture_ptr> megaDriveCityDetailPicTex;            ///< Mega Drive city/civic build icons by Picture id
     SDL_Texture* getRazorDetailPic(unsigned int id, int house = -1);
+    SDL_Texture* getMegaDriveCityDetailPic(unsigned int id);
     static std::string findMegaDriveDirectory();
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;
