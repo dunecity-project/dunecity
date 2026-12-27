@@ -28,7 +28,7 @@ import json
 import re
 import struct
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from PIL import Image
 
@@ -52,7 +52,7 @@ SETS = (
     Campaigns("RAZORR", "Razor Missions Remix", "dune_razor_missions_remix", "HAOF"),
 )
 
-# --- ROM addresses, the same in every ROM of R82 V25 -------------------------------------------
+# --- ROM addresses, the same in every ROM of R82 V25. Rom.at() gives another hack's address of the same table ----
 MAPS, MISSIONS, TEXTS = 0x83C04, 0x83CB8, 0x83D6C
 TERRAIN_TYPES = 0x268
 UNIT_INFO, STRUCTURE_INFO, FACTORY_LISTS = 0x82494, 0x831B4, 0x25E90
@@ -128,21 +128,46 @@ TERRAIN = {0: "-", 1: "%", 2: "^", 3: "^", 4: "%", 5: "%", 6: "@", 7: "%", 8: "~
            12: "%", 13: "%", 14: "O", 15: "@"}
 
 
+class Hack(NamedTuple):
+    """What differs between the ROM hacks that share this engine (include/mod/MegaDriveHack.h)."""
+    mod: str
+    versions: tuple[bytes, ...]                  # one of these texts is in the ROM
+    address: Callable[[int], int]                # Razor's address of a table -> this hack's
+    units: dict[int, str]                        # ROM unit -> DuneCity's name in ObjectData.ini and maps
+    ground: dict[int, tuple[str, ...]]           # the ones that walk or drive -> C++ enumerators
+
+
+RAZOR = Hack("Razor", (ROM_VERSION.encode(), b"R82 V25 10.01.2026"), lambda at: at, UNITS, GROUND_UNITS)
+
+# M3tro's Full Version R82c is built from the same engine as Razor R82; its code and tables are only moved. Its units
+# 4 and 5 are the single men of the squads 2 and 3, and it uses slots 14 and 27 to 31 for other units than Razor.
+FULL_VERSION = Hack(
+    "FullVersion", (b"DUNEHACK R82c: FULL VERSION",),
+    lambda at: at if at < 0x1000 else at - 80 if at < 0x21F00 else at if at < 0x25960 else at - 4,
+    UNITS | {4: "Soldier", 5: "Trooper", 14: "Raider Trike", 27: "Elite Launcher", 28: "Gas Infantry",
+             29: "Sonic Trike", 30: "Chemical Siege Tank"},
+    GROUND_UNITS | {2: ("Unit_Infantry",), 3: ("Unit_Troopers",), 4: ("Unit_Soldier",), 5: ("Unit_Trooper",),
+                    14: ("Unit_RaiderTrike",), 28: ("Unit_GasInfantry",), 29: ("Unit_SonicTrike",),
+                    30: ("Unit_ChemicalSiegeTank",)})
+
+
 class Rom:
     """One ROM of the series, with the few addresses that differ between them."""
 
-    def __init__(self, path: Path):
-        self.data = path.read_bytes()
-        if ROM_VERSION.encode() not in self.data and b"R82 V25 10.01.2026" not in self.data:
-            raise SystemExit(f"{path} is not a Razor Missions ROM of R82 V25")
+    def __init__(self, path: Path, hack: Hack = RAZOR):
+        self.data, self.hack, self.at = path.read_bytes(), hack, hack.address
+        if not any(version in self.data for version in hack.versions):
+            raise SystemExit(f"{path} is not a {hack.mod} ROM of the version this importer knows")
         # Missions 2 has maps of 128x128 cells; the others have 64x64, or 32x32 for the small ones.
-        self.wide = self.data[0x20C0C:0x20C14] == bytes.fromhex("00020002007d007d")
+        self.wide = self.bytes(self.at(0x20C0C), 8) == bytes.fromhex("00020002007d007d")
         # Of a full map, the first cell and the number of cells that are in play (ROM map info table).
-        first, _, cells, _ = struct.unpack(">4H", self.data[(at := 0x20C0C if self.wide else 0x20AFC):at + 8])
+        first, _, cells, _ = struct.unpack(">4H", self.bytes(self.at(0x20C0C if self.wide else 0x20AFC), 8))
         self.first, self.cells, self.stride = first, cells, 128 if self.wide else 64
         if not self.wide and (first, cells) != (1, 62):
             raise SystemExit(f"{path}: unexpected map size table")
-        if self.wide:
+        if hack is not RAZOR:
+            self.tiles = ()                      # not located yet: (address, first tile number, count)
+        elif self.wide:
             self.tiles = ((0x85486, 0, 924), (0x8F496, 0x39C, 605), (0x8E876, 0x6C0, 41), (0x8ED96, 0x7CC, 36))
         else:
             self.tiles = ((0x1A5DA2, 0, 924), (0x1AFDA6, 0x39C, 605), (0x1AF186, 0x6C0, 41), (0x1AF6A6, 0x7CC, 36))
@@ -165,7 +190,7 @@ class Rom:
         return int.from_bytes(self.bytes(at, 4), "big")
 
     def text(self, index: int) -> str:
-        at = self.u32(TEXTS + 4 * index)
+        at = self.u32(self.at(TEXTS) + 4 * index)
         raw = self.bytes(at, self.data.index(0, at) - at).decode("latin1").replace("`", "'")
         text = re.sub(r"\s+", " ", raw).strip()
         text = re.sub(r"([.!?,;:])(?=[A-Za-z])", r"\1 ", text)        # the ROM breaks lines after punctuation
@@ -227,12 +252,12 @@ def parse_mission(rom: Rom, p: int) -> dict:
 
 
 def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[str], house: int, number: int) -> str:
-    d = parse_mission(rom, rom.u32(MISSIONS + 4 * (house * 9 + number - 1)))
+    d = parse_mission(rom, rom.u32(rom.at(MISSIONS) + 4 * (house * 9 + number - 1)))
     basic, small = d["basic"], d["basic"]["scale"] == 1
     # The large maps have a frame of cells that are not in play.
     first, stride, wide, high = (0, 32, 32, 32) if small else (rom.first, rom.stride, rom.cells, rom.cells)
-    at = rom.u32(MAPS + 4 * (d["seed"] - 1))
-    types = rom.bytes(TERRAIN_TYPES, 256)
+    at = rom.u32(rom.at(MAPS) + 4 * (d["seed"] - 1))
+    types = rom.bytes(rom.at(TERRAIN_TYPES), 256)
     if rom.wide:
         # Missions 2 fences the maps that are not square off with strips of void; nothing beyond them is used.
         void = lambda x, y: types[rom.u8(at + y * stride + x)] == VOID
@@ -301,7 +326,7 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
     out += ["", "[STRUCTURES]"]
     covered = set()                              # a building replaces the walls and slabs drawn beneath it
     for _, _, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
-        across, down = LAYOUTS[rom.u16(rom.u32(STRUCTURE_INFO + 4 * kind) + 0x3C)]
+        across, down = LAYOUTS[rom.u16(rom.u32(rom.at(STRUCTURE_INFO) + 4 * kind) + 0x3C)]
         covered |= {must(pos) + y * wide + x for y in range(down) for x in range(across) if health}
     for record in d["structures"]:
         if record[0] is None:
@@ -332,13 +357,13 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
 
 def movement_class(rom: Rom, unit: int) -> int:
     """The throttle column of a ground unit: foot, tracked, harvester, wheeled, or 4 for the Stingray's hover drive."""
-    a = rom.u32(UNIT_INFO + 4 * unit)
+    a = rom.u32(rom.at(UNIT_INFO) + 4 * unit)
     return 4 if rom.u16(a + 0x38) & 0x800 else rom.u16(a + 0x3E)
 
 
 def tile_frames(rom: Rom, unit: int, landscape: int) -> int:
     """Frames (1/60 s) the hack takes for one straight tile. include/units/RazorMovement.h explains and repeats this."""
-    speed = rom.u16(rom.u32(UNIT_INFO + 4 * unit) + 0x42) * rom.u8(LANDSCAPES + 28 * landscape + movement_class(rom, unit)) + 0x50 >> 8
+    speed = rom.u16(rom.u32(rom.at(UNIT_INFO) + 4 * unit) + 0x42) * rom.u8(rom.at(LANDSCAPES) + 28 * landscape + movement_class(rom, unit)) + 0x50 >> 8
     moves = -(-8 * 256 // (255 if speed >= 16 else speed * 16))
     return -(-3 * moves // 15) * 15 + (0 if unit in (6, 16, 17) else 5)
 
@@ -366,7 +391,7 @@ def object_data(rom: Rom) -> str:
         return ", ".join(s for i, s in enumerate(STRUCTURES) if mask >> i & 1 and s not in skip) or "Invalid"
 
     factory = {unit: STRUCTURES[row]                     # the first factory that lists a unit builds it
-               for row in (10, 7, 5, 3, 4) for unit in rom.bytes(FACTORY_LISTS + (row - 3) * 16, 16) if unit != 255}
+               for row in (10, 7, 5, 3, 4) for unit in rom.bytes(rom.at(FACTORY_LISTS) + (row - 3) * 16, 16) if unit != 255}
     factory[3] = "WOR"                                   # both squads come from either infantry building
     factory[2] = "Barracks"
 
@@ -380,10 +405,10 @@ def object_data(rom: Rom) -> str:
         "Builder = Invalid", "TechLevel = 1", "",
     ]
 
-    guns = [rom.u16(TURRET_WEAPONS + 2 * i) for i in range(6)]       # damage, delay: rocket, rocket up close, gun
-    ranges = [rom.u16(TURRET_RANGES + 2 * i) for i in range(2)]      # gun, rocket
+    guns = [rom.u16(rom.at(TURRET_WEAPONS) + 2 * i) for i in range(6)]       # damage, delay: rocket, rocket up close, gun
+    ranges = [rom.u16(rom.at(TURRET_RANGES) + 2 * i) for i in range(2)]      # gun, rocket
     for i, name in enumerate(STRUCTURES):
-        a = rom.u32(STRUCTURE_INFO + 4 * i)
+        a = rom.u32(rom.at(STRUCTURE_INFO) + 4 * i)
         yard = name == "Construction Yard"
         entry = {
             "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
@@ -404,7 +429,7 @@ def object_data(rom: Rom) -> str:
 
     squads = {"Infantry": "Soldier", "Troopers": "Trooper"}
     for i, name in sorted(UNITS.items()):
-        a = rom.u32(UNIT_INFO + 4 * i)
+        a = rom.u32(rom.at(UNIT_INFO) + 4 * i)
         air = rom.u16(a + 0x3E) == 4
         ground = i in GROUND_UNITS
         built = i in factory
@@ -449,7 +474,7 @@ def object_data(rom: Rom) -> str:
         ("SmallArms", 0), ("LightRocket", 2), ("HeavyRocket", 3),
         ("CannonShell", 16), ("StingrayOrka", 17), ("SonicWave", 20),
     ):
-        vals = [rom.u16(DAMAGE_MULTIPLIERS + row * 12 + 2 * col) for col in range(6)]
+        vals = [rom.u16(rom.at(DAMAGE_MULTIPLIERS) + row * 12 + 2 * col) for col in range(6)]
         out.append(f"{key} = {', '.join(str(v) for v in vals)}")
     out.append("")
     return "\n".join(out)
@@ -524,7 +549,7 @@ def tiles_and_palette(rom: Rom) -> tuple[dict, list[int]]:
     level = (0, 36, 72, 109, 145, 182, 218, 255)
     palette = []
     for i in range(64):
-        word = rom.u16(PALETTE + 2 * i)
+        word = rom.u16(rom.at(PALETTE) + 2 * i)
         palette += [level[word >> 1 & 7], level[word >> 5 & 7], level[word >> 9 & 7]]
     palette += [255, 182, 0, 182, 0, 0, 36, 0, 0]
     return tiles, palette
@@ -538,7 +563,7 @@ def export_metatiles(rom: Rom, path: Path) -> None:
     for mid in range(256):
         bx, by = (mid % 16) * 32, (mid // 16) * 32
         for k in range(16):
-            word = rom.u16(METATILES + mid * 32 + 2 * k)
+            word = rom.u16(rom.at(METATILES) + mid * 32 + 2 * k)
             raw = tiles.get(word & 0x7FF)
             if raw is None:
                 continue
@@ -557,8 +582,8 @@ def export_sprites(rom: Rom, out: Path) -> None:
     tiles, palette = tiles_and_palette(rom)
 
     def load(sid: int, frame: int = 0):
-        source = rom.u32(SPRITES + 8 * sid)
-        at = (frame or rom.u32(SPRITES + 8 * sid + 4)) & 0xFFFFFF
+        source = rom.u32(rom.at(SPRITES) + 8 * sid)
+        at = (frame or rom.u32(rom.at(SPRITES) + 8 * sid + 4)) & 0xFFFFFF
         pieces = [struct.unpack(">hhhHHh", rom.bytes(at + 2 + 12 * k, 12)) for k in range(rom.u16(at) + 1)]
         own = {}
         if source not in (1, 0x7F000000):                 # own tiles, uploaded at the first piece's tile number
@@ -599,7 +624,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
         return [pixels(*load(sid + v), fx, fy) for v, fx, fy in (OCTANTS[(2 - a) % 8] for a in range(8))]
 
     for name, sid in TURRETED.items():
-        at = rom.u32(SPRITES + 8 * sid + 4) & 0xFFFFFF       # 64 frames: body octant * 8 + turret octant
+        at = rom.u32(rom.at(SPRITES) + 8 * sid + 4) & 0xFFFFFF       # 64 frames: body octant * 8 + turret octant
         part = lambda angle, k, shot=0: pixels([struct.unpack(                # piece 0 is the turret, piece 1 the chassis
             ">hhhHHh", rom.bytes(at + 64 * 26 * shot + (2 - angle) % 8 * 9 * 26 + 2 + 12 * k, 12))], {})
         # The next 64 frames are the same tank as its gun goes off: the second row of the turret sheet.
@@ -613,7 +638,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
         sheet(name, [[pixels(*load(sid + v), fx, fy) for v, fx, fy in (SECTORS[(4 - 2 * a) % 16] for a in range(8))]])
     sheet("carryall", [facing(283), facing(286)])
     # The dust a harvester throws up behind it, already in its place: columns E, NE, N, ...; rows are the frames.
-    sheet("harvester_sand", [[pixels(*load(223 + layer, rom.u32(HARVEST_DUST + 32 * layer + 4 * ((2 - angle) % 8))), house=False)
+    sheet("harvester_sand", [[pixels(*load(223 + layer, rom.u32(rom.at(HARVEST_DUST) + 32 * layer + 4 * ((2 - angle) % 8))), house=False)
                               for angle in range(8)] for layer in range(3)])
     sheet("ornithopter", [facing(419 + 3 * frame) for frame in range(3)])      # wing frames
     sheet("orka", [facing(372)] * 3)
@@ -630,7 +655,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
         for frame in range(frames):
             for cell, number in enumerate(BUILDING_SITES[wide, high] if frame < 2 else idle):
                 for k in range(16):
-                    word = rom.u16(METATILES + number * 32 + 2 * k)
+                    word = rom.u16(rom.at(METATILES) + number * 32 + 2 * k)
                     raw = tiles[word & 0x7FF]
                     for y in range(8):
                         for x in range(8):
@@ -645,7 +670,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
     # Export Razor terrain sheet (11x8 of 32x32 = tiles 124..209) with clean bitmask-mapped dunes & mountains.
     terrain = Image.new("P", (11 * 32, 8 * 32), 0)
     terrain.putpalette(palette)
-    w105 = [rom.u16(METATILES + 105 * 32 + 2 * k) for k in range(16)]
+    w105 = [rom.u16(rom.at(METATILES) + 105 * 32 + 2 * k) for k in range(16)]
     pebbled_interior = [
         w105[0], w105[1], w105[0], w105[1],
         w105[4], w105[5], w105[4], w105[5],
@@ -662,7 +687,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
         if src_mid is None:
             words = pebbled_interior
         elif isinstance(src_mid, tuple):
-            wtl, wtr, wbl, wbr = ([rom.u16(METATILES + m * 32 + 2 * k) for k in range(16)] for m in src_mid)
+            wtl, wtr, wbl, wbr = ([rom.u16(rom.at(METATILES) + m * 32 + 2 * k) for k in range(16)] for m in src_mid)
             words = [
                 wtl[0],  wtl[1],  wtr[2],  wtr[3],
                 wtl[4],  wtl[5],  wtr[6],  wtr[7],
@@ -670,7 +695,7 @@ def export_sprites(rom: Rom, out: Path) -> None:
                 wbl[12], wbl[13], wbr[14], wbr[15],
             ]
         else:
-            words = [rom.u16(METATILES + src_mid * 32 + 2 * k) for k in range(16)]
+            words = [rom.u16(rom.at(METATILES) + src_mid * 32 + 2 * k) for k in range(16)]
         bx, by = (idx % 11) * 32, (idx // 11) * 32
         for k, word in enumerate(words):
             raw = tiles[word & 0x7FF]
@@ -688,9 +713,9 @@ def export_sprites(rom: Rom, out: Path) -> None:
     # The build menu's pictures. The menu colours each with palette line 3 or 1; two units replace the last three
     # colours of line 1: the Devastator by three of its own, the Hurricane by the player's house colours.
     level = (0, 36, 72, 109, 145, 182, 218, 255)
-    special = [level[rom.u16(ICON_COLOURS + 2 * k) >> shift & 7] for k in range(3) for shift in (1, 5, 9)]
-    for table, lines, icons in ((UNIT_ICONS, UNIT_ICON_LINES, UNIT_ICON_NAMES),
-                                (STRUCTURE_ICONS, STRUCTURE_ICON_LINES, STRUCTURE_ICON_NAMES)):
+    special = [level[rom.u16(rom.at(ICON_COLOURS) + 2 * k) >> shift & 7] for k in range(3) for shift in (1, 5, 9)]
+    for table, lines, icons in ((rom.at(UNIT_ICONS), rom.at(UNIT_ICON_LINES), UNIT_ICON_NAMES),
+                                (rom.at(STRUCTURE_ICONS), rom.at(STRUCTURE_ICON_LINES), STRUCTURE_ICON_NAMES)):
         for item, name in icons.items():
             raw, colours = rom.bytes(rom.u32(table + 4 * item), 12 * 32), rom.u8(lines + item)
             first = 48 if colours == 0 else 16
@@ -707,10 +732,10 @@ def export_sprites(rom: Rom, out: Path) -> None:
 def export_movement_header(roms: list[Rom]) -> str:
     """include/units/RazorMovementRomData.h: speed, movement class and landscape throttles of the ground units."""
     rom = roms[0]
-    speed = lambda r, unit: r.u16(r.u32(UNIT_INFO + 4 * unit) + 0x42)
-    twice = lambda r, unit: "true" if r.u16(r.u32(UNIT_INFO + 4 * unit) + 0x38) & 0x400 else "false"
+    speed = lambda r, unit: r.u16(r.u32(r.at(UNIT_INFO) + 4 * unit) + 0x42)
+    twice = lambda r, unit: "true" if r.u16(r.u32(r.at(UNIT_INFO) + 4 * unit) + 0x38) & 0x400 else "false"
     data = lambda r: ([(speed(r, unit), movement_class(r, unit), twice(r, unit)) for unit in GROUND_UNITS],
-                      [r.bytes(LANDSCAPES + 28 * landscape, 5) for _, landscape in MOVEMENT_LANDSCAPES])
+                      [r.bytes(r.at(LANDSCAPES) + 28 * landscape, 5) for _, landscape in MOVEMENT_LANDSCAPES])
     if any(data(r) != data(rom) for r in roms):
         raise SystemExit("the ROMs no longer share their movement tables")
     out = [
@@ -728,7 +753,7 @@ def export_movement_header(roms: list[Rom]) -> str:
         "enum Landscape { " + ", ".join(name for name, _ in MOVEMENT_LANDSCAPES) + " };", "",
         "// ROM 0x240A0: throttle of 256 per landscape and column. 0 is impassable.",
         f"inline constexpr int kThrottle[{len(MOVEMENT_LANDSCAPES)}][5] = {{",
-        *("    { " + ", ".join(f"{v:3}" for v in rom.bytes(LANDSCAPES + 28 * landscape, 5)) + f" }},  // {name}"
+        *("    { " + ", ".join(f"{v:3}" for v in rom.bytes(rom.at(LANDSCAPES) + 28 * landscape, 5)) + f" }},  // {name}"
           for name, landscape in MOVEMENT_LANDSCAPES),
         "};", "", "} // namespace RazorMovementRomData", "", "#endif", "",
     ]
@@ -744,14 +769,14 @@ def export_ai_header(roms: list[Rom]) -> str:
     if any(shared(r) != shared(rom) for r in roms):
         raise SystemExit("the ROMs no longer share their AI tables")
 
-    unit_build = [rom.u8(t["UNIT_BUILD_PRIO"] + i) for i in range(32)]
-    unit_target = [rom.u16(t["UNIT_TARGET_PRIO"] + 2 * i) for i in range(32)]
-    struct_target = [rom.u16(t["STRUCT_TARGET_PRIO"] + 2 * i) for i in range(19)]
-    team_excl = [rom.u8(t["TEAM_EXCLUDED"] + i) for i in range(32)]
-    team_any = rom.u16(t["TEAM_ANY_MOVE"]) != 0
-    player_harv = rom.u8(t["PLAYER_HARVEST_RATE"])
-    palace_reload = [rom.u16(t["PALACE_RELOAD"] + 2 * h) for h in range(5)]
-    air_limits = [rom.u8(t["AIR_LIMITS"] + i) for i in range(4)]
+    unit_build = [rom.u8(rom.at(t["UNIT_BUILD_PRIO"]) + i) for i in range(32)]
+    unit_target = [rom.u16(rom.at(t["UNIT_TARGET_PRIO"]) + 2 * i) for i in range(32)]
+    struct_target = [rom.u16(rom.at(t["STRUCT_TARGET_PRIO"]) + 2 * i) for i in range(19)]
+    team_excl = [rom.u8(rom.at(t["TEAM_EXCLUDED"]) + i) for i in range(32)]
+    team_any = rom.u16(rom.at(t["TEAM_ANY_MOVE"])) != 0
+    player_harv = rom.u8(rom.at(t["PLAYER_HARVEST_RATE"]))
+    palace_reload = [rom.u16(rom.at(t["PALACE_RELOAD"]) + 2 * h) for h in range(5)]
+    air_limits = [rom.u8(rom.at(t["AIR_LIMITS"]) + i) for i in range(4)]
 
     def fmt_1d(vals: list[int], per_line: int = 16) -> str:
         lines = []
@@ -819,7 +844,7 @@ def export_ai_header(roms: list[Rom]) -> str:
     for r in roms:
         out.append("    {{")
         for m in range(9):
-            vals = [r.u8(t["AI_HARVEST_RATE"] + m * 4 + d) for d in range(4)]
+            vals = [r.u8(r.at(t["AI_HARVEST_RATE"]) + m * 4 + d) for d in range(4)]
             out.append("        {{" + ", ".join(f"{v:2d}" for v in vals) + f"}}}}, // M{m + 1}")
         out.append("    }},")
     out += [
@@ -833,7 +858,7 @@ def export_ai_header(roms: list[Rom]) -> str:
         for ph in range(5):
             out.append("        {{")
             for ah in range(5):
-                vals = struct.unpack(">9b", r.bytes(t["HARV_BONUS"] + ph * 45 + ah * 9, 9))
+                vals = struct.unpack(">9b", r.bytes(r.at(t["HARV_BONUS"]) + ph * 45 + ah * 9, 9))
                 out.append("            {{" + ", ".join(f"{v:2d}" for v in vals) + "}},")
             out.append("        }},")
         out.append("    }},")
@@ -850,7 +875,7 @@ def export_ai_header(roms: list[Rom]) -> str:
             for ph in range(5):
                 out.append("            {{")
                 for ah in range(5):
-                    vals = r.bytes(t["ATTACK_WAVES"] + d * 225 + ph * 45 + ah * 9, 9)
+                    vals = r.bytes(r.at(t["ATTACK_WAVES"]) + d * 225 + ph * 45 + ah * 9, 9)
                     out.append("                {{" + ", ".join(f"{v:2d}" for v in vals) + "}},")
                 out.append("            }},")
             out.append("        }},")
