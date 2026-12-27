@@ -280,9 +280,8 @@ def main() -> None:
         for g in range(27)
     ]
 
-    def blit_metatile(img: Image.Image, meta_id: int, dx: int, dy: int,
-                      transparent0: bool = False, flip_x: bool = False) -> None:
-        ws = struct.unpack_from(">16H", rom, meta_base + meta_id * 32)
+    def blit_vdp_words(img: Image.Image, ws: list[int] | tuple[int, ...], dx: int, dy: int,
+                       transparent0: bool = False, flip_x: bool = False) -> None:
         for idx16, w in enumerate(ws):
             tx, ty = (idx16 % 4) * 8, (idx16 // 4) * 8
             t_id = w & 0x7FF
@@ -303,47 +302,100 @@ def main() -> None:
                     lx = 31 - (tx + x) if flip_x else (tx + x)
                     img.putpixel((dx + lx, dy + ty + y), out_ci)
 
+    def meta_words(meta_id: int) -> tuple[int, ...]:
+        return struct.unpack_from(">16H", rom, meta_base + meta_id * 32)
+
+    def blit_metatile(img: Image.Image, meta_id: int, dx: int, dy: int,
+                      transparent0: bool = False, flip_x: bool = False) -> None:
+        blit_vdp_words(img, meta_words(meta_id), dx, dy, transparent0=transparent0, flip_x=flip_x)
+
     # 1. Terrain (11x8 of 32x32 = tiles 124..209)
-    # In the Mega Drive ROM, dune slots 144..159 store sculpted multi-tile wave pieces
-    # (with 148, 149 and 153 holding blank sand!) and mountain slots 160..175 store
-    # sculpted mesa pieces (with 168 & 172 holding sand dunes) rather than DOS's
-    # 4-way neighbor bitmask. Map all 16 dune and mountain bitmasks (U=1, R=2, D=4, L=8)
-    # to real Mega Drive dune/mountain metatiles with zero blank holes and clean seams.
+    # In the 1993 Mega Drive ROM, dune slots 144..159 store sculpted multi-tile wave pieces
+    # (with 148, 149 and 153 nearly blank sand) and mountain slots 160..175 store 3x3 round
+    # mesa pieces (with 168 & 172 holding sand dunes, and 163 being a 1-tile round mesa cap
+    # with a black bottom cliff rather than a tileable plateau interior). Map all 16 dune and
+    # mountain bitmasks (U=1, R=2, D=4, L=8) strictly from real 1993 Mega Drive 8x8 VDP tiles
+    # so large plateaus, straight edges, corners, ridges and islands connect cleanly without
+    # repeating dome/cliff bars or blank holes.
     dune_bitmask_map = [
         (102, False),  # 0: Island (standalone Mega Drive ripple)
-        ( 86, False),  # 1: U (north-connected ripple)
-        ( 97, False),  # 2: R (sand left, dune wave tips right)
-        ( 97, False),  # 3: UR (SW corner wave tips)
-        ( 98, False),  # 4: D (sand top, wave exiting bottom)
-        (158, False),  # 5: UD (vertical ripples)
-        ( 97, False),  # 6: RD (NW corner sand top-left, wave tips right+down)
+        ( 86, False),  # 1: U (south ripple tip)
+        (102, False),  # 2: R (west ripple tip)
+        ( 82, False),  # 3: UR (SW corner wave)
+        (102, False),  # 4: D (north ripple tip)
+        ( 86, False),  # 5: UD (vertical strip ripple)
+        ( 95, False),  # 6: RD (NW corner wave)
         ( 97, False),  # 7: URD (west edge of dune mass)
-        (151, False),  # 8: L (wave tips left, sand right)
-        (152, False),  # 9: UL (SE corner wave left/top, sand bottom-right)
-        (158, False),  # 10: RL (horizontal ripples)
-        ( 96, False),  # 11: URL (south edge tapering into sand)
-        (157, False),  # 12: DL (NE corner wave left+down, sand top-right)
+        ( 86, False),  # 8: L (east ripple tip)
+        ( 87, False),  # 9: UL (SE corner wave)
+        ( 96, False),  # 10: RL (horizontal strip wave)
+        ( 89, False),  # 11: URL (south edge tapering into sand)
+        ( 93, False),  # 12: DL (NE corner wave)
         (151, False),  # 13: UDL (east edge of dune mass)
-        ( 98, False),  # 14: RDL (north edge sand top, wave bottom)
+        ( 94, False),  # 14: RDL (north edge of dune mass)
         (159, False),  # 15: URDL (continuous double dune wave)
     ]
-    mountain_bitmask_map = [
-        (173, False),  # 0: Island (standalone Mega Drive peak)
-        (173, False),  # 1: U (south peak cap)
-        (162, False),  # 2: R (west mesa cap)
-        (171, False),  # 3: UR (SW pebbled mesa corner)
-        (161, False),  # 4: D (north rim cap)
-        ( 79, False),  # 5: UD (N-S solid ridge)
-        (161, False),  # 6: RD (NW rounded sunlit rim)
-        ( 78, False),  # 7: URD (west sunlit rim + pebbled plateau)
-        (164, False),  # 8: L (east curved dark cliff end)
-        (166, False),  # 9: UL (SE curved dark cliff)
-        (105, False),  # 10: RL (E-W pebbled plateau + south cliff)
-        (105, False),  # 11: URL (south edge pebbled plateau + cliff)
-        (161, True),   # 12: DL (NE rounded sunlit rim, mirrored from NW)
-        (164, False),  # 13: UDL (east dark cliff edge)
-        (104, False),  # 14: RDL (north sunlit rim)
-        (163, False),  # 15: URDL (interior pebbled mountain plateau)
+    w143 = meta_words(143)
+    w161 = meta_words(161)
+    w163 = meta_words(163)
+    w164 = meta_words(164)
+    w171 = meta_words(171)
+    # Compose straight mesa edges, 1-wide ridges and seamless pebbled plateau interior from the
+    # 1993 ROM's own mountain 8x8 VRAM tiles (slots 78/79/104/105 are zeroed in the 1 MiB ROM).
+    mtn_pebbled_interior = [
+        w163[2], w163[3], w163[2], w163[3],
+        w163[6], w163[7], w163[6], w163[7],
+        w163[2], w163[3], w163[2], w163[3],
+        w163[6], w163[7], w163[6], w163[7],
+    ]
+    mtn_west_edge = [
+        w171[0], w171[1], w163[2], w163[3],
+        w171[4], w171[5], w163[6], w163[7],
+        w171[0], w171[1], w163[2], w163[3],
+        w171[4], w171[5], w163[6], w163[7],
+    ]
+    mtn_east_edge = list(w164[0:8]) + list(w164[0:8])
+    mtn_south_edge = [
+        w163[2],  w163[3],  w163[2],  w163[3],
+        w163[6],  w163[7],  w163[6],  w163[7],
+        w171[10], w171[11], w171[10], w171[11],
+        w171[14], w171[15], w171[14], w171[15],
+    ]
+    mtn_north_edge = [
+        w161[2],  w161[3],  w161[2],  w161[3],
+        w161[6],  w161[7],  w161[6],  w161[7],
+        w161[10], w161[11], w161[10], w161[11],
+        w161[14], w161[15], w161[14], w161[15],
+    ]
+    mtn_ud_ridge = [
+        w171[0], w164[1], w164[2], w164[3],
+        w171[4], w164[5], w164[6], w164[7],
+        w171[0], w164[1], w164[2], w164[3],
+        w171[4], w164[5], w164[6], w164[7],
+    ]
+    mtn_rl_ridge = [
+        w143[0],  w143[1],  w143[2],  w143[3],
+        w171[10], w171[11], w171[10], w171[11],
+        w171[14], w171[15], w171[14], w171[15],
+        w143[12], w143[13], w143[14], w143[15],
+    ]
+    mountain_bitmask_words: list[tuple[int, ...] | list[int]] = [
+        meta_words(173),       # 0: Island (standalone Mega Drive peak)
+        w164,                  # 1: U (south ridge tip)
+        meta_words(162),       # 2: R (west ridge tip)
+        w171,                  # 3: UR (SW pebbled mesa corner)
+        w161,                  # 4: D (north rim cap)
+        mtn_ud_ridge,          # 5: UD (N-S 1-wide vertical ridge)
+        w161,                  # 6: RD (NW sunlit rim corner)
+        mtn_west_edge,         # 7: URD (west sunlit rim + pebbled plateau)
+        w164,                  # 8: L (east dark cliff end)
+        w164,                  # 9: UL (SE mesa corner, mates with south cliff & east cliff)
+        mtn_rl_ridge,          # 10: RL (E-W 1-wide horizontal ridge)
+        mtn_south_edge,        # 11: URL (south pebbled plateau + dark cliff)
+        meta_words(169),       # 12: DL (NE mesa corner, mates with north rim & east cliff)
+        mtn_east_edge,         # 13: UDL (east straight vertical dark cliff)
+        mtn_north_edge,        # 14: RDL (north sunlit rim)
+        mtn_pebbled_interior,  # 15: URDL (seamless interior pebbled plateau)
     ]
     terrain = new_indexed(11 * 32, 8 * 32)
     for i, mid in enumerate(range(124, 210)):
@@ -351,8 +403,7 @@ def main() -> None:
             src_mid, flip_x = dune_bitmask_map[mid - 144]
             blit_metatile(terrain, src_mid, (i % 11) * 32, (i // 11) * 32, transparent0=False, flip_x=flip_x)
         elif 160 <= mid <= 175:
-            src_mid, flip_x = mountain_bitmask_map[mid - 160]
-            blit_metatile(terrain, src_mid, (i % 11) * 32, (i // 11) * 32, transparent0=False, flip_x=flip_x)
+            blit_vdp_words(terrain, mountain_bitmask_words[mid - 160], (i % 11) * 32, (i // 11) * 32, transparent0=False)
         else:
             blit_metatile(terrain, mid, (i % 11) * 32, (i // 11) * 32, transparent0=False)
     save_indexed(terrain, "terrain.png")

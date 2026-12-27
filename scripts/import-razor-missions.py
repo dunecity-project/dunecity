@@ -70,18 +70,19 @@ AI_TABLES = dict(
 SPRITES, PALETTE, METATILES = 0x84582, 0x25F42, 0x5A290
 
 # Razor V25 terrain bitmask mappings (U=1, R=2, D=4, L=8) for dunes (144..159) and mountains (160..175).
-# Verified side-by-side against Genesis Plus GX hardware frames of R82 V25.
+# Mask 15 for mountains uses None -> seamless pebbled plateau interior composed from metatile #105's
+# top-left 2x2 VDP tiles (0113, 0114 / 0115, 0116) so large plateaus tile cleanly without #163's cliff bar.
 RAZOR_DUNE_BITMASK = [
-    (102, False), ( 86, False), ( 97, False), ( 97, False),
-    ( 98, False), (158, False), ( 97, False), ( 97, False),
-    (151, False), (152, False), (158, False), ( 96, False),
-    (157, False), (151, False), ( 98, False), (159, False),
+    (102, False), ( 86, False), (102, False), ( 82, False),
+    (102, False), ( 86, False), ( 95, False), ( 97, False),
+    ( 86, False), ( 87, False), ( 96, False), ( 89, False),
+    ( 93, False), (151, False), ( 94, False), (159, False),
 ]
 RAZOR_MOUNTAIN_BITMASK = [
-    (173, False), (173, False), (162, False), (171, False),
-    (161, False), ( 79, False), (161, False), ( 78, False),
-    (164, False), (166, False), (105, False), (105, False),
-    (161, True),  (164, False), (104, False), (163, False),
+    (173, False), (164, False), (162, False), (171, False),
+    (161, False), ( 18, False), (161, False), ( 78, False),
+    (164, False), (164, False), ( 76, False), (105, False),
+    (169, False), ( 79, False), (104, False), (None, False),
 ]
 
 # --- What each ROM item is in DuneCity --------------------------------------------------------
@@ -638,9 +639,16 @@ def export_sprites(rom: Rom, out: Path) -> None:
                 stamp_badge(img, frame * wide * 32 + 2, high * 32 - 15)
         img.save(out / f"{name}.png", optimize=True)
 
-    # Export Razor terrain sheet (11x8 of 32x32 = tiles 124..209) with clean bitmask-mapped dunes & straight-cliff mountains.
+    # Export Razor terrain sheet (11x8 of 32x32 = tiles 124..209) with clean bitmask-mapped dunes & mountains.
     terrain = Image.new("P", (11 * 32, 8 * 32), 0)
     terrain.putpalette(palette)
+    w105 = [rom.u16(METATILES + 105 * 32 + 2 * k) for k in range(16)]
+    pebbled_interior = [
+        w105[0], w105[1], w105[0], w105[1],
+        w105[4], w105[5], w105[4], w105[5],
+        w105[0], w105[1], w105[0], w105[1],
+        w105[4], w105[5], w105[4], w105[5],
+    ]
     for idx, mid in enumerate(range(124, 210)):
         if 144 <= mid <= 159:
             src_mid, flip_x = RAZOR_DUNE_BITMASK[mid - 144]
@@ -648,9 +656,9 @@ def export_sprites(rom: Rom, out: Path) -> None:
             src_mid, flip_x = RAZOR_MOUNTAIN_BITMASK[mid - 160]
         else:
             src_mid, flip_x = mid, False
+        words = pebbled_interior if src_mid is None else [rom.u16(METATILES + src_mid * 32 + 2 * k) for k in range(16)]
         bx, by = (idx % 11) * 32, (idx // 11) * 32
-        for k in range(16):
-            word = rom.u16(METATILES + src_mid * 32 + 2 * k)
+        for k, word in enumerate(words):
             raw = tiles[word & 0x7FF]
             tx, ty = (k % 4) * 8, (k // 4) * 8
             for y in range(8):

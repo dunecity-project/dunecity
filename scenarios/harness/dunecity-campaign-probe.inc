@@ -663,6 +663,25 @@ int runDuneCityCampaignProbe() {
                                 && currentGameMap->getMegaDriveMetatile(21, 21, Terrain_Mountain) == 161
                                 && currentGameMap->getMegaDriveMetatile(harvested.x, harvested.y, Terrain_Sand) == -1,
                                 "A loaded Razor save lost the hack's terrain art");
+                        // Verify Razor's Mega Drive terrain.png (used on Random Skirmish & non-[MEGADRIVE_TILES] maps)
+                        // has a seamless pebbled mountain interior (tile 51) with zero black cliff-bar pixels.
+                        pGFXManager->ensureMegaDriveSpritesLoaded();
+                        SDL_Surface* razorTerrain = pGFXManager->megaDriveObjPic[ObjPic_Terrain][HOUSE_HARKONNEN][1].get();
+                        require(razorTerrain && razorTerrain->w == 352 && razorTerrain->h == 256,
+                                "Razor Mega Drive terrain.png failed to load");
+                        const int rmx0 = (51 % 11) * 32, rmy0 = (51 / 11) * 32;
+                        for(int y = 0; y < 32; ++y) {
+                            const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(razorTerrain->pixels) + (rmy0 + y) * razorTerrain->pitch);
+                            const Uint32* halfRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(razorTerrain->pixels) + (rmy0 + (y % 16)) * razorTerrain->pitch);
+                            for(int x = 0; x < 32; ++x) {
+                                require(row[rmx0 + x] == halfRow[rmx0 + x],
+                                        "Razor Mega Drive mountain interior tile (51) does not repeat seamlessly");
+                                Uint8 r, g, b, a;
+                                SDL_GetRGBA(row[rmx0 + x], razorTerrain->format, &r, &g, &b, &a);
+                                require(!(a > 0 && r <= 10 && g <= 10 && b <= 10),
+                                        "Razor Mega Drive mountain interior tile (51) has black cliff-bar pixels");
+                            }
+                        }
                         settings.video.graphicsStyle = style;
                     }
                     require(game->canSkipMission(), "Razor mission 1 should allow skip");
@@ -734,6 +753,34 @@ int runDuneCityCampaignProbe() {
             params.credits = 2000;
             params.symmetric = true;
             const auto gen = SkirmishGenerator::generate(params, RandomSkirmish::loadCatalogue(params.mode));
+            // Guard rail: no Random Skirmish map (normal or high-mountain/low-rock) may ever place
+            // Terrain_Mountain orthogonally adjacent to sand, dunes, or spice.
+            auto checkMountainCollar = [&](const SkirmishGenerator::Result& r, const char* label) {
+                for(int y = 0; y < r.map.getSizeY(); ++y) {
+                    for(int x = 0; x < r.map.getSizeX(); ++x) {
+                        if(r.map(x, y) != Terrain_Mountain) continue;
+                        for(const Coord d : {Coord(1, 0), Coord(-1, 0), Coord(0, 1), Coord(0, -1)}) {
+                            const int nx = x + d.x, ny = y + d.y;
+                            if(!r.map.isInsideMap(nx, ny)) continue;
+                            const TERRAINTYPE nt = r.map(nx, ny);
+                            require(nt == Terrain_Rock || nt == Terrain_Mountain,
+                                    std::string(label) + ": Terrain_Mountain directly touches non-rock at ("
+                                    + std::to_string(x) + "," + std::to_string(y) + ")");
+                        }
+                    }
+                }
+            };
+            checkMountainCollar(gen, "128x128 Razor skirmish");
+            {
+                SkirmishGenerator::Params stress = params;
+                stress.mapSize = 64;
+                stress.sandPercent = 70;
+                stress.rockPercent = 10;
+                stress.mountainPercent = 20;
+                stress.seed = 9042;
+                checkMountainCollar(SkirmishGenerator::generate(stress, RandomSkirmish::loadCatalogue(stress.mode)),
+                                    "64x64 high-mountain skirmish");
+            }
             GameInitSettings init(gen.name, gen.ini, true, razorOptions);
             init.randomSeed = 7301;
             const std::vector<HOUSETYPE> houses{HOUSE_ORDOS, HOUSE_SARDAUKAR, HOUSE_HARKONNEN, HOUSE_ATREIDES};

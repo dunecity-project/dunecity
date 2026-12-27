@@ -64,6 +64,28 @@ int runMenuSkinProbe() {
             if(tileDiffsFromSand(mdTerrain, idx) < 20)
                 throw std::runtime_error("Mega Drive dune bitmask tile " + std::to_string(idx) + " is unexpectedly blank sand");
         }
+        // Verify all 16 Mega Drive mountain bitmask tiles (indices 36..51) are non-blank, and the
+        // interior plateau tile (index 51 = TerrainTile_MountainFull) tiles seamlessly without a
+        // black cliff-bar band along its bottom edge (the regression from using metatile #163).
+        for(int idx = 36; idx < 52; ++idx) {
+            if(tileDiffsFromSand(mdTerrain, idx) < 20)
+                throw std::runtime_error("Mega Drive mountain bitmask tile " + std::to_string(idx) + " is unexpectedly blank");
+        }
+        const int mx0 = (51 % 11) * 32, my0 = (51 / 11) * 32;
+        int blackCliffPixels = 0;
+        for(int y = 0; y < 32; ++y) {
+            const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(mdTerrain->pixels) + (my0 + y) * mdTerrain->pitch);
+            const Uint32* halfRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(mdTerrain->pixels) + (my0 + (y % 16)) * mdTerrain->pitch);
+            for(int x = 0; x < 32; ++x) {
+                if(row[mx0 + x] != halfRow[mx0 + x])
+                    throw std::runtime_error("Mega Drive mountain interior tile (51) does not repeat seamlessly vertically");
+                Uint8 r, g, b, a;
+                SDL_GetRGBA(row[mx0 + x], mdTerrain->format, &r, &g, &b, &a);
+                if(a > 0 && r <= 10 && g <= 10 && b <= 10) ++blackCliffPixels;
+            }
+        }
+        if(blackCliffPixels > 0)
+            throw std::runtime_error("Mega Drive mountain interior tile (51) contains black cliff-bar pixels (" + std::to_string(blackCliffPixels) + ")");
     }
     if(!mdTank || mdTank->format->BytesPerPixel != 4)
         throw std::runtime_error("Mega Drive Atreides tank sprite sheet failed to survive invalidateAllSpriteTextures");

@@ -831,16 +831,43 @@ void addMountains(MapData& map, const TerrainSpec& spec, uint32_t mapSeed) {
     candidates.reserve(area / group);
     const uint32_t mountainSeed = mix(mapSeed, 0x3A55u);
     const auto geological = [](TERRAINTYPE t) { return t == Terrain_Rock || t == Terrain_Mountain; };
+    const auto canCollar = [&](int canonicalIdx) {
+        // Every mountain tile sits on a rock base (both Classic and Mega Drive mountain tiles
+        // carry rock skirts, matching MapEditor.cpp). Never place a mountain orthogonally
+        // adjacent to spice/blooms, and collar any plain-sand/dune neighbor with rock.
+        for(int image = 0; image < group; ++image) {
+            const Coord at = mirror->getCoord(Coord(canonicalIdx % size, canonicalIdx / size), image);
+            for(const Coord d : {Coord(1, 0), Coord(-1, 0), Coord(0, 1), Coord(0, -1)}) {
+                const int nx = at.x + d.x, ny = at.y + d.y;
+                if(!map.isInsideMap(nx, ny)) continue;
+                const TERRAINTYPE nt = map(nx, ny);
+                if(!geological(nt) && !isSandTile(nt)) return false;
+            }
+        }
+        return true;
+    };
     int painted = 0;
-    for(bool coast : {false, true}) {
+    // Pass 0: deep interior rock (already surrounded on all 8 sides by rock).
+    // Pass 1: rock whose 4 orthogonal neighbors are geological (no sand/spice border).
+    // Pass 2: fallback coast/edge rock or sand when extreme presets exhaust interior rock,
+    //         promoting any plain-sand/dune 4-neighbor to rock so mountains never cut into sand.
+    for(int pass = 0; pass < 3; ++pass) {
         if(painted + group > target) break;
         candidates.clear();
         for(int y = 0; y < size; ++y) for(int x = 0; x < size; ++x) {
             const int index = y * size + x;
             if(protectedGround[index] || canonicalIndex(*mirror, size, x, y) != index) continue;
-            if(coast ? !isSandTile(map(x, y)) : map(x, y) != Terrain_Rock) continue;
+            const TERRAINTYPE cur = map(x, y);
+            if(pass == 0) {
+                if(cur != Terrain_Rock || depth[index] < 2) continue;
+            } else if(pass == 1) {
+                if(cur != Terrain_Rock || depth[index] >= 2 || side4(map, x, y, geological) < 4) continue;
+            } else {
+                if(cur != Terrain_Rock && !isSandTile(cur)) continue;
+                if(!canCollar(index)) continue;
+            }
             int score = valueNoise(mountainSeed, x, y, 0, 1024);
-            if(coast) score += side4(map, x, y, geological) * 1025 * kNoiseCell * kNoiseCell;
+            if(pass == 2) score += side4(map, x, y, geological) * 1025 * kNoiseCell * kNoiseCell;
             else score += std::min(depth[index], 12) * kNoiseCell * kNoiseCell * 16;
             candidates.push_back({score, index});
         }
@@ -851,9 +878,16 @@ void addMountains(MapData& map, const TerrainSpec& spec, uint32_t mapSeed) {
             // A mirror group is indivisible. If protected building/spice ground used up the
             // existing rock, grow geological coast instead; never reclaim a protected tile.
             if(painted + group > target) break;
+            if(pass == 2 && !canCollar(candidate.index)) continue;
             for(int image = 0; image < group; ++image) {
                 const Coord at = mirror->getCoord(Coord(candidate.index % size, candidate.index / size), image);
                 map(at.x, at.y) = Terrain_Mountain;
+                if(pass == 2) {
+                    for(const Coord d : {Coord(1, 0), Coord(-1, 0), Coord(0, 1), Coord(0, -1)}) {
+                        const int nx = at.x + d.x, ny = at.y + d.y;
+                        if(map.isInsideMap(nx, ny) && isSandTile(map(nx, ny))) map(nx, ny) = Terrain_Rock;
+                    }
+                }
                 ++painted;
             }
         }
