@@ -290,6 +290,7 @@ static const Coord objPicTiles[] {
     { 8, 1 },   // ObjPic_RhinoBase
     { 8, 1 },   // ObjPic_WolverineBase
     { 8, 1 },   // ObjPic_EradicatorBase
+    { 4, 1 },   // ObjPic_CityFlag (one cycle of the waving cloth)
 };
 static_assert(sizeof(objPicTiles) / sizeof(objPicTiles[0]) == NUM_OBJPICS,
               "objPicTiles must have one entry per ObjPic enum value");
@@ -328,6 +329,7 @@ static sdl2::surface_ptr createTintedMapEditorIcon(SDL_Surface* source, SDL_Surf
 static sdl2::surface_ptr createCustomMapEditorStar(SDL_Surface* source);
 static sdl2::surface_ptr resizeSurfaceNearest(SDL_Surface* source, int width, int height);
 static sdl2::surface_ptr scaleSurfaceNearest(SDL_Surface* source, int factor);
+static void blitAveraged(SDL_Surface* source, const SDL_Rect& from, SDL_Surface* target, const SDL_Rect& to);
 static sdl2::surface_ptr scaleDuneCitySkinEdgeAware(SDL_Surface* source, int factor,
                                                    int tilesX, int tilesY);
 static std::unique_ptr<Animation> loadPngStripAnimation(const std::string& filename, int frameCount, double frameRate, bool bDoublePic = true, int transparentColorKey = -1);
@@ -554,6 +556,30 @@ GFXManager::GFXManager() {
         std::vector<std::string> atlasDirs;
         for (const auto& dir : searchDirs)
             atlasDirs.push_back(dir.substr(0, dir.size() - std::string("composites_2x2/").size()) + "atlases/");
+        // Classic city art drawn at the detail of the Dune II buildings: one sheet per zoom level
+        // (16, 32 and 48 px per tile). The original Micropolis art, enlarged, stays the fallback.
+        const auto loadDetailedCityArt = [&](int id, const char* name) {
+            const SDL_Surface* base = objPic[id][HOUSE_HARKONNEN][0].get();
+            if(!base) return;
+            const int width = base->w, height = base->h;
+            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                sdl2::surface_ptr sheet;
+                for(const auto& dir : searchDirs) {
+                    const std::string path = dir.substr(0, dir.size() - std::string("micropolis/composites_2x2/").size())
+                        + "classic_city/" + name + "_" + std::to_string(z + 1) + "x.png";
+                    const auto rw = sdl2::RWops_ptr{SDL_RWFromFile(path.c_str(), "rb")};
+                    if(rw) sheet = LoadPNG_RW(rw.get());
+                    if(sheet) break;
+                }
+                if(!sheet || sheet->w != width * (z + 1) || sheet->h != height * (z + 1)) {
+                    SDL_Log("GFXManager: no detailed Classic art for %s at zoom level %d", name, z);
+                    continue;
+                }
+                SDL_SetSurfaceBlendMode(sheet.get(), SDL_BLENDMODE_NONE);
+                objPic[id][HOUSE_HARKONNEN][z] = std::move(sheet);
+            }
+        };
+
         struct CityAtlasSpec { int id; const char* name; int cellSize; };
         const CityAtlasSpec cityAtlases[] = {
             {ObjPic_ZoneResidential, "residential", 2 * D2_TILESIZE},
@@ -587,6 +613,7 @@ GFXManager::GFXManager() {
                 if (!objPic[spec.id][HOUSE_HARKONNEN][z])
                     THROW(std::runtime_error, "Unable to scale city atlas %s", spec.name);
             }
+            loadDetailedCityArt(spec.id, spec.name);
             // House-independent art shares these surfaces and cached textures.
             // Do not duplicate animation sheets for each of the 18 colour slots.
         }
@@ -632,6 +659,7 @@ GFXManager::GFXManager() {
                     if (!objPic[spec.id][HOUSE_HARKONNEN][z])
                         THROW(std::runtime_error, "Unable to scale city aircraft sprite %s", spec.name);
                 }
+                loadDetailedCityArt(spec.id, spec.name);
             }
         }
 
@@ -690,6 +718,7 @@ GFXManager::GFXManager() {
                     scaleRGBASurface(objPic[ObjPic_PoliceStation][HOUSE_HARKONNEN][0].get(), 2);
                 objPic[ObjPic_PoliceStation][HOUSE_HARKONNEN][2] =
                     scaleRGBASurface(objPic[ObjPic_PoliceStation][HOUSE_HARKONNEN][0].get(), 3);
+                loadDetailedCityArt(ObjPic_PoliceStation, "police");
 
                 // House-independent sprite — clone for every house slot
                 // so getZoomedObjPic() never attempts a palette remap on
@@ -734,10 +763,10 @@ GFXManager::GFXManager() {
     // Auto-placed on residential zones by the game (SC Classic behavior).
     // Source: Micropolis 2x2 composites (32×32), matching zone cell size.
     {
-        struct CivicSpec { int objPicID; const char* fileName; };
+        struct CivicSpec { int objPicID; const char* fileName; const char* detailName; };
         const CivicSpec civics[] = {
-            { ObjPic_Hospital, "hospital_2x2.png" },
-            { ObjPic_Church,   "church_2x2.png"   },
+            { ObjPic_Hospital, "hospital_2x2.png", "hospital" },
+            { ObjPic_Church,   "church_2x2.png",   "church"   },
         };
         std::vector<std::string> civicDirs = {
             getDuneLegacyDataDir() + "imported_sprites/micropolis/composites_2x2/",
@@ -779,6 +808,7 @@ GFXManager::GFXManager() {
                 objPic[cs.objPicID][HOUSE_HARKONNEN][0] = std::move(cell);
                 objPic[cs.objPicID][HOUSE_HARKONNEN][1] = scaleRGBASurface(objPic[cs.objPicID][HOUSE_HARKONNEN][0].get(), 2);
                 objPic[cs.objPicID][HOUSE_HARKONNEN][2] = scaleRGBASurface(objPic[cs.objPicID][HOUSE_HARKONNEN][0].get(), 3);
+                loadDetailedCityArt(cs.objPicID, cs.detailName);
                 for (int h = 1; h < NUM_HOUSES; h++) {
                     for (int z = 0; z < NUM_ZOOMLEVEL; z++) {
                         if (objPic[cs.objPicID][HOUSE_HARKONNEN][z]) {
@@ -791,6 +821,24 @@ GFXManager::GFXManager() {
                 }
             }
         }
+    }
+
+    // House flag that StructureBase draws on city buildings. Indexed in the Harkonnen ramp, so every
+    // house gets its own colour the same way as the Dune II buildings do.
+    for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+        sdl2::surface_ptr flag;
+        for(const auto& dir : searchDirs) {
+            const std::string path = dir.substr(0, dir.size() - std::string("micropolis/composites_2x2/").size())
+                + "classic_city/flag_" + std::to_string(z + 1) + "x.png";
+            const auto rw = sdl2::RWops_ptr{SDL_RWFromFile(path.c_str(), "rb")};
+            if(rw) flag = LoadPNG_RW(rw.get());
+            if(flag) break;
+        }
+        if(!flag || flag->format->BitsPerPixel != 8 || flag->w % objPicTiles[ObjPic_CityFlag].x)
+            THROW(std::runtime_error, "Missing or invalid city flag flag_%dx.png; reinstall matching game data", z + 1);
+        palette.applyToSurface(flag.get());
+        SDL_SetColorKey(flag.get(), SDL_TRUE, PALCOLOR_TRANSPARENT);
+        objPic[ObjPic_CityFlag][HOUSE_HARKONNEN][z] = std::move(flag);
     }
     } // end city-sprite loading scope (binDir, srcDirEnv, scaleRGBASurface)
 
@@ -861,22 +909,21 @@ GFXManager::GFXManager() {
     objPic[ObjPic_SandwormShimmerTemp][HOUSE_HARKONNEN][0] = units1->getPicture(10);
     objPic[ObjPic_Terrain][HOUSE_HARKONNEN][0] = icon->getPictureRow(124,209,NUM_TERRAIN_TILES_X);
     const bool familySpiceActive = ModManager::instance().isTornieFamilyContentActive();
-    objPic[ObjPic_Terrain_GreenSpice][HOUSE_HARKONNEN][0] =
-        createTintedTerrainSpiceSurface(objPic[ObjPic_Terrain][HOUSE_HARKONNEN][0].get(),
-                                        SDL_Color{ 24, 112, 48, 255 },
-                                        familySpiceActive ? SDL_Color{ 24, 112, 48, 255 } : SDL_Color{ 20, 84, 42, 255 });
-    objPic[ObjPic_Terrain_RedSpice][HOUSE_HARKONNEN][0] =
-        createTintedTerrainSpiceSurface(objPic[ObjPic_Terrain][HOUSE_HARKONNEN][0].get(),
-                                        SDL_Color{ 136, 48, 40, 255 },
-                                        familySpiceActive ? SDL_Color{ 136, 48, 40, 255 } : SDL_Color{ 96, 32, 30, 255 });
-    if(familySpiceActive) {
-        objPic[ObjPic_Terrain_PaleLilacSpice][HOUSE_HARKONNEN][0] =
-            createTintedTerrainSpiceSurface(objPic[ObjPic_Terrain][HOUSE_HARKONNEN][0].get(),
-                                            SDL_Color{ 82, 62, 148, 255 }, SDL_Color{ 82, 62, 148, 255 });
-        objPic[ObjPic_Terrain_WhiteSpice][HOUSE_HARKONNEN][0] =
-            createTintedTerrainSpiceSurface(objPic[ObjPic_Terrain][HOUSE_HARKONNEN][0].get(),
-                                            SDL_Color{ 72, 132, 148, 255 }, SDL_Color{ 72, 132, 148, 255 });
-    }
+    const auto tintSpiceTerrain = [&](int z) {
+        const auto tint = [&](int id, SDL_Color thin, SDL_Color thick) {
+            objPic[id][HOUSE_HARKONNEN][z] =
+                createTintedTerrainSpiceSurface(objPic[ObjPic_Terrain][HOUSE_HARKONNEN][z].get(), thin, thick);
+        };
+        tint(ObjPic_Terrain_GreenSpice, SDL_Color{ 24, 112, 48, 255 },
+             familySpiceActive ? SDL_Color{ 24, 112, 48, 255 } : SDL_Color{ 20, 84, 42, 255 });
+        tint(ObjPic_Terrain_RedSpice, SDL_Color{ 136, 48, 40, 255 },
+             familySpiceActive ? SDL_Color{ 136, 48, 40, 255 } : SDL_Color{ 96, 32, 30, 255 });
+        if(familySpiceActive) {
+            tint(ObjPic_Terrain_PaleLilacSpice, SDL_Color{ 82, 62, 148, 255 }, SDL_Color{ 82, 62, 148, 255 });
+            tint(ObjPic_Terrain_WhiteSpice, SDL_Color{ 72, 132, 148, 255 }, SDL_Color{ 72, 132, 148, 255 });
+        }
+    };
+    tintSpiceTerrain(0);
     objPic[ObjPic_DestroyedStructure][HOUSE_HARKONNEN][0] = icon->getPictureRow2(14, 33, 125, 213, 214, 215, 223, 224, 225, 232, 233, 234, 240, 246, 247);
     objPic[ObjPic_RockDamage][HOUSE_HARKONNEN][0] = icon->getPictureRow(1,6);
     objPic[ObjPic_SandDamage][HOUSE_HARKONNEN][0] = icon->getPictureRow(7,12);
@@ -1968,6 +2015,11 @@ GFXManager::GFXManager() {
                 }
             }
         }
+
+        if(id == ObjPic_Terrain) {      // coloured spice is tinted from the finished zoom levels of the terrain
+            tintSpiceTerrain(1);
+            tintSpiceTerrain(2);
+        }
     }
 
     loadDuneCitySkinOverrides();
@@ -2036,12 +2088,12 @@ GFXManager::GFXManager() {
     // zone surface was not loaded.
     {
         auto makeZoneDetailPic = [&](int objPicId) -> sdl2::texture_ptr {
-            SDL_Surface* zoneSrc = objPic[objPicId][HOUSE_HARKONNEN][0].get();
+            SDL_Surface* zoneSrc = objPic[objPicId][HOUSE_HARKONNEN][NUM_ZOOMLEVEL - 1].get();
             if (!zoneSrc) return extractSmallDetailPic("SLAB.WSA");
 
             // Representative inhabited model; phase zero, value tier zero.
-            const int cellSize = 2 * D2_TILESIZE;
-            const int model = objPicId == ObjPic_ZoneResidential ? 5 : 3;
+            const int cellSize = 2 * D2_TILESIZE * NUM_ZOOMLEVEL;
+            const int model = objPicId == ObjPic_ZoneResidential ? 8 : 3;
             SDL_Rect srcRect = { model * cellSize, 0, cellSize, cellSize };
 
             // Create a transparent 91x55 canvas.  Reserve gutters so the
@@ -2060,8 +2112,6 @@ GFXManager::GFXManager() {
             const int usableH = 55 - topMargin - bottomGutter;  // 39
             float scale = std::min(static_cast<float>(usableW) / cellSize,
                                    static_cast<float>(usableH) / cellSize);
-            // Cap at 1.5x to avoid over-enlarging small sprites.
-            if (scale > 1.5f) scale = 1.5f;
             int destW = static_cast<int>(cellSize * scale);
             int destH = static_cast<int>(cellSize * scale);
             // Center within the usable area (right of lattice, above price).
@@ -2069,11 +2119,7 @@ GFXManager::GFXManager() {
             int destY = topMargin  + (usableH - destH) / 2;
             SDL_Rect destRect = { destX, destY, destW, destH };
 
-            SDL_BlendMode prevMode;
-            SDL_GetSurfaceBlendMode(zoneSrc, &prevMode);
-            SDL_SetSurfaceBlendMode(zoneSrc, SDL_BLENDMODE_NONE);
-            blitScaled(zoneSrc, &srcRect, canvas.get(), &destRect);
-            SDL_SetSurfaceBlendMode(zoneSrc, prevMode);
+            blitAveraged(zoneSrc, srcRect, canvas.get(), destRect);
 
             auto tex = convertSurfaceToTexture(canvas.get());
             if (tex) SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
@@ -2086,10 +2132,10 @@ GFXManager::GFXManager() {
         // Road build-menu icon: use the cross-intersection frame (mask=15)
         // of the Micropolis road atlas so the icon visually reads as a road,
         // not as a slab of concrete (the previous SLAB.WSA placeholder).
-        SDL_Surface* roadAtlas = objPic[ObjPic_CityRoad][HOUSE_HARKONNEN][0].get();
+        SDL_Surface* roadAtlas = objPic[ObjPic_CityRoad][HOUSE_HARKONNEN][1].get();
         if (roadAtlas) {
             const int crossFrame = 15;  // four-way intersection — most "road"-looking glyph
-            sdl2::surface_ptr crossTile = getSubPicture(roadAtlas, crossFrame * D2_TILESIZE, 0, D2_TILESIZE, D2_TILESIZE);
+            sdl2::surface_ptr crossTile = getSubPicture(roadAtlas, crossFrame * 2 * D2_TILESIZE, 0, 2 * D2_TILESIZE, 2 * D2_TILESIZE);
             if (crossTile) {
                 sdl2::surface_ptr canvas{ SDL_CreateRGBSurface(0, 91, 55,
                     SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
@@ -2098,10 +2144,8 @@ GFXManager::GFXManager() {
                     const int leftGutter = 16, bottomGutter = 14, topMargin = 2, rightMargin = 4;
                     const int usableW = 91 - leftGutter - rightMargin;
                     const int usableH = 55 - topMargin - bottomGutter;
-                    // Scale up the 16x16 tile to make it readable at sidebar size.
-                    float scale = std::min(static_cast<float>(usableW) / crossTile->w,
-                                           static_cast<float>(usableH) / crossTile->h);
-                    if (scale > 2.0f) scale = 2.0f;
+                    const float scale = std::min(1.0f, std::min(static_cast<float>(usableW) / crossTile->w,
+                                                                static_cast<float>(usableH) / crossTile->h));
                     int destW = static_cast<int>(crossTile->w * scale);
                     int destH = static_cast<int>(crossTile->h * scale);
                     int destX = leftGutter + (usableW - destW) / 2;
@@ -2143,16 +2187,15 @@ GFXManager::GFXManager() {
             int destX = leftGutter + (usableW - destW) / 2;
             int destY = topMargin  + (usableH - destH) / 2;
             SDL_Rect destRect = { destX, destY, destW, destH };
-            SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
-            blitScaled(cell.get(), nullptr, canvas.get(), &destRect);
+            blitAveraged(cell.get(), SDL_Rect{0, 0, cell->w, cell->h}, canvas.get(), destRect);
             auto tex = convertSurfaceToTexture(canvas.get());
             if (tex) SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
             return tex;
         };
         auto makeStructDetailPic = [&](int objPicID, int frameW, int frameH) -> sdl2::texture_ptr {
-            SDL_Surface* src = objPic[objPicID][HOUSE_HARKONNEN][0].get();
+            SDL_Surface* src = objPic[objPicID][HOUSE_HARKONNEN][NUM_ZOOMLEVEL - 1].get();
             if (!src) return sdl2::texture_ptr{};
-            return makeDetailPicFromCell(getSubPicture(src, 0, 0, frameW, frameH), frameW, frameH);
+            return makeDetailPicFromCell(getSubPicture(src, 0, 0, frameW * NUM_ZOOMLEVEL, frameH * NUM_ZOOMLEVEL), frameW, frameH);
         };
         auto nucTex = makeStructDetailPic(ObjPic_NuclearPlant, 3 * D2_TILESIZE, 3 * D2_TILESIZE);
         if (nucTex) smallDetailPicTex[Picture_NuclearPlant] = std::move(nucTex);
@@ -2182,15 +2225,15 @@ GFXManager::GFXManager() {
 
         // Park: a 3x2 patch of its own atlas cells (four woods, two fountains), as a player's
         // row of Micropolis park tiles would look, rather than one 16-pixel tile.
-        if (SDL_Surface* parkAtlas = objPic[ObjPic_Park][HOUSE_HARKONNEN][0].get()) {
-            sdl2::surface_ptr patch{ SDL_CreateRGBSurface(0, 3 * D2_TILESIZE, 2 * D2_TILESIZE,
-                SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+        if (SDL_Surface* parkAtlas = objPic[ObjPic_Park][HOUSE_HARKONNEN][NUM_ZOOMLEVEL - 1].get()) {
+            constexpr int tile = D2_TILESIZE * NUM_ZOOMLEVEL;
+            sdl2::surface_ptr patch{ SDL_CreateRGBSurface(0, 3 * tile, 2 * tile, SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
             if (patch) {
                 static constexpr int cells[6] = {0, 1, DuneCity::CitySprites::parkFountainFrame, 2, 3, 1};
                 SDL_SetSurfaceBlendMode(parkAtlas, SDL_BLENDMODE_NONE);
                 for (int n = 0; n < 6; ++n) {
-                    SDL_Rect from{cells[n] * D2_TILESIZE, 0, D2_TILESIZE, D2_TILESIZE};
-                    SDL_Rect to{(n % 3) * D2_TILESIZE, (n / 3) * D2_TILESIZE, D2_TILESIZE, D2_TILESIZE};
+                    SDL_Rect from{cells[n] * tile, 0, tile, tile};
+                    SDL_Rect to{(n % 3) * tile, (n / 3) * tile, tile, tile};
                     SDL_BlitSurface(parkAtlas, &from, patch.get(), &to);
                 }
                 smallDetailPicTex[Picture_Park] = makeDetailPicFromCell(std::move(patch), 3 * D2_TILESIZE, 2 * D2_TILESIZE);
@@ -3338,7 +3381,7 @@ GFXManager::GFXManager() {
         // Use the same inhabited model as the build menu, in the static row.
         const int iconCellY = 0;
         for (const auto& z : zoneIcons) {
-            const int iconCellX = (z.objPicID == ObjPic_ZoneResidential ? 5 : 3) * 2 * D2_TILESIZE;
+            const int iconCellX = (z.objPicID == ObjPic_ZoneResidential ? 8 : 3) * 2 * D2_TILESIZE;
             for (int h = 0; h < (int)NUM_HOUSES; ++h) {
                 uiGraphic[z.uiID][h] = getSubPicture(objPic[z.objPicID][HOUSE_HARKONNEN][0].get(),
                                                     iconCellX, iconCellY,
@@ -3372,13 +3415,13 @@ GFXManager::GFXManager() {
     }
 
     // Road icon: pull frame 15 (four-way intersection) from the CityRoad
-    // atlas at zoom level 1 (D2_TILESIZE-per-cell) so it matches the size of
+    // atlas (D2_TILESIZE per cell) so it matches the size of
     // other 1x1 structure icons (Slab1, Wall). Road is house-agnostic — fill
     // every house slot directly so the palette-remap helper doesn't run on
     // RGBA surfaces.
     for (int h = 0; h < (int)NUM_HOUSES; ++h) {
-        if (objPic[ObjPic_CityRoad][HOUSE_HARKONNEN][1]) {
-            uiGraphic[UI_MapEditor_Road][h] = getSubPicture(objPic[ObjPic_CityRoad][HOUSE_HARKONNEN][1].get(), 15 * D2_TILESIZE, 0, D2_TILESIZE, D2_TILESIZE);
+        if (objPic[ObjPic_CityRoad][HOUSE_HARKONNEN][0]) {
+            uiGraphic[UI_MapEditor_Road][h] = getSubPicture(objPic[ObjPic_CityRoad][HOUSE_HARKONNEN][0].get(), 15 * D2_TILESIZE, 0, D2_TILESIZE, D2_TILESIZE);
         } else {
             // Fall back to SLAB.WSA-style if the road atlas wasn't built.
             uiGraphic[UI_MapEditor_Road][h] = getSubPicture(objPic[ObjPic_Wall][HOUSE_HARKONNEN][0].get(), 2*D2_TILESIZE, 0, D2_TILESIZE, D2_TILESIZE);
@@ -4777,6 +4820,27 @@ static sdl2::surface_ptr resizeSurfaceNearest(SDL_Surface* source, int width, in
     return resized;
 }
 
+/// Copy part of an RGBA surface into a smaller rectangle, averaging the source pixels under each target pixel.
+static void blitAveraged(SDL_Surface* source, const SDL_Rect& from, SDL_Surface* target, const SDL_Rect& to) {
+    for(int y = 0; y < to.h; ++y) {
+        for(int x = 0; x < to.w; ++x) {
+            const int x0 = from.x + x * from.w / to.w, x1 = std::max(x0 + 1, from.x + (x + 1) * from.w / to.w);
+            const int y0 = from.y + y * from.h / to.h, y1 = std::max(y0 + 1, from.y + (y + 1) * from.h / to.h);
+            int red = 0, green = 0, blue = 0, alpha = 0;
+            for(int sy = y0; sy < y1; ++sy) {
+                for(int sx = x0; sx < x1; ++sx) {
+                    Uint8 r, g, b, a;
+                    SDL_GetRGBA(getPixel(source, sx, sy), source->format, &r, &g, &b, &a);
+                    red += r * a; green += g * a; blue += b * a; alpha += a;
+                }
+            }
+            if(alpha == 0) continue;
+            putPixel(target, to.x + x, to.y + y,
+                     SDL_MapRGBA(target->format, red / alpha, green / alpha, blue / alpha, alpha / ((x1 - x0) * (y1 - y0))));
+        }
+    }
+}
+
 static sdl2::surface_ptr scaleSurfaceNearest(SDL_Surface* source, int factor) {
     if(!source || factor <= 0) {
         return nullptr;
@@ -4944,7 +5008,8 @@ void GFXManager::invalidateAllSpriteTextures() {
                || id == ObjPic_ZoneIndustrial || id == ObjPic_CityRoad
                || id == ObjPic_NuclearPlant || id == ObjPic_PoliceStation
                || id == ObjPic_Stadium || id == ObjPic_Airport
-               || id == ObjPic_Hospital || id == ObjPic_Church || id >= ObjPic_Doublefinery;
+               || id == ObjPic_Hospital || id == ObjPic_Church
+               || (id >= ObjPic_Doublefinery && id != ObjPic_CityFlag);
     };
     for(int id = 0; id < NUM_OBJPICS; id++) {
         for(int h = 0; h < NUM_HOUSE_COLOR_SLOTS; h++) {

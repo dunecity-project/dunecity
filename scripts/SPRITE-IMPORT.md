@@ -188,3 +188,8 @@ The Micropolis tile art is Copyright (C) 1989–2007 Electronic Arts Inc.,
 released under GPL-3.0+.  The additional terms prohibit use of the
 "SimCity" trademark.  See `NOTICE.txt` in the output directory.  Do **not**
 use "SimCity" in filenames, docs, or any distributed materials.
+
+## Classic city art
+
+`imported_sprites/classic_city/<name>_{1,2,3}x.png` is what the Classic graphics show: the same sheets redrawn at
+16, 32 and 48 pixels per tile. The atlases above define their frame order and remain the fallback for a missing sheet.

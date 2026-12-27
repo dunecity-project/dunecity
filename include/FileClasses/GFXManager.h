@@ -177,6 +177,7 @@ typedef enum {
     ObjPic_RhinoBase,      ///< Razor: tank hulls with their own Mega Drive sheets, vanilla hulls in Classic
     ObjPic_WolverineBase,
     ObjPic_EradicatorBase,
+    ObjPic_CityFlag,       ///< Owner's flag on the city buildings of the Classic graphics
     NUM_OBJPICS
 } ObjPic_enum;
 
@@ -198,7 +199,7 @@ static const std::array<std::string, NUM_OBJPICS> ObjPicNames =  { { "Tank_Base"
     "CityHelicopter", "CityAirplane", "Doublefinery", "FlameQuad", "GasInfantry",
     "EliteOrnithopter", "RaiderQuad", "RangedTankBase", "RangedTankTurret", "SlowTankBase",
     "SlowTankTurret", "Slowpost", "CapacityHarvester", "FastHarvester", "TameSandworm",
-    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase" } };
+    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase", "CityFlag" } };
 
 #define GROUNDUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+3)|TILE_FLIPV, (i+4)|TILE_NORMAL,(i+3)|TILE_NORMAL
 #define AIRUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+1)|TILE_ROTATE, i|TILE_FLIPH,(i+1)|TILE_FLIPH

@@ -32,6 +32,7 @@
 #include <players/AgentSeat.h>
 
 #include <misc/draw_util.h>
+#include <misc/MegaDriveGraphics.h>
 
 #include <units/UnitBase.h>
 #include <structures/BuilderBase.h>
@@ -49,6 +50,7 @@
 #include <dunecity/StructureDegradation.h>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <tuple>
 
@@ -476,6 +478,45 @@ void StructureBase::blitToScreen() {
             smokeSource.x = smokeFrame * smokeSource.w;
             SDL_RenderCopy(renderer, pSmokeTex, &smokeSource, &smokeDest);
         }
+    }
+
+    if(!enhancedDrawn) drawOwnerFlag();
+}
+
+/// City art is the same for every house, so in the Classic graphics the owner's flag stands on it, as the
+/// flags in the art of the Dune II buildings do. The Mega Drive sheets carry their own house badges.
+void StructureBase::drawOwnerFlag() const {
+    if(owner == nullptr || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) return;
+
+    struct Pole { int x, y; };          // foot of the pole in 1/16 tiles from the top left corner
+    std::array<Pole, 2> poles{};
+    std::size_t count = 1;
+    switch(graphicID) {
+        case ObjPic_ZoneResidential: case ObjPic_ZoneCommercial: case ObjPic_ZoneIndustrial:
+        case ObjPic_PoliceStation: case ObjPic_Hospital: case ObjPic_Church:
+            poles[0] = {1, 11};
+            break;
+        case ObjPic_Stadium: case ObjPic_NuclearPlant: case ObjPic_Airport:
+            poles[0] = {1, 11};
+            poles[1] = {16 * structureSize.x - 10, 16 * structureSize.y - 2};
+            count = 2;
+            break;
+        default:
+            return;
+    }
+
+    SDL_Texture* texture = pGFXManager->getZoomedObjPic(ObjPic_CityFlag, owner->getHouseID(), currentZoomlevel);
+    if(texture == nullptr) return;
+    constexpr int frames = 4;
+    // Neighbouring flags wave out of step. Presentation only.
+    const int frame = fogged ? 0 : (currentGame->getGameCycleCount() / 12 + location.x + 3 * location.y) % frames;
+    const SDL_Rect source = calcSpriteSourceRect(texture, frame, frames);
+    for(std::size_t i = 0; i < count; ++i) {
+        const SDL_Rect dest = calcSpriteDrawingRect(texture,
+            screenborder->world2screenX(lround(realX) + poles[i].x * TILESIZE / 16),
+            screenborder->world2screenY(lround(realY) + poles[i].y * TILESIZE / 16),
+            frames, 1, HAlign::Left, VAlign::Bottom);
+        SDL_RenderCopy(renderer, texture, &source, &dest);
     }
 }
 
