@@ -19,6 +19,8 @@
 #include <players/OriginalCampaignPolicy.h>
 #include <FileClasses/FileManager.h>
 #include <players/QuantBotConfig.h>
+#include <players/MegaDriveAITables.h>
+#include <players/RazorAIPlayer.h>
 #include <House.h>
 #include <sand.h>
 #include <Map.h>
@@ -186,7 +188,17 @@ inline int priorityItem(int itemID) {
     }
 }
 
+/// Full Version and Tournament Edition: the priorities of the hack's own ROM. Null for any other game.
+const MegaDriveAITables::Tables* hackTables() {
+    const auto hack = ModManager::instance().getMegaDriveHack();
+    return hack == MegaDriveHack::None || hack == MegaDriveHack::Razor ? nullptr : &MegaDriveAITables::of(hack);
+}
+
 inline int getBuildPriority(int itemID) {
+    if(const auto* tables = hackTables()) {
+        const int unit = RazorAIPlayer::romUnitIdForItem(itemID);
+        return unit >= 0 ? (*tables->unitBuildPriority)[unit] : 0;
+    }
     itemID = priorityItem(itemID);
     if(itemID < 0 || itemID >= static_cast<int>(buildPriorityMap.size())) {
         return 0;
@@ -195,6 +207,10 @@ inline int getBuildPriority(int itemID) {
 }
 
 inline int getTargetPriority(int itemID) {
+    if(const auto* tables = hackTables()) {
+        const int unit = RazorAIPlayer::romUnitIdForItem(itemID), structure = RazorAIPlayer::romStructureIdForItem(itemID);
+        return unit >= 0 ? (*tables->unitTargetPriority)[unit] : structure >= 0 ? (*tables->structureTargetPriority)[structure] : 0;
+    }
     itemID = priorityItem(itemID);
     if(itemID < 0 || itemID >= static_cast<int>(targetPriorityMap.size())) {
         return 0;
@@ -685,6 +701,8 @@ Uint32 CampaignAIPlayer::pickNextToBuild(const BuilderBase* pBuilder) {
 // ORIGINAL AI build filters (ai.c:199-226)
 // Returns true if this item should be built by this builder type
 bool CampaignAIPlayer::shouldBuildItem(int builderType, Uint32 itemID) const {
+    // Full Version's Light Factory and House IX sell them too.
+    if(currentGame->fieldsSquads() && (itemID == Unit_Harvester || itemID == Unit_MCV)) return false;
     switch(builderType) {
         case Structure_HeavyFactory:
             // NEVER auto-build harvesters (must be manually queued)

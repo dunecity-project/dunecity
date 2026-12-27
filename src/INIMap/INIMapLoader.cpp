@@ -871,6 +871,10 @@ void INIMapLoader::loadHouses()
         // rather than the house identity.
         pNewHouse->setSpiceIncomeMultiplier(resolvedHouseInfo.spiceIncomeMultiplier);
 
+        // Mega Drive missions have houses nobody commands: their units only stand where the mission put them.
+        if(razorMap && houseID != init.getHouseID()
+           && strToLower(inifile->getStringValue(houseName, "Players", "")) == "none") continue;
+
         // add players
         for(const GameInitSettings::PlayerInfo& playerInfo : resolvedHouseInfo.playerInfoList) {
             const PlayerFactory::PlayerData* pPlayerData = PlayerFactory::getByPlayerClass(playerInfo.playerClass);
@@ -957,6 +961,14 @@ void INIMapLoader::loadChoam()
     }
     addMissingCityStock();
 
+}
+
+namespace {
+/// Health in a map file is in 256ths. Full Version starts some of its units and buildings above their full health, up to
+/// ten times.
+int maxAuthoredHealth() {
+    return ModManager::instance().getMegaDriveHack() == MegaDriveHack::FullVersion ? 2560 : 256;
+}
 }
 
 /**
@@ -1069,12 +1081,12 @@ void INIMapLoader::loadUnits()
             }
 
             int iHealth;
-            if(!parseString(health, iHealth) || (iHealth < 0) || (iHealth > 256)) {
+            if(!parseString(health, iHealth) || (iHealth < 0) || (iHealth > maxAuthoredHealth())) {
                 logWarning(key.getLineNumber(), "Invalid health string: '" + health + "'!");
                 iHealth = 256;
             }
 
-            FixPoint percentHealth = std::min(FixPoint(iHealth) / 256, FixPoint(1));
+            const FixPoint percentHealth = std::min(FixPoint(iHealth) / 256, FixPoint(1));
 
             ATTACKMODE attackmode = getAttackModeByName(mode);
             if(attackmode == ATTACKMODE_INVALID) {
@@ -1095,6 +1107,7 @@ void INIMapLoader::loadUnits()
                     continue;
                 } else {
                     newUnit->setHealth((newUnit->getMaxHealth() * percentHealth));
+                    if(iHealth > 256) newUnit->multiplyHealth(FixPoint(iHealth) / 256);
                     newUnit->doSetAttackMode(attackmode);
                     newUnit->setAngle(angle);
 
@@ -1310,11 +1323,11 @@ void INIMapLoader::loadStructures()
             }
 
             int iHealth;
-            if(!parseString(health, iHealth) || (iHealth < 0) || (iHealth > 256)) {
+            if(!parseString(health, iHealth) || (iHealth < 0) || (iHealth > maxAuthoredHealth())) {
                 logWarning(key.getLineNumber(), "Invalid health string: '" + health + "'!");
                 iHealth = 256;
             }
-            FixPoint percentHealth = std::min(FixPoint(iHealth) / 256, FixPoint(1));
+            const FixPoint percentHealth = std::min(FixPoint(iHealth) / 256, FixPoint(1));
 
             int itemID = getItemIDByName(BuildingStr);
 
@@ -1364,6 +1377,7 @@ void INIMapLoader::loadStructures()
                     continue;
                 } else {
                     newStructure->setHealth(newStructure->getMaxHealth() * percentHealth);
+                    if(iHealth > 256) newStructure->multiplyHealth(FixPoint(iHealth) / 256);
                     if(auto* trap = dynamic_cast<WindTrap*>(newStructure);
                        trap && isTornieContentActive()
                             && WindTrap::supportsPowerUpgrade(static_cast<HOUSETYPE>(trap->getTechnologyHouseID()))

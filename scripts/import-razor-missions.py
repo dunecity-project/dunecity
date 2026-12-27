@@ -376,27 +376,54 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
         return min((y * wide + x for y in range(high) for x in range(wide) if rows[y][x] in SANDY),
                    key=lambda c: ((c % wide - at % wide) ** 2 + (c // wide - at // wide) ** 2, c))
 
+    unit_tiles = {start(units[unit], pos) for _, unit, _, pos, _, _ in d["units"]}
     out += ["", "[UNITS]", *(f"ID{i:03}={HOUSES[h]},{units[unit]},{health or 1},{start(units[unit], pos)},{angle & 255},{MODES[mode]}"
                              for i, (h, unit, health, pos, angle, mode) in enumerate(d["units"], 1))]
     out += ["", "[STRUCTURES]"]
-    covered = set()                              # a building replaces the walls and slabs drawn beneath it
-    for _, _, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
-        across, down = LAYOUTS[rom.u16(rom.u32(rom.at(STRUCTURE_INFO) + 4 * kind) + 0x3C)]
-        covered |= {must(pos) + y * wide + x for y in range(down) for x in range(across) if health}
+
+    def layout(kind: int) -> tuple[int, int]:
+        return LAYOUTS[rom.u16(rom.u32(rom.at(STRUCTURE_INFO) + 4 * kind) + 0x3C)]
+
+    # Six buildings of Full Version reach into the frame around the map: move them inside to the nearest site clear
+    # of other buildings and starting units.
+    sites: dict[int, int] = {}
+    covered: set[int] = set()                    # a building replaces the walls and slabs drawn beneath it
+    overhanging = []
+    for index, _, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
+        across, down = layout(kind)
+        at = must(pos)
+        if health and (at % wide + across > wide or at // wide + down > high):
+            overhanging.append((index, at, across, down))
+        else:
+            sites[index] = at
+            if health:
+                covered |= {at + y * wide + x for y in range(down) for x in range(across)}
+    for index, at, across, down in overhanging:
+        tx, ty = min(at % wide, wide - across), min(at // wide, high - down)
+        blocked = covered | unit_tiles
+        best = min(
+            ((x, y) for y in range(high - down + 1) for x in range(wide - across + 1)
+             if all((y + dy) * wide + (x + dx) not in blocked for dy in range(down) for dx in range(across))),
+            key=lambda p: ((p[0] - tx) ** 2 + (p[1] - ty) ** 2, p[1], p[0]),
+        )
+        placed_at = best[1] * wide + best[0]
+        sites[index] = placed_at
+        covered |= {placed_at + y * wide + x for y in range(down) for x in range(across)}
+
     for record in d["structures"]:
         if record[0] is None:
             _, pos, h, kind = record
-            if must(pos) in covered:
+            if must(pos) in covered or (not razor and STRUCTURES[kind] == "Wall" and must(pos) in unit_tiles):
                 continue
             out.append(f"GEN{must(pos)}={HOUSES[h]},{'Wall' if STRUCTURES[kind] == 'Wall' else 'Concrete'}")
     for index, h, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
         # Health 0 marks the hack's planned buildings: the house has to build them itself, from its MCV.
         if health:
-            out.append(f"ID{index:03}={HOUSES[h]},{MAP_NAMES.get(STRUCTURES[kind], STRUCTURES[kind])},{health},{must(pos)}")
-    standing = [(must(pos), h) for index, h, _, health, pos in (r for r in d["structures"] if r[0] is not None) if health]
+            out.append(f"ID{index:03}={HOUSES[h]},{MAP_NAMES.get(STRUCTURES[kind], STRUCTURES[kind])},{health},{sites[index]}")
+    standing = [(sites[index], h) for index, h, _, health, _ in (r for r in d["structures"] if r[0] is not None) if health]
     placed = covered | {must(r[1]) for r in d["structures"] if r[0] is None}
     for spot, kind in ((y * wide + x, types[mid]) for y, line in enumerate(raw_rows) for x, mid in enumerate(line)):
-        if not razor and kind in (10, 11) and spot not in placed and standing:
+        if not razor and kind in (10, 11) and spot not in placed and standing and not (kind == 11 and spot in unit_tiles):
             nearest = min(standing, key=lambda s: ((s[0] % wide - spot % wide) ** 2 + (s[0] // wide - spot // wide) ** 2, s))
             out.append(f"GEN{spot}={HOUSES[nearest[1]]},{'Wall' if kind == 11 else 'Concrete'}")
     out += ["", "[REINFORCEMENTS]"]
@@ -445,6 +472,15 @@ def turret_reload_cycles(delay: int) -> int:
 AIR_TILES_PER_FRAME = {"Carryall": 0.133, "Ornithopter": 0.057, "Elite Ornithopter": 0.0727, "Frigate": 0.135}
 
 
+def air_tiles_per_frame(rom: Rom, unit: int, name: str) -> float:
+    """Full Version flies by the same scripts, but swaps the two ornithopters' speeds and has a Frigate of 120, not 130:
+    the values measured in Razor for those speeds, the Frigate's in proportion."""
+    if rom.hack is FULL_VERSION and name in ("Ornithopter", "Elite Ornithopter", "Frigate"):
+        speed = rom.u16(rom.u32(rom.at(UNIT_INFO) + 4 * unit) + 0x42)
+        return round(0.135 * speed / 130, 4) if name == "Frigate" else {100: 0.057, 120: 0.0727}[speed]
+    return AIR_TILES_PER_FRAME.get(name, 0.1)
+
+
 # Full Version's vehicles whose crew may get out (UNIT_INFO + 0x0E: who, + 0x0F: the chance of 256). Devastator, Heavy
 # MLRS and Annihilator have the bytes too, but blow up instead, as M3tro's unit table says.
 WRECKS_LEAVE_MEN = (7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 28, 29)
@@ -453,7 +489,7 @@ WRECKS_LEAVE_MEN = (7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 28, 29)
 def house_troopers(rom: Rom, single: bool) -> dict:
     """Full Version's Troopers of the Fremen and the Sardaukar have weapons of their own (0x25D8A; code 0x1B026)."""
     found = {}
-    for k, letter in enumerate("FS"):
+    for letter, k in (("F", 0), ("S", 1), ("M", 1)):     # the mercenaries use the Sardaukar's
         entry = 2 * k + single
         found |= {f"WeaponRange({letter})": rom.u16(rom.at(0x25D8A) + 2 * entry),
                   f"WeaponDamage({letter})": rom.u16(rom.at(0x25D92) + 2 * entry),
@@ -482,6 +518,18 @@ def object_data(rom: Rom) -> str:
         return ({"UpgradeLevel": level} if level else {}) | \
             {f"Builder({LETTERS[h]})": "Invalid" for h in range(5) if not houses >> h & 1}
 
+    def house_requires(mask: int) -> dict:
+        """A house that cannot build a required factory needs the one that stands in for it (0xA09E)."""
+        found = {}
+        for h in range(5):
+            own = mask
+            for lacking, instead in ((3, 4), (7, 10), (10, 7)):
+                if mask >> lacking & 1 and not rom.u8(rom.u32(rom.at(STRUCTURE_INFO) + 4 * lacking) + 0x32) >> h & 1:
+                    own = own & ~(1 << lacking) | 1 << instead
+            if own != mask:
+                found[f"Prerequisite({LETTERS[h]})"] = requires(own)
+        return found
+
     out = [
         f"# {rom.hack.mod} mod: units and structures of the Mega Drive hack {rom.hack.source}.",
         "# Generated by scripts/import-razor-missions.py from the hack's own tables. Do not edit by hand.",
@@ -507,7 +555,7 @@ def object_data(rom: Rom) -> str:
         if yard:
             del entry["TechLevel"]                # it is never built, only unpacked from an MCV
         else:
-            entry |= barred(a)
+            entry |= barred(a) | ({} if razor else house_requires(rom.u32(a + 0x1C)))
         if name.startswith("Slab"):
             entry = {k: v for k, v in entry.items() if k not in ("HitPoints", "Capacity", "InfSpawnProp")}
         if name == "Gun-Turret":
@@ -528,7 +576,7 @@ def object_data(rom: Rom) -> str:
             "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": reload_cycles(rom.u16(a + 0x50)),
             # Ground units: the speed on rock (RazorMovement.h does the rest); 61.44 = 64 units per tile, 16 ms per
             # cycle, 60 frames a second. Aircraft: their mean way over all directions on a running ROM.
-            "MaxSpeed": round(61.44 / tile_frames(rom, i, 5) if ground else 61.44 * AIR_TILES_PER_FRAME.get(name, 0.1), 4),
+            "MaxSpeed": round(61.44 / tile_frames(rom, i, 5) if ground else 61.44 * air_tiles_per_frame(rom, i, name), 4),
             # Every second frame a unit turns by its turn speed * 4 of 256; on foot and on tracks it also
             # turns with each movement tick, every third frame.
             "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
@@ -552,7 +600,7 @@ def object_data(rom: Rom) -> str:
         if not razor and i in (3, 5):
             entry |= house_troopers(rom, single=i == 5)
         if built:
-            entry |= barred(a)
+            entry |= barred(a) | ({} if razor else house_requires(rom.u32(a + 0x1C)))
         if razor and name in squads:
             # The hack's squad is one unit. The factories sell "Infantry"; what walks out is DuneCity's Soldier with
             # the whole squad's numbers. The equal price tells the engine so (Game::usesRazorUnitRules).
@@ -1054,6 +1102,42 @@ def export_ai_header(roms: list[Rom]) -> str:
     return "\n".join(out)
 
 
+FACTORIES = ("LightFactory", "HeavyFactory", "HighTechFactory", "IX", "WOR", "ConstructionYard", "WindTrap", "Barracks")
+
+
+def export_factory_header(rom: Rom) -> str:
+    """include/structures/FullVersionFactoryRomData.h: what each factory makes, and its upgrades."""
+    lists = [(FACTORIES[row - 3], [unit for unit in rom.bytes(rom.at(FACTORY_LISTS) + (row - 3) * 16, 16) if unit != 255])
+             for row in (3, 4, 5, 6, 7, 10)]
+    out = [
+        "// SPDX-License-Identifier: GPL-2.0-or-later",
+        f"// Generated by scripts/import-razor-missions.py from {rom.hack.credits}.",
+        "// Do not edit by hand.",
+        "#ifndef FULLVERSION_FACTORY_ROM_DATA_H", "#define FULLVERSION_FACTORY_ROM_DATA_H", "",
+        "#include <data.h>", "", "#include <array>", "#include <cstdint>", "",
+        "namespace FullVersionFactoryRomData {", "",
+        "struct Product { int factory; int unit; };", "",
+        f"// ROM 0x{rom.at(FACTORY_LISTS):05X}: the units each factory makes; some have several.",
+        "inline constexpr Product kProducts[] = {",
+    ]
+    for factory, units in lists:
+        out.append("    " + " ".join(f"{{Structure_{factory}, Unit_{rom.hack.units[unit].replace(' ', '')}}}," for unit in units))
+    out += [
+        "};", "",
+        "/// Upgrade levels by [mission 0..8][house H, A, O, F, S][structure, counted from Structure_LightFactory's place in the ROM].",
+        "using Levels = std::array<std::array<std::array<std::uint8_t, 8>, 5>, 9>;",
+        "inline constexpr int kFactories[8] = {" + ", ".join(f"Structure_{name}" for name in FACTORIES) + "};", "",
+    ]
+    for name, at, what in (("kHumanStart", 0x24E4E, "a human's new building has"), ("kComputerStart", 0x2511E, "a computer's new building has"),
+                           ("kMaximum", 0x24FB6, "a building can be upgraded to")):
+        out += [f"// ROM 0x{rom.at(at):05X}: what {what}.", f"inline constexpr Levels {name} = {{{{"]
+        for mission in range(9):
+            rows = (rom.bytes(rom.at(at) + 40 * mission + 8 * house, 8) for house in range(5))
+            out.append("    {{" + ", ".join("{{" + ", ".join(map(str, row)) + "}}" for row in rows) + f"}}}}, // M{mission + 1}")
+        out += ["}};", ""]
+    return "\n".join(out + ["} // namespace FullVersionFactoryRomData", "", "#endif", ""])
+
+
 def write_missions(rom: Rom, campaigns: Campaigns, changes: list[str], english: Rom | None, translated: dict) -> None:
     for letter in campaigns.houses:
         house = LETTERS.index(letter)
@@ -1082,6 +1166,7 @@ def main() -> None:
     (ROOT / "include/players/RazorAIRomData.h").write_text(export_ai_header(roms))
     (ROOT / "include/units/RazorMovementRomData.h").write_text(export_movement_header(roms))
     (ROOT / "include/players/FullVersionAIRomData.h").write_text(export_ai_header([full_version]))
+    (ROOT / "include/structures/FullVersionFactoryRomData.h").write_text(export_factory_header(full_version))
     (ROOT / "include/units/FullVersionMovementRomData.h").write_text(export_movement_header([full_version]))
     sprites = ROOT / "imported_sprites/megadrive/razor"
     export_sprites(roms[0], sprites)

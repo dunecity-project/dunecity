@@ -23,6 +23,7 @@ inline bool builderSupportsRepeat(int builderItemID) {
         case Structure_LightFactory:
         case Structure_HeavyFactory:
         case Structure_HighTechFactory:
+        case Structure_IX:              // a factory in Full Version only
             return true;
         default:
             return false;

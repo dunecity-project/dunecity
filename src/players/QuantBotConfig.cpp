@@ -1711,9 +1711,10 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
         iniFile.getIntValue("Force Concentration", "GarrisonHoldRadius", force.garrisonHoldRadius), 1, 256);
     force.garrisonGrowRelease = iniFile.getBoolValue("Force Concentration", "GarrisonGrowRelease", force.garrisonGrowRelease);
     force.zoneCaptureChain = iniFile.getBoolValue("Force Concentration", "ZoneCaptureChain", force.zoneCaptureChain);
-    // The Razor mod sells infantry only by the squad.
-    force.squadOrders = iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders)
-        || ModManager::instance().isMegaDriveContentActive();
+    // The Razor mod sells infantry only by the squad. The other Mega Drive hacks sell men and squads side by side,
+    // each a unit of its own, so there a squad never stands in for the man that was wanted: both are measured.
+    force.squadOrders = ModManager::instance().isMegaDriveContentActive() ? ModManager::instance().isRazorContentActive()
+        : iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders);
     force.infantryLanes = iniFile.getBoolValue("Force Concentration", "InfantryLanes", force.infantryLanes);
     force.infantryInMix = iniFile.getBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
     force.infantryCap = iniFile.getBoolValue("Force Concentration", "InfantryCap", force.infantryCap);

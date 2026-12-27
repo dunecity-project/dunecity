@@ -133,6 +133,10 @@ public:
     /// Original campaign factories start fully upgraded. Checks the owning
     /// controller itself; this is not a general free-upgrade player command.
     void grantOriginalCampaignUpgrades();
+    /// Full Version: a new building starts at the level its ROM gives the house in this mission.
+    void applyStartUpgradeLevel();
+    /// Does the house meet this requirement, by its own building or, where the hack allows it, its ally's?
+    static bool meetsRequirement(const House* house, int structure);
     bool hasOriginalCampaignController() const;
 
     /**

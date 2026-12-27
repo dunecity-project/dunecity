@@ -34,6 +34,7 @@ public:
     void blitToScreen() override;
     void checkPos() override;
     bool canPass(int xPos, int yPos) const override;
+    bool crossesMountains() const override;
     void destroy() override;
     bool canAttack(const ObjectBase* object) const override;
     void playAttackSound() override;

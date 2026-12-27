@@ -1853,7 +1853,7 @@ Coord QuantBot::colonistEscortPlace(const UnitBase* escort, const ObjectBase* co
             if (honestEnemyKnowledgeActive()) {
                 if (!currentGameMap->tileExists(tile) || tile == here) return false;
                 const auto* at = currentGameMap->getTile(tile);
-                if (planningHasStructure(at) || (at->isMountain() && !escort->isInfantry()) || planningSpiceBloom(tile)) return false;
+                if (planningHasStructure(at) || (at->isMountain() && !escort->crossesMountains()) || planningSpiceBloom(tile)) return false;
                 const auto* holder = planningGroundObject(at);
                 if (!holder || holder == escort) return true;
                 // A hostile unit's intent is private even when it is seen.

@@ -17,6 +17,7 @@ constexpr bool builderSharesQueue(std::uint32_t itemID) {
         case Structure_LightFactory:
         case Structure_HeavyFactory:
         case Structure_HighTechFactory:
+        case Structure_IX:              // a factory in Full Version only
         case Structure_Barracks:
         case Structure_WOR:
         case Structure_Worfinery:

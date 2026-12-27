@@ -164,6 +164,8 @@ public:
     /// The terrain-connected vehicle region of a tile (0 = a mountain or off the map): two tiles
     /// with the same nonzero region are connected for vehicles, ignoring occupants.
     int vehicleTerrainRegion(const Coord& at) const;
+    /// The region a vehicle at this place can drive in; one that starts the map on a mountain (Full Version) drives off it.
+    int vehicleStartRegion(const Coord& at) const;
     void restoreObserverPathingRevision(Uint32 revision) noexcept { pathingRevision=revision; }
 
     Sint32 getSizeX() const noexcept {

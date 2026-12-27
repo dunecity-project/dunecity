@@ -91,7 +91,7 @@ Coord airFiringPosition(const UnitBase* unit, const Map& map, Coord at, Coord si
             if (!dx && !dy) continue;
             const Coord next = from + Coord(dx, dy);
             if (next.x<x0 || next.y<y0 || next.x>x1 || next.y>y1 || reached[slot(next)]) continue;
-            if (blocked(next) || (map.getTile(next)->isMountain() && !unit->isInfantry())) continue;
+            if (blocked(next) || (map.getTile(next)->isMountain() && !unit->crossesMountains())) continue;
             reached[slot(next)] = 1; frontier.push_back(next);
         }
     }

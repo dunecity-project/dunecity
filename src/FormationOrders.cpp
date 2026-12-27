@@ -48,8 +48,7 @@ bool canStand(const UnitBase* unit, const Coord& tile) {
     if(currentGameMap == nullptr || !currentGameMap->tileExists(tile)) return false;
     const Tile* pTile = currentGameMap->getTile(tile);
     if(pTile->hasAStructure()) return false;
-    // Only infantry climb mountains.
-    return unit->isInfantry() || !pTile->isMountain();
+    return unit->crossesMountains() || !pTile->isMountain();
 }
 
 FormationPlanner::Member memberOf(const UnitBase* unit) {

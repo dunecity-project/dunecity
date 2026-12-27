@@ -85,6 +85,9 @@ bool houseBaseGone(const Game& game, HOUSETYPE id) {
 void eachWin(Uint32 win, int quota, const std::string& clock,
              const std::function<void(const std::string&, Uint32)>& add) {
     const std::string credits = MissionObjectivePolicy::groupedNumber(quota);
+    // Full Version asks for a quota of 0 in places.
+    if((win & EnemyBaseQuota) && quota <= 0) { win &= ~EnemyBaseQuota; add(_("destroy every enemy building"), EnemyBaseQuota); }
+    if((win & EnemyUnitsQuota) && quota <= 0) { win &= ~EnemyUnitsQuota; add(_("destroy every enemy unit"), EnemyUnitsQuota); }
     if(win & EnemyBase) add(_("destroy every enemy building"), EnemyBase);
     if(win & EnemyGone) add(_("destroy every enemy building and unit"), EnemyGone);
     if(win & EnemyBaseQuota) add(fmt::sprintf(_("destroy every enemy building and hold %s credits"), credits), EnemyBaseQuota);

@@ -238,15 +238,21 @@ int Map::vehicleTerrainRegion(const Coord& at) const {
     return vehicleTerrainRegions[tile_index(at.x,at.y)];
 }
 
+int Map::vehicleStartRegion(const Coord& at) const {
+    int region = vehicleTerrainRegion(at);
+    for(int angle = 0; region == 0 && angle < NUM_ANGLES; ++angle) region = vehicleTerrainRegion(getMapPos(angle, at));
+    return region;
+}
+
 bool Map::terrainAttackReachable(const ObjectBase& seeker, const ObjectBase& target) const {
     // Infantry climb mountains; flying/underground units have their own rules.
-    if (!seeker.isAGroundUnit() || seeker.isInfantry() || seeker.getItemID()==Unit_Sandworm) return true;
+    if (!seeker.isAGroundUnit() || static_cast<const UnitBase&>(seeker).crossesMountains() || seeker.getItemID()==Unit_Sandworm) return true;
     const Coord from=seeker.getLocation(), goal=target.getClosestPoint(from);
     if (!tileExists(from) || !tileExists(goal)) return false;
     const int range=seeker.getWeaponRange();
     if (blockDistance(from,goal)<=range) return true; // Can already shoot across a ridge.
     ensureTerrainConnectivity();
-    const int region=vehicleTerrainRegions[tile_index(from.x,from.y)];
+    const int region=vehicleStartRegion(from);
     if (!region) return false;
     if (vehicleTerrainRegions[tile_index(goal.x,goal.y)]==region) return true;
     // Reaching a firing position is sufficient: the target itself may stand

@@ -49,3 +49,27 @@ void IX::init() {
 
 IX::~IX() = default;
 
+IXFactory::IXFactory(House* newOwner) : BuilderBase(newOwner) {
+    IXFactory::init();
+
+    setHealth(getMaxHealth());
+}
+
+IXFactory::IXFactory(InputStream& stream) : BuilderBase(stream) {
+    IXFactory::init();
+}
+
+void IXFactory::init() {
+    itemID = Structure_IX;
+    owner->incrementStructures(itemID);
+
+    structureSize.x = 2;
+    structureSize.y = 2;
+
+    graphicID = ObjPic_IX;
+    graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
+    numImagesX = 4;
+    numImagesY = 1;
+    firstAnimFrame = 2;
+    lastAnimFrame = 3;
+}

@@ -204,7 +204,7 @@ public:
         }
     }
     /// Gives the object times its full hit points (Razor's Palace squads). Damage takes them off as usual.
-    inline void multiplyHealth(int times) { health = FixPoint(getMaxHealth())*times; badlyDamaged = false; }
+    inline void multiplyHealth(FixPoint times) { health = FixPoint(getMaxHealth())*times; badlyDamaged = false; }
     inline void setActive(bool status) { active = status; }
     inline void setForced(bool status) { forced = status; }
     inline void setRespondable(bool status) { respondable = status; }

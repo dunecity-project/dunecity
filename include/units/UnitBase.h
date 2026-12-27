@@ -407,6 +407,8 @@ public:
     bool update() override;
 
     virtual bool canPass(int xPos, int yPos) const;
+    /// Whether mountains are open to this unit: foot soldiers, and Full Version's Sandstorm.
+    virtual bool crossesMountains() const { return isInfantry(); }
     /// Route planning: canPass, or the tile holds a marching member of this unit's marching
     /// formation (marchesWith), which moves on at the same pace.
     bool canPathThrough(int xPos, int yPos) const;

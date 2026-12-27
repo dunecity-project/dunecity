@@ -69,7 +69,7 @@ bool knownTerrainAttackReachable(const QuantBotKnowledge::Contact& seeker, const
     const Coord from = seeker.location, goal = target.getClosestPoint(from);
     if (!map.tileExists(from) || !map.tileExists(goal)) return false;
     if (blockDistance(from, goal) <= seeker.range) return true;
-    const int region = map.vehicleTerrainRegion(from);
+    const int region = map.vehicleStartRegion(from);
     if (!region) return false;
     if (map.vehicleTerrainRegion(goal) == region) return true;
     const Coord origin = target.getLocation();
@@ -88,12 +88,12 @@ Coord QuantBot::knownObjectivePoint(const QuantBotKnowledge::Contact& contact, C
 }
 
 bool QuantBot::knownObjectiveReachable(const UnitBase* unit, const QuantBotKnowledge::Contact& contact) const {
-    if (!unit || !unit->isAGroundUnit() || unit->isInfantry()) return true;
+    if (!unit || !unit->isAGroundUnit() || unit->crossesMountains()) return true;
     const Coord from = unit->getLocation(), goal = knownObjectivePoint(contact, from);
     if (!getMap().tileExists(from) || !getMap().tileExists(goal)) return false;
     const int range = unit->getWeaponRange();
     if (blockDistance(from, goal) <= range) return true;
-    const int region = getMap().vehicleTerrainRegion(from);
+    const int region = getMap().vehicleStartRegion(from);
     if (!region) return false;
     if (getMap().vehicleTerrainRegion(goal) == region) return true;
     for (int y = std::max(0, contact.location.y - range);
@@ -109,7 +109,7 @@ bool QuantBot::armyPlanningPassable(const UnitBase* unit, Coord at) const {
     if (!honestEnemyKnowledgeActive()) return unit->canPass(at.x, at.y);
     if (!getMap().tileExists(at)) return false;
     const auto* tile = getMap().getTile(at);
-    return unit->isAFlyingUnit() || ((!tile->isMountain() || unit->isInfantry())
+    return unit->isAFlyingUnit() || ((!tile->isMountain() || unit->crossesMountains())
         && !planningHasStructure(tile) && (at == unit->getLocation() || !planningHasGroundObject(tile)));
 }
 bool QuantBot::planningSpiceBloom(Coord at) const {
@@ -466,12 +466,12 @@ void QuantBot::holdVanillaCoreDefence(const CoreDefenceSurvey& survey) {
                 const bool here = candidate.core == core.id;
                 if (kept.count(id) || candidate.value > valueLeft || (!here && orders <= 0)) continue;
                 if (honest ? (air && !availableAirDefender(unit, nullptr)) : !unit->canAttack(contact)) continue;
-                const int region = unit->isInfantry() ? 0 : getMap().vehicleTerrainRegion(unit->getLocation());
+                const int region = unit->crossesMountains() ? 0 : getMap().vehicleStartRegion(unit->getLocation());
                 const auto standable = [&](Coord p) {
                     if (taken.count(key(p))) return false;
                     const bool passable = p == unit->getLocation() || (honest
-                        ? !blocked(p) && (unit->isInfantry() || !getMap().getTile(p)->isMountain()) : unit->canPass(p.x, p.y));
-                    return passable && (unit->isInfantry() || (region != 0 && getMap().vehicleTerrainRegion(p) == region));
+                        ? !blocked(p) && (unit->crossesMountains() || !getMap().getTile(p)->isMountain()) : unit->canPass(p.x, p.y));
+                    return passable && (unit->crossesMountains() || (region != 0 && getMap().vehicleTerrainRegion(p) == region));
                 };
                 // A guard keeps its post across passes and save/load while it stays legal;
                 // a new post faces the approach, then stays close to the unit.
@@ -794,14 +794,14 @@ Coord QuantBot::defenceSlot(const UnitBase* unit, Coord centre, int radius, std:
     if (!honestEnemyKnowledgeActive()) return huntPartySlot(unit, centre, radius, reserved);
     if (!unit || centre.isInvalid()) return Coord::Invalid();
     const int r = std::max(1, radius);
-    const int region = unit->isInfantry() ? 0 : getMap().vehicleTerrainRegion(unit->getLocation());
+    const int region = unit->crossesMountains() ? 0 : getMap().vehicleStartRegion(unit->getLocation());
     const auto key = [&](Coord p) { return int64_t(p.y) * getMap().getSizeX() + p.x; };
     const auto usable = [&](int dx, int dy) {
         const Coord p = centre + Coord(dx, dy);
         if (!getMap().tileExists(p) || blockDistance(centre, p) > r || reserved.count(key(p)) || onPlannedSite(p)) return false;
         const auto* tile = getMap().getTile(p);
-        if (planningSpiceBloom(p) || (!unit->isInfantry() && tile->isMountain())) return false;
-        if (!unit->isInfantry() && (region == 0 || getMap().vehicleTerrainRegion(p) != region)) return false;
+        if (planningSpiceBloom(p) || (!unit->crossesMountains() && tile->isMountain())) return false;
+        if (!unit->crossesMountains() && (region == 0 || getMap().vehicleTerrainRegion(p) != region)) return false;
         return p == unit->getLocation() || !planningHasGroundObject(tile);
     };
     Coord slot = Coord::Invalid();
@@ -5431,7 +5431,7 @@ QuantBot::HarvesterRaidPlan QuantBot::planHarvesterRaid() const {
             if (!getMap().tileExists(goal)) return false;
             const int range = unit->getWeaponRange();
             if (blockDistance(from, goal) <= range) return true;
-            const int region = getMap().vehicleTerrainRegion(from);
+            const int region = getMap().vehicleStartRegion(from);
             if (!region) return false;
             if (getMap().vehicleTerrainRegion(goal) == region) return true;
             for (int y = std::max(0, target.location.y - range);

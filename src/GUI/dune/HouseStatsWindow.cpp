@@ -75,6 +75,7 @@ constexpr int kHiddenUnitTypes[] = {
 bool isHiddenFromUnitTable(int itemID) {
     // In Razor these two are the Pitbull and the Hurricane, which its houses build.
     if((itemID == Unit_RocketTrike || itemID == Unit_EliteLauncher) && ModManager::instance().isMegaDriveContentActive()) return false;
+    if((itemID == Unit_Infantry || itemID == Unit_Troopers) && currentGame != nullptr && currentGame->fieldsSquads()) return false;
     return std::find(std::begin(kHiddenUnitTypes), std::end(kHiddenUnitTypes), itemID)
            != std::end(kHiddenUnitTypes);
 }

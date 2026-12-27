@@ -38,7 +38,8 @@ const char* QuantBot::squadOrderRefusal(const BuildPass& pass, const BuilderBase
     const bool single = item == Unit_Soldier || item == Unit_Trooper;
     if (!squad && !single) return nullptr;
     if (!botConfig().force.squadOrders)
-        return squad && !ModManager::instance().isTornieFamilyContentActive() ? "squad_orders_off" : nullptr;
+        return squad && !ModManager::instance().isTornieFamilyContentActive() && !currentGame->fieldsSquads()
+            ? "squad_orders_off" : nullptr;
     if (single && infantryOrderFor(builder, item) != item && !infantrySingleEmergency(pass, builder, item))
         return "save_for_available_squad";
     return nullptr;

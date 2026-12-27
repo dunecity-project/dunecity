@@ -3777,7 +3777,7 @@ bool UnitBase::canPathThrough(int xPos, int yPos) const {
     if(formationGroup == 0 || !currentGameMap->tileExists(xPos, yPos)) return false;
     // A marching formation plans its routes through its own marching members.
     Tile* pTile = currentGameMap->getTile(xPos, yPos);
-    if(pTile->isMountain() && !isInfantry()) return false;
+    if(pTile->isMountain() && !crossesMountains()) return false;
     const auto* occupant = dynamic_cast<const UnitBase*>(pTile->getGroundObject());
     return occupant != nullptr && marchesWith(occupant);
 }
@@ -3789,7 +3789,7 @@ bool UnitBase::canPass(int xPos, int yPos) const {
 
     Tile* pTile = currentGameMap->getTile(xPos, yPos);
 
-    if(pTile->isMountain()) {
+    if(pTile->isMountain() && !crossesMountains()) {
         return false;
     }
 

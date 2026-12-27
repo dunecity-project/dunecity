@@ -29,6 +29,7 @@
 #include <misc/RazorMissionRules.h>
 #include <mod/MegaDriveRules.h>
 #include <mod/ModManager.h>
+#include <units/RazorMovement.h>
 
 namespace {
 // Classic graphics put the turret on a vanilla hull, at the offsets of the Launcher and of the Siege Tank.
@@ -96,7 +97,7 @@ void RazorTank::blitToScreen() {
         blitRazorTank();
         return;
     }
-    const auto& offset = (itemID == Unit_FlameTank ? kLauncherOffset : kSiegeTankOffset)[drawnTurretAngle];
+    const auto& offset = (itemID == Unit_FlameTank || itemID == Unit_EliteLauncher ? kLauncherOffset : kSiegeTankOffset)[drawnTurretAngle];
     blitSprite(graphic[currentZoomlevel], drawnAngle, realX, realY);
     blitSprite(turretGraphic[currentZoomlevel], drawnTurretAngle, realX + offset[0], realY + offset[1]);
     if(isBadlyDamaged()) drawSmoke(screenborder->world2screenX(realX), screenborder->world2screenY(realY));
@@ -159,6 +160,7 @@ void RazorVehicle::init(int unitType) {
             break;
         case Unit_ChemicalSiegeTank:    // Full Version's Annihilator
             bulletType = Bullet_SmallRocket;
+            graphicID = ObjPic_EradicatorBase;
             gunGraphicID = ObjPic_ChemicalSiegeTankGunTornie;
             break;
         default:                        // Pitbull, on wheels
@@ -192,7 +194,7 @@ void RazorVehicle::blitToScreen() {
         blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }
-    const auto& offset = kLauncherOffset[drawnAngle];
+    const auto& offset = (itemID == Unit_ChemicalSiegeTank ? kSiegeTankOffset : kLauncherOffset)[drawnAngle];
     blitSprite(graphic[currentZoomlevel], drawnAngle, realX, realY);
     blitSprite(turretGraphic[currentZoomlevel], drawnAngle, realX + offset[0], realY + offset[1]);
     if(isBadlyDamaged()) drawSmoke(screenborder->world2screenX(realX), screenborder->world2screenY(realY));
@@ -205,6 +207,12 @@ void RazorVehicle::checkPos() {
 
 bool RazorVehicle::canPass(int xPos, int yPos) const {
     return crushes() ? TrackedUnit::canPass(xPos, yPos) : GroundUnit::canPass(xPos, yPos);
+}
+
+bool RazorVehicle::crossesMountains() const {
+    if(ModManager::instance().getMegaDriveHack() != MegaDriveHack::FullVersion) return false;
+    const auto* data = RazorMovement::unit(itemID);
+    return data != nullptr && RazorMovement::throttleOf(RazorMovementRomData::Mountain, data->column) != 0;
 }
 
 bool RazorVehicle::crushes() const {

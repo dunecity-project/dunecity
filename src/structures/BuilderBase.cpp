@@ -22,6 +22,7 @@
 #include <dunecity/InfantrySquadPolicy.h>
 #include <structures/PlacementReservationPolicy.h>
 #include <structures/FactoryQueuePolicy.h>
+#include <structures/FullVersionFactoryRomData.h>
 
 #include <FileClasses/TextManager.h>
 
@@ -84,12 +85,31 @@ bool isAlternateTornieBuilder(Uint32 builderID, Uint32 itemID) {
     return builderID == Structure_Worfinery && isWorfineryDirectProduct(itemID);
 }
 
-/// Razor Missions lists three items in two factories; ObjectData.ini names the first one.
-bool isRazorSecondBuilder(Uint32 builderID, Uint32 itemID) {
+/// The Mega Drive hacks list some items in two factories; ObjectData.ini names the first one, or none for a house that
+/// does not have the item.
+bool isMegaDriveSecondBuilder(Uint32 builderID, Uint32 itemID, const ObjectData::ObjectDataStruct& objData) {
     if(!ModManager::instance().isMegaDriveContentActive()) return false;
+    if(currentGame->megaDriveRules().ownFactoryLists) {
+        if(objData.builder == ItemID_Invalid) return false;
+        for(const auto& product : FullVersionFactoryRomData::kProducts)
+            if(product.factory == static_cast<int>(builderID) && product.unit == static_cast<int>(itemID)) return true;
+        return false;
+    }
     return (itemID == Unit_MCV && builderID == Structure_LightFactory)
         || (itemID == Unit_Infantry && builderID == Structure_WOR)
         || (itemID == Unit_Troopers && builderID == Structure_Barracks);
+}
+
+/// Full Version's upgrade level of a factory in the game's mission; -1 for a building it has none for.
+int fullVersionLevel(const FullVersionFactoryRomData::Levels& levels, int factory, int houseID) {
+    const auto& init = currentGame->getGameInitSettings();
+    const int mission = init.isRazorMissionsCampaign() && init.getMission() > 0 ? init.getMission() : currentGame->techLevel;
+    const auto& row = levels[std::clamp(mission, 1, static_cast<int>(levels.size())) - 1];
+    // The mercenaries use the Sardaukar's row, as everywhere in the ROM.
+    const auto& levelsOfHouse = row[std::clamp(houseID, 0, static_cast<int>(row.size()) - 1)];
+    for(size_t i = 0; i < levelsOfHouse.size(); ++i)
+        if(FullVersionFactoryRomData::kFactories[i] == factory) return levelsOfHouse[i];
+    return -1;
 }
 
 void logTechCenterBuildGate(const BuilderBase* builder,
@@ -595,7 +615,7 @@ int BuilderBase::getMaxUpgradeLevel() const {
         const ObjectData::ObjectDataStruct& objData = currentGame->objectData.data[i][dataHouseID];
 
         if(objData.enabled && (objData.builder == (int) itemID
-            || isCityHarkonnenProductBuilder(itemID, i, originalHouseID) || isRazorSecondBuilder(itemID, i))
+            || isCityHarkonnenProductBuilder(itemID, i, originalHouseID) || isMegaDriveSecondBuilder(itemID, i, objData))
             && (objData.techLevel <= owner->getTechLevel())) {
             upgradeLevel = std::max(upgradeLevel, (int) objData.upgradeLevel);
         }
@@ -609,7 +629,29 @@ int BuilderBase::getMaxUpgradeLevel() const {
         if(owner->getTechLevel() >= firstUpgradeTech && (revisedChemical || owner->getTechLevel() >= 7))
             upgradeLevel = std::max(upgradeLevel, owner->getTechLevel() >= 7 ? 2 : 1);
     }
+    if(ModManager::instance().isMegaDriveContentActive() && currentGame->megaDriveRules().ownFactoryLists) {
+        const int limit = fullVersionLevel(FullVersionFactoryRomData::kMaximum, itemID, originalHouseID);
+        if(limit >= 0) upgradeLevel = std::min(upgradeLevel, limit);
+    }
     return upgradeLevel;
+}
+
+void BuilderBase::applyStartUpgradeLevel() {
+    if(!ModManager::instance().isMegaDriveContentActive() || !currentGame->megaDriveRules().ownFactoryLists) return;
+    const auto& levels = owner->isAI() ? FullVersionFactoryRomData::kComputerStart : FullVersionFactoryRomData::kHumanStart;
+    curUpgradeLev = std::max(0, fullVersionLevel(levels, itemID, originalHouseID));
+}
+
+bool BuilderBase::meetsRequirement(const House* house, int structure) {
+    if(house->getNumItems(structure) > 0) return true;
+    if(structure == Structure_Palace || !ModManager::instance().isMegaDriveContentActive()
+       || !currentGame->megaDriveRules().allyMeetsRequirements) return false;
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        const House* ally = currentGame->getHouse(h);
+        if(ally != nullptr && ally != house && ally->getTeamID() == house->getTeamID()
+           && ally->getNumItems(structure) > 0) return true;
+    }
+    return false;
 }
 
 bool BuilderBase::hasOriginalCampaignController() const
@@ -654,7 +696,8 @@ void BuilderBase::updateBuildList()
             removeItem(buildList, iter, itemID2Add);
             continue;
         }
-        if(itemID2Add == Unit_TameSandworm) {
+        if(itemID2Add == Unit_TameSandworm
+           && !(ModManager::instance().isMegaDriveContentActive() && currentGame->megaDriveRules().ownFactoryLists)) {
             const auto* combo = dynamic_cast<const Worfinery*>(this);
             if(!tornieFamily || !combo || !combo->hasTameWormOffer()
                || !currentGame->getGameInitSettings().getGameOptions().chaosMode) {
@@ -737,7 +780,7 @@ void BuilderBase::updateBuildList()
         const bool producedHere = objData.builder == static_cast<int>(itemID)
                                || isCityHarkonnenProductBuilder(itemID, itemID2Add, originalHouseID)
                                || isAlternateTornieBuilder(itemID, itemID2Add)
-                               || isRazorSecondBuilder(itemID, itemID2Add)
+                               || isMegaDriveSecondBuilder(itemID, itemID2Add, objData)
                                || (tornieFamily && itemID == Structure_Worfinery && objData.builder == Structure_WOR
                                    && (itemID2Add == Unit_GasInfantry || itemID2Add == Unit_FlameTrooper))
                                || specialChemicalCarryall;
@@ -780,7 +823,7 @@ void BuilderBase::updateBuildList()
                         continue;
                     }
 
-                    if(objData.prerequisiteStructuresSet[itemID2Test] && (owner->getNumItems(itemID2Test) <= 0)) {
+                    if(objData.prerequisiteStructuresSet[itemID2Test] && !meetsRequirement(owner, itemID2Test)) {
                         bPrerequisitesMet = false;
                         missingPrerequisite = itemID2Test;
                         break;
@@ -1137,10 +1180,7 @@ void BuilderBase::handleUpgradeClick() {
 void BuilderBase::handleProduceItemClick(Uint32 itemID, bool multipleMode) {
     for(const BuildItem& buildItem : buildList) {
         if(buildItem.itemID == itemID) {
-            if( currentGame->getGameInitSettings().getGameOptions().onlyOnePalace
-                && (itemID == Structure_Palace)
-                && ((buildItem.num > 0) || (owner->getNumItems(Structure_Palace) > 0))) {
-                // only one palace allowed
+            if(currentGame->limitedToOne(itemID) && (buildItem.num > 0 || owner->getNumItems(itemID) > 0)) {
                 soundPlayer->playSound(Sound_InvalidAction);
                 return;
             }
@@ -1225,10 +1265,7 @@ void BuilderBase::doProduceItem(Uint32 itemID, bool multipleMode) {
     for(BuildItem& buildItem : buildList) {
         if(buildItem.itemID == itemID) {
             for(int i = 0; i < (multipleMode ? 5 : 1); i++) {
-                if( currentGame->getGameInitSettings().getGameOptions().onlyOnePalace
-                    && (itemID == Structure_Palace)
-                    && ((buildItem.num > 0) || (owner->getNumItems(Structure_Palace) > 0))) {
-                    // only one palace allowed
+                if(currentGame->limitedToOne(itemID) && (buildItem.num > 0 || owner->getNumItems(itemID) > 0)) {
                     return;
                 }
 

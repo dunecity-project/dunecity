@@ -1175,7 +1175,9 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
         case Structure_Slowpost:            newObject = new Scoutpost(Owner, Structure_Slowpost); break;
         case Structure_HeavyFactory:        newObject = new HeavyFactory(Owner); break;
         case Structure_HighTechFactory:     newObject = new HighTechFactory(Owner); break;
-        case Structure_IX:                  newObject = new IX(Owner); break;
+        case Structure_IX:                  if(razor && currentGame->megaDriveRules().ownFactoryLists) newObject = new IXFactory(Owner);
+                                            else newObject = new IX(Owner);
+                                            break;
         case Structure_LightFactory:        newObject = new LightFactory(Owner); break;
         case Structure_Palace:              newObject = new Palace(Owner); break;
         case Structure_Radar:               newObject = new Radar(Owner); break;
@@ -1311,6 +1313,7 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
                 ? productionHouseID : Owner->getFactionID());
         newObject->setHealth(newObject->getMaxHealth());
     }
+    if(newObject->isABuilder()) static_cast<BuilderBase*>(newObject)->applyStartUpgradeLevel();
 
     Uint32 objectID = currentGame->getObjectManager().addObject(newObject);
     newObject->setObjectID(objectID);
@@ -1334,7 +1337,9 @@ ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objec
         case Structure_Slowpost:            newObject = new Scoutpost(stream, Structure_Slowpost); break;
         case Structure_HeavyFactory:        newObject = new HeavyFactory(stream); break;
         case Structure_HighTechFactory:     newObject = new HighTechFactory(stream); break;
-        case Structure_IX:                  newObject = new IX(stream); break;
+        case Structure_IX:                  if(ModManager::instance().isMegaDriveContentActive() && currentGame->megaDriveRules().ownFactoryLists) newObject = new IXFactory(stream);
+                                            else newObject = new IX(stream);
+                                            break;
         case Structure_LightFactory:        newObject = new LightFactory(stream); break;
         case Structure_Palace:              newObject = new Palace(stream); break;
         case Structure_Radar:               newObject = new Radar(stream); break;

@@ -18,7 +18,7 @@
 #ifndef IX_H
 #define IX_H
 
-#include <structures/StructureBase.h>
+#include <structures/BuilderBase.h>
 
 class IX final : public StructureBase
 {
@@ -32,6 +32,17 @@ public:
         Can this structure be captured by infantry units?
         \return true, if this structure can be captured, false otherwise
     */
+    bool canBeCaptured() const override { return false; }
+};
+
+/// Full Version's House IX is a factory of its own (MegaDriveRules::ownFactoryLists).
+class IXFactory final : public BuilderBase
+{
+public:
+    explicit IXFactory(House* newOwner);
+    explicit IXFactory(InputStream& stream);
+    void init();
+
     bool canBeCaptured() const override { return false; }
 };
 
