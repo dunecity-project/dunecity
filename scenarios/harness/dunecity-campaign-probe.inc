@@ -8,11 +8,14 @@
 #include <Menu/CivWarsMenu.h>
 #include <Menu/HouseChoiceMenu.h>
 #include <Menu/OptionsMenu.h>
+#include <Menu/PlaySetup.h>
 #include <Menu/RandomSkirmishMenu.h>
 #include <Menu/SinglePlayerMenu.h>
 #include <MapEditor/SkirmishGenerator.h>
 #include <misc/draw_util.h>
 #include <misc/MegaDriveGraphics.h>
+#include <misc/StartLink.h>
+#include <Network/OnlineModPolicy.h>
 #include <structures/StructureBase.h>
 #include <units/MCV.h>
 #include <set>
@@ -129,12 +132,17 @@ int runDuneCityCampaignProbe() {
         const auto allMods = mods.listMods();
         const auto choices = mods.listModChoices();
         const auto editorChoices = mods.listModChoices(true);
-        require(allMods.size() >= 4 && allMods[0].name == "vanilla" && allMods[1].name == "Razor"
-                && allMods[2].name == "dunecity" && allMods[3].name == "Tornie",
-                "ModManager::listMods() must start with Vanilla, Razor, Dune City, Tornie");
-        require(choices.size() >= 4 && choices[0].name == "vanilla" && choices[1].name == "Razor"
-                && choices[2].name == "dunecity" && choices[3].name == "Tornie",
-                "ModManager::listModChoices() must start with Vanilla, Razor, Dune City, Tornie");
+        require(allMods.size() >= 6 && allMods[0].name == "vanilla" && allMods[1].name == "Razor"
+                && allMods[2].name == "FullVersion" && allMods[3].name == "TournamentEdition"
+                && allMods[4].name == "dunecity" && allMods[5].name == "Tornie",
+                "ModManager::listMods() must start with Vanilla, Razor, FullVersion, TournamentEdition, Dune City, Tornie");
+        require(choices.size() >= 6 && choices[0].name == "vanilla" && choices[1].name == "Razor"
+                && choices[2].name == "FullVersion" && choices[3].name == "TournamentEdition"
+                && choices[4].name == "dunecity" && choices[5].name == "Tornie",
+                "ModManager::listModChoices() must start with Vanilla, Razor, FullVersion, TournamentEdition, Dune City, Tornie");
+        require(OnlineModPolicy::approved("Razor") && OnlineModPolicy::approved("FullVersion")
+                && OnlineModPolicy::approved("TournamentEdition"),
+                "All three Sega Mega Drive mods must be online-approved");
         require(std::none_of(choices.begin(), choices.end(),
                              [](const ModInfo& mod) { return mod.name == "Dune2R"; }),
                 "Dune2R must not appear in gameplay mod choices");
@@ -177,7 +185,7 @@ int runDuneCityCampaignProbe() {
             capture(classic, "classic-reworked");
             classic.campaignMapsDropDown.setSelectedItem(0, true);
         }
-        classic.modDropDown.setSelectedItem(3, true);
+        classic.modDropDown.setSelectedItem(5, true);
         require(!classic.houseLeftButton.isVisible() && !classic.houseRightButton.isVisible()
                 && classic.houseChoices.count == 12 && countCircleHouses(classic) == 12,
                 "Classic Tornie mod must show all 12 houses in the circle without scroll arrows");
@@ -410,13 +418,18 @@ int runDuneCityCampaignProbe() {
 
     // Razor Missions: the 153 missions of the hacks' 17 campaigns, on the Razor mod.
     {
-        const auto usualSounds = [] {
-            return pSFXManager->modSounds.files.empty() && pSFXManager->getAttackSound(Unit_Tank, Bullet_ShellMedium) == nullptr
-                && pSFXManager->isVoiceSilent(EnemyUnitsDetected) && !pSFXManager->isVoiceSilent(UnitDeployed)
+        const auto attackChunk = [](Uint32 itemID, int bulletID) -> Mix_Chunk* {
+            Mix_Chunk* chunk = nullptr;
+            return pSFXManager->getAttackSound(itemID, bulletID, chunk) ? chunk : nullptr;
+        };
+        const auto usualSounds = [&] {
+            return pSFXManager->modSounds.files.empty() && attackChunk(Unit_Tank, Bullet_ShellMedium) == nullptr
+                && pSFXManager->isVoiceSilent(EnemyUnitsDetected, HOUSE_ATREIDES)
+                && !pSFXManager->isVoiceSilent(UnitDeployed, HOUSE_ATREIDES)
                 && musicPlayer->getModSoundtrack().empty();
         };
         require(usualSounds(), "Another mod than Razor has the hack's sounds or music");
-        require(RandomSkirmish::activateMod(RazorMissionsCampaign::kMod), "Could not activate the Razor mod");
+        require(RandomSkirmish::activateMod("Razor"), "Could not activate the Razor mod");
         {
             // Every sound, voice and song that the importer took from the ROM is found, loads and is used.
             const auto& sounds = pSFXManager->modSounds;
@@ -431,15 +444,16 @@ int runDuneCityCampaignProbe() {
                     && sounds.repeat.size() == listed("Repeat") && sounds.trooperClose != nullptr,
                     "Some of the hack's sounds did not load");
             const auto heard = [&](Mix_Chunk* chunk, const char* file) { return chunk != nullptr && chunk == sounds.files.at(file).get(); };
-            require(heard(pSFXManager->getAttackSound(Unit_Tank, Bullet_ShellMedium), "sfx_051.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_SiegeTank, Bullet_ShellLarge), "sfx_031.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_Trooper, Bullet_SmallRocket), "sfx_074.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_Trooper, Bullet_ShellSmall), "sfx_050.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_EliteSiegeTank, Bullet_SmallRocket), "sfx_074.ogg")
-                    && !heard(pSFXManager->getAttackSound(Unit_EliteSiegeTank, Bullet_ShellLarge), "sfx_074.ogg")
+            require(heard(attackChunk(Unit_Tank, Bullet_ShellMedium), "sfx_051.ogg")
+                    && heard(attackChunk(Unit_SiegeTank, Bullet_ShellLarge), "sfx_031.ogg")
+                    && heard(attackChunk(Unit_Trooper, Bullet_SmallRocket), "sfx_074.ogg")
+                    && heard(attackChunk(Unit_Trooper, Bullet_ShellSmall), "sfx_050.ogg")
+                    && heard(attackChunk(Unit_EliteSiegeTank, Bullet_SmallRocket), "sfx_074.ogg")
+                    && !heard(attackChunk(Unit_EliteSiegeTank, Bullet_ShellLarge), "sfx_074.ogg")
                     && heard(pSFXManager->getSound(Sound_ExplosionStructure), "sfx_056.ogg")
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "sfx_065.ogg")
-                    && pSFXManager->isVoiceSilent(UnitDeployed) && !pSFXManager->isVoiceSilent(HouseOrdos)
+                    && pSFXManager->isVoiceSilent(UnitDeployed, HOUSE_ATREIDES)
+                    && !pSFXManager->isVoiceSilent(HouseOrdos, HOUSE_ATREIDES)
                     && pSFXManager->getVoiceRepeatTime(EnemyUnitsDetected) == 600000,
                     "The hack's sounds are on the wrong units or events");
 
@@ -464,7 +478,7 @@ int runDuneCityCampaignProbe() {
             const std::string content = ModManager::instance().installerContentHash("Razor");
             require(!content.empty() && !std::filesystem::exists(ModManager::instance().getModPath("Razor") + "/data/music_cd"),
                     "The CD soundtrack was copied to the player's folder or changed what counts as the Razor mod");
-            require(pSFXManager->isVoiceSilent(StructureLost), "The hack's English voice does not report a lost building");
+            require(pSFXManager->isVoiceSilent(StructureLost, HOUSE_ATREIDES), "The hack's English voice does not report a lost building");
             settings.audio.modVoices = "Russian";
             settings.audio.cdSoundtrack = true;
             pSFXManager->reloadVoices();
@@ -475,8 +489,9 @@ int runDuneCityCampaignProbe() {
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "ru_116.ogg")
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_FREMEN), "ru_065.ogg")
                     && heard(pSFXManager->getVoice(YesSir, HOUSE_ORDOS), "ru_067.ogg")
-                    && heard(pSFXManager->getAttackSound(Unit_Tank, Bullet_ShellMedium), "sfx_051.ogg")
-                    && !pSFXManager->isVoiceSilent(StructureLost) && pSFXManager->isVoiceSilent(UnitDeployed),
+                    && heard(attackChunk(Unit_Tank, Bullet_ShellMedium), "sfx_051.ogg")
+                    && !pSFXManager->isVoiceSilent(StructureLost, HOUSE_ATREIDES)
+                    && pSFXManager->isVoiceSilent(UnitDeployed, HOUSE_ATREIDES),
                     "The hack's Russian voices are missing or on the wrong house");
             updateMusicPlayerForActiveMod();
             music = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
@@ -504,27 +519,28 @@ int runDuneCityCampaignProbe() {
             musicPlayer->setMusic(wasOn, MUSIC_MENU);
         }
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
-        require(razorMenu.razorSetButtons.size() == 5, "Razor Missions menu did not offer the five hack tabs");
+        require(razorMenu.razorSetButtons.size() == 6, "Sega Campaigns menu did not offer all six hack tabs");
         int campaigns = 0;
         for(int set = static_cast<int>(RazorMissionsCampaign::kSets.size()) - 1; set >= 0; --set) {
             require(RazorMissionsCampaign::available(set), std::string("Missing maps of ") + RazorMissionsCampaign::kSets[set].name);
             require(razorMenu.razorSetButtons[set].isVisible() && razorMenu.razorSetButtons[set].isEnabled(),
-                    "Razor hack tab was hidden or disabled");
+                    "Sega hack tab was hidden or disabled");
             razorMenu.razorSetButtons[set].pOnClick();
-            require(HouseChoiceMenu::getRazorSet() == set && razorMenu.razorSetButtons[set].getToggleState(),
-                    "Clicking Razor hack tab did not select it");
+            require(HouseChoiceMenu::getRazorSet() == set && razorMenu.razorSetButtons[set].getToggleState()
+                    && ModManager::instance().getActiveModName() == RazorMissionsCampaign::kSets[set].mod,
+                    "Clicking Sega hack tab did not select it or switch its mod");
             require(!razorMenu.houseLeftButton.isVisible() && !razorMenu.houseRightButton.isVisible(),
-                    "Razor house circle must show every house without scroll arrows");
+                    "Sega house circle must show every house without scroll arrows");
             int visibleHouses = 0;
             for(const auto& button : razorMenu.houseCircleButtons) visibleHouses += button.isVisible() ? 1 : 0;
             require(visibleHouses == razorMenu.houseChoices.count,
-                    "Not every house of the Razor pack was visible in the circle");
+                    "Not every house of the Sega pack was visible in the circle");
             require(razorMenu.startLevelDropDown.getNumEntries() == 9 && razorMenu.hostCoopButton.isEnabled(),
-                    "Razor Missions menu did not offer nine missions");
+                    "Sega Campaigns menu did not offer nine missions");
             campaigns += razorMenu.houseChoices.count;
             capture(razorMenu, "razor-missions" + std::string(set ? "-" + std::to_string(set) : ""));
         }
-        require(campaigns == 17, "Razor Missions menu did not offer the hacks' 17 campaigns");
+        require(campaigns == 22, "Sega Campaigns menu did not offer all 22 campaigns (17 Razor + 5 Full Version)");
 
         // Numbers of the hack's own R82 V25 unit table: the hull points, price and damage of five units.
         struct Stats { int item; const char* name; int hitPoints, price, damage; };
@@ -573,8 +589,14 @@ int runDuneCityCampaignProbe() {
             for(int step = 0; step < cycles && !game.hasFinished(); ++step) game.updateGameState();
         };
 
-        for(int set = 0; set < static_cast<int>(RazorMissionsCampaign::kSets.size()); ++set)
-        for(const HOUSETYPE chosen : RazorMissionsCampaign::kSets[set].houses) {
+        for(int set = 0; set < static_cast<int>(RazorMissionsCampaign::kSets.size()); ++set) {
+            const std::string wantMod = RazorMissionsCampaign::kSets[set].mod;
+            if(ModManager::instance().getActiveModName() != wantMod) {
+                require(RandomSkirmish::activateMod(wantMod), "Could not activate Sega campaign mod: " + wantMod);
+                razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+            }
+            const bool isFullVersion = (wantMod == "FullVersion");
+            for(const HOUSETYPE chosen : RazorMissionsCampaign::kSets[set].houses) {
             if(chosen == HOUSE_INVALID) continue;
             for(int mission = 1; mission <= RazorMissionsCampaign::kMissionCount; ++mission) {
                 const std::string name = RazorMissionsCampaign::filename(chosen, mission, set);
@@ -597,8 +619,12 @@ int runDuneCityCampaignProbe() {
                         for(const auto& wave : map.getSection("REINFORCEMENTS"))
                             known = known || strToLower(wave.getStringValue()).rfind(strToLower(section) + ",", 0) == 0;
                     require(known, name + " started a house the hack does not have: " + section);
-                    require(house->getTeamID() == (map.getStringValue(section, "Brain", "") == "Team1" ? 1 : 2),
-                            name + " has the wrong alliance for " + section);
+                    if(!isFullVersion || h != HOUSE_MERCENARY) {
+                        const std::string brain = map.getStringValue(section, "Brain", "");
+                        const int wantTeam = brain == "Team1" ? 1 : brain == "Team3" ? 3 : 2;
+                        require(house->getTeamID() == wantTeam,
+                                name + " has the wrong alliance for " + section);
+                    }
                 }
                 const int units = static_cast<int>(unitList.size());
                 const int structures = static_cast<int>(structureList.size());
@@ -616,11 +642,20 @@ int runDuneCityCampaignProbe() {
                 require(structures == expectedStructures && units >= expectedUnits - expectedUnits / 20,
                         name + " did not place the hack's units and buildings");
 
-                // The War Factory comes with mission 3 in Razor Missions and with mission 1 in Missions 2.
-                require(game->objectData.data[Structure_HeavyFactory][chosen].techLevel == (set == 1 ? 1 : 3)
-                        && game->objectData.data[Structure_LightFactory][chosen].techLevel == (set == 0 ? 2 : 1)
-                        && game->objectData.data[Unit_RocketTrike][chosen].weaponreloadtime == (set == 1 ? 318 : 255),
-                        name + " does not have its hack's own unlock levels");
+                if(isFullVersion) {
+                    if(chosen == HOUSE_ATREIDES && mission == 1) {
+                        require(resolveItemName(Unit_ChemicalSiegeTank) == "Annihilator"
+                                && resolveItemName(Unit_EliteOrnithopter) == "SU-33"
+                                && resolveItemName(Unit_SonicTrike) == "Sandstorm",
+                                "Full Version unit names differ from the ROM");
+                    }
+                } else {
+                    // The War Factory comes with mission 3 in Razor Missions and with mission 1 in Missions 2.
+                    require(game->objectData.data[Structure_HeavyFactory][chosen].techLevel == (set == 1 ? 1 : 3)
+                            && game->objectData.data[Structure_LightFactory][chosen].techLevel == (set == 0 ? 2 : 1)
+                            && game->objectData.data[Unit_RocketTrike][chosen].weaponreloadtime == (set == 1 ? 318 : 255),
+                            name + " does not have its hack's own unlock levels");
+                }
                 if(set == 1 && chosen == HOUSE_ATREIDES && mission == 9) {
                     // The next mission stays in the same hack, and the biggest maps survive a save.
                     OMemoryStream saved;
@@ -787,7 +822,20 @@ int runDuneCityCampaignProbe() {
                 }
                 finish(game);
             }
+            }
         }
+        // Return to Razor before the Razor skirmish / AI / combat probes, and check Tournament Edition + links.
+        require(RandomSkirmish::activateMod("TournamentEdition"), "Could not activate TournamentEdition mod");
+        require(resolveItemName(Unit_RocketTrike) == "Sand Snake"
+                && resolveItemName(Unit_EliteOrnithopter) == "Orka"
+                && firstDuelMap({"2P - 62x62 - TE - Bagel Of War.ini"}) == 0,
+                "Tournament Edition names or duel-map selection failed");
+        for(const char* param : {"--Open=razor", "--Open=fullversion", "--Open=tournament", "--Language=ru"}) {
+            require(StartLink::readParameter(param), std::string("StartLink rejected ") + param);
+        }
+        require(StartLink::firstLanguage() == "ru", "StartLink did not validate ru language");
+        require(RandomSkirmish::activateMod("Razor"), "Could not restore Razor mod");
+        razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
         // Guard rail: early-tech Razor missions build infantry producers and train infantry,
         // and an MCV on a tiny rock islet relocates to a plateau with room for a base.
         {
