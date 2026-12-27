@@ -44,6 +44,12 @@ ADDRESSES = {
 UPGRADES_AT_START, UPGRADES_POSSIBLE = 0x3CC8C, 0x3CDF4      # [mission 0-8][house][factory - 3], a player's own
 FACTORY_HIDDEN = 0x3DEB0                     # 1: no Light Factory for players ("Vehicle" is the one vehicle factory)
 ELITE_TROOPERS = 0x3DE0A                     # range, damage, reload, price: Fremen and Sardaukar squad and man, the others'
+AI_ATTACK_WAVES, AI_UNIT_TARGETS, AI_STRUCTURE_TARGETS, AI_UNIT_BUILD = 0x3C7D4, 0x3CBE0, 0x3CC20, 0x3CC46
+# Whole rock (5) and mountain (6) stand for all of them: the edge of a rock (1: wheels at 64) and the foot of a mountain
+# (7: vehicles at 64, 112 on foot) are slower in the ROM, but DuneCity has one kind of each.
+ROCK = 5
+MOVEMENT_LANDSCAPES = tuple((name, {"Rock": ROCK, "Mountain": 6}.get(name, number)) for name, number in rz.MOVEMENT_LANDSCAPES)
+HARVEST_RATE, REBUILD_QUEUE = 0x3D15C, 26
 LEVEL = 8                                    # the mission level every duel is played at (code 0xD65C)
 
 # Units 4 and 5 are the single men of the squads 2 and 3. Units 27, 29 and 30 are left over from other builds: nothing
@@ -164,7 +170,7 @@ def object_data(rom) -> str:
             "WeaponRange": rom.u16(a + 0x52), "WeaponReloadTime": rz.reload_cycles(rom.u16(a + 0x50)),
             # As in Razor's: the speed on rock (RazorMovement.h does the rest). Aircraft: Razor's measured speeds,
             # scaled by the two hacks' speeds of the same aircraft.
-            "MaxSpeed": round(61.44 / rz.tile_frames(rom, i, 1) if ground
+            "MaxSpeed": round(61.44 / rz.tile_frames(rom, i, ROCK) if ground
                               else 61.44 * rz.AIR_TILES_PER_FRAME[name] * rom.u16(a + 0x42) / razor_speed if razor_speed else rz.WORM_SPEED, 4),
             "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
             "BuildTime": rom.u16(a + 0x18), "InfSpawnProp": round(rom.u8(a + 0x0F) * 100 / 256) if crew else 0,
@@ -196,8 +202,8 @@ def map_title(number: int) -> str:
     return NAMES.get(number, f"Duel {number}")
 
 
-def duel(rom, number: int) -> tuple[str, str, list[list[int]], list[str], list[int]]:
-    """File name, INI text, raw metatiles, terrain rows and start cells of a duel map."""
+def duel(rom, number: int) -> tuple[str, str, list[list[int]], list[str], list[int], list[int]]:
+    """File name, INI text, raw metatiles, terrain rows, start cells and wall cells of a duel map."""
     d = rz.parse_mission(rom, rom.u32(rom.at(rz.MISSIONS) + 4 * (number - 1)))
     small = d["basic"]["scale"] == 1
     # The large maps have a frame of cells that are not in play; positions of a small map still count 64 cells to a row.
@@ -234,11 +240,12 @@ def duel(rom, number: int) -> tuple[str, str, list[list[int]], list[str], list[i
         out += ["", f"[{section}]", f"Credits={info['C']}", f"MaxUnit={info['M']}", f"Brain=Team{section[-1]}"]
     out += ["", "[CHOAM]", *(f"{UNITS[unit]}={count}" for unit, count in sorted(d["choam"].items()))]
     out += ["", "[STRUCTURES]"]
-    starts = {}
+    starts, walls = {}, []
     for record in d["structures"]:
         if record[0] is None:
             _, pos, h, kind = record
             assert rz.STRUCTURES[kind] == "Wall"
+            walls.append(cell(pos))
             out.append(f"GEN{cell(pos)}={player[h]},Wall")
         else:
             index, h, kind, health, pos = record
@@ -249,10 +256,10 @@ def duel(rom, number: int) -> tuple[str, str, list[list[int]], list[str], list[i
     for i, (h, unit, pos, delay, repeat) in enumerate(d["reinforcements"], 1):
         assert repeat >= 10
         out.append(f"{i}={rz.HOUSES[h]},{UNITS[unit]},{rz.DROPS[pos]},{delay}+")
-    return name, "\n".join(out + [""]), raw, rows, [starts["Player1"], starts["Player2"]]
+    return name, "\n".join(out + [""]), raw, rows, [starts["Player1"], starts["Player2"]], walls
 
 
-def picture(raw: list[list[int]], rows: list[list[str]], starts: list[int], path: Path) -> None:
+def picture(raw: list[list[int]], rows: list[list[str]], starts: list[int], walls: list[int], path: Path) -> None:
     """The whole map with the hack's own tiles (exported by the sprite importer) or, without them, in plain colours."""
     size, zoom = len(raw), 16
     sheet = ROOT / "imported_sprites/megadrive/tournament/metatiles.png"
@@ -270,10 +277,71 @@ def picture(raw: list[list[int]], rows: list[list[str]], starts: list[int], path
                 image.paste(colours[rows[y][x]], box)
             if rows[y][x] == "O":
                 image.paste(colours["O"], (box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4))
+    for wall in walls:
+        x, y = wall % size * zoom, wall // size * zoom
+        image.paste((160, 160, 160), (x + 1, y + 1, x + zoom - 1, y + zoom - 1))
     for start, colour in zip(starts, ((190, 20, 20), (20, 60, 200))):
         x, y = start % size * zoom, start // size * zoom
         image.paste(colour, (x, y, x + 2 * zoom, y + 2 * zoom))
     image.quantize(128).save(path, optimize=True)
+
+
+HEADER = ["// SPDX-License-Identifier: GPL-2.0-or-later",
+          f"// Generated by scripts/import-tournament-edition.py from Dune 2: Tournament Edition {VERSION} by {AUTHORS}.",
+          "// Do not edit by hand."]
+
+
+def movement_header(rom) -> str:
+    """include/units/TournamentRomData.h: as RazorMovementRomData.h, whose types it uses."""
+    def line(unit, item):
+        info = rom.u32(rom.at(rz.UNIT_INFO) + 4 * unit)
+        twice = "true" if rom.u16(info + 0x38) & 0x400 else "false"
+        return f"    {{ {item}, {rom.u16(info + 0x42)}, {rz.movement_class(rom, unit)}, {twice} }},"
+
+    return "\n".join([
+        *HEADER, "#ifndef TOURNAMENT_ROM_DATA_H", "#define TOURNAMENT_ROM_DATA_H", "",
+        "#include <units/RazorMovementRomData.h>", "", "namespace RazorMovement::Tournament {", "",
+        f"// ROM 0x{rom.at(rz.UNIT_INFO):X}: movement speed, throttle column and whether the unit fires a second shot.",
+        "inline constexpr RazorMovementRomData::Unit kUnits[] = {",
+        *(line(unit, item) for unit, items in GROUND.items() for item in items),
+        "};", "",
+        f"// ROM 0x{rom.at(rz.LANDSCAPES):X}: throttle of 256 per landscape and column. 0 is impassable.",
+        f"inline constexpr int kThrottle[{len(MOVEMENT_LANDSCAPES)}][5] = {{",
+        *("    { " + ", ".join(f"{v:3}" for v in rom.bytes(rom.at(rz.LANDSCAPES) + 28 * landscape, 5)) + f" }},  // {name}"
+          for name, landscape in MOVEMENT_LANDSCAPES),
+        "};", "", "} // namespace RazorMovement::Tournament", "", "#endif", ""])
+
+
+def ai_header(rom) -> str:
+    """include/players/TournamentAIRomData.h: the computer player's tables, as RazorAIRomData.h has them for Razor."""
+    def array(kind, size, values, per_line=8):
+        rows = ["    " + " ".join(f"{v:3}," for v in values[i:i + per_line]) for i in range(0, size, per_line)]
+        return [f"inline constexpr std::array<{kind}, {size}> ", " = {{", *rows, "}};", ""]
+
+    def table(comment, name, kind, values):
+        head, *rest = array(kind, len(values), values)
+        return [f"// ROM 0x{comment}", f"{head}{name}{rest[0]}", *rest[1:]]
+
+    # The game has a wave size per difficulty, player's house, computer's house and mission; what is left of three of
+    # the difficulties was overwritten by other data. The fourth says the same for all three houses.
+    waves = [list(rom.bytes(AI_ATTACK_WAVES + 3 * 225 + player * 45 + house * 9, 9)) for player in range(3) for house in range(3)]
+    usual = max(waves, key=waves.count)
+    return "\n".join([
+        *HEADER, "#ifndef TOURNAMENT_AI_ROM_DATA_H", "#define TOURNAMENT_AI_ROM_DATA_H", "",
+        "#include <array>", "#include <cstdint>", "", "namespace TournamentAIRomData {", "",
+        f"inline constexpr int kRebuildQueueSize = {REBUILD_QUEUE};",
+        "// ROM 0xAAEA: aircraft a computer player keeps.",
+        "inline constexpr int kMaxCarryallsBeforeM6 = 6;", "inline constexpr int kMaxCarryallsFromM6 = 4;",
+        "inline constexpr int kMaxCombatAir = 4;",
+        f"inline constexpr std::uint8_t kHarvestRate = {rom.u8(HARVEST_RATE)};   // ROM 0x{HARVEST_RATE:X}: credits per load, for players and computers", "",
+        *table(f"{AI_UNIT_BUILD:X}: which unit a factory prefers (index = ROM unit ID)", "kUnitBuildPriority", "std::uint8_t",
+               rom.bytes(AI_UNIT_BUILD, 32)),
+        *table(f"{AI_UNIT_TARGETS:X}: how much a unit is worth as a target", "kUnitTargetPriority", "std::uint16_t",
+               [rom.u16(AI_UNIT_TARGETS + 2 * i) for i in range(32)]),
+        *table(f"{AI_STRUCTURE_TARGETS:X}: how much a building is worth as a target (index = ROM structure ID)",
+               "kStructureTargetPriority", "std::uint16_t", [rom.u16(AI_STRUCTURE_TARGETS + 2 * i) for i in range(19)]),
+        *table(f"{AI_ATTACK_WAVES + 675:X}: units that make an attack wave, per mission", "kAttackWave", "std::uint8_t", usual),
+        "} // namespace TournamentAIRomData", "", "#endif", ""])
 
 
 def main() -> None:
@@ -298,11 +366,13 @@ def main() -> None:
         "Manual Carryall Drops = true", "Maximum Number of Units Override = -1",
         "Maximum Number of Harvesters Override = -1", "Immortal Human Player = false", "City Effects = false",
         "All Units for All Houses = false", ""]))
+    (ROOT / "include/units/TournamentRomData.h").write_text(movement_header(rom))
+    (ROOT / "include/players/TournamentAIRomData.h").write_text(ai_header(rom))
     maps = ROOT / "data/maps/multiplayer"
     for number in range(1, MAPS + 1):
-        name, text, raw, rows, starts = duel(rom, number)
+        name, text, *drawing = duel(rom, number)
         (maps / f"{name}.ini").write_text(text)
-        picture(raw, rows, starts, maps / f"{name}.png")
+        picture(*drawing, maps / f"{name}.png")
 
 
 if __name__ == "__main__":

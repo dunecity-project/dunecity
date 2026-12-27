@@ -45,6 +45,9 @@ inline bool isMegaDriveHackUnit(MegaDriveHack hack, int itemID) {
                     return true;
                 default: return false;
             }
+        case MegaDriveHack::TournamentEdition:
+            return itemID == Unit_RocketTrike           // Sand Snake, sold by the Starport
+                || itemID == Unit_EliteOrnithopter;     // Orka, one of the Fremen that Atreides' Palace calls
         default: return false;
     }
 }

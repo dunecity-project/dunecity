@@ -255,8 +255,11 @@ Coord getStructureSize(int itemID) {
         case Structure_ConstructionYard:    return Coord(2,2); break;
         case Structure_GunTurret:           return Coord(1,1); break;
         case Structure_HeavyFactory:        return Coord(3,2); break;
-        // Every Mega Drive game has a 3x2 Light Factory; Razor Missions also has a 2x2 Hi-Tech Factory.
-        case Structure_HighTechFactory:     return ModManager::instance().isRazorContentActive() ? Coord(2,2) : Coord(3,2); break;
+        // Every Mega Drive game has a 3x2 Light Factory; Razor Missions and Tournament Edition also have a 2x2 Hi-Tech Factory.
+        case Structure_HighTechFactory: {
+            const auto hack = ModManager::instance().getMegaDriveHack();
+            return hack == MegaDriveHack::Razor || hack == MegaDriveHack::TournamentEdition ? Coord(2,2) : Coord(3,2);
+        } break;
         case Structure_IX:                  return Coord(2,2); break;
         case Structure_LightFactory:        return ModManager::instance().isMegaDriveContentActive() ? Coord(3,2) : Coord(2,2); break;
         case Structure_Palace:              return Coord(3,3); break;
@@ -549,10 +552,16 @@ const char* fullVersionItemName(int itemID) {
     }
 }
 
+/// From the ROM's own name table (0x11D3C0), where it differs from Dune II's.
 const char* tournamentEditionItemName(int itemID) {
     switch(itemID) {
-        case Unit_Infantry:             return "Infantry Squad";
-        case Unit_Troopers:             return "Trooper Squad";
+        case Structure_HeavyFactory:    return "Vehicle Factory";
+        case Structure_WOR:             return "Barracks";
+        case Unit_Infantry:             return "Infantry";
+        case Unit_Troopers:             return "Troopers";
+        case Unit_Ornithopter:          return "'Thopter";
+        case Unit_RocketTrike:          return "Sand Snake";
+        case Unit_EliteOrnithopter:     return "Orka";
         default:                        return nullptr;
     }
 }
