@@ -375,10 +375,12 @@ public:
         0,0) and screen2world*, isScreenCoordInsideMap take real screen pixels.
         Call adjustScreenBorderToMapsize afterwards.
     */
-    void setDrawingBoardSize(int width, int height) {
-        gameBoardRect = (width == screenRect.w && height == screenRect.h) ? screenRect : SDL_Rect{0, 0, width, height};
+    void setDrawingBoardSize(int width, int height, bool forceOffscreen = false) {
+        offscreenForced = forceOffscreen;
+        gameBoardRect = (!forceOffscreen && width == screenRect.w && height == screenRect.h)
+            ? screenRect : SDL_Rect{0, 0, width, height};
     }
-    bool drawsOffscreen() const { return gameBoardRect.w != screenRect.w || gameBoardRect.h != screenRect.h; }
+    bool drawsOffscreen() const { return offscreenForced || gameBoardRect.w != screenRect.w || gameBoardRect.h != screenRect.h; }
     /// The map area on the screen.
     const SDL_Rect& getScreenRect() const { return screenRect; }
     /// Where map drawing goes: the map area, or the offscreen board while drawsOffscreen().
@@ -449,6 +451,7 @@ private:
     Uint32 wheelLastStep = 0;
     bool wheelSmooth = false;
     SDL_Rect gameBoardRect;         ///< where the map is drawn: screenRect, or the offscreen board (see setDrawingBoardSize)
+    bool offscreenForced = false;   ///< true when a HiDPI Retina offscreen board is active even at 1:1 logical size
     SDL_Rect screenRect;            ///< the map area on the screen
 
     int mapSizeX;                   ///< The number of tiles in x direction

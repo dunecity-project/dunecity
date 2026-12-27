@@ -211,8 +211,9 @@ void Explosion::save(OutputStream& stream) const
 
 void Explosion::blitToScreen() const
 {
-    Uint16 width = getWidth(graphic[currentZoomlevel])/numFrames;
-    Uint16 height = getHeight(graphic[currentZoomlevel]);
+    SDL_Texture* tex = graphic[currentZoomlevel];
+    Uint16 width = static_cast<Uint16>(HighResTextureScale::logicalSizeFor(tex, getWidth(tex) / numFrames, currentZoomlevel));
+    Uint16 height = static_cast<Uint16>(HighResTextureScale::logicalSizeFor(tex, getHeight(tex), currentZoomlevel));
 
     if(screenborder->isInsideScreen(position, Coord(width, height))) {
         SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],

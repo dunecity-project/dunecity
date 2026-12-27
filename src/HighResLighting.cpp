@@ -49,11 +49,11 @@ constexpr Uint8 kShadowTintR = 18;
 constexpr Uint8 kShadowTintG = 22;
 constexpr Uint8 kShadowTintB = 42;
 
-// Warm sunlit Arrakis ambient: bright and immediately readable while giving
-// dynamic lights clear dynamic range on top.
-constexpr Uint8 kAmbientR = 228;
-constexpr Uint8 kAmbientG = 222;
-constexpr Uint8 kAmbientB = 212;
+// Bright sunlit Arrakis ambient: keeps high-res terrain and bright metallic
+// vehicles vivid and sunlit while giving dynamic lights clear headroom.
+constexpr Uint8 kAmbientR = 246;
+constexpr Uint8 kAmbientG = 242;
+constexpr Uint8 kAmbientB = 236;
 
 constexpr std::array<float, NUM_ANGLES> kDirCos = {
     1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710678f, 0.0f, 0.70710678f
@@ -793,11 +793,15 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
 
     bloomQueue_.clear();
 
-    // CRITICAL: preserve active render target (may be zoomBoardTexture or screenTexture!)
+    // CRITICAL: preserve active render target AND HiDPI scale (may be Retina zoomBoardTexture!)
     SDL_Texture* const prevTarget = SDL_GetRenderTarget(renderer);
+    float prevScaleX = 1.0f;
+    float prevScaleY = 1.0f;
+    SDL_RenderGetScale(renderer, &prevScaleX, &prevScaleY);
     if(SDL_SetRenderTarget(renderer, lightmapTex_.get()) != 0) {
         return;
     }
+    SDL_RenderSetScale(renderer, 1.0f, 1.0f);
 
     // Fill lightmap with warm sunlit Arrakis daylight ambient
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
@@ -1132,9 +1136,10 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
     }
 
     // ------------------------------------------------------------------
-    // 5. Restore previous render target & composite lightmap (MULTIPLY)
+    // 5. Restore previous render target & HiDPI scale, composite lightmap (MULTIPLY)
     // ------------------------------------------------------------------
     SDL_SetRenderTarget(renderer, prevTarget);
+    SDL_RenderSetScale(renderer, prevScaleX, prevScaleY);
 
     SDL_SetTextureBlendMode(lightmapTex_.get(), SDL_BLENDMODE_MOD);
     SDL_SetTextureColorMod(lightmapTex_.get(), 255, 255, 255);

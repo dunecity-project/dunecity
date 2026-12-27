@@ -1403,6 +1403,9 @@ private:
     int zoomStep = 1;                           ///< ZoomSteps::kScales index; local view only
     sdl2::texture_ptr zoomBoardTexture;         ///< offscreen map for steps between sprite levels (ScreenBorder::drawsOffscreen)
     bool zoomWholePixels = false;               ///< Mega Drive graphics: the board is scaled by whole screen pixels (ZoomSteps::WholePixels)
+    bool zoomHighResRetina = false;             ///< High Res graphics on HiDPI: board renders directly at Retina pixel resolution
+    float zoomBoardScaleX = 1.0f;               ///< Retina render scale applied inside zoomBoardTexture
+    float zoomBoardScaleY = 1.0f;
     double zoomPixelScale = 1.0;                ///< screen pixels per interface pixel the board was made for
     bool zoomBoardToWindow = false;             ///< renderFrame() puts the board on the window itself, under the interface
 

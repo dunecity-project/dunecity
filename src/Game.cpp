@@ -2759,6 +2759,7 @@ void Game::drawScreen()
     const bool offscreenBoard = screenborder->drawsOffscreen() && zoomBoardTexture;
     if(offscreenBoard) {
         SDL_SetRenderTarget(renderer, zoomBoardTexture.get());
+        SDL_RenderSetScale(renderer, zoomBoardScaleX, zoomBoardScaleY);
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
     }
@@ -2928,6 +2929,12 @@ void Game::drawScreen()
     if(!debug && !isObserving()) {
         SDL_Texture* hiddenTexZoomed = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Hidden, currentZoomlevel);
         SDL_Texture* hiddenFogTexZoomed = pGFXManager->getZoomedObjPic(ObjPic_Terrain_HiddenFog, currentZoomlevel);
+        const int hiddenCellW = std::max(1, getWidth(hiddenTexZoomed) / 16);
+        const int hiddenCellH = std::max(1, getHeight(hiddenTexZoomed));
+        const int fogCellW = std::max(1, getWidth(hiddenFogTexZoomed) / 16);
+        const int fogCellH = std::max(1, getHeight(hiddenFogTexZoomed));
+        const int hiddenInset = (hiddenCellW >= 96) ? 1 : 0;
+        const int fogInset = (fogCellW >= 96) ? 1 : 0;
         int zoomedTileSize = world2zoomedWorld(TILESIZE);
         const int drawnTileSize = dune2rWorldExtent(zoomedTileSize);
         for(int x = screenborder->getTopLeftTile().x - 1; x <= screenborder->getBottomRightTile().x + 1; x++) {
@@ -2940,7 +2947,8 @@ void Game::drawScreen()
                         int hideTile = pTile->getHideTile(pLocalHouse->getTeamID());
 
                         if(hideTile != 0) {
-                            SDL_Rect source = { hideTile*zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                            SDL_Rect source = { hideTile * hiddenCellW + hiddenInset, hiddenInset,
+                                                hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
                             SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
                                                         drawnTileSize, drawnTileSize };
                             SDL_RenderCopy(renderer, hiddenTexZoomed, &source, &drawLocation);
@@ -2954,8 +2962,8 @@ void Game::drawScreen()
                             }
 
                             if(fogTile != 0) {
-                                SDL_Rect source = { fogTile*zoomedTileSize, 0,
-                                                    zoomedTileSize, zoomedTileSize };
+                                SDL_Rect source = { fogTile * fogCellW + fogInset, fogInset,
+                                                    fogCellW - 2 * fogInset, fogCellH - 2 * fogInset };
                                 SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
                                                             drawnTileSize, drawnTileSize };
 
@@ -2964,7 +2972,8 @@ void Game::drawScreen()
                         }
                     } else {
                         if(!debug) {
-                            SDL_Rect source = { zoomedTileSize*15, 0, zoomedTileSize, zoomedTileSize };
+                            SDL_Rect source = { 15 * hiddenCellW + hiddenInset, hiddenInset,
+                                                hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
                             SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
                                                         drawnTileSize, drawnTileSize };
                             SDL_RenderCopy(renderer, hiddenTexZoomed, &source, &drawLocation);
@@ -2972,7 +2981,8 @@ void Game::drawScreen()
                     }
                 } else {
                     // we are outside the map => draw complete hidden
-                    SDL_Rect source = { zoomedTileSize*15, 0, zoomedTileSize, zoomedTileSize };
+                    SDL_Rect source = { 15 * hiddenCellW + hiddenInset, hiddenInset,
+                                        hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
                     SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
                                                 drawnTileSize, drawnTileSize };
                     SDL_RenderCopy(renderer, hiddenTexZoomed, &source, &drawLocation);
@@ -3289,6 +3299,7 @@ void Game::drawScreen()
 
 ///////////draw game bar
     if(offscreenBoard) {
+        SDL_RenderSetScale(renderer, 1.0f, 1.0f);
         SDL_SetRenderTarget(renderer, screenTarget);
         if(!zoomBoardToWindow) SDL_RenderCopy(renderer, zoomBoardTexture.get(), nullptr, &screenborder->getScreenRect());
     }
@@ -4781,7 +4792,7 @@ void Game::renderFrame() {
         SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD);
     SDL_BlendMode usualBlendMode = SDL_BLENDMODE_NONE;
     SDL_GetTextureBlendMode(screenTexture, &usualBlendMode);
-    zoomBoardToWindow = zoomWholePixels && screenborder->drawsOffscreen() && zoomBoardTexture
+    zoomBoardToWindow = (zoomWholePixels || zoomHighResRetina) && screenborder->drawsOffscreen() && zoomBoardTexture
         && SDL_SetTextureBlendMode(screenTexture, premultiplied) == 0;
 
     SDL_SetRenderTarget(renderer, screenTexture);
@@ -4796,13 +4807,18 @@ void Game::renderFrame() {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         const SDL_Rect& area = screenborder->getScreenRect();
-        const SDL_Rect& board = screenborder->getDrawingRect();
-        const double scale = ZoomSteps::WholePixels::ratio(zoomStep, zoomPixelScale) / zoomPixelScale;
-        const SDL_FRect onWindow = { static_cast<float>(area.x), static_cast<float>(area.y),
-                                     static_cast<float>(board.w * scale), static_cast<float>(board.h * scale) };
-        SDL_RenderSetClipRect(renderer, &area);
-        SDL_RenderCopyF(renderer, zoomBoardTexture.get(), nullptr, &onWindow);
-        SDL_RenderSetClipRect(renderer, nullptr);
+        if(zoomWholePixels) {
+            const SDL_Rect& board = screenborder->getDrawingRect();
+            const double scale = ZoomSteps::WholePixels::ratio(zoomStep, zoomPixelScale) / zoomPixelScale;
+            const SDL_FRect onWindow = { static_cast<float>(area.x), static_cast<float>(area.y),
+                                         static_cast<float>(board.w * scale), static_cast<float>(board.h * scale) };
+            SDL_RenderSetClipRect(renderer, &area);
+            SDL_RenderCopyF(renderer, zoomBoardTexture.get(), nullptr, &onWindow);
+            SDL_RenderSetClipRect(renderer, nullptr);
+        } else {
+            // High Res Retina board: rendered directly at native display pixels, copied 1:1 to window.
+            SDL_RenderCopy(renderer, zoomBoardTexture.get(), nullptr, &area);
+        }
     }
     SDL_RenderCopy(renderer, screenTexture, nullptr, nullptr);
     if(zoomBoardToWindow) SDL_SetTextureBlendMode(screenTexture, usualBlendMode);
@@ -5539,8 +5555,15 @@ double Game::windowPixelScale() const {
 }
 
 void Game::refreshZoomBoard() {
-    const bool whole = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
-    if(currentGameMap == nullptr || (whole == zoomWholePixels && (!whole || windowPixelScale() == zoomPixelScale))) return;
+    const int style = GFXManager::activeGraphicsStyle();
+    const bool whole = (style == GRAPHICS_STYLE_MEGADRIVE);
+    const double curScale = windowPixelScale();
+    const bool highResRetina = (style == GRAPHICS_STYLE_HIGHRES) && (curScale > 1.01);
+    if(currentGameMap == nullptr
+       || (whole == zoomWholePixels && highResRetina == zoomHighResRetina
+           && ((!whole && !highResRetina) || curScale == zoomPixelScale))) {
+        return;
+    }
     // Another graphics style, or a window of another size.
     const Coord center = screenborder->getCurrentCenter();
     applyZoomStepView(zoomStep);
@@ -5560,8 +5583,10 @@ bool Game::applyZoomStepView(int step) {
         if(info.max_texture_width > 0) maxTextureSize = std::min(maxTextureSize, info.max_texture_width);
         if(info.max_texture_height > 0) maxTextureSize = std::min(maxTextureSize, info.max_texture_height);
     }
-    zoomWholePixels = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
+    const int style = GFXManager::activeGraphicsStyle();
+    zoomWholePixels = (style == GRAPHICS_STYLE_MEGADRIVE);
     zoomPixelScale = windowPixelScale();
+    zoomHighResRetina = (style == GRAPHICS_STYLE_HIGHRES) && (zoomPixelScale > 1.01);
     std::optional<ZoomSteps::Render> render = ZoomSteps::renderFor(step, area.w, area.h, maxTextureSize);
     if(zoomWholePixels) {
         render = ZoomSteps::WholePixels::renderFor(step, area.w, area.h, zoomPixelScale);
@@ -5571,14 +5596,32 @@ bool Game::applyZoomStepView(int step) {
         return false;
     }
 
-    const bool offscreen = render->boardWidth != area.w || render->boardHeight != area.h;
+    const bool offscreen = zoomHighResRetina || render->boardWidth != area.w || render->boardHeight != area.h;
+    zoomBoardScaleX = 1.0f;
+    zoomBoardScaleY = 1.0f;
     if(offscreen) {
+        int texW = render->boardWidth;
+        int texH = render->boardHeight;
+        if(zoomHighResRetina) {
+            // Allocate zoomBoardTexture at full native Retina resolution (capped to GPU limit)
+            // so 144 px/tile sprites & terrain render directly at physical display pixels instead
+            // of being bottlenecked by the logical UI screenTexture resolution.
+            const double targetScale = std::min({
+                zoomPixelScale,
+                static_cast<double>(maxTextureSize) / std::max(1, render->boardWidth),
+                static_cast<double>(maxTextureSize) / std::max(1, render->boardHeight)
+            });
+            texW = std::max(render->boardWidth, static_cast<int>(std::lround(render->boardWidth * targetScale)));
+            texH = std::max(render->boardHeight, static_cast<int>(std::lround(render->boardHeight * targetScale)));
+            zoomBoardScaleX = static_cast<float>(texW) / static_cast<float>(std::max(1, render->boardWidth));
+            zoomBoardScaleY = static_cast<float>(texH) / static_cast<float>(std::max(1, render->boardHeight));
+        }
         int width = 0;
         int height = 0;
         if(zoomBoardTexture) SDL_QueryTexture(zoomBoardTexture.get(), nullptr, nullptr, &width, &height);
-        if(width != render->boardWidth || height != render->boardHeight) {
+        if(width != texW || height != texH) {
             sdl2::texture_ptr texture{SDL_CreateTexture(renderer, SCREEN_FORMAT, SDL_TEXTUREACCESS_TARGET,
-                                                        render->boardWidth, render->boardHeight)};
+                                                        texW, texH)};
             if(!texture) {
                 SDL_Log("Game: zoom %d%% unavailable: %s", ZoomSteps::percent(step), SDL_GetError());
                 return false;
@@ -5594,7 +5637,7 @@ bool Game::applyZoomStepView(int step) {
 
     zoomStep = step;
     currentZoomlevel = render->spriteLevel;
-    screenborder->setDrawingBoardSize(render->boardWidth, render->boardHeight);
+    screenborder->setDrawingBoardSize(render->boardWidth, render->boardHeight, zoomHighResRetina);
     return true;
 }
 
@@ -9420,7 +9463,12 @@ void Game::flushShimmerBatch() {
             continue;
         }
 
+        float prevScaleX = 1.0f;
+        float prevScaleY = 1.0f;
+        SDL_RenderGetScale(renderer, &prevScaleX, &prevScaleY);
+
         SDL_SetRenderTarget(renderer, shimmerAtlasTexture.get());
+        SDL_RenderSetScale(renderer, 1.0f, 1.0f);
 
         SDL_SetTextureBlendMode(maskTex, SDL_BLENDMODE_NONE);
         for(size_t k = 0; k < count; ++k) {
@@ -9432,11 +9480,19 @@ void Game::flushShimmerBatch() {
         SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_ADD);
         for(size_t k = 0; k < count; ++k) {
             SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
-            SDL_RenderCopy(renderer, sceneTex, &queuedShimmers[idx + k].source, &slot);
+            SDL_Rect srcScaled = queuedShimmers[idx + k].source;
+            if(oldRenderTarget != nullptr && (prevScaleX != 1.0f || prevScaleY != 1.0f)) {
+                srcScaled.x = static_cast<int>(std::lround(srcScaled.x * prevScaleX));
+                srcScaled.y = static_cast<int>(std::lround(srcScaled.y * prevScaleY));
+                srcScaled.w = std::max(1, static_cast<int>(std::lround(srcScaled.w * prevScaleX)));
+                srcScaled.h = std::max(1, static_cast<int>(std::lround(srcScaled.h * prevScaleY)));
+            }
+            SDL_RenderCopy(renderer, sceneTex, &srcScaled, &slot);
         }
         SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_NONE);
 
         SDL_SetRenderTarget(renderer, oldRenderTarget);
+        SDL_RenderSetScale(renderer, prevScaleX, prevScaleY);
 
         SDL_SetTextureBlendMode(shimmerAtlasTexture.get(), SDL_BLENDMODE_BLEND);
         for(size_t k = 0; k < count; ++k) {

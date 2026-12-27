@@ -563,6 +563,15 @@ void Tile::blitGround(int xPos, int yPos) {
         if(terrainObjPic != ObjPic_Terrain) {
             terrainSprite = pGFXManager->getZoomedObjPic(terrainObjPic, currentZoomlevel);
         }
+        const int srcTileW = std::max(1, getWidth(terrainSprite) / NUM_TERRAIN_TILES_X);
+        const int srcTileH = std::max(1, getHeight(terrainSprite) / NUM_TERRAIN_TILES_Y);
+        const int inset = (srcTileW >= 96) ? 1 : 0;
+        source = {
+            (displayTile % NUM_TERRAIN_TILES_X) * srcTileW + inset,
+            (displayTile / NUM_TERRAIN_TILES_X) * srcTileH + inset,
+            srcTileW - 2 * inset,
+            srcTileH - 2 * inset
+        };
         bool drewRawMegaDrive = false;
         if(terrainObjPic == ObjPic_Terrain && currentGameMap) {
             const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
@@ -613,39 +622,46 @@ void Tile::blitGround(int xPos, int yPos) {
 
     if (destroyedStructureTile != DestroyedStructure_None) {
         SDL_Texture* pDestroyedStructureTex = pGFXManager->getZoomedObjPic(ObjPic_DestroyedStructure, currentZoomlevel);
-        SDL_Rect source2 = { destroyedStructureTile*zoomed_tilesize, 0, zoomed_tilesize, zoomed_tilesize };
+        const int dsCellW = std::max(1, getWidth(pDestroyedStructureTex) / 14);
+        const int dsCellH = std::max(1, getHeight(pDestroyedStructureTex));
+        SDL_Rect source2 = { destroyedStructureTile * dsCellW, 0, dsCellW, dsCellH };
         SDL_RenderCopy(renderer, pDestroyedStructureTex, &source2, &drawLocation);
     }
 
     if ((!currentGame->isObserving() && isFoggedByTeam(pLocalHouse->getTeamID())))
         return;
 
-    source.y = 0;
-
     // tracks
     SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+    const int trkCellW = std::max(1, getWidth(pTracks) / 8);
+    const int trkCellH = std::max(1, getHeight(pTracks));
     for (auto i = 0; i < NUM_ANGLES; i++) {
         const auto tracktime = static_cast<int>(currentGame->getGameCycleCount() - tracksCreationTime[i]);
         if ((tracksCreationTime[i] != 0) && (tracktime < TRACKSTIME)) {
-            source.x = ((10 - i) % 8)*zoomed_tilesize;
+            SDL_Rect trkSrc = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
             SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
-            SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
+            SDL_RenderCopy(renderer, pTracks, &trkSrc, &drawLocation);
         }
     }
 
     // damage
     for (const auto& damageItem : damage) {
-        source.x = damageItem.tile*zoomed_tilesize;
         SDL_Rect dest = { screenborder->world2screenX(damageItem.realPos.x) - drawnTilesize / 2,
             screenborder->world2screenY(damageItem.realPos.y) - drawnTilesize / 2,
             drawnTilesize,
             drawnTilesize };
 
         if (damageItem.damageType == Terrain_RockDamage) {
-            SDL_RenderCopy(renderer, pGFXManager->getZoomedObjPic(ObjPic_RockDamage, currentZoomlevel), &source, &dest);
+            SDL_Texture* pRockDmg = pGFXManager->getZoomedObjPic(ObjPic_RockDamage, currentZoomlevel);
+            const int cellW = std::max(1, getWidth(pRockDmg) / 6);
+            SDL_Rect dmgSrc = { damageItem.tile * cellW, 0, cellW, getHeight(pRockDmg) };
+            SDL_RenderCopy(renderer, pRockDmg, &dmgSrc, &dest);
         }
         else {
-            SDL_RenderCopy(renderer, pGFXManager->getZoomedObjPic(ObjPic_SandDamage, currentZoomlevel), &source, &drawLocation);
+            SDL_Texture* pSandDmg = pGFXManager->getZoomedObjPic(ObjPic_SandDamage, currentZoomlevel);
+            const int cellW = std::max(1, getWidth(pSandDmg) / 3);
+            SDL_Rect dmgSrc = { damageItem.tile * cellW, 0, cellW, getHeight(pSandDmg) };
+            SDL_RenderCopy(renderer, pSandDmg, &dmgSrc, &drawLocation);
         }
     }
 
@@ -774,12 +790,16 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
                              | ((s && w && isDune(location.x - 1, location.y + 1)) ? 8 : 0);
                 displayTile = TerrainTile_Dunes + cm;
             }
+            SDL_Texture* baseTerrainTex = sprite[currentZoomlevel];
+            const int srcTileW = std::max(1, getWidth(baseTerrainTex) / NUM_TERRAIN_TILES_X);
+            const int srcTileH = std::max(1, getHeight(baseTerrainTex) / NUM_TERRAIN_TILES_Y);
+            const int inset = (srcTileW >= 96) ? 1 : 0;
             SDL_Rect source = {
-                (displayTile % NUM_TERRAIN_TILES_X) * zoomedTileSize,
-                (displayTile / NUM_TERRAIN_TILES_X) * zoomedTileSize,
-                zoomedTileSize, zoomedTileSize
+                (displayTile % NUM_TERRAIN_TILES_X) * srcTileW + inset,
+                (displayTile / NUM_TERRAIN_TILES_X) * srcTileH + inset,
+                srcTileW - 2 * inset, srcTileH - 2 * inset
             };
-            SDL_RenderCopy(renderer, sprite[currentZoomlevel], &source, &drawLocation);
+            SDL_RenderCopy(renderer, baseTerrainTex, &source, &drawLocation);
         }
     } else {
         lists.specialTerrain.push_back({this, xPos, yPos, tileIndex});
@@ -831,10 +851,13 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
         for(const auto& entry : lists.specialTerrain) {
             SDL_Texture* terrainSprite = pGFXManager->getZoomedObjPic(
                 getTerrainObjPic(entry.tile->type), currentZoomlevel);
+            const int srcTileW = std::max(1, getWidth(terrainSprite) / NUM_TERRAIN_TILES_X);
+            const int srcTileH = std::max(1, getHeight(terrainSprite) / NUM_TERRAIN_TILES_Y);
+            const int inset = (srcTileW >= 96) ? 1 : 0;
             SDL_Rect source = {
-                (entry.tileIndex % NUM_TERRAIN_TILES_X) * zoomedTileSize,
-                (entry.tileIndex / NUM_TERRAIN_TILES_X) * zoomedTileSize,
-                zoomedTileSize, zoomedTileSize
+                (entry.tileIndex % NUM_TERRAIN_TILES_X) * srcTileW + inset,
+                (entry.tileIndex / NUM_TERRAIN_TILES_X) * srcTileH + inset,
+                srcTileW - 2 * inset, srcTileH - 2 * inset
             };
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
@@ -873,8 +896,10 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.destroyedStructures.empty()) {
         SDL_Texture* pDestroyedStructureTex = pGFXManager->getZoomedObjPic(ObjPic_DestroyedStructure, currentZoomlevel);
+        const int dsCellW = std::max(1, getWidth(pDestroyedStructureTex) / 14);
+        const int dsCellH = std::max(1, getHeight(pDestroyedStructureTex));
         for(const auto& entry : lists.destroyedStructures) {
-            SDL_Rect source2 = { entry.tileIndex * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+            SDL_Rect source2 = { entry.tileIndex * dsCellW, 0, dsCellW, dsCellH };
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             SDL_RenderCopy(renderer, pDestroyedStructureTex, &source2, &drawLocation);
         }
@@ -882,13 +907,15 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.tracks.empty()) {
         SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+        const int trkCellW = std::max(1, getWidth(pTracks) / 8);
+        const int trkCellH = std::max(1, getHeight(pTracks));
         for(const auto& entry : lists.tracks) {
             const Tile* t = entry.tile;
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             for(int i = 0; i < NUM_ANGLES; ++i) {
                 const auto tracktime = static_cast<int>(gameCycle - t->tracksCreationTime[i]);
                 if(t->tracksCreationTime[i] != 0 && tracktime < TRACKSTIME) {
-                    SDL_Rect source = { ((10 - i) % 8) * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                    SDL_Rect source = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
                     SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
                     SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
                 }
@@ -899,10 +926,12 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.rockDamage.empty()) {
         SDL_Texture* pRockDamage = pGFXManager->getZoomedObjPic(ObjPic_RockDamage, currentZoomlevel);
+        const int rdCellW = std::max(1, getWidth(pRockDamage) / 6);
+        const int rdCellH = std::max(1, getHeight(pRockDamage));
         for(const auto& entry : lists.rockDamage) {
             for(const auto& damageItem : entry.tile->damage) {
                 if(damageItem.damageType != Terrain_RockDamage) continue;
-                SDL_Rect source = { damageItem.tile * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                SDL_Rect source = { damageItem.tile * rdCellW, 0, rdCellW, rdCellH };
                 SDL_Rect dest = {
                     screenborder->world2screenX(damageItem.realPos.x) - drawnTileSize / 2,
                     screenborder->world2screenY(damageItem.realPos.y) - drawnTileSize / 2,
@@ -915,11 +944,13 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.sandDamage.empty()) {
         SDL_Texture* pSandDamage = pGFXManager->getZoomedObjPic(ObjPic_SandDamage, currentZoomlevel);
+        const int sdCellW = std::max(1, getWidth(pSandDamage) / 3);
+        const int sdCellH = std::max(1, getHeight(pSandDamage));
         for(const auto& entry : lists.sandDamage) {
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             for(const auto& damageItem : entry.tile->damage) {
                 if(damageItem.damageType == Terrain_RockDamage) continue;
-                SDL_Rect source = { damageItem.tile * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                SDL_Rect source = { damageItem.tile * sdCellW, 0, sdCellW, sdCellH };
                 SDL_RenderCopy(renderer, pSandDamage, &source, &drawLocation);
             }
         }

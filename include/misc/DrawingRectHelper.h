@@ -20,8 +20,10 @@
 
 #include <misc/SDL2pp.h>
 #include <misc/Dune2RPresentation.h>
+#include <misc/HighResTextureScale.h>
 
 extern SDL_Renderer* renderer;
+extern int currentZoomlevel;
 
 enum class HAlign {
     Left,
@@ -154,6 +156,11 @@ inline SDL_Rect calcSpriteDrawingRect(SDL_Texture* pTexture, int x, int y, int n
 
     rect.w /= numCols;
     rect.h /= numRows;
+    if(const int hrDensity = HighResTextureScale::densityOf(pTexture); hrDensity > 0) {
+        const int scale = currentZoomlevel + 1;
+        rect.w = (rect.w * scale + hrDensity / 2) / hrDensity;
+        rect.h = (rect.h * scale + hrDensity / 2) / hrDensity;
+    }
     rect.w = dune2rWorldExtent(rect.w);
     rect.h = dune2rWorldExtent(rect.h);
 
