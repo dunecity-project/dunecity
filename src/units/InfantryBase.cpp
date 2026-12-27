@@ -287,7 +287,7 @@ void computeInfantryMemberPose(Uint32 objectID, int memberIdx, Uint32 cycle,
         const Uint32 effectiveEp = (ep > 0 && (hs % 100u) >= 45u) ? (ep - 1u) : ep;
         const Uint32 hp = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(memberIdx * 4099) ^ (effectiveEp * 2246822519u));
         const double ang = static_cast<double>(hp & 255u) * (6.28318530718 / 256.0);
-        const double rad = 0.8 + static_cast<double>((hp >> 8) & 15u) * (1.8 / 15.0);
+        const double rad = 3.0 + static_cast<double>((hp >> 8) & 15u) * (5.5 / 15.0);
         sx = std::cos(ang) * rad;
         sy = std::sin(ang) * rad;
     };
@@ -299,9 +299,9 @@ void computeInfantryMemberPose(Uint32 objectID, int memberIdx, Uint32 cycle,
     const double moveDx = curX - prevX;
     const double moveDy = curY - prevY;
     const double moveDist = std::hypot(moveDx, moveDy);
-    constexpr Uint32 kStepCycles = 38u;
+    constexpr Uint32 kStepCycles = 42u;
 
-    if(moveDist > 0.35 && phase < kStepCycles) {
+    if(moveDist > 1.5 && phase < kStepCycles) {
         const double t = static_cast<double>(phase) / static_cast<double>(kStepCycles);
         const double smooth = t * t * (3.0 - 2.0 * t);
         outDx = prevX + moveDx * smooth;
@@ -357,7 +357,7 @@ void InfantryBase::blitToScreen() {
             for(int m = 0; m < 3; ++m) {
                 const Uint32 mh = UnitBase::idleFidgetHash(objectID, static_cast<Uint32>(m * 541 + 91));
                 const double theta = baseRot + m * 2.09439510239 + (static_cast<double>(mh & 31u) / 31.0 - 0.5) * 0.45;
-                const double rad = 3.6 + static_cast<double>((mh >> 6) & 15u) * (1.2 / 15.0);
+                const double rad = 14.5 + static_cast<double>((mh >> 6) & 15u) * (4.5 / 15.0);
                 double dx = 0.0, dy = 0.0;
                 int col = 0, row = 1;
                 computeInfantryMemberPose(objectID, m, cycle, drawnAngle, walkFrame, isMovingNow, isIdle,
@@ -375,9 +375,9 @@ void InfantryBase::blitToScreen() {
                 const int sy = screenborder->world2screenY(static_cast<float>(m.wy));
                 SDL_Rect source = calcSpriteSourceRect(singleTex, m.col, 4, m.row, 3);
                 SDL_Rect dest = calcSpriteDrawingRect(singleTex, sx, sy, 4, 3, HAlign::Center, VAlign::Center);
-                // Scale individual men to ~76% of single-soldier size so 3 men read cleanly inside one tile
-                const int scaledW = std::max(1, static_cast<int>(std::lround(dest.w * 0.76)));
-                const int scaledH = std::max(1, static_cast<int>(std::lround(dest.h * 0.76)));
+                // Scale individual men to ~85% of single-soldier size so 3 men read cleanly inside one 64-unit tile
+                const int scaledW = std::max(1, static_cast<int>(std::lround(dest.w * 0.85)));
+                const int scaledH = std::max(1, static_cast<int>(std::lround(dest.h * 0.85)));
                 dest.x = sx - scaledW / 2;
                 dest.y = sy - scaledH / 2;
                 dest.w = scaledW;

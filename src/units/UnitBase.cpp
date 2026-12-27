@@ -1343,7 +1343,7 @@ UnitBase::DrawnStepScope::DrawnStepScope() {
                         env = t * t * (3.0 - 2.0 * t);
                     }
                     const double sign = ((he >> 4) & 1u) ? 1.0 : -0.75;
-                    const double amp = (1.6 + static_cast<double>((he >> 8) & 7u) * 0.14) * sign * env;
+                    const double amp = (4.8 + static_cast<double>((he >> 8) & 7u) * 0.38) * sign * env;
                     const int ang = ((unit->drawnAngle % NUM_ANGLES) + NUM_ANGLES) % NUM_ANGLES;
                     const FixPoint dx = FixPoint::FromRawValue(fix32_from_dbl(kDirX[ang] * amp));
                     const FixPoint dy = FixPoint::FromRawValue(fix32_from_dbl(kDirY[ang] * amp));

@@ -373,6 +373,10 @@ void Sandworm::deploy(const Coord& newLocation) {
 
 void Sandworm::blitJawsToScreen() const {
     if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+        SDL_Texture* tex = (pGFXManager != nullptr && owner != nullptr)
+            ? pGFXManager->getZoomedObjPic(graphicID, owner->getHouseID(), currentZoomlevel)
+            : graphic[currentZoomlevel];
+        if(tex == nullptr) return;
         const auto style = GFXManager::activeGraphicsStyle();
         // Mega Drive (sprite 213) and High Res both append row 9: the raised sand mound shown while a
         // friendly worm sits or travels below the sand. Only eating plays the 9-frame jaw sequence.
@@ -381,13 +385,13 @@ void Sandworm::blitJawsToScreen() const {
         const int frame = drawnFrame == INVALID
             ? (hasMoundRow ? 9 : (ModManager::instance().isMegaDriveContentActive() ? 0 : 5))
             : drawnFrame;
-        SDL_Rect dest = calcSpriteDrawingRect(  graphic[currentZoomlevel],
+        SDL_Rect dest = calcSpriteDrawingRect(  tex,
                                                 screenborder->world2screenX(realX),
                                                 screenborder->world2screenY(realY),
                                                 numImagesX, rows,
                                                 HAlign::Center, VAlign::Center);
-        SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], 0, numImagesX, frame, rows);
-        SDL_RenderCopy(renderer, graphic[currentZoomlevel], &source, &dest);
+        SDL_Rect source = calcSpriteSourceRect(tex, 0, numImagesX, frame, rows);
+        SDL_RenderCopy(renderer, tex, &source, &dest);
     }
 }
 
