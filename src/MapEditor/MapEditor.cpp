@@ -24,6 +24,7 @@
 #include <MapEditor/MapMirror.h>
 
 #include <FileClasses/GFXManager.h>
+#include <misc/MegaDriveGraphics.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/INIFile.h>
 #include <FileClasses/LoadSavePNG.h>
@@ -2066,13 +2067,29 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
                 } break;
 
                 case Terrain_Dunes: {
-                    //determine which surounding tiles are dunes
-                    bool up = (y-1 < 0) || (getTerrain(x, y-1) == Terrain_Dunes);
-                    bool right = (x+1 >= map.getSizeX()) || (getTerrain(x+1, y) == Terrain_Dunes);
-                    bool down = (y+1 >= map.getSizeY()) || (getTerrain(x, y+1) == Terrain_Dunes);
-                    bool left = (x-1 < 0) || (getTerrain(x-1, y) == Terrain_Dunes);
+                    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) {
+                        const auto isDune = [&](int cx, int cy) {
+                            return cx < 0 || cy < 0 || cx >= map.getSizeX() || cy >= map.getSizeY()
+                                || getTerrain(cx, cy) == Terrain_Dunes;
+                        };
+                        const bool n = isDune(x, y - 1);
+                        const bool e = isDune(x + 1, y);
+                        const bool s = isDune(x, y + 1);
+                        const bool w = isDune(x - 1, y);
+                        const int cm = ((n && w && isDune(x - 1, y - 1)) ? 1 : 0)
+                                     | ((n && e && isDune(x + 1, y - 1)) ? 2 : 0)
+                                     | ((s && e && isDune(x + 1, y + 1)) ? 4 : 0)
+                                     | ((s && w && isDune(x - 1, y + 1)) ? 8 : 0);
+                        tile = Tile::TerrainTile_Dunes + cm;
+                    } else {
+                        //determine which surounding tiles are dunes
+                        bool up = (y-1 < 0) || (getTerrain(x, y-1) == Terrain_Dunes);
+                        bool right = (x+1 >= map.getSizeX()) || (getTerrain(x+1, y) == Terrain_Dunes);
+                        bool down = (y+1 >= map.getSizeY()) || (getTerrain(x, y+1) == Terrain_Dunes);
+                        bool left = (x-1 < 0) || (getTerrain(x-1, y) == Terrain_Dunes);
 
-                    tile = Tile::TerrainTile_Dunes + (up | (right << 1) | (down << 2) | (left << 3));
+                        tile = Tile::TerrainTile_Dunes + (up | (right << 1) | (down << 2) | (left << 3));
+                    }
                 } break;
 
                 case Terrain_Mountain: {

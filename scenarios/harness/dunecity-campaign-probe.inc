@@ -664,11 +664,31 @@ int runDuneCityCampaignProbe() {
                                 && currentGameMap->getMegaDriveMetatile(harvested.x, harvested.y, Terrain_Sand) == -1,
                                 "A loaded Razor save lost the hack's terrain art");
                         // Verify Razor's Mega Drive terrain.png (used on Random Skirmish & non-[MEGADRIVE_TILES] maps)
-                        // has a seamless pebbled mountain interior (tile 51) with zero black cliff-bar pixels.
+                        // has seamless 4-corner dunes (zero dark cutoffs on sand-facing borders) and a seamless
+                        // pebbled mountain interior (tile 51) with zero black cliff-bar pixels.
                         pGFXManager->ensureMegaDriveSpritesLoaded();
                         SDL_Surface* razorTerrain = pGFXManager->megaDriveObjPic[ObjPic_Terrain][HOUSE_HARKONNEN][1].get();
                         require(razorTerrain && razorTerrain->w == 352 && razorTerrain->h == 256,
                                 "Razor Mega Drive terrain.png failed to load");
+                        for(int idx = 20; idx < 36; ++idx) {
+                            const int cm = idx - 20;
+                            const int tx0 = (idx % 11) * 32, ty0 = (idx / 11) * 32;
+                            auto checkSandEdge = [&](bool isRow, int fixedCoord, const char* side) {
+                                for(int k = 0; k < 32; ++k) {
+                                    const int px = isRow ? (tx0 + k) : (tx0 + fixedCoord);
+                                    const int py = isRow ? (ty0 + fixedCoord) : (ty0 + k);
+                                    const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(razorTerrain->pixels) + py * razorTerrain->pitch);
+                                    Uint8 r, g, b, a;
+                                    SDL_GetRGBA(row[px], razorTerrain->format, &r, &g, &b, &a);
+                                    require(!(a > 0 && r < 130),
+                                            "Razor Mega Drive dune tile " + std::to_string(idx) + " has dark cutoff on sand-facing " + side + " edge");
+                                }
+                            };
+                            if((cm & (1 | 2)) == 0) checkSandEdge(true, 0, "north");
+                            if((cm & (2 | 4)) == 0) checkSandEdge(false, 31, "east");
+                            if((cm & (4 | 8)) == 0) checkSandEdge(true, 31, "south");
+                            if((cm & (8 | 1)) == 0) checkSandEdge(false, 0, "west");
+                        }
                         const int rmx0 = (51 % 11) * 32, rmy0 = (51 / 11) * 32;
                         for(int y = 0; y < 32; ++y) {
                             const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(razorTerrain->pixels) + (rmy0 + y) * razorTerrain->pitch);

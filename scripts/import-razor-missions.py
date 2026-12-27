@@ -69,14 +69,17 @@ AI_TABLES = dict(
 )
 SPRITES, PALETTE, METATILES = 0x84582, 0x25F42, 0x5A290
 
-# Razor V25 terrain bitmask mappings (U=1, R=2, D=4, L=8) for dunes (144..159) and mountains (160..175).
-# Mask 15 for mountains uses None -> seamless pebbled plateau interior composed from metatile #105's
-# top-left 2x2 VDP tiles (0113, 0114 / 0115, 0116) so large plateaus tile cleanly without #163's cliff bar.
+# Razor V25 terrain mappings:
+# - Dunes (144..159) use the 4-corner Marching Squares dual grid (NW=1, NE=2, SE=4, SW=8) so
+#   every dune-to-dune join is continuous and every dune-to-sand edge is 100% pure sand.
+#   Tuple entries (tl, tr, bl, br) compose the two rare diagonal saddles from ROM corner quadrants.
+# - Mountains (160..175) use 4-way neighbors (U=1, R=2, D=4, L=8); mask 15 uses None -> seamless
+#   pebbled plateau interior composed from metatile #105's top-left 2x2 VDP tiles (0113..0116).
 RAZOR_DUNE_BITMASK = [
-    (102, False), ( 86, False), (102, False), ( 82, False),
-    (102, False), ( 86, False), ( 95, False), ( 97, False),
-    ( 86, False), ( 87, False), ( 96, False), ( 89, False),
-    ( 93, False), (151, False), ( 94, False), (159, False),
+    (102, False), ( 87, False), ( 82, False), ( 89, False),
+    ( 95, False), ((153, 127, 127, 147), False), (145, False), (146, False),
+    ( 93, False), (151, False), ((127, 88, 148, 127), False), ( 84, False),
+    ( 94, False), (157, False), ( 81, False), (159, False),
 ]
 RAZOR_MOUNTAIN_BITMASK = [
     (173, False), (164, False), (162, False), (171, False),
@@ -656,7 +659,18 @@ def export_sprites(rom: Rom, out: Path) -> None:
             src_mid, flip_x = RAZOR_MOUNTAIN_BITMASK[mid - 160]
         else:
             src_mid, flip_x = mid, False
-        words = pebbled_interior if src_mid is None else [rom.u16(METATILES + src_mid * 32 + 2 * k) for k in range(16)]
+        if src_mid is None:
+            words = pebbled_interior
+        elif isinstance(src_mid, tuple):
+            wtl, wtr, wbl, wbr = ([rom.u16(METATILES + m * 32 + 2 * k) for k in range(16)] for m in src_mid)
+            words = [
+                wtl[0],  wtl[1],  wtr[2],  wtr[3],
+                wtl[4],  wtl[5],  wtr[6],  wtr[7],
+                wbl[8],  wbl[9],  wbr[10], wbr[11],
+                wbl[12], wbl[13], wbr[14], wbr[15],
+            ]
+        else:
+            words = [rom.u16(METATILES + src_mid * 32 + 2 * k) for k in range(16)]
         bx, by = (idx % 11) * 32, (idx // 11) * 32
         for k, word in enumerate(words):
             raw = tiles[word & 0x7FF]

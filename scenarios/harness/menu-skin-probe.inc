@@ -63,6 +63,25 @@ int runMenuSkinProbe() {
         for(int idx = 20; idx < 36; ++idx) {
             if(tileDiffsFromSand(mdTerrain, idx) < 20)
                 throw std::runtime_error("Mega Drive dune bitmask tile " + std::to_string(idx) + " is unexpectedly blank sand");
+            // 4-corner Marching Squares dune guard (NW=1, NE=2, SE=4, SW=8): any border whose two
+            // endpoints are both 0 faces plain sand and must have zero dark dune ridge pixels (r < 130).
+            const int cm = idx - 20;
+            const int tx0 = (idx % 11) * 32, ty0 = (idx / 11) * 32;
+            auto checkSandEdge = [&](bool isRow, int fixedCoord, const char* side) {
+                for(int k = 0; k < 32; ++k) {
+                    const int px = isRow ? (tx0 + k) : (tx0 + fixedCoord);
+                    const int py = isRow ? (ty0 + fixedCoord) : (ty0 + k);
+                    const Uint32* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(mdTerrain->pixels) + py * mdTerrain->pitch);
+                    Uint8 r, g, b, a;
+                    SDL_GetRGBA(row[px], mdTerrain->format, &r, &g, &b, &a);
+                    if(a > 0 && r < 130)
+                        throw std::runtime_error("Mega Drive dune tile " + std::to_string(idx) + " has dark ridge cutoff on sand-facing " + side + " edge");
+                }
+            };
+            if((cm & (1 | 2)) == 0) checkSandEdge(true, 0, "north");
+            if((cm & (2 | 4)) == 0) checkSandEdge(false, 31, "east");
+            if((cm & (4 | 8)) == 0) checkSandEdge(true, 31, "south");
+            if((cm & (8 | 1)) == 0) checkSandEdge(false, 0, "west");
         }
         // Verify all 16 Mega Drive mountain bitmask tiles (indices 36..51) are non-blank, and the
         // interior plateau tile (index 51 = TerrainTile_MountainFull) tiles seamlessly without a

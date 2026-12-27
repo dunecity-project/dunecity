@@ -23,6 +23,7 @@
 #include <globals.h>
 
 #include <FileClasses/GFXManager.h>
+#include <misc/MegaDriveGraphics.h>
 
 #include <sand.h>
 #include <Game.h>
@@ -529,10 +530,25 @@ void Tile::blitGround(int xPos, int yPos) {
     SDL_Rect drawLocation = { xPos, yPos, drawnTilesize, drawnTilesize };
 
     const int terrainTile = getTerrainTile();
+    int displayTile = terrainTile;
+    if(type == Terrain_Dunes && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE && currentGameMap) {
+        const auto isDune = [](int x, int y) {
+            return !currentGameMap->tileExists(x, y) || currentGameMap->getTile(x, y)->getType() == Terrain_Dunes;
+        };
+        const bool n = isDune(location.x, location.y - 1);
+        const bool e = isDune(location.x + 1, location.y);
+        const bool s = isDune(location.x, location.y + 1);
+        const bool w = isDune(location.x - 1, location.y);
+        const int cm = ((n && w && isDune(location.x - 1, location.y - 1)) ? 1 : 0)
+                     | ((n && e && isDune(location.x + 1, location.y - 1)) ? 2 : 0)
+                     | ((s && e && isDune(location.x + 1, location.y + 1)) ? 4 : 0)
+                     | ((s && w && isDune(location.x - 1, location.y + 1)) ? 8 : 0);
+        displayTile = TerrainTile_Dunes + cm;
+    }
     SDL_Rect source;
     {
-        const auto indexX = terrainTile % NUM_TERRAIN_TILES_X;
-        const auto indexY = terrainTile / NUM_TERRAIN_TILES_X;
+        const auto indexX = displayTile % NUM_TERRAIN_TILES_X;
+        const auto indexY = displayTile / NUM_TERRAIN_TILES_X;
         source = { indexX*zoomed_tilesize, indexY*zoomed_tilesize, zoomed_tilesize, zoomed_tilesize };
     }
 
@@ -741,9 +757,24 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
             }
         }
         if(!drewRawMegaDrive) {
+            int displayTile = tileIndex;
+            if(type == Terrain_Dunes && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE && currentGameMap) {
+                const auto isDune = [](int x, int y) {
+                    return !currentGameMap->tileExists(x, y) || currentGameMap->getTile(x, y)->getType() == Terrain_Dunes;
+                };
+                const bool n = isDune(location.x, location.y - 1);
+                const bool e = isDune(location.x + 1, location.y);
+                const bool s = isDune(location.x, location.y + 1);
+                const bool w = isDune(location.x - 1, location.y);
+                const int cm = ((n && w && isDune(location.x - 1, location.y - 1)) ? 1 : 0)
+                             | ((n && e && isDune(location.x + 1, location.y - 1)) ? 2 : 0)
+                             | ((s && e && isDune(location.x + 1, location.y + 1)) ? 4 : 0)
+                             | ((s && w && isDune(location.x - 1, location.y + 1)) ? 8 : 0);
+                displayTile = TerrainTile_Dunes + cm;
+            }
             SDL_Rect source = {
-                (tileIndex % NUM_TERRAIN_TILES_X) * zoomedTileSize,
-                (tileIndex / NUM_TERRAIN_TILES_X) * zoomedTileSize,
+                (displayTile % NUM_TERRAIN_TILES_X) * zoomedTileSize,
+                (displayTile / NUM_TERRAIN_TILES_X) * zoomedTileSize,
                 zoomedTileSize, zoomedTileSize
             };
             SDL_RenderCopy(renderer, sprite[currentZoomlevel], &source, &drawLocation);

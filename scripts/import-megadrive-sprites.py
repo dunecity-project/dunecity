@@ -310,30 +310,39 @@ def main() -> None:
         blit_vdp_words(img, meta_words(meta_id), dx, dy, transparent0=transparent0, flip_x=flip_x)
 
     # 1. Terrain (11x8 of 32x32 = tiles 124..209)
-    # In the 1993 Mega Drive ROM, dune slots 144..159 store sculpted multi-tile wave pieces
-    # (with 148, 149 and 153 nearly blank sand) and mountain slots 160..175 store 3x3 round
-    # mesa pieces (with 168 & 172 holding sand dunes, and 163 being a 1-tile round mesa cap
-    # with a black bottom cliff rather than a tileable plateau interior). Map all 16 dune and
-    # mountain bitmasks (U=1, R=2, D=4, L=8) strictly from real 1993 Mega Drive 8x8 VDP tiles
-    # so large plateaus, straight edges, corners, ridges and islands connect cleanly without
-    # repeating dome/cliff bars or blank holes.
-    dune_bitmask_map = [
-        (102, False),  # 0: Island (standalone Mega Drive ripple)
-        ( 86, False),  # 1: U (south ripple tip)
-        (102, False),  # 2: R (west ripple tip)
-        ( 82, False),  # 3: UR (SW corner wave)
-        (102, False),  # 4: D (north ripple tip)
-        ( 86, False),  # 5: UD (vertical strip ripple)
-        ( 95, False),  # 6: RD (NW corner wave)
-        ( 97, False),  # 7: URD (west edge of dune mass)
-        ( 86, False),  # 8: L (east ripple tip)
-        ( 87, False),  # 9: UL (SE corner wave)
-        ( 96, False),  # 10: RL (horizontal strip wave)
-        ( 89, False),  # 11: URL (south edge tapering into sand)
-        ( 93, False),  # 12: DL (NE corner wave)
-        (151, False),  # 13: UDL (east edge of dune mass)
-        ( 94, False),  # 14: RDL (north edge of dune mass)
-        (159, False),  # 15: URDL (continuous double dune wave)
+    # In the 1993 Mega Drive ROM, dunes are 45-degree diagonal waves whose borders depend on
+    # the 4 shared corners (Marching Squares dual grid: NW=1, NE=2, SE=4, SW=8 where a corner
+    # is active iff all 3 neighbors at that corner are dunes). Because adjacent tiles always
+    # agree on their two shared corners, every dune-to-dune join is continuous and every
+    # dune-to-sand edge is 100% pure sand with zero square cutoffs.
+    # Mountain slots 160..175 map the 4-way neighbor bitmask (U=1, R=2, D=4, L=8) strictly from
+    # real 1993 Mega Drive 8x8 VDP tiles so plateaus, edges, corners and ridges connect cleanly.
+    def quadrant_words(tl: int, tr: int, bl: int, br: int) -> list[int]:
+        wtl, wtr, wbl, wbr = meta_words(tl), meta_words(tr), meta_words(bl), meta_words(br)
+        return [
+            wtl[0],  wtl[1],  wtr[2],  wtr[3],
+            wtl[4],  wtl[5],  wtr[6],  wtr[7],
+            wbl[8],  wbl[9],  wbr[10], wbr[11],
+            wbl[12], wbl[13], wbr[14], wbr[15],
+        ]
+
+    dune_corner_words: list[tuple[int, ...] | list[int]] = [
+        meta_words(102),                  # 0:  none (standalone Mega Drive ripple)
+        meta_words( 87),                  # 1:  NW
+        meta_words( 82),                  # 2:  NE
+        meta_words( 89),                  # 3:  NW+NE (south edge tapering into sand)
+        meta_words( 95),                  # 4:  SE
+        quadrant_words(153, 127, 127, 147), # 5:  NW+SE diagonal saddle
+        meta_words(145),                    # 6:  NE+SE (west edge of dune mass)
+        meta_words(146),                    # 7:  NW+NE+SE (concave SW)
+        meta_words( 93),                    # 8:  SW
+        meta_words(151),                    # 9:  NW+SW (east edge of dune mass)
+        quadrant_words(127, 88, 148, 127),  # 10: NE+SW diagonal saddle
+        meta_words( 84),                  # 11: NW+NE+SW (concave SE)
+        meta_words( 94),                  # 12: SE+SW (north edge of dune mass)
+        meta_words(157),                  # 13: NW+SE+SW (concave NE)
+        meta_words( 81),                  # 14: NE+SE+SW (concave NW)
+        meta_words(159),                  # 15: NW+NE+SE+SW (full interior double dune wave)
     ]
     w143 = meta_words(143)
     w161 = meta_words(161)
@@ -400,8 +409,7 @@ def main() -> None:
     terrain = new_indexed(11 * 32, 8 * 32)
     for i, mid in enumerate(range(124, 210)):
         if 144 <= mid <= 159:
-            src_mid, flip_x = dune_bitmask_map[mid - 144]
-            blit_metatile(terrain, src_mid, (i % 11) * 32, (i // 11) * 32, transparent0=False, flip_x=flip_x)
+            blit_vdp_words(terrain, dune_corner_words[mid - 144], (i % 11) * 32, (i // 11) * 32, transparent0=False)
         elif 160 <= mid <= 175:
             blit_vdp_words(terrain, mountain_bitmask_words[mid - 160], (i % 11) * 32, (i // 11) * 32, transparent0=False)
         else:
