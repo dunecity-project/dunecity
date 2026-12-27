@@ -626,74 +626,45 @@ sdl2::surface_ptr PictureFactory::createHouseSelect(SDL_Surface* HouseChoice) co
 
 
 sdl2::surface_ptr PictureFactory::createGreyHouseChoice(SDL_Surface* HouseChoice) const {
-    static const unsigned char index2greyindex[] = {
-        0, 0, 0, 13, 233, 127, 0, 131, 0, 0, 0, 0, 0, 13, 14, 15,
-        15, 127, 127, 14, 14, 14, 14, 130, 24, 131, 131, 13, 13, 29, 30, 31,
-        0, 128, 128, 14, 14, 14, 14, 130, 130, 24, 24, 14, 13, 13, 0, 29,
-        0, 0, 30, 0, 0, 183, 0, 0, 0, 0, 0, 0, 14, 30, 30, 30,
-        126, 0, 0, 126, 128, 0, 0, 14, 14, 14, 0, 14, 14, 0, 0, 0,
-        14, 14, 0, 0, 0, 0, 0, 14, 0, 0, 130, 13, 131, 13, 13, 29,
-        30, 30, 183, 175, 175, 0, 0, 0, 0, 0, 0, 0, 14, 233, 14, 14,
-        14, 14, 14, 130, 24, 0, 0, 0, 131, 0, 122, 0, 24, 0, 0, 0,
-        0, 14, 130, 131, 29, 133, 134, 127, 233, 14, 14, 24, 131, 13, 29, 183,
-        30, 30, 183, 183, 175, 175, 150, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        24, 13, 29, 183, 175, 0, 0, 30, 0, 0, 13, 0, 0, 30, 174, 175,
-        14, 24, 131, 13, 30, 183, 175, 122, 0, 0, 0, 0, 0, 0, 0, 0,
-        14, 24, 131, 13, 30, 122, 175, 0, 0, 0, 0, 13, 0, 0, 0, 0,
-        14, 24, 131, 13, 30, 122, 175, 24, 14, 0, 0, 29, 0, 0, 0, 0,
-        14, 24, 131, 13, 30, 122, 175, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 13, 0, 30, 30, 183, 250, 250, 0, 0, 0, 0, 0 };
-
-
     auto pic = copySurface(HouseChoice);
-    // Vanilla heralds are 8-bit indexed images, while mod heralds may be
-    // truecolor RGBA. Treating an RGBA row as one byte per pixel only greys
-    // the first quarter of it and leaves the remaining herald coloured.
-    // Convert truecolor heralds pixel-by-pixel and preserve their alpha.
-    if(pic->format->BytesPerPixel != 1 || pic->format->palette == nullptr) {
-        sdl2::surface_ptr rgba{
-            SDL_ConvertSurfaceFormat(pic.get(), SDL_PIXELFORMAT_RGBA32, 0)
-        };
-        if(rgba == nullptr) {
-            return pic;
-        }
+    if(pic == nullptr) {
+        return pic;
+    }
 
-        const bool mustLock = SDL_MUSTLOCK(rgba.get());
-        if(mustLock && SDL_LockSurface(rgba.get()) != 0) {
-            return rgba;
-        }
+    // Convert every herald (vanilla CPS, custom-palette 8-bit PNG, or RGBA PNG)
+    // through RGBA32 luminance greyscale so custom palettes never corrupt and
+    // alpha/colorkey transparency is preserved cleanly.
+    sdl2::surface_ptr rgba{
+        SDL_ConvertSurfaceFormat(pic.get(), SDL_PIXELFORMAT_RGBA32, 0)
+    };
+    if(rgba == nullptr) {
+        return pic;
+    }
 
-        for(int y = 0; y < rgba->h; ++y) {
-            auto* row = reinterpret_cast<Uint32*>(
-                static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch);
-            for(int x = 0; x < rgba->w; ++x) {
-                Uint8 r = 0;
-                Uint8 g = 0;
-                Uint8 b = 0;
-                Uint8 a = 0;
-                SDL_GetRGBA(row[x], rgba->format, &r, &g, &b, &a);
-                const Uint8 grey = static_cast<Uint8>(
-                    (77u * r + 150u * g + 29u * b) >> 8u);
-                row[x] = SDL_MapRGBA(rgba->format, grey, grey, grey, a);
-            }
-        }
-
-        if(mustLock) {
-            SDL_UnlockSurface(rgba.get());
-        }
+    const bool mustLock = SDL_MUSTLOCK(rgba.get());
+    if(mustLock && SDL_LockSurface(rgba.get()) != 0) {
         return rgba;
     }
 
-    for(auto y = 0; y < pic->h; ++y) {
-        unsigned char * const RESTRICT  p = static_cast<unsigned char*>(pic->pixels) + y * pic->pitch;
-        for(auto x = 0; x < pic->w; ++x) {
-            const auto inputIndex = p[x];
-            const auto outputIndex = index2greyindex[inputIndex];
-            *( p + x) = outputIndex;
+    for(int y = 0; y < rgba->h; ++y) {
+        auto* row = reinterpret_cast<Uint32*>(
+            static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch);
+        for(int x = 0; x < rgba->w; ++x) {
+            Uint8 r = 0;
+            Uint8 g = 0;
+            Uint8 b = 0;
+            Uint8 a = 0;
+            SDL_GetRGBA(row[x], rgba->format, &r, &g, &b, &a);
+            const Uint8 grey = static_cast<Uint8>(
+                (77u * r + 150u * g + 29u * b) >> 8u);
+            row[x] = SDL_MapRGBA(rgba->format, grey, grey, grey, a);
         }
     }
 
-    return pic;
+    if(mustLock) {
+        SDL_UnlockSurface(rgba.get());
+    }
+    return rgba;
 }
 
 

@@ -181,6 +181,20 @@ int runDuneCityCampaignProbe() {
         require(!classic.houseLeftButton.isVisible() && !classic.houseRightButton.isVisible()
                 && classic.houseChoices.count == 12 && countCircleHouses(classic) == 12,
                 "Classic Tornie mod must show all 12 houses in the circle without scroll arrows");
+        for(int i = 0; i < classic.houseChoices.count; ++i) {
+            SDL_Surface* greySurf = pGFXManager->getUIGraphicSurface(UI_Herald_Grey, classic.houseChoices[i]);
+            require(greySurf != nullptr && greySurf->format->BytesPerPixel == 4,
+                    "Grey herald surface missing or non-RGBA32 for house " + std::to_string(classic.houseChoices[i]));
+            for(int y = 0; y < greySurf->h; ++y) {
+                const auto* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(greySurf->pixels) + y * greySurf->pitch);
+                for(int x = 0; x < greySurf->w; ++x) {
+                    Uint8 r = 0, g = 0, b = 0, a = 0;
+                    SDL_GetRGBA(row[x], greySurf->format, &r, &g, &b, &a);
+                    require(a == 0 || (r == g && g == b),
+                            "Grey herald has non-monochrome pixel for house " + std::to_string(classic.houseChoices[i]));
+                }
+            }
+        }
         capture(classic, "classic-tornie");
         classic.modDropDown.setSelectedItem(0, true);
 
