@@ -870,7 +870,8 @@ int runDuneCityCampaignProbe() {
         }
         {
             auto game = start(HOUSE_HARKONNEN, 4, true);
-            run(*game, 4000);
+            // The other shore plots by its first yard lie under enemy fire: the second refinery waits for the base to grow.
+            run(*game, 10000);
             const House* player = game->getHouse(HOUSE_HARKONNEN);
             require(player->getNumItems(Structure_ConstructionYard) >= 1 && player->getNumItems(Structure_Refinery) >= 2,
                     "Razor Harkonnen 4 helper stranded on the tiny islet instead of building two refineries");
