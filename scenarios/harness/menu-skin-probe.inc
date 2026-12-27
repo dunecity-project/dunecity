@@ -1,5 +1,6 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/LoadSavePNG.h>
+#include <FileClasses/TextManager.h>
 #include <GUI/TextBox.h>
 #include <misc/MegaDriveGraphics.h>
 #include <misc/MenuPalette.h>
@@ -214,6 +215,17 @@ int runMenuSkinProbe() {
         if(utf8Substr("\xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0\xD0\x94", 0, 9)
            != "\xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0")
             throw std::runtime_error("utf8Substr failed on 2-byte Cyrillic string");
+    }
+
+    // Guard rail for shared campaign briefings: a language's first (nominative) house form must be
+    // replaced by the other house's form, not erased.
+    {
+        const auto previousForms = pTextManager->houseForms;
+        pTextManager->houseForms = { { "Harkonnen", { "Aa", "Ab" } }, { "Fremen", { "Ba", "Bb" } } };
+        const std::string replaced = pTextManager->replaceHouseNames("Aa, Ab.", { "Fremen", "Atreides", "Ordos", "Sardaukar" });
+        pTextManager->houseForms = previousForms;
+        if(replaced != "Ba, Bb.")
+            throw std::runtime_error("House name replacement is wrong: " + replaced);
     }
 
     SDL_Log("SCENARIO_PASS: menu_skin_modern");
