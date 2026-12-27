@@ -7361,7 +7361,7 @@ sdl2::surface_ptr GFXManager::generateMapChoiceArrowFrames(SDL_Surface* arrowPic
 }
 
 int GFXManager::activeGraphicsStyle() {
-    return validatedGraphicsStyle(settings.video.graphicsStyle);
+    return validatedGraphicsStyle(settings.video.graphicsStyle, settings.video.dune2rBeta);
 }
 
 bool GFXManager::usesRazorSheets() {

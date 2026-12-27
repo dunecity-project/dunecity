@@ -5388,12 +5388,12 @@ void Game::toggleDune2RVisuals() {
 void Game::cycleGraphicsStyle() {
     const int currentStyle = (pGFXManager && pGFXManager->isDune2RGraphicsActive())
         ? GRAPHICS_STYLE_DUNE2R
-        : validatedGraphicsStyle(settings.video.graphicsStyle);
-    applyGraphicsStyle(nextGraphicsStyle(currentStyle), true);
+        : validatedGraphicsStyle(settings.video.graphicsStyle, settings.video.dune2rBeta);
+    applyGraphicsStyle(nextGraphicsStyle(currentStyle, settings.video.dune2rBeta), true);
 }
 
 void Game::applyGraphicsStyle(int style, bool announce) {
-    const int nextStyle = validatedGraphicsStyle(style);
+    const int nextStyle = validatedGraphicsStyle(style, settings.video.dune2rBeta);
     settings.video.graphicsStyle = nextStyle;
 
     if(pGFXManager) {

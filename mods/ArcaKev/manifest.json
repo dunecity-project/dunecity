@@ -18,7 +18,6 @@
   "contentRoots": [
     "campaign",
     "data",
-    "graphics",
     "source-audio",
     "source-sprites"
   ],
@@ -128,5 +127,6 @@
     "regionPrefix": "THA",
     "paletteIndex": 136,
     "fallbackHouse": 5
-  }
+  },
+  "sharedAssetBase": "Tornie"
 }

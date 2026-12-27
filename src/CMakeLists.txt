@@ -867,6 +867,8 @@ function(add_copy_mods DEST_DIR)
         add_custom_command(
             TARGET dunecity
             POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${DEST_DIR}/mods"
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${MODS_DIR}"
                 "${DEST_DIR}/mods"

@@ -20,16 +20,16 @@ inline constexpr int GRAPHICS_STYLE_CLASSIC = 0;
 inline constexpr int GRAPHICS_STYLE_MEGADRIVE = 1;
 inline constexpr int GRAPHICS_STYLE_DUNE2R = 2;
 
-inline constexpr int validatedGraphicsStyle(int value) {
+inline constexpr int validatedGraphicsStyle(int value, bool allowDune2R = true) {
     if(value == GRAPHICS_STYLE_MEGADRIVE) return GRAPHICS_STYLE_MEGADRIVE;
-    if(value == GRAPHICS_STYLE_DUNE2R) return GRAPHICS_STYLE_DUNE2R;
+    if(allowDune2R && value == GRAPHICS_STYLE_DUNE2R) return GRAPHICS_STYLE_DUNE2R;
     return GRAPHICS_STYLE_CLASSIC;
 }
 
-inline constexpr int nextGraphicsStyle(int value) {
-    switch(validatedGraphicsStyle(value)) {
+inline constexpr int nextGraphicsStyle(int value, bool allowDune2R = true) {
+    switch(validatedGraphicsStyle(value, allowDune2R)) {
         case GRAPHICS_STYLE_CLASSIC:   return GRAPHICS_STYLE_MEGADRIVE;
-        case GRAPHICS_STYLE_MEGADRIVE: return GRAPHICS_STYLE_DUNE2R;
+        case GRAPHICS_STYLE_MEGADRIVE: return allowDune2R ? GRAPHICS_STYLE_DUNE2R : GRAPHICS_STYLE_CLASSIC;
         case GRAPHICS_STYLE_DUNE2R:    return GRAPHICS_STYLE_CLASSIC;
         default:                       return GRAPHICS_STYLE_CLASSIC;
     }

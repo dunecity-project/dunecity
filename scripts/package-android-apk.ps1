@@ -794,7 +794,8 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot "config") -Destination (Join-Path $p
 Copy-Item -LiteralPath (Join-Path $RepoRoot "mods") -Destination (Join-Path $payloadDir "mods") -Recurse -Force
 $optionalAssetRoots = @(
     (Join-Path $payloadDir "mods\Dune2R\graphics_hd\units"),
-    (Join-Path $payloadDir "mods\Dune2R\graphics_compact\objpics")
+    (Join-Path $payloadDir "mods\Dune2R\graphics_compact\objpics"),
+    (Join-Path $payloadDir "mods\Razor\data\music_cd")
 )
 foreach ($optionalAssetRoot in $optionalAssetRoots) {
     Assert-UnderRoot $optionalAssetRoot $payloadDir

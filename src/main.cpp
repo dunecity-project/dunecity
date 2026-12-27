@@ -749,7 +749,8 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "Start Menu Mode = 0        # 0 = classic; 1 = enlarged TV/tablet/accessibility layout\n"
                                 "Menu Palette = 0           # 0 = standard skin text; 1 = high contrast\n"
                                 "UI Skin = 0                # 0 = Modern (default); 3 = Classic; 2 = Dune Legacy Classic\n"
-                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive 16-bit palette\n"
+                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive 16-bit palette; 2 = Dune 2R (Beta)\n"
+                                "Dune 2R Beta = false       # Enable Dune 2R graphics (Beta) in the Graphics Style picker and toggle\n"
                                 "Fullscreen = true\n"
                                 "FrameLimit = true           # Enable VSync for smooth, tear-free rendering.\n"
                                 "Preferred Zoom Level = 1    # 0 = no zooming, 1 = 2x, 2 = 3x\n"
@@ -1409,7 +1410,10 @@ int main(int argc, char *argv[]) {
             settings.video.cursorVisibility = myINIFile.getIntValue("Video","Cursor Visibility",0);
             settings.video.menuPalette = validatedMenuPalette(myINIFile.getIntValue("Video", "Menu Palette", 0));
             settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", uiSkins.front().id));
-            settings.video.graphicsStyle = validatedGraphicsStyle(myINIFile.getIntValue("Video", "Graphics Style", GRAPHICS_STYLE_CLASSIC));
+            settings.video.dune2rBeta = myINIFile.getBoolValue("Video", "Dune 2R Beta", false);
+            settings.video.graphicsStyle = validatedGraphicsStyle(
+                myINIFile.getIntValue("Video", "Graphics Style", GRAPHICS_STYLE_CLASSIC),
+                settings.video.dune2rBeta);
             // Set appearance before asynchronous GFX loading caches any UI.
             MenuTheme::setUISkin(settings.video.uiSkin);
             settings.video.startMenuMode = validatedStartMenuMode(myINIFile.getIntValue("Video", "Start Menu Mode", 0));

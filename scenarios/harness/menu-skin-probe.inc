@@ -177,7 +177,19 @@ int runMenuSkinProbe() {
         if(nonBlack < (bSurf->w - xStart) * bSurf->h / 2)
             throw std::runtime_error("Mega Drive building completed frame is unexpectedly black");
     }
-    // Verify Dune 2R style activates cleanly even while vanilla mod is active (no Dune2R mod required).
+    // Verify Dune 2R Beta gating: hidden from cycling and active style until enabled.
+    const bool prevDune2RBeta = settings.video.dune2rBeta;
+    settings.video.dune2rBeta = false;
+    settings.video.graphicsStyle = GRAPHICS_STYLE_DUNE2R;
+    if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_CLASSIC)
+        throw std::runtime_error("Dune 2R style activated while Dune 2R Beta is disabled");
+    if(nextGraphicsStyle(GRAPHICS_STYLE_MEGADRIVE, false) != GRAPHICS_STYLE_CLASSIC)
+        throw std::runtime_error("Graphics toggle offered Dune 2R while Dune 2R Beta is disabled");
+    if(nextGraphicsStyle(GRAPHICS_STYLE_MEGADRIVE, true) != GRAPHICS_STYLE_DUNE2R)
+        throw std::runtime_error("Graphics toggle skipped Dune 2R while Dune 2R Beta is enabled");
+
+    // Verify Dune 2R style activates cleanly once Dune 2R Beta is enabled (no Dune2R mod required).
+    settings.video.dune2rBeta = true;
     settings.video.graphicsStyle = GRAPHICS_STYLE_DUNE2R;
     mdGfx->setDune2RVisualsEnabled(true, true);
     mdGfx->prepareMissionGraphics();
@@ -187,6 +199,33 @@ int runMenuSkinProbe() {
     if(!mdGfx->drawEnhancedTerrain(Terrain_Rock, 15, d2rSample, 0, 0, false))
         throw std::runtime_error("Dune 2R bundled terrain did not render via Graphics Style toggle");
     settings.video.graphicsStyle = prevStyle;
+    settings.video.dune2rBeta = prevDune2RBeta;
+
+    // Verify retired bundled mods are absent from choices and deduplicated Jericho/ArcaKev
+    // still resolve both their own campaign files and shared Tornie base assets.
+    {
+        auto& mods = ModManager::instance();
+        const std::string prevMod = mods.getActiveModName();
+        const auto choices = mods.listModChoices();
+        for(const char* retired : {"TornieLite", "JerichoLite", "ArcaKevLite",
+                                   "community-93d3ab43ccc64ade", "community-c8baed9d35d53315"}) {
+            for(const auto& c : choices) {
+                if(c.name == retired)
+                    throw std::runtime_error(std::string("Retired mod still listed: ") + retired);
+            }
+        }
+        for(const char* sharedMod : {"Jericho", "ArcaKev"}) {
+            if(!mods.setActiveMod(sharedMod))
+                throw std::runtime_error(std::string("Failed to activate deduplicated mod: ") + sharedMod);
+            if(!pFileManager->exists("MentatCat_Wildspade.png") || !pFileManager->exists("TechCenterIcon.png")
+               || !pFileManager->exists("CORRUPT.VOC"))
+                throw std::runtime_error(std::string("Shared Tornie asset lookup failed in ") + sharedMod);
+            if(!pFileManager->openCampaignFile("CampaignPlan.ini")
+               || !pFileManager->openCampaignFile("REGIONA.INI"))
+                throw std::runtime_error(std::string("Campaign lookup failed in ") + sharedMod);
+        }
+        mods.setActiveMod(prevMod);
+    }
 
     // Guard rail for UTF-8 TextBox truncation (GitHub #171): multi-byte characters typed at maxTextLength
     // must be inserted whole rather than sliced after their first byte.

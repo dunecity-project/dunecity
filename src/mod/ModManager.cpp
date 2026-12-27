@@ -71,8 +71,19 @@ static const char* DUNE2R_MOD_NAME = "Dune2R";
 static const char* RAZOR_MOD_NAME = "Razor";
 static const char* MANAGED_MOD_STAMP = ".dunecity-managed";
 static const char* TORNIE_ENGINE_COMPATIBILITY = "dunecity-tornie-engine/2-save9878-protocol108";
+static constexpr const char* BUNDLED_TORNIE_FAMILY_MOD_NAMES[] = {
+    "Tornie", "Jericho", "ArcaKev"
+};
+// Keep retired Lite names recognized as Tornie-family content so older saves
+// and Workshop snapshots continue to load with Tornie-family engine rules.
 static constexpr const char* TORNIE_FAMILY_MOD_NAMES[] = {
     "Tornie", "TornieLite", "Jericho", "JerichoLite", "ArcaKev", "ArcaKevLite"
+};
+// Installer-seeded mods retired from distribution; remove managed copies on
+// startup while leaving any user-authored mod without a managed stamp alone.
+static constexpr const char* RETIRED_BUNDLED_MOD_NAMES[] = {
+    "TornieLite", "JerichoLite", "ArcaKevLite",
+    "community-93d3ab43ccc64ade", "community-c8baed9d35d53315"
 };
 
 // Install config file names (with .default suffix)
@@ -126,6 +137,16 @@ static const char* CUSTOM_HOUSE_CONFIG = "CustomHouse.ini";
 namespace {
 const char* defaultObjectDataTemplateFor(const std::string& modName) {
     return modName == DUNECITY_MOD_NAME ? DUNECITY_OBJECT_DATA_DEFAULT : OBJECT_DATA_DEFAULT;
+}
+
+bool isBundledTornieFamilyBase(const std::string& name) {
+    return std::any_of(std::begin(BUNDLED_TORNIE_FAMILY_MOD_NAMES), std::end(BUNDLED_TORNIE_FAMILY_MOD_NAMES),
+                       [&](const char* candidate) { return name == candidate; });
+}
+
+bool isRetiredBundledMod(const std::string& name) {
+    return std::any_of(std::begin(RETIRED_BUNDLED_MOD_NAMES), std::end(RETIRED_BUNDLED_MOD_NAMES),
+                       [&](const char* candidate) { return name == candidate; });
 }
 
 bool isTornieFamilyBase(const std::string& name) {
@@ -506,7 +527,7 @@ ModManager::~ModManager() = default;
 std::string ModManager::installerContentHash(const std::string& name) const {
     namespace fs = std::filesystem;
     if(name != VANILLA_MOD_NAME && name != DUNECITY_MOD_NAME && name != CIVWARS_MOD_NAME && name != RAZOR_MOD_NAME
-       && !isTornieFamilyBase(name) && name != DUNE2R_MOD_NAME) return {};
+       && !isBundledTornieFamilyBase(name) && name != DUNE2R_MOD_NAME) return {};
     try {
         // Cache individual file digests, not approval: every check enumerates the
         // payload again and invalidates changed files. No upload or profile stamp
@@ -665,7 +686,7 @@ void ModManager::initialize() {
     }
 
     if(seedOtherMods) {
-        for(const char* name : TORNIE_FAMILY_MOD_NAMES) {
+        for(const char* name : BUNDLED_TORNIE_FAMILY_MOD_NAMES) {
             if(!modExists(name) || tornieFamilyNeedsReseed(name)) {
                 seedTornieFamilyFromDefaults(name);
             }
@@ -684,7 +705,8 @@ void ModManager::initialize() {
     if(seedOtherMods && !bundledMods.empty() && std::filesystem::is_directory(bundledMods)) {
         for(const auto& entry : std::filesystem::directory_iterator(bundledMods)) {
             const auto name = entry.path().filename().string();
-            if(!entry.is_directory() || !isValidModName(name) || modExists(name)
+            if(!entry.is_directory() || !isValidModName(name) || isRetiredBundledMod(name)
+               || modExists(name)
                || !std::filesystem::is_regular_file(entry.path() / MOD_INI_FILE)) continue;
             const auto destination = std::filesystem::path(getModPath(name));
             if(!isSameDirectoryTree(entry.path(), destination))
@@ -692,8 +714,33 @@ void ModManager::initialize() {
         }
     }
 
+    // Remove stale installer-seeded copies of retired bundled mods so
+    // existing profiles get the same clean mod picker as fresh installs.
+    // Only delete folders carrying MANAGED_MOD_STAMP so authored mods are safe.
+    if(seedOtherMods) {
+        for(const char* retired : RETIRED_BUNDLED_MOD_NAMES) {
+            const std::filesystem::path installed = getModPath(retired);
+            std::error_code ec;
+            if(std::filesystem::is_regular_file(installed / MANAGED_MOD_STAMP, ec)) {
+                std::filesystem::remove_all(installed, ec);
+                if(!ec) {
+                    SDL_Log("ModManager: Removed retired managed mod '%s'", retired);
+                }
+            }
+        }
+    }
+
     // Load active mod from file
     loadActiveMod();
+
+    // If the player previously had a retired bundled Tornie variant selected
+    // and its managed folder was removed above, switch cleanly to Tornie.
+    if(isRetiredBundledMod(activeMod) && !modExists(activeMod) && modExists(TORNIE_MOD_NAME)) {
+        SDL_Log("ModManager: Active mod '%s' was retired from bundled distribution; switching to %s",
+                activeMod.c_str(), TORNIE_MOD_NAME);
+        activeMod = TORNIE_MOD_NAME;
+        saveActiveMod();
+    }
 
     // A new game on a shipped mod that was not this build's bytes (seededRulesDrift) was moved
     // onto an automatic snapshot of that copy, and the snapshot stayed the stored selection:
@@ -717,7 +764,8 @@ void ModManager::initialize() {
     if(isGraphicsOnlyMod(activeMod)) {
         SDL_Log("ModManager: Active mod '%s' is now a Graphics Style; migrating to vanilla",
                 activeMod.c_str());
-        if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_CLASSIC) {
+        settings.video.dune2rBeta = true;
+        if(validatedGraphicsStyle(settings.video.graphicsStyle, settings.video.dune2rBeta) == GRAPHICS_STYLE_CLASSIC) {
             settings.video.graphicsStyle = GRAPHICS_STYLE_DUNE2R;
         }
         activeMod = VANILLA_MOD_NAME;
@@ -728,7 +776,7 @@ void ModManager::initialize() {
     // payload. Preserve user data, but disable the managed mod until a later
     // launch can refresh it successfully.
     const bool activeManagedModInvalid =
-        (isTornieFamilyBase(activeMod) && tornieFamilyNeedsReseed(activeMod))
+        (isBundledTornieFamilyBase(activeMod) && tornieFamilyNeedsReseed(activeMod))
         || (activeMod == DUNE2R_MOD_NAME && dune2rNeedsReseed())
         || ((activeMod == CIVWARS_MOD_NAME || activeMod == RAZOR_MOD_NAME)
             && managedModNeedsRefresh(getModPath(activeMod), findBundledModPath(activeMod)));
@@ -903,7 +951,7 @@ bool ModManager::setActiveMod(const std::string& name) {
         SDL_Log("ModManager: Cannot activate mod '%s' - does not exist", name.c_str());
         return false;
     }
-    if(isTornieFamilyBase(name)) {
+    if(isBundledTornieFamilyBase(name)) {
         std::string integrityError;
         if(!ModPayloadIntegrity::verifyChecksummedPayload(getModPath(name), integrityError,
                                                           MANAGED_MOD_STAMP)) {

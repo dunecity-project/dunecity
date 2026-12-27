@@ -77,6 +77,8 @@ def main():
             require(digest(binary) == digest(staged.read_bytes()), f"Native staging mismatch: {name}")
         require(not any(name.startswith(prefix + "mods/Dune2R/graphics_hd/units/") for name in names),
                 "Optional HD unit downloads were embedded")
+        require(not any(name.startswith(prefix + "mods/Razor/data/music_cd/") for name in names),
+                "Razor CD soundtrack was embedded in Android APK")
     print(f"APK {version['versionName']} / {version['versionCode']}: {count} payload files match staging, source and canonical Git blobs")
     print("ZIP CRC, application ID, ARM64 libraries, Modern default, font/license and optional-asset exclusion passed")
     print(f"APK bytes: {apk.stat().st_size}; SHA-256: {digest(apk.read_bytes())}")
