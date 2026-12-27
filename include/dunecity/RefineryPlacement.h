@@ -32,6 +32,19 @@ inline bool refinery(int item) {
 
 // N/S/W/E. A corner is not a side, a road is not sand, and an occupied sand tile
 // is not a harvester's way into the desert. Units are transient traffic, not buildings.
+// The Mega Drive packs' rock edge, half sand and closed to buildings, belongs to the desert it touches:
+// no buildable tile there has open sand beside it.
+template<class Map>
+bool rockEdgeAtSand(const Map& map, int x, int y) {
+    if (!map.getTile(x, y)->isRock() || map.getTile(x, y)->isMountain() || map.isBuildableRock(x, y)) return false;
+    for (int ny = y - 1; ny <= y + 1; ++ny) for (int nx = x - 1; nx <= x + 1; ++nx) {
+        if (!map.tileExists(nx, ny)) continue;
+        const auto* tile = map.getTile(nx, ny);
+        if (tile->isSand() || tile->isDunes() || tile->hasSpice()) return true;
+    }
+    return false;
+}
+
 template<class Map, class Occupancy = NativeOccupancy>
 unsigned sandSides(const Map& map, int x, int y, int w, int h, const Occupancy* occupancy = nullptr) {
     auto harvestable = [&](int tx, int ty) {
@@ -39,7 +52,7 @@ unsigned sandSides(const Map& map, int x, int y, int w, int h, const Occupancy* 
         const auto* tile = map.getTile(tx, ty);
         return !(occupancy ? occupancy->planningHasStructure(tile) : tile->hasAStructure())
             && !(occupancy ? occupancy->planningHasCityZone(tile) : tile->hasCityZone()) && !tile->isRoad()
-            && (tile->isSand() || tile->isDunes() || tile->hasSpice());
+            && (tile->isSand() || tile->isDunes() || tile->hasSpice() || rockEdgeAtSand(map, tx, ty));
     };
     unsigned sides = 0;
     for (int dx = 0; dx < w; ++dx) {

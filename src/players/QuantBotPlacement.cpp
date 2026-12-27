@@ -1788,8 +1788,9 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 						const Tile* pTile = getMap().getTile(adjX, adjY);
                         // Sand/spice share a substrate: hidden depletion must not
                         // change its access bonus through a live terrain-type change.
-                        const bool sand = honest ? !pTile->isRock() && !pTile->isDunes()
-                            && !planningSpiceBloom(Coord(adjX, adjY)) : pTile->isSand();
+                        const bool sand = RefineryPlacement::rockEdgeAtSand(getMap(), adjX, adjY)
+                            || (honest ? !pTile->isRock() && !pTile->isDunes()
+                            && !planningSpiceBloom(Coord(adjX, adjY)) : pTile->isSand());
                         if (sand) {
                             const bool spice = honest ? knownSpiceAmount(Coord(adjX, adjY)).value_or(0) > 0 : pTile->hasSpice();
                             if (spice && (!cityRefineryLogistics
@@ -2321,7 +2322,8 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
                 if (!seen) continue;
                 const Tile* tile = map.getTile(tx, ty);
                 if (planningHasStructure(tile) || planningHasCityZone(tile) || tile->isRoad()
-                    || !(tile->isSand() || tile->isDunes() || tile->hasSpice())) continue;
+                    || !(tile->isSand() || tile->isDunes() || tile->hasSpice()
+                        || RefineryPlacement::rockEdgeAtSand(map, tx, ty))) continue;
                 if (tx >= x && tx < x + size.x) {
                     if (ty == y - 1) knownSandSides |= 1;
                     if (ty == y + size.y) knownSandSides |= 2;
