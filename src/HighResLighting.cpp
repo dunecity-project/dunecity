@@ -44,6 +44,13 @@ constexpr int kShadowBoxSize = 64;
 constexpr int kShadowBoxBorder = 14;
 constexpr int kRadialTexSize = 64;
 constexpr int kConeTexSize = 64;
+constexpr int kAtlasGutter = 2;
+constexpr int kAtlasW = kAtlasGutter + 64 + kAtlasGutter + 64 + kAtlasGutter; // 134
+constexpr int kAtlasH = kAtlasGutter + 64 + kAtlasGutter;                     // 68
+constexpr SDL_Rect kShadowBoxRect{ kAtlasGutter, kAtlasGutter, kShadowBoxSize, kShadowBoxSize };
+constexpr SDL_Rect kShadowEllipseRect{ kAtlasGutter + 64 + kAtlasGutter, kAtlasGutter, kRadialTexSize, kRadialTexSize };
+constexpr SDL_Rect kRadialGlowRect{ kAtlasGutter, kAtlasGutter, kRadialTexSize, kRadialTexSize };
+constexpr SDL_Rect kHeadlightConeRect{ kAtlasGutter + 64 + kAtlasGutter, kAtlasGutter, kConeTexSize, kConeTexSize };
 
 constexpr Uint8 kShadowTintR = 18;
 constexpr Uint8 kShadowTintG = 22;
@@ -158,7 +165,8 @@ bool isAccentStructure(int itemID) noexcept {
 
 int getEffectiveZoneDensity(const StructureBase* pStructure, const Tile* originTile) noexcept {
     int density = originTile ? static_cast<int>(originTile->getCityZoneDensity()) : 0;
-    if(const auto* pZone = dynamic_cast<const ZoneStructure*>(pStructure)) {
+    if(pStructure && isZoneStructure(pStructure->getItemID())) {
+        const auto* pZone = static_cast<const ZoneStructure*>(pStructure);
         if(density == 0 && pZone->getResidentialPopulation() > 0) {
             density = 1;
         }
@@ -321,87 +329,74 @@ void HighResLighting::reset() {
 bool HighResLighting::ensureTextures(SDL_Renderer* renderer) {
     if(!renderer) return false;
     if(cachedRenderer_ != renderer) {
-        shadowBoxTex_.reset();
-        shadowEllipseTex_.reset();
-        radialGlowTex_.reset();
-        headlightConeTex_.reset();
+        shadowAtlasTex_.reset();
+        lightAtlasTex_.reset();
         lightmapTex_.reset();
         lightmapW_ = 0;
         lightmapH_ = 0;
         cachedRenderer_ = renderer;
     }
 
-    if(shadowBoxTex_ && shadowEllipseTex_ && radialGlowTex_ && headlightConeTex_) {
+    if(shadowAtlasTex_ && lightAtlasTex_) {
         return true;
     }
 
-    // 1. Feathered rounded-box shadow texture for 9-slice building cast shadows
+    // 1. Packed shadow atlas: left cell = feathered rounded-box (9-slice), right cell = radial ellipse
     {
-        std::vector<Uint32> px(kShadowBoxSize * kShadowBoxSize, 0);
-        const float half = 0.5f * static_cast<float>(kShadowBoxSize);
-        const float innerHalf = half - static_cast<float>(kShadowBoxBorder);
+        std::vector<Uint32> px(kAtlasW * kAtlasH, 0);
+        const float halfBox = 0.5f * static_cast<float>(kShadowBoxSize);
+        const float innerHalf = halfBox - static_cast<float>(kShadowBoxBorder);
         const float feather = static_cast<float>(kShadowBoxBorder);
         for(int y = 0; y < kShadowBoxSize; ++y) {
-            const float dy = std::max(0.0f, std::fabs((static_cast<float>(y) + 0.5f) - half) - innerHalf);
+            const float dy = std::max(0.0f, std::fabs((static_cast<float>(y) + 0.5f) - halfBox) - innerHalf);
             for(int x = 0; x < kShadowBoxSize; ++x) {
-                const float dx = std::max(0.0f, std::fabs((static_cast<float>(x) + 0.5f) - half) - innerHalf);
+                const float dx = std::max(0.0f, std::fabs((static_cast<float>(x) + 0.5f) - halfBox) - innerHalf);
                 const float dist = std::sqrt(dx * dx + dy * dy);
                 const float alpha = 1.0f - smoothstep(0.0f, feather, dist);
-                px[y * kShadowBoxSize + x] = packRGBA(255, 255, 255, clampByte(alpha * 255.0f));
+                px[(kShadowBoxRect.y + y) * kAtlasW + (kShadowBoxRect.x + x)] =
+                    packRGBA(255, 255, 255, clampByte(alpha * 255.0f));
             }
         }
-        shadowBoxTex_ = createStaticRGBA(renderer, kShadowBoxSize, kShadowBoxSize, px, SDL_BLENDMODE_BLEND);
-    }
-
-    // 2. Smooth radial ellipse shadow for units, infantry, and round turrets
-    {
-        std::vector<Uint32> px(kRadialTexSize * kRadialTexSize, 0);
-        const float half = 0.5f * static_cast<float>(kRadialTexSize);
+        const float halfEll = 0.5f * static_cast<float>(kRadialTexSize);
         for(int y = 0; y < kRadialTexSize; ++y) {
-            const float ny = ((static_cast<float>(y) + 0.5f) - half) / half;
+            const float ny = ((static_cast<float>(y) + 0.5f) - halfEll) / halfEll;
             for(int x = 0; x < kRadialTexSize; ++x) {
-                const float nx = ((static_cast<float>(x) + 0.5f) - half) / half;
+                const float nx = ((static_cast<float>(x) + 0.5f) - halfEll) / halfEll;
                 const float r2 = nx * nx + ny * ny;
                 float alpha = 0.0f;
                 if(r2 < 1.0f) {
                     const float fall = 1.0f - r2;
                     alpha = fall * fall;
                 }
-                px[y * kRadialTexSize + x] = packRGBA(255, 255, 255, clampByte(alpha * 255.0f));
+                px[(kShadowEllipseRect.y + y) * kAtlasW + (kShadowEllipseRect.x + x)] =
+                    packRGBA(255, 255, 255, clampByte(alpha * 255.0f));
             }
         }
-        shadowEllipseTex_ = createStaticRGBA(renderer, kRadialTexSize, kRadialTexSize, px, SDL_BLENDMODE_BLEND);
+        shadowAtlasTex_ = createStaticRGBA(renderer, kAtlasW, kAtlasH, px, SDL_BLENDMODE_BLEND);
     }
 
-    // 3. Soft radial additive light sprite (smooth power-law falloff hitting 0 before border)
+    // 2. Packed additive light atlas: left cell = soft radial glow, right cell = directional headlight cone
     {
-        std::vector<Uint32> px(kRadialTexSize * kRadialTexSize, 0);
-        const float half = 0.5f * static_cast<float>(kRadialTexSize);
+        std::vector<Uint32> px(kAtlasW * kAtlasH, packRGBA(0, 0, 0, 255));
+        const float halfRad = 0.5f * static_cast<float>(kRadialTexSize);
         for(int y = 0; y < kRadialTexSize; ++y) {
-            const float ny = ((static_cast<float>(y) + 0.5f) - half) / half;
+            const float ny = ((static_cast<float>(y) + 0.5f) - halfRad) / halfRad;
             for(int x = 0; x < kRadialTexSize; ++x) {
-                const float nx = ((static_cast<float>(x) + 0.5f) - half) / half;
+                const float nx = ((static_cast<float>(x) + 0.5f) - halfRad) / halfRad;
                 const float r = std::sqrt(nx * nx + ny * ny);
                 float v = 0.0f;
                 if(r < 1.0f) {
                     const float t = 1.0f - r;
-                    // Blend soft Gaussian shoulder with crisp inner core
                     v = 0.65f * (t * t) + 0.35f * (t * t * t * t);
                 }
                 const Uint8 c = clampByte(v * 255.0f);
-                px[y * kRadialTexSize + x] = packRGBA(c, c, c, 255);
+                px[(kRadialGlowRect.y + y) * kAtlasW + (kRadialGlowRect.x + x)] = packRGBA(c, c, c, 255);
             }
         }
-        radialGlowTex_ = createStaticRGBA(renderer, kRadialTexSize, kRadialTexSize, px, SDL_BLENDMODE_ADD);
-    }
-
-    // 4. Directional vehicle headlight fan cone pointing +X from (x = 6, y = 32)
-    {
-        std::vector<Uint32> px(kConeTexSize * kConeTexSize, 0);
         constexpr float originX = 6.0f;
         constexpr float originY = 0.5f * static_cast<float>(kConeTexSize);
         constexpr float maxLen = static_cast<float>(kConeTexSize) - originX - 2.0f;
-        constexpr float halfAngleRad = 0.44f; // ~25 degrees each side (~50 deg total)
+        constexpr float halfAngleRad = 0.44f;
         for(int y = 0; y < kConeTexSize; ++y) {
             const float dy = (static_cast<float>(y) + 0.5f) - originY;
             for(int x = 0; x < kConeTexSize; ++x) {
@@ -418,20 +413,19 @@ bool HighResLighting::ensureTextures(SDL_Renderer* renderer) {
                         intensity = angMask * startFade * distFalloff;
                     }
                 }
-                // Soft headlamp emitter glow right at the nose
                 const float coreDist = std::sqrt((dx - 2.0f) * (dx - 2.0f) + dy * dy) / 7.5f;
                 if(coreDist < 1.0f) {
                     const float core = (1.0f - coreDist) * (1.0f - coreDist) * 0.65f;
                     intensity = std::max(intensity, core);
                 }
                 const Uint8 c = clampByte(intensity * 255.0f);
-                px[y * kConeTexSize + x] = packRGBA(c, c, c, 255);
+                px[(kHeadlightConeRect.y + y) * kAtlasW + (kHeadlightConeRect.x + x)] = packRGBA(c, c, c, 255);
             }
         }
-        headlightConeTex_ = createStaticRGBA(renderer, kConeTexSize, kConeTexSize, px, SDL_BLENDMODE_ADD);
+        lightAtlasTex_ = createStaticRGBA(renderer, kAtlasW, kAtlasH, px, SDL_BLENDMODE_ADD);
     }
 
-    return shadowBoxTex_ && shadowEllipseTex_ && radialGlowTex_ && headlightConeTex_;
+    return shadowAtlasTex_ && lightAtlasTex_;
 }
 
 bool HighResLighting::ensureLightmap(SDL_Renderer* renderer, int width, int height) {
@@ -457,15 +451,15 @@ bool HighResLighting::ensureLightmap(SDL_Renderer* renderer, int width, int heig
 }
 
 void HighResLighting::drawNineSliceShadow(SDL_Renderer* renderer, const SDL_Rect& dest, Uint8 alpha) const {
-    if(!shadowBoxTex_ || dest.w <= 0 || dest.h <= 0 || alpha == 0) return;
+    if(!shadowAtlasTex_ || dest.w <= 0 || dest.h <= 0 || alpha == 0) return;
 
-    SDL_SetTextureColorMod(shadowBoxTex_.get(), kShadowTintR, kShadowTintG, kShadowTintB);
-    SDL_SetTextureAlphaMod(shadowBoxTex_.get(), alpha);
+    SDL_SetTextureColorMod(shadowAtlasTex_.get(), kShadowTintR, kShadowTintG, kShadowTintB);
+    SDL_SetTextureAlphaMod(shadowAtlasTex_.get(), alpha);
 
     // Clamp destination border size so tiny zoomed-out buildings don't invert the center slice
     const int dstBorder = std::min({kShadowBoxBorder, dest.w / 2, dest.h / 2});
     if(dstBorder <= 1 || dest.w <= 2 * dstBorder || dest.h <= 2 * dstBorder) {
-        SDL_RenderCopy(renderer, shadowBoxTex_.get(), nullptr, &dest);
+        SDL_RenderCopy(renderer, shadowAtlasTex_.get(), &kShadowBoxRect, &dest);
         return;
     }
 
@@ -474,7 +468,8 @@ void HighResLighting::drawNineSliceShadow(SDL_Renderer* renderer, const SDL_Rect
     const int dstMidW = dest.w - 2 * dstBorder;
     const int dstMidH = dest.h - 2 * dstBorder;
 
-    const int sx[3] = {0, srcB, srcB + srcMid};
+    const int sx[3] = {kShadowBoxRect.x, kShadowBoxRect.x + srcB, kShadowBoxRect.x + srcB + srcMid};
+    const int sy[3] = {kShadowBoxRect.y, kShadowBoxRect.y + srcB, kShadowBoxRect.y + srcB + srcMid};
     const int sw[3] = {srcB, srcMid, srcB};
     const int dx[3] = {dest.x, dest.x + dstBorder, dest.x + dstBorder + dstMidW};
     const int dw[3] = {dstBorder, dstMidW, dstBorder};
@@ -486,9 +481,9 @@ void HighResLighting::drawNineSliceShadow(SDL_Renderer* renderer, const SDL_Rect
         if(dh[row] <= 0) continue;
         for(int col = 0; col < 3; ++col) {
             if(dw[col] <= 0) continue;
-            SDL_Rect src{sx[col], sx[row], sw[col], sw[row]};
+            SDL_Rect src{sx[col], sy[row], sw[col], sw[row]};
             SDL_Rect dst{dx[col], dy[row], dw[col], dh[row]};
-            SDL_RenderCopy(renderer, shadowBoxTex_.get(), &src, &dst);
+            SDL_RenderCopy(renderer, shadowAtlasTex_.get(), &src, &dst);
         }
     }
 }
@@ -541,8 +536,8 @@ void HighResLighting::drawStructureShadows(SDL_Renderer* renderer,
         const int shiftY = std::max(2, static_cast<int>(std::lround(tilePx * heightFactor * 0.72f)));
 
         if(isTurretOrPost(pStructure->getItemID())) {
-            SDL_SetTextureColorMod(shadowEllipseTex_.get(), kShadowTintR, kShadowTintG, kShadowTintB);
-            SDL_SetTextureAlphaMod(shadowEllipseTex_.get(), 118);
+            SDL_SetTextureColorMod(shadowAtlasTex_.get(), kShadowTintR, kShadowTintG, kShadowTintB);
+            SDL_SetTextureAlphaMod(shadowAtlasTex_.get(), 118);
             const int pad = std::max(2, static_cast<int>(std::lround(tilePx * 0.08f)));
             SDL_Rect dst{
                 left + shiftX - pad,
@@ -550,7 +545,7 @@ void HighResLighting::drawStructureShadows(SDL_Renderer* renderer,
                 width + 2 * pad,
                 height + 2 * pad
             };
-            SDL_RenderCopy(renderer, shadowEllipseTex_.get(), nullptr, &dst);
+            SDL_RenderCopy(renderer, shadowAtlasTex_.get(), &kShadowEllipseRect, &dst);
         } else {
             // Subtle contact AO halo around the building base to seat it on the terrain
             const int aoPad = std::max(2, static_cast<int>(std::lround(tilePx * 0.08f)));
@@ -592,11 +587,11 @@ void HighResLighting::drawGroundUnitShadows(SDL_Renderer* renderer,
     const float tilePx = static_cast<float>(std::max(1, screenborder->world2screenX(TILESIZE) - screenborder->world2screenX(0)));
     const ObjectManager& objMgr = currentGame->getObjectManager();
 
-    SDL_SetTextureColorMod(shadowEllipseTex_.get(), kShadowTintR, kShadowTintG, kShadowTintB);
+    SDL_SetTextureColorMod(shadowAtlasTex_.get(), kShadowTintR, kShadowTintG, kShadowTintB);
 
     // Infantry small contact shadows
     if(!infantryTiles.empty()) {
-        SDL_SetTextureAlphaMod(shadowEllipseTex_.get(), 102);
+        SDL_SetTextureAlphaMod(shadowAtlasTex_.get(), 102);
         const int rx = std::max(3, static_cast<int>(std::lround(tilePx * 0.14f)));
         const int ry = std::max(2, static_cast<int>(std::lround(tilePx * 0.10f)));
         const int offX = std::max(1, static_cast<int>(std::lround(tilePx * 0.03f)));
@@ -615,7 +610,7 @@ void HighResLighting::drawGroundUnitShadows(SDL_Renderer* renderer,
                 const int sx = screenborder->world2screenX(pObj->getRealX()) + offX;
                 const int sy = screenborder->world2screenY(pObj->getRealY()) + offY;
                 SDL_Rect dst{sx - rx, sy - ry, rx * 2, ry * 2};
-                SDL_RenderCopy(renderer, shadowEllipseTex_.get(), nullptr, &dst);
+                SDL_RenderCopy(renderer, shadowAtlasTex_.get(), &kShadowEllipseRect, &dst);
             }
         }
     }
@@ -642,9 +637,9 @@ void HighResLighting::drawGroundUnitShadows(SDL_Renderer* renderer,
                 const int sx = screenborder->world2screenX(pObj->getRealX()) + offX;
                 const int sy = screenborder->world2screenY(pObj->getRealY()) + offY;
 
-                SDL_SetTextureAlphaMod(shadowEllipseTex_.get(), scale > 1.05f ? 128 : 118);
+                SDL_SetTextureAlphaMod(shadowAtlasTex_.get(), scale > 1.05f ? 128 : 118);
                 SDL_Rect dst{sx - rx, sy - ry, rx * 2, ry * 2};
-                SDL_RenderCopy(renderer, shadowEllipseTex_.get(), nullptr, &dst);
+                SDL_RenderCopy(renderer, shadowAtlasTex_.get(), &kShadowEllipseRect, &dst);
             }
         }
     }
@@ -656,7 +651,7 @@ void HighResLighting::drawRadialLightOnLightmap(SDL_Renderer* renderer,
                                                 const SDL_Rect& drawRect,
                                                 float scaleX, float scaleY,
                                                 Uint8 r, Uint8 g, Uint8 b, Uint8 a) const {
-    if(boardRadius <= 1.0f || a == 0 || !radialGlowTex_) return;
+    if(boardRadius <= 1.0f || a == 0 || !lightAtlasTex_) return;
     const float lx = (boardX - static_cast<float>(drawRect.x)) * scaleX;
     const float ly = (boardY - static_cast<float>(drawRect.y)) * scaleY;
     const float rx = boardRadius * scaleX;
@@ -667,15 +662,15 @@ void HighResLighting::drawRadialLightOnLightmap(SDL_Renderer* renderer,
         return;
     }
 
-    SDL_SetTextureColorMod(radialGlowTex_.get(), r, g, b);
-    SDL_SetTextureAlphaMod(radialGlowTex_.get(), a);
+    SDL_SetTextureColorMod(lightAtlasTex_.get(), r, g, b);
+    SDL_SetTextureAlphaMod(lightAtlasTex_.get(), a);
     SDL_Rect dst{
         static_cast<int>(std::lround(lx - rx)),
         static_cast<int>(std::lround(ly - ry)),
         std::max(2, static_cast<int>(std::lround(rx * 2.0f))),
         std::max(2, static_cast<int>(std::lround(ry * 2.0f)))
     };
-    SDL_RenderCopy(renderer, radialGlowTex_.get(), nullptr, &dst);
+    SDL_RenderCopy(renderer, lightAtlasTex_.get(), &kRadialGlowRect, &dst);
 }
 
 void HighResLighting::drawHeadlightConeOnLightmap(SDL_Renderer* renderer,
@@ -685,7 +680,7 @@ void HighResLighting::drawHeadlightConeOnLightmap(SDL_Renderer* renderer,
                                                   const SDL_Rect& drawRect,
                                                   float scaleX, float scaleY,
                                                   Uint8 r, Uint8 g, Uint8 b, Uint8 a) const {
-    if(lengthPx <= 2.0f || widthPx <= 2.0f || a == 0 || !headlightConeTex_) return;
+    if(lengthPx <= 2.0f || widthPx <= 2.0f || a == 0 || !lightAtlasTex_) return;
     const int dir = drawnAngle & 7;
     const float lx = (boardX - static_cast<float>(drawRect.x)) * scaleX;
     const float ly = (boardY - static_cast<float>(drawRect.y)) * scaleY;
@@ -709,9 +704,9 @@ void HighResLighting::drawHeadlightConeOnLightmap(SDL_Renderer* renderer,
     SDL_Point center{pivotX, pivotY};
     const double angleDeg = static_cast<double>((8 - dir) & 7) * 45.0;
 
-    SDL_SetTextureColorMod(headlightConeTex_.get(), r, g, b);
-    SDL_SetTextureAlphaMod(headlightConeTex_.get(), a);
-    SDL_RenderCopyEx(renderer, headlightConeTex_.get(), nullptr, &dst, angleDeg, &center, SDL_FLIP_NONE);
+    SDL_SetTextureColorMod(lightAtlasTex_.get(), r, g, b);
+    SDL_SetTextureAlphaMod(lightAtlasTex_.get(), a);
+    SDL_RenderCopyEx(renderer, lightAtlasTex_.get(), &kHeadlightConeRect, &dst, angleDeg, &center, SDL_FLIP_NONE);
 }
 
 void HighResLighting::drawLightingPass(SDL_Renderer* renderer,
@@ -1149,9 +1144,9 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
     // ------------------------------------------------------------------
     // 6. Direct Additive Bloom Pass for intense emissives
     // ------------------------------------------------------------------
-    if(!bloomQueue_.empty() && radialGlowTex_) {
+    if(!bloomQueue_.empty() && lightAtlasTex_) {
         ScopedClipRect clip(renderer, drawRect, !screenborder->drawsOffscreen());
-        SDL_SetTextureBlendMode(radialGlowTex_.get(), SDL_BLENDMODE_ADD);
+        SDL_SetTextureBlendMode(lightAtlasTex_.get(), SDL_BLENDMODE_ADD);
 
         for(const BloomGlow& glow : bloomQueue_) {
             if(glow.radius <= 1.0f || glow.a == 0) continue;
@@ -1161,8 +1156,8 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
                || glow.y - glow.radius > static_cast<float>(drawRect.y + drawRect.h)) {
                 continue;
             }
-            SDL_SetTextureColorMod(radialGlowTex_.get(), glow.r, glow.g, glow.b);
-            SDL_SetTextureAlphaMod(radialGlowTex_.get(), glow.a);
+            SDL_SetTextureColorMod(lightAtlasTex_.get(), glow.r, glow.g, glow.b);
+            SDL_SetTextureAlphaMod(lightAtlasTex_.get(), glow.a);
             const int r = std::max(2, static_cast<int>(std::lround(glow.radius)));
             SDL_Rect dst{
                 static_cast<int>(std::lround(glow.x)) - r,
@@ -1170,7 +1165,7 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
                 r * 2,
                 r * 2
             };
-            SDL_RenderCopy(renderer, radialGlowTex_.get(), nullptr, &dst);
+            SDL_RenderCopy(renderer, lightAtlasTex_.get(), &kRadialGlowRect, &dst);
         }
     }
 }

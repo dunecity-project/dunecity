@@ -27,8 +27,10 @@
 // requirement for the web target.
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
 #define DUNECITY_PATH_THREADS_AVAILABLE 1
+#include <atomic>
 #include <condition_variable>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 #else
@@ -89,38 +91,47 @@ struct PathWorkerPool::Impl {
     std::condition_variable workReady;
     std::condition_variable batchDone;
     const std::vector<std::function<void()>>* batch = nullptr;
-    size_t nextIndex = 0;
-    size_t outstanding = 0;
+    size_t batchSize = 0;
+    uint64_t batchGeneration = 0;
+    std::atomic<size_t> nextIndex{0};
+    std::atomic<size_t> workersInBatch{0};
     unsigned long delayWindow = 0;
     bool stopping = false;
     std::exception_ptr firstError;
 
     void workerLoop() {
+        uint64_t seenGeneration = 0;
         for(;;) {
             const std::vector<std::function<void()>>* tasks = nullptr;
-            size_t index = 0;
+            size_t count = 0;
             {
                 std::unique_lock<std::mutex> lock(mutex);
-                workReady.wait(lock, [this] { return stopping || (batch != nullptr && nextIndex < batch->size()); });
+                workReady.wait(lock, [this, seenGeneration] {
+                    return stopping || batchGeneration != seenGeneration;
+                });
                 if(stopping) return;
+                seenGeneration = batchGeneration;
                 tasks = batch;
-                index = nextIndex++;
+                count = batchSize;
             }
 
-            applyTestDelay(index, delayWindow);
-            std::exception_ptr failure;
-            try {
-                (*tasks)[index]();
-            } catch(...) {
-                failure = std::current_exception();
+            // Lock-free work stealing across the batch: zero mutex acquisitions per task.
+            for(;;) {
+                const size_t index = nextIndex.fetch_add(1, std::memory_order_relaxed);
+                if(index >= count) break;
+                applyTestDelay(index, delayWindow);
+                try {
+                    (*tasks)[index]();
+                } catch(...) {
+                    std::unique_lock<std::mutex> lock(mutex);
+                    if(!firstError) firstError = std::current_exception();
+                }
             }
 
-            {
+            // Signal batch exit only after this worker is done touching `tasks`.
+            if(workersInBatch.fetch_sub(1, std::memory_order_acq_rel) == 1) {
                 std::unique_lock<std::mutex> lock(mutex);
-                // Kept so the batch can still be collected in full before the
-                // exception is propagated; a worker never aborts its siblings.
-                if(failure && !firstError) firstError = failure;
-                if(--outstanding == 0) batchDone.notify_all();
+                batchDone.notify_one();
             }
         }
     }
@@ -206,32 +217,39 @@ void PathWorkerPool::runBatch(const std::vector<std::function<void()>>& tasks) {
     }
 
     std::exception_ptr failure;
+    const size_t count = tasks.size();
     {
         std::unique_lock<std::mutex> lock(impl->mutex);
         impl->batch = &tasks;
-        impl->nextIndex = 0;
-        impl->outstanding = tasks.size();
+        impl->batchSize = count;
+        impl->nextIndex.store(0, std::memory_order_relaxed);
+        impl->workersInBatch.store(impl->threads.size(), std::memory_order_release);
         impl->firstError = nullptr;
+        ++impl->batchGeneration;
         impl->workReady.notify_all();
-        // The calling thread takes tasks from the same queue instead of sleeping until the
-        // workers are done. Tasks are independent and their results are applied by the
-        // caller afterwards in dispatch order, so who runs which task changes nothing.
-        while(impl->nextIndex < tasks.size()) {
-            const size_t index = impl->nextIndex++;
-            lock.unlock();
-            applyTestDelay(index, impl->delayWindow);
-            std::exception_ptr taskFailure;
-            try {
-                tasks[index]();
-            } catch(...) {
-                taskFailure = std::current_exception();
-            }
-            lock.lock();
-            if(taskFailure && !impl->firstError) impl->firstError = taskFailure;
-            --impl->outstanding;
+    }
+
+    // The calling thread participates via the same lock-free atomic index.
+    std::exception_ptr localError;
+    for(;;) {
+        const size_t index = impl->nextIndex.fetch_add(1, std::memory_order_relaxed);
+        if(index >= count) break;
+        applyTestDelay(index, impl->delayWindow);
+        try {
+            tasks[index]();
+        } catch(...) {
+            if(!localError) localError = std::current_exception();
         }
-        impl->batchDone.wait(lock, [this] { return impl->outstanding == 0; });
+    }
+
+    {
+        std::unique_lock<std::mutex> lock(impl->mutex);
+        impl->batchDone.wait(lock, [this] {
+            return impl->workersInBatch.load(std::memory_order_acquire) == 0;
+        });
+        if(localError && !impl->firstError) impl->firstError = localError;
         impl->batch = nullptr;
+        impl->batchSize = 0;
         failure = impl->firstError;
         impl->firstError = nullptr;
     }

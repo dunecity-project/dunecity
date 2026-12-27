@@ -787,9 +787,21 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
                 displayTile = TerrainTile_Dunes + cm;
             }
             SDL_Texture* baseTerrainTex = sprite[currentZoomlevel];
-            const int srcTileW = std::max(1, getWidth(baseTerrainTex) / NUM_TERRAIN_TILES_X);
-            const int srcTileH = std::max(1, getHeight(baseTerrainTex) / NUM_TERRAIN_TILES_Y);
-            const int inset = (srcTileW >= 96) ? 1 : 0;
+            static SDL_Texture* cachedBaseTex = nullptr;
+            static int cachedBaseTileW = 16;
+            static int cachedBaseTileH = 16;
+            static int cachedBaseInset = 0;
+            if(baseTerrainTex != cachedBaseTex) {
+                int texW = 0, texH = 0;
+                SDL_QueryTexture(baseTerrainTex, nullptr, nullptr, &texW, &texH);
+                cachedBaseTex = baseTerrainTex;
+                cachedBaseTileW = std::max(1, texW / NUM_TERRAIN_TILES_X);
+                cachedBaseTileH = std::max(1, texH / NUM_TERRAIN_TILES_Y);
+                cachedBaseInset = (cachedBaseTileW >= 96) ? 1 : 0;
+            }
+            const int srcTileW = cachedBaseTileW;
+            const int srcTileH = cachedBaseTileH;
+            const int inset = cachedBaseInset;
             SDL_Rect source = {
                 (displayTile % NUM_TERRAIN_TILES_X) * srcTileW + inset,
                 (displayTile / NUM_TERRAIN_TILES_X) * srcTileH + inset,
@@ -876,12 +888,19 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
                                   int localTeam, Uint32 gameCycle,
                                   int zoomedTileSize, int drawnTileSize) {
     if(!lists.specialTerrain.empty()) {
+        SDL_Texture* lastSpecTex = nullptr;
+        int srcTileW = 16, srcTileH = 16, inset = 0;
         for(const auto& entry : lists.specialTerrain) {
             SDL_Texture* terrainSprite = pGFXManager->getZoomedObjPic(
                 getTerrainObjPic(entry.tile->type), currentZoomlevel);
-            const int srcTileW = std::max(1, getWidth(terrainSprite) / NUM_TERRAIN_TILES_X);
-            const int srcTileH = std::max(1, getHeight(terrainSprite) / NUM_TERRAIN_TILES_Y);
-            const int inset = (srcTileW >= 96) ? 1 : 0;
+            if(terrainSprite != lastSpecTex) {
+                int texW = 0, texH = 0;
+                SDL_QueryTexture(terrainSprite, nullptr, nullptr, &texW, &texH);
+                lastSpecTex = terrainSprite;
+                srcTileW = std::max(1, texW / NUM_TERRAIN_TILES_X);
+                srcTileH = std::max(1, texH / NUM_TERRAIN_TILES_Y);
+                inset = (srcTileW >= 96) ? 1 : 0;
+            }
             SDL_Rect source = {
                 (entry.tileIndex % NUM_TERRAIN_TILES_X) * srcTileW + inset,
                 (entry.tileIndex / NUM_TERRAIN_TILES_X) * srcTileH + inset,

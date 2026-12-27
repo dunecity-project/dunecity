@@ -779,6 +779,9 @@ if(EMSCRIPTEN)
         "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/mods/Dune2R/graphics_compact/objpics"
         # 67 MB that every visitor would have to load first; Razor plays its Mega Drive songs.
         "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/mods/Razor/data/music_cd"
+        # Offline sprite-import source tiles are never loaded by the game runtime.
+        "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/imported_sprites/micropolis/raw_tiles"
+        "SHELL:--exclude-file ${CMAKE_SOURCE_DIR}/imported_sprites/micropolis/categories"
         # WebRTC multiplayer bridge (browser only), reached from C++ through
         # include/Network/WebRtcTransport.h. The generic transport glue is the
         # p2pkit SDK's own --js-library (installed dependency, not a copy);
@@ -937,6 +940,9 @@ if(APPLE)
     add_custom_command(
         TARGET dunecity
         POST_BUILD
+        # Clear stale map files before copying data to Resources root
+        COMMAND ${CMAKE_COMMAND} -E remove_directory
+            "${BUNDLE_RESOURCES_DIR}/maps"
         # Copy all .PAK files and other data to Resources root
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${DATA_DIR}"
@@ -965,9 +971,15 @@ if(APPLE)
         add_custom_command(
             TARGET dunecity
             POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${BUNDLE_RESOURCES_DIR}/imported_sprites"
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${IMPORTED_SPRITES_SRC}"
                 "${BUNDLE_RESOURCES_DIR}/imported_sprites"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${BUNDLE_RESOURCES_DIR}/imported_sprites/micropolis/raw_tiles"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${BUNDLE_RESOURCES_DIR}/imported_sprites/micropolis/categories"
             COMMENT "Copying imported sprites into app bundle Resources"
         )
     endif()
@@ -981,6 +993,17 @@ if(APPLE)
             COMMAND chmod 755 "${BUNDLE_RESOURCES_DIR}/agent/dunecity-agent"
             COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUNDLE_RESOURCES_DIR}/agent/README.md"
             COMMENT "Copying the agent bridge into app bundle Resources"
+        )
+    endif()
+
+    # Strip local/non-global symbols in Release macOS builds before code signing
+    # (preserves external symbols for crash backtraces while trimming >2 MB).
+    if(CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT IOS)
+        add_custom_command(
+            TARGET dunecity
+            POST_BUILD
+            COMMAND strip -x "$<TARGET_FILE:dunecity>"
+            COMMENT "Stripping local symbols from Release binary"
         )
     endif()
 
@@ -1035,9 +1058,15 @@ elseif(NOT EMSCRIPTEN)
         add_custom_command(
             TARGET dunecity
             POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${BUILD_RUNTIME_DIR}/imported_sprites"
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${IMPORTED_SPRITES_SRC}"
                 "${BUILD_RUNTIME_DIR}/imported_sprites"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${BUILD_RUNTIME_DIR}/imported_sprites/micropolis/raw_tiles"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory
+                "${BUILD_RUNTIME_DIR}/imported_sprites/micropolis/categories"
             COMMENT "Copying imported sprites to build output"
         )
     endif()
@@ -1172,11 +1201,15 @@ if(EXISTS "${IMPORTED_SPRITES_SRC}")
         install(
             DIRECTORY "${IMPORTED_SPRITES_SRC}/"
             DESTINATION imported_sprites
+            PATTERN "micropolis/raw_tiles" EXCLUDE
+            PATTERN "micropolis/categories" EXCLUDE
         )
     elseif(NOT APPLE)
         install(
             DIRECTORY "${IMPORTED_SPRITES_SRC}/"
             DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/imported_sprites
+            PATTERN "micropolis/raw_tiles" EXCLUDE
+            PATTERN "micropolis/categories" EXCLUDE
         )
     endif()
 endif()

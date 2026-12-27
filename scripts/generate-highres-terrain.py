@@ -1897,19 +1897,32 @@ def main() -> None:
     terrain_sheets: Dict[str, Image.Image] = {}
     variant_files = [
         ("standard", "terrain.png"),
-        ("green", "terrain_green_spice.png"),
-        ("red", "terrain_red_spice.png"),
-        ("palelilac", "terrain_palelilac_spice.png"),
-        ("white", "terrain_white_spice.png"),
+        ("green", "terrain_green_spice_tiles.png"),
+        ("red", "terrain_red_spice_tiles.png"),
+        ("palelilac", "terrain_palelilac_spice_tiles.png"),
+        ("white", "terrain_white_spice_tiles.png"),
     ]
     for variant, filename in variant_files:
-        print(f"Building {filename} ({COLS * TILE}x{ROWS * TILE})...")
+        print(f"Building {filename}...")
         img = build_terrain_sheet(
             sand_rgb, rock_rgb, slab_half, slab_dest, slab_clean,
             rock_tiles, dune_tiles, mtn_tiles, special_bloom, variant,
         )
-        save_png(img, OUT_DIR / filename)
         terrain_sheets[variant] = img
+        if variant == "standard":
+            save_png(img, OUT_DIR / filename)
+        else:
+            # Only tiles 52..84 (33 spice & spice-bloom tiles) differ from terrain.png.
+            # Save a compact 11x3 strip; GFXManager patches them onto terrain.png lazily.
+            arr = np.array(img)
+            strip = np.zeros((3 * TILE, COLS * TILE, 3), dtype=np.uint8)
+            for i in range(33):
+                sr, sc = divmod(52 + i, COLS)
+                dr, dc = divmod(i, COLS)
+                strip[dr * TILE:(dr + 1) * TILE, dc * TILE:(dc + 1) * TILE] = (
+                    arr[sr * TILE:(sr + 1) * TILE, sc * TILE:(sc + 1) * TILE]
+                )
+            save_png(Image.fromarray(strip, mode="RGB"), OUT_DIR / filename)
 
     print("Building craters, tracks, rubble, shroud, and fog sheets...")
     rock_dmg = build_rock_damage()
@@ -1952,10 +1965,10 @@ def main() -> None:
     total_bytes = 0
     for fname in [
         "terrain.png",
-        "terrain_green_spice.png",
-        "terrain_red_spice.png",
-        "terrain_palelilac_spice.png",
-        "terrain_white_spice.png",
+        "terrain_green_spice_tiles.png",
+        "terrain_red_spice_tiles.png",
+        "terrain_palelilac_spice_tiles.png",
+        "terrain_white_spice_tiles.png",
         "rock_damage.png",
         "sand_damage.png",
         "terrain_hidden.png",

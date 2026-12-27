@@ -1600,7 +1600,8 @@ void Game::processTargetRequests() {
         targetRequestQueue.pop_front();
         pendingTargetRequestIds.erase(request.objectId);
 
-        auto* unit = dynamic_cast<UnitBase*>(objectManager.getObject(request.objectId));
+        ObjectBase* obj = objectManager.getObject(request.objectId);
+        auto* unit = (obj != nullptr && obj->isAUnit()) ? static_cast<UnitBase*>(obj) : nullptr;
         if(unit != nullptr) {
             unit->revalidateMissionTarget();
             unit->resolvePendingTargetRequest();
@@ -1766,7 +1767,8 @@ void Game::collectPathBatch(size_t& startsThisCycle) {
         // active. queuePathRequest() keys off that set and UnitBase::update() keys
         // off pathRequestQueued, so neither can add a second request for a unit
         // that already has one in flight.
-        auto* unit = dynamic_cast<UnitBase*>(objectManager.getObject(request.objectId));
+        ObjectBase* obj = objectManager.getObject(request.objectId);
+        auto* unit = (obj != nullptr && obj->isAUnit()) ? static_cast<UnitBase*>(obj) : nullptr;
         if(unit == nullptr) {
             pendingPathRequestIds.erase(request.objectId);
             continue;
@@ -1887,7 +1889,8 @@ void Game::processPathRequests() {
         // can be advanced against a read-only world, or is marked for collection.
         for(size_t i = 0; i < batch; ++i) {
             PathJob& job = activePathJobs[i];
-            auto* unit = dynamic_cast<UnitBase*>(objectManager.getObject(job.objectId));
+            ObjectBase* obj = objectManager.getObject(job.objectId);
+            auto* unit = (obj != nullptr && obj->isAUnit()) ? static_cast<UnitBase*>(obj) : nullptr;
             units[i] = unit;
             if(unit == nullptr || job.search == nullptr) {
                 continue;  // Collected below as a cancellation.
@@ -2935,57 +2938,68 @@ void Game::drawScreen()
         const int fogCellH = std::max(1, getHeight(hiddenFogTexZoomed));
         const int hiddenInset = (hiddenCellW >= 96) ? 1 : 0;
         const int fogInset = (fogCellW >= 96) ? 1 : 0;
-        int zoomedTileSize = world2zoomedWorld(TILESIZE);
+        const int zoomedTileSize = world2zoomedWorld(TILESIZE);
         const int drawnTileSize = dune2rWorldExtent(zoomedTileSize);
-        for(int x = screenborder->getTopLeftTile().x - 1; x <= screenborder->getBottomRightTile().x + 1; x++) {
-            for (int y = screenborder->getTopLeftTile().y - 1; y <= screenborder->getBottomRightTile().y + 1; y++) {
+        const int localTeamID = pLocalHouse->getTeamID();
+        const int minX = screenborder->getTopLeftTile().x - 1;
+        const int maxX = screenborder->getBottomRightTile().x + 1;
+        const int minY = screenborder->getTopLeftTile().y - 1;
+        const int maxY = screenborder->getBottomRightTile().y + 1;
+        const int mapW = currentGameMap->getSizeX();
+        const int mapH = currentGameMap->getSizeY();
+        const SDL_Rect fullHiddenSrc = { 15 * hiddenCellW + hiddenInset, hiddenInset,
+                                         hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
 
-                if((x >= 0) && (x < currentGameMap->getSizeX()) && (y >= 0) && (y < currentGameMap->getSizeY())) {
-                    Tile* pTile = currentGameMap->getTile(x, y);
-
-                    if(pTile->isExploredByTeam(pLocalHouse->getTeamID())) {
-                        int hideTile = pTile->getHideTile(pLocalHouse->getTeamID());
-
+        // Pass 1: all unexplored / shroud-edge tiles in one uninterrupted hiddenTexZoomed batch.
+        for(int x = minX; x <= maxX; x++) {
+            const int screenX = screenborder->world2screenX(x * TILESIZE);
+            const bool xValid = (x >= 0) && (x < mapW);
+            for(int y = minY; y <= maxY; y++) {
+                if(xValid && (y >= 0) && (y < mapH)) {
+                    const Tile* pTile = currentGameMap->getTile(x, y);
+                    if(pTile->isExploredByTeam(localTeamID)) {
+                        const int hideTile = pTile->getHideTile(localTeamID);
                         if(hideTile != 0) {
                             SDL_Rect source = { hideTile * hiddenCellW + hiddenInset, hiddenInset,
                                                 hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
-                            SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
-                                                        drawnTileSize, drawnTileSize };
+                            SDL_Rect drawLocation = { screenX, screenborder->world2screenY(y * TILESIZE),
+                                                      drawnTileSize, drawnTileSize };
                             SDL_RenderCopy(renderer, hiddenTexZoomed, &source, &drawLocation);
-                        }
-
-                        if(gameInitSettings.getGameOptions().fogOfWar == true) {
-                            int fogTile = pTile->getFogTile(pLocalHouse->getTeamID());
-
-                            if(pTile->isFoggedByTeam(pLocalHouse->getTeamID()) == true) {
-                                fogTile = Terrain_HiddenFull;
-                            }
-
-                            if(fogTile != 0) {
-                                SDL_Rect source = { fogTile * fogCellW + fogInset, fogInset,
-                                                    fogCellW - 2 * fogInset, fogCellH - 2 * fogInset };
-                                SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
-                                                            drawnTileSize, drawnTileSize };
-
-                                SDL_RenderCopy(renderer, hiddenFogTexZoomed, &source, &drawLocation);
-                            }
                         }
                     } else {
-                        if(!debug) {
-                            SDL_Rect source = { 15 * hiddenCellW + hiddenInset, hiddenInset,
-                                                hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
-                            SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
-                                                        drawnTileSize, drawnTileSize };
-                            SDL_RenderCopy(renderer, hiddenTexZoomed, &source, &drawLocation);
-                        }
+                        SDL_Rect drawLocation = { screenX, screenborder->world2screenY(y * TILESIZE),
+                                                  drawnTileSize, drawnTileSize };
+                        SDL_RenderCopy(renderer, hiddenTexZoomed, &fullHiddenSrc, &drawLocation);
                     }
                 } else {
-                    // we are outside the map => draw complete hidden
-                    SDL_Rect source = { 15 * hiddenCellW + hiddenInset, hiddenInset,
-                                        hiddenCellW - 2 * hiddenInset, hiddenCellH - 2 * hiddenInset };
-                    SDL_Rect drawLocation = {   screenborder->world2screenX(x*TILESIZE), screenborder->world2screenY(y*TILESIZE),
-                                                drawnTileSize, drawnTileSize };
-                    SDL_RenderCopy(renderer, hiddenTexZoomed, &source, &drawLocation);
+                    // Outside the map => draw complete hidden
+                    SDL_Rect drawLocation = { screenX, screenborder->world2screenY(y * TILESIZE),
+                                              drawnTileSize, drawnTileSize };
+                    SDL_RenderCopy(renderer, hiddenTexZoomed, &fullHiddenSrc, &drawLocation);
+                }
+            }
+        }
+
+        // Pass 2: all fog-of-war tiles in one uninterrupted hiddenFogTexZoomed batch.
+        if(gameInitSettings.getGameOptions().fogOfWar) {
+            const int clampedMinX = std::max(0, minX);
+            const int clampedMaxX = std::min(mapW - 1, maxX);
+            const int clampedMinY = std::max(0, minY);
+            const int clampedMaxY = std::min(mapH - 1, maxY);
+            for(int x = clampedMinX; x <= clampedMaxX; x++) {
+                const int screenX = screenborder->world2screenX(x * TILESIZE);
+                for(int y = clampedMinY; y <= clampedMaxY; y++) {
+                    const Tile* pTile = currentGameMap->getTile(x, y);
+                    if(!pTile->isExploredByTeam(localTeamID)) continue;
+                    const int fogTile = pTile->isFoggedByTeam(localTeamID)
+                        ? Terrain_HiddenFull : pTile->getFogTile(localTeamID);
+                    if(fogTile != 0) {
+                        SDL_Rect source = { fogTile * fogCellW + fogInset, fogInset,
+                                            fogCellW - 2 * fogInset, fogCellH - 2 * fogInset };
+                        SDL_Rect drawLocation = { screenX, screenborder->world2screenY(y * TILESIZE),
+                                                  drawnTileSize, drawnTileSize };
+                        SDL_RenderCopy(renderer, hiddenFogTexZoomed, &source, &drawLocation);
+                    }
                 }
             }
         }

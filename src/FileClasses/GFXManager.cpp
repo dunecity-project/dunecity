@@ -2263,166 +2263,9 @@ GFXManager::GFXManager() {
         smallDetailPicTex[Picture_Church] = makeStructDetailPic(ObjPic_Church, 2 * D2_TILESIZE, 2 * D2_TILESIZE);
     }
 
-    // Per-house DuneCity Dune2 portraits. Until an authored Icon Sprite is
-    // installed, derive a readable portrait from that house's accepted
-    // Compact. An icon.png beside zone.ini/building.ini takes precedence and
-    // is the stable mount point used by the future ~dune2config Icon Sprite
-    // workflow. The regular smallDetailPicTex remains the SimCity fallback.
-    {
-        constexpr int portraitW = 91;
-        constexpr int portraitH = 55;
-        std::array<std::array<std::filesystem::path, NUM_HOUSES>, NUM_SMALLDETAILPICS> authoredIcons{};
-        std::array<std::array<std::filesystem::path, NUM_HOUSES>, NUM_SMALLDETAILPICS> representativeCompacts{};
-
-        const auto rememberIcon = [&](const std::filesystem::path& manifestPath,
-                                      int picture, int house) {
-            if(picture < 0 || picture >= NUM_SMALLDETAILPICS
-               || house < 0 || house >= static_cast<int>(NUM_HOUSES)) return;
-            const auto iconPath = manifestPath.parent_path() / "icon.png";
-            if(std::filesystem::is_regular_file(iconPath)) {
-                authoredIcons[picture][house] = iconPath;
-            }
-        };
-
-        if(ModManager::instance().isInitialized()) {
-            const auto skinRoot = std::filesystem::path(ModManager::instance().getModPath(ModManager::instance().getActiveModName()))
-                / "graphics_skins" / "Dune2";
-            const auto zonesRoot = skinRoot / "zones";
-            if(std::filesystem::is_directory(zonesRoot)) {
-                for(const auto& entry : std::filesystem::recursive_directory_iterator(zonesRoot)) {
-                    if(!entry.is_regular_file() || entry.path().filename() != "zone.ini") continue;
-                    INIFile manifest(entry.path().string());
-                    const int itemID = manifest.getIntValue("Zone", "ItemID", -1);
-                    const int house = manifest.getIntValue("Zone", "HouseID", -1);
-                    const int picture = itemID == 20 ? Picture_ZoneResidential
-                        : (itemID == 21 ? Picture_ZoneCommercial
-                        : (itemID == 22 ? Picture_ZoneIndustrial : -1));
-                    rememberIcon(entry.path(), picture, house);
-                    if(picture >= 0 && house >= 0 && house < static_cast<int>(NUM_HOUSES)) {
-                        std::string compact = manifest.getStringValue("Cell.2.0.Idle", "Atlas.0", "");
-                        if(compact.empty()) {
-                            compact = manifest.getStringValue("Cell.0.0.Idle", "Atlas.0", "");
-                        }
-                        const auto compactPath = entry.path().parent_path() / compact;
-                        if(!compact.empty() && std::filesystem::is_regular_file(compactPath)) {
-                            representativeCompacts[picture][house] = compactPath;
-                        }
-                    }
-                }
-            }
-            const auto buildingsRoot = skinRoot / "buildings";
-            if(std::filesystem::is_directory(buildingsRoot)) {
-                for(const auto& entry : std::filesystem::recursive_directory_iterator(buildingsRoot)) {
-                    if(!entry.is_regular_file() || entry.path().filename() != "building.ini") continue;
-                    INIFile manifest(entry.path().string());
-                    const std::string name = manifest.getStringValue("Building", "ObjPic", "");
-                    const int house = manifest.getIntValue("Building", "HouseID", -1);
-                    const int picture = name == "NuclearPlant" ? Picture_NuclearPlant
-                        : (name == "PoliceStation" ? Picture_PoliceStation
-                        : (name == "Stadium" ? Picture_Stadium
-                        : (name == "Airport" ? Picture_Airport
-                        : (name == "Hospital" ? Picture_Hospital
-                        : (name == "Church" ? Picture_Church : -1)))));
-                    rememberIcon(entry.path(), picture, house);
-                }
-            }
-        }
-
-        const auto createPortrait = [&](SDL_Surface* atlas, const SDL_Rect& source,
-                                        const std::filesystem::path& authored,
-                                        const std::filesystem::path& compact) -> sdl2::texture_ptr {
-            if(!authored.empty()) {
-                auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(authored.string().c_str(), "rb") };
-                auto raw = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
-                if(raw) {
-                    auto fitted = (raw->w == portraitW && raw->h == portraitH)
-                        ? copySurface(raw.get()) : resizeSurfaceNearest(raw.get(), portraitW, portraitH);
-                    if(fitted) {
-                        SDL_SetColorKey(fitted.get(), SDL_FALSE, 0);
-                        SDL_SetSurfaceBlendMode(fitted.get(), SDL_BLENDMODE_BLEND);
-                        auto texture = convertSurfaceToTexture(fitted.get());
-                        if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
-                        return texture;
-                    }
-                }
-            }
-            sdl2::surface_ptr compactSurface;
-            SDL_Surface* portraitSource = atlas;
-            SDL_Rect portraitRect = source;
-            if(!compact.empty()) {
-                auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(compact.string().c_str(), "rb") };
-                compactSurface = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
-                if(compactSurface) {
-                    SDL_SetColorKey(compactSurface.get(), SDL_FALSE, 0);
-                    SDL_SetSurfaceBlendMode(compactSurface.get(), SDL_BLENDMODE_NONE);
-                    portraitSource = compactSurface.get();
-                    portraitRect = SDL_Rect{0, 0, compactSurface->w, compactSurface->h};
-                }
-            }
-            if(!portraitSource || portraitRect.w <= 0 || portraitRect.h <= 0) return {};
-            auto canvas = sdl2::surface_ptr{ SDL_CreateRGBSurfaceWithFormat(
-                0, portraitW, portraitH, 32, SDL_PIXELFORMAT_RGBA32) };
-            if(!canvas) return {};
-            SDL_FillRect(canvas.get(), nullptr, SDL_MapRGBA(canvas->format, 0, 0, 0, 0));
-            const int leftGutter = 16, bottomGutter = 14, topMargin = 2, rightMargin = 4;
-            const int usableW = portraitW - leftGutter - rightMargin;
-            const int usableH = portraitH - topMargin - bottomGutter;
-            const double scale = std::min(1.5, std::min(
-                static_cast<double>(usableW) / portraitRect.w,
-                static_cast<double>(usableH) / portraitRect.h));
-            SDL_Rect destination{
-                leftGutter + (usableW - static_cast<int>(portraitRect.w * scale)) / 2,
-                topMargin + (usableH - static_cast<int>(portraitRect.h * scale)) / 2,
-                static_cast<int>(portraitRect.w * scale), static_cast<int>(portraitRect.h * scale)};
-            SDL_BlendMode oldMode;
-            SDL_GetSurfaceBlendMode(portraitSource, &oldMode);
-            SDL_SetSurfaceBlendMode(portraitSource, SDL_BLENDMODE_NONE);
-            blitScaled(portraitSource, &portraitRect, canvas.get(), &destination);
-            SDL_SetSurfaceBlendMode(portraitSource, oldMode);
-            auto texture = convertSurfaceToTexture(canvas.get());
-            if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
-            return texture;
-        };
-
-        static const std::array<int, 3> zonePictures{
-            Picture_ZoneResidential, Picture_ZoneCommercial, Picture_ZoneIndustrial};
-        static const std::array<unsigned int, 3> zoneObjectPictures{
-            ObjPic_ZoneResidential, ObjPic_ZoneCommercial, ObjPic_ZoneIndustrial};
-        static const std::array<int, 6> buildingPictures{
-            Picture_NuclearPlant, Picture_PoliceStation, Picture_Stadium,
-            Picture_Airport, Picture_Hospital, Picture_Church};
-        // Player houses only: the Natives house never owns a zone or civic building.
-        for(int house = 0; house < NUM_PLAYER_HOUSES; ++house) {
-            for(std::size_t zone = 0; zone < zonePictures.size(); ++zone) {
-                SDL_Surface* atlas = duneCityDune2ZonePic[zone][house][0].get();
-                const int columns = std::max(1, objPicTiles[zoneObjectPictures[zone]].x);
-                const int rows = std::max(1, objPicTiles[zoneObjectPictures[zone]].y);
-                if(!atlas && representativeCompacts[zonePictures[zone]][house].empty()) continue;
-                const int cellW = atlas ? atlas->w / columns : 0;
-                const int cellH = atlas ? atlas->h / rows : 0;
-                const int representativeDensity = std::min(2, columns - 1);
-                SDL_Rect source{representativeDensity * cellW, 0, cellW, cellH};
-                const int picture = zonePictures[zone];
-                duneCityDune2DetailPicTex[picture][house] = createPortrait(
-                    atlas, source, authoredIcons[picture][house],
-                    representativeCompacts[picture][house]);
-            }
-            for(std::size_t building = 0; building < buildingPictures.size(); ++building) {
-                const int picture = buildingPictures[building];
-                if(picture < 0) continue;
-                SDL_Surface* atlas = duneCityDune2BuildingPic[building][house][0].get();
-                if(!atlas) continue;
-                static const std::array<unsigned int, 6> objectPictures{
-                    ObjPic_NuclearPlant, ObjPic_PoliceStation, ObjPic_Stadium,
-                    ObjPic_Airport, ObjPic_Hospital, ObjPic_Church};
-                const int columns = std::max(1, objPicTiles[objectPictures[building]].x);
-                const int rows = std::max(1, objPicTiles[objectPictures[building]].y);
-                SDL_Rect source{0, 0, atlas->w / columns, atlas->h / rows};
-                duneCityDune2DetailPicTex[picture][house] = createPortrait(
-                    atlas, source, authoredIcons[picture][house], {});
-            }
-        }
-    }
+    // Per-house DuneCity Dune2 portraits are loaded lazily per house inside
+    // ensureDuneCityDune2SkinLoadedForHouse() when a house actually enables the
+    // Dune2 city skin, avoiding decoding 800+ PNGs at cold startup.
 
     // DuneCity 1.0.506: Tornie unit portraits. The mod ships 91x55 PNG icons
     // (RocketTrikeIcon.png, FlameTankIcon.png, EliteLauncherIcon.png,
@@ -6425,6 +6268,7 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
     duneCityDune2BuildingPic = std::move(refreshedGraphics->duneCityDune2BuildingPic);
     duneCityDune2DetailPicTex = std::move(refreshedGraphics->duneCityDune2DetailPicTex);
     duneCityHouseUsesDune2 = refreshedGraphics->duneCityHouseUsesDune2;
+    duneCityDune2HouseLoaded = refreshedGraphics->duneCityDune2HouseLoaded;
 
     // Editor previews and runtime portraits depend on the freshly installed
     // object surfaces, so rebuild only those mod-sensitive UI caches.
@@ -6648,21 +6492,26 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
     if(activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
         ensureHighResSpritesLoaded();
         const int targetSlot = highResHasHouseMask[id] ? house : HOUSE_HARKONNEN;
-        if(highResBaseSurface[id] != nullptr) {
-            ensureHighResHouseVariant(id, targetSlot);
+        if(highResObjPicTex[id][targetSlot][2] != nullptr) {
+            return highResObjPicTex[id][targetSlot][2].get();
         }
-        // True 144 px/tile High Res sheets use one full-resolution GPU texture across all zoom levels
-        // so Metal / Retina displays render every crisp pixel without CPU downsampling loss.
-        const unsigned int texSlot = highResObjPic[id][targetSlot][2] != nullptr ? 2u : z;
-        if(highResObjPic[id][targetSlot][texSlot] != nullptr) {
-            if(highResObjPicTex[id][targetSlot][texSlot] == nullptr) {
+        ensureHighResSpiceTerrainLoaded(id);
+        if(highResBaseSurface[id] != nullptr) {
+            SDL_Surface* uploadSurface = nullptr;
+            if(highResHasHouseMask[id]) {
+                ensureHighResHouseVariant(id, targetSlot);
+                uploadSurface = highResObjPic[id][targetSlot][2].get();
+            } else {
+                uploadSurface = highResBaseSurface[id].get();
+            }
+            if(uploadSurface != nullptr) {
                 if(id == ObjPic_Windtrap) {
-                    highResObjPicTex[id][targetSlot][texSlot] = convertSurfaceToTexture(
-                        generateWindtrapAnimationFrames(highResObjPic[id][targetSlot][texSlot].get()));
+                    highResObjPicTex[id][targetSlot][2] = convertSurfaceToTexture(
+                        generateWindtrapAnimationFrames(uploadSurface));
                 } else {
-                    highResObjPicTex[id][targetSlot][texSlot] = convertSurfaceToTexture(highResObjPic[id][targetSlot][texSlot].get());
+                    highResObjPicTex[id][targetSlot][2] = convertSurfaceToTexture(uploadSurface);
                 }
-                if(highResObjPicTex[id][targetSlot][texSlot]) {
+                if(highResObjPicTex[id][targetSlot][2]) {
                     const bool packedOpaqueAtlas =
                         id == ObjPic_Terrain
                         || id == ObjPic_Terrain_GreenSpice
@@ -6670,20 +6519,25 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
                         || id == ObjPic_Terrain_PaleLilacSpice
                         || id == ObjPic_Terrain_WhiteSpice
                         || id == ObjPic_Wall;
-                    SDL_SetTextureBlendMode(highResObjPicTex[id][targetSlot][texSlot].get(),
+                    SDL_SetTextureBlendMode(highResObjPicTex[id][targetSlot][2].get(),
                                             packedOpaqueAtlas ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
                     // Linear filtering on 144 px/tile textures gives smooth, alias-free Retina detail;
                     // Tile.cpp insets packed terrain cells by 1 px to prevent atlas bleed.
-                    SDL_SetTextureScaleMode(highResObjPicTex[id][targetSlot][texSlot].get(), SDL_ScaleModeLinear);
-                    const bool is144PxPack = highResBaseSurface[ObjPic_Terrain] != nullptr
-                        && highResBaseSurface[ObjPic_Terrain]->w >= NUM_TERRAIN_TILES_X * 96;
-                    if(is144PxPack) {
-                        HighResTextureScale::registerTexture(highResObjPicTex[id][targetSlot][texSlot].get(),
+                    SDL_SetTextureScaleMode(highResObjPicTex[id][targetSlot][2].get(), SDL_ScaleModeLinear);
+                    if(highResIs144PxPack) {
+                        HighResTextureScale::registerTexture(highResObjPicTex[id][targetSlot][2].get(),
                                                              HighResTextureScale::kOversampledClassicDensity);
                     }
+                    // Free transient CPU copies once resident on the GPU to avoid holding
+                    // hundreds of MB of duplicate RGBA pixels in main RAM.
+                    highResObjPic[id][targetSlot][2].reset();
+                    if(id == ObjPic_Terrain_GreenSpice || id == ObjPic_Terrain_RedSpice
+                       || id == ObjPic_Terrain_PaleLilacSpice || id == ObjPic_Terrain_WhiteSpice) {
+                        highResBaseSurface[id].reset();
+                    }
                 }
+                return highResObjPicTex[id][targetSlot][2].get();
             }
-            return highResObjPicTex[id][targetSlot][texSlot].get();
         }
     }
 
@@ -6920,13 +6774,13 @@ zoomable_texture GFXManager::getObjPic(unsigned int id, int house, bool greenWin
 
     if(activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) {
         ensureHighResSpritesLoaded();
+        ensureHighResSpiceTerrainLoaded(id);
         const int targetSlot = highResHasHouseMask[id] ? visualHouse : HOUSE_HARKONNEN;
-        if(highResBaseSurface[id] != nullptr) {
-            ensureHighResHouseVariant(id, targetSlot);
-        }
-        if(highResObjPic[id][targetSlot][2] != nullptr) {
+        if(highResObjPicTex[id][targetSlot][2] != nullptr || highResBaseSurface[id] != nullptr) {
             SDL_Texture* tex = getZoomedObjPic(id, requestedHouse, 2);
-            return zoomable_texture{ tex, tex, tex };
+            if(tex != nullptr) {
+                return zoomable_texture{ tex, tex, tex };
+            }
         }
     }
 
@@ -7007,9 +6861,11 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id, int house) {
     if(auto* icon = getRazorDetailPic(id, house)) return icon;
 
     if(house >= 0 && house < static_cast<int>(NUM_HOUSES)
-       && duneCityHouseUsesDune2[house]
-       && duneCityDune2DetailPicTex[id][house]) {
-        return duneCityDune2DetailPicTex[id][house].get();
+       && duneCityHouseUsesDune2[house]) {
+        ensureDuneCityDune2SkinLoadedForHouse(house);
+        if(duneCityDune2DetailPicTex[id][house]) {
+            return duneCityDune2DetailPicTex[id][house].get();
+        }
     }
 
     if(auto* icon = getMegaDriveCityDetailPic(id)) return icon;
@@ -8232,9 +8088,10 @@ sdl2::surface_ptr downsampleHighResSheet(SDL_Surface* src, int cols, int rows, i
     return dst;
 }
 
-sdl2::surface_ptr tintHighResHouseSurface(SDL_Surface* baseRGBA, SDL_Surface* maskRGBA, SDL_Color houseColor) {
+sdl2::surface_ptr tintHighResHouseSurface(SDL_Surface* baseRGBA, const Uint8* maskPixels,
+                                          int maskW, int maskH, SDL_Color houseColor) {
     if(!baseRGBA) return nullptr;
-    if(!maskRGBA || maskRGBA->w != baseRGBA->w || maskRGBA->h != baseRGBA->h) {
+    if(!maskPixels || maskW != baseRGBA->w || maskH != baseRGBA->h) {
         return copySurface(baseRGBA);
     }
 
@@ -8243,52 +8100,87 @@ sdl2::surface_ptr tintHighResHouseSurface(SDL_Surface* baseRGBA, SDL_Surface* ma
     if(!out) return nullptr;
     SDL_SetSurfaceBlendMode(out.get(), SDL_BLENDMODE_BLEND);
 
+    // Precompute pow(lum, 1.06f) * 1.12f and specular boost once for all 256 luminance steps.
+    static const std::array<float, 256> kShapedLitLut = []() {
+        std::array<float, 256> lut{};
+        for(int i = 0; i < 256; ++i) {
+            lut[static_cast<size_t>(i)] = std::pow(static_cast<float>(i) / 255.0f, 1.06f) * 1.12f;
+        }
+        return lut;
+    }();
+    static const std::array<float, 256> kSpecLut = []() {
+        std::array<float, 256> lut{};
+        for(int i = 0; i < 256; ++i) {
+            const float lum = static_cast<float>(i) / 255.0f;
+            lut[static_cast<size_t>(i)] = (lum > 0.92f) ? (((lum - 0.92f) / 0.08f) * 0.25f) : 0.0f;
+        }
+        return lut;
+    }();
+
     sdl2::surface_lock baseLock{ baseRGBA };
-    sdl2::surface_lock maskLock{ maskRGBA };
     sdl2::surface_lock outLock{ out.get() };
 
     const SDL_PixelFormat* bfmt = baseRGBA->format;
-    const SDL_PixelFormat* mfmt = maskRGBA->format;
     const SDL_PixelFormat* ofmt = out->format;
+    const bool sameFormat = (bfmt->format == ofmt->format);
+    const Uint8 bRShift = bfmt->Rshift, bGShift = bfmt->Gshift, bBShift = bfmt->Bshift, bAShift = bfmt->Ashift;
+    const Uint8 oRShift = ofmt->Rshift, oGShift = ofmt->Gshift, oBShift = ofmt->Bshift, oAShift = ofmt->Ashift;
+    const Uint32 zeroPixel = SDL_MapRGBA(ofmt, 0, 0, 0, 0);
+    const float hcR = static_cast<float>(houseColor.r);
+    const float hcG = static_cast<float>(houseColor.g);
+    const float hcB = static_cast<float>(houseColor.b);
+    constexpr float kInv255 = 1.0f / 255.0f;
 
-    for(int y = 0; y < baseRGBA->h; ++y) {
+    const int w = baseRGBA->w;
+    const int h = baseRGBA->h;
+    for(int y = 0; y < h; ++y) {
         const Uint32* bRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(baseRGBA->pixels) + y * baseRGBA->pitch);
-        const Uint32* mRow = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(maskRGBA->pixels) + y * maskRGBA->pitch);
+        const Uint8* mRow = maskPixels + static_cast<size_t>(y) * static_cast<size_t>(w);
         Uint32* oRow = reinterpret_cast<Uint32*>(static_cast<Uint8*>(out->pixels) + y * out->pitch);
-        for(int x = 0; x < baseRGBA->w; ++x) {
-            Uint8 br, bg, bb, ba;
-            SDL_GetRGBA(bRow[x], bfmt, &br, &bg, &bb, &ba);
+        for(int x = 0; x < w; ++x) {
+            const Uint32 bp = bRow[x];
+            const Uint8 ba = static_cast<Uint8>((bp >> bAShift) & 0xFFu);
             if(ba == 0) {
-                oRow[x] = SDL_MapRGBA(ofmt, 0, 0, 0, 0);
+                oRow[x] = zeroPixel;
                 continue;
             }
-            Uint8 mr, mg, mb, ma;
-            SDL_GetRGBA(mRow[x], mfmt, &mr, &mg, &mb, &ma);
-            const Uint8 maskVal = std::max({mr, mg, mb});
+            const Uint8 maskVal = mRow[x];
             if(maskVal == 0) {
-                oRow[x] = SDL_MapRGBA(ofmt, br, bg, bb, ba);
+                if(sameFormat) {
+                    oRow[x] = bp;
+                } else {
+                    const Uint8 br = static_cast<Uint8>((bp >> bRShift) & 0xFFu);
+                    const Uint8 bg = static_cast<Uint8>((bp >> bGShift) & 0xFFu);
+                    const Uint8 bb = static_cast<Uint8>((bp >> bBShift) & 0xFFu);
+                    oRow[x] = (static_cast<Uint32>(br) << oRShift)
+                            | (static_cast<Uint32>(bg) << oGShift)
+                            | (static_cast<Uint32>(bb) << oBShift)
+                            | (static_cast<Uint32>(ba) << oAShift);
+                }
                 continue;
             }
 
-            const float t = maskVal / 255.0f;
-            const float lum = (0.299f * br + 0.587f * bg + 0.114f * bb) / 255.0f;
-            // Bright sunlit metallic house paint: keeps colors vivid and sunlit without
-            // pastel white washout or dark murkiness.
-            const float shapedLum = std::pow(std::clamp(lum, 0.0f, 1.0f), 1.06f);
-            const float litScale = 1.12f;
-            float tr = houseColor.r * shapedLum * litScale;
-            float tg = houseColor.g * shapedLum * litScale;
-            float tb = houseColor.b * shapedLum * litScale;
-            if(lum > 0.92f) {
-                const float spec = ((lum - 0.92f) / 0.08f) * 0.25f;
-                tr = tr + (255.0f - tr) * spec;
-                tg = tg + (255.0f - tg) * spec;
-                tb = tb + (255.0f - tb) * spec;
+            const Uint8 br = static_cast<Uint8>((bp >> bRShift) & 0xFFu);
+            const Uint8 bg = static_cast<Uint8>((bp >> bGShift) & 0xFFu);
+            const Uint8 bb = static_cast<Uint8>((bp >> bBShift) & 0xFFu);
+
+            const float t = static_cast<float>(maskVal) * kInv255;
+            const int lumIdx = std::clamp((77 * static_cast<int>(br) + 150 * static_cast<int>(bg) + 29 * static_cast<int>(bb)) >> 8, 0, 255);
+            const float lit = kShapedLitLut[static_cast<size_t>(lumIdx)];
+            float tr = hcR * lit;
+            float tg = hcG * lit;
+            float tb = hcB * lit;
+            const float spec = kSpecLut[static_cast<size_t>(lumIdx)];
+            if(spec > 0.0f) {
+                tr += (255.0f - tr) * spec;
+                tg += (255.0f - tg) * spec;
+                tb += (255.0f - tb) * spec;
             }
-            const Uint8 outR = static_cast<Uint8>(std::clamp(br * (1.0f - t) + tr * t, 0.0f, 255.0f));
-            const Uint8 outG = static_cast<Uint8>(std::clamp(bg * (1.0f - t) + tg * t, 0.0f, 255.0f));
-            const Uint8 outB = static_cast<Uint8>(std::clamp(bb * (1.0f - t) + tb * t, 0.0f, 255.0f));
-            oRow[x] = SDL_MapRGBA(ofmt, outR, outG, outB, ba);
+            const float invT = 1.0f - t;
+            const Uint32 outR = static_cast<Uint32>(std::clamp(static_cast<float>(br) * invT + tr * t, 0.0f, 255.0f));
+            const Uint32 outG = static_cast<Uint32>(std::clamp(static_cast<float>(bg) * invT + tg * t, 0.0f, 255.0f));
+            const Uint32 outB = static_cast<Uint32>(std::clamp(static_cast<float>(bb) * invT + tb * t, 0.0f, 255.0f));
+            oRow[x] = (outR << oRShift) | (outG << oGShift) | (outB << oBShift) | (static_cast<Uint32>(ba) << oAShift);
         }
     }
     return out;
@@ -8354,12 +8246,14 @@ void GFXManager::ensureHighResSpritesLoaded() {
 void GFXManager::ensureHighResHouseVariant(unsigned int id, int house) {
     if(id >= NUM_OBJPICS || !isValidHouseColorSlot(house)) return;
     const int slot = highResHasHouseMask[id] ? house : HOUSE_HARKONNEN;
-    if(highResObjPic[id][slot][2] != nullptr) return;
+    if(highResObjPicTex[id][slot][2] != nullptr || highResObjPic[id][slot][2] != nullptr) return;
     SDL_Surface* base = highResBaseSurface[id].get();
     if(!base) return;
 
-    sdl2::surface_ptr fullRes = highResHasHouseMask[id]
-        ? tintHighResHouseSurface(base, highResMaskSurface[id].get(), highResHouseColor(slot))
+    sdl2::surface_ptr fullRes = (highResHasHouseMask[id] && !highResMask[id].empty())
+        ? tintHighResHouseSurface(base, highResMask[id].pixels.data(),
+                                  highResMask[id].w, highResMask[id].h,
+                                  highResHouseColor(slot))
         : copySurface(base);
     if(!fullRes) return;
 
@@ -8375,18 +8269,79 @@ void GFXManager::ensureHighResHouseVariant(unsigned int id, int house) {
     }
 }
 
+void GFXManager::ensureHighResSpiceTerrainLoaded(unsigned int id) {
+    const char* variantName = nullptr;
+    switch(id) {
+        case ObjPic_Terrain_GreenSpice:     variantName = "green";     break;
+        case ObjPic_Terrain_RedSpice:       variantName = "red";       break;
+        case ObjPic_Terrain_PaleLilacSpice: variantName = "palelilac"; break;
+        case ObjPic_Terrain_WhiteSpice:     variantName = "white";     break;
+        default: return;
+    }
+    if(highResBaseSurface[id] != nullptr || highResObjPicTex[id][HOUSE_HARKONNEN][2] != nullptr) {
+        return;
+    }
+    if(highResDirectory.empty()) return;
+
+    // Prefer the compact 11x3 (33 spice tiles: indices 52..84) strip patched onto terrain.png.
+    const std::string stripPath = highResDirectory + "terrain_" + variantName + "_spice_tiles.png";
+    if(highResBaseSurface[ObjPic_Terrain]) {
+        if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(stripPath.c_str(), "rb") }) {
+            if(auto raw = LoadPNG_RW(rw.get())) {
+                if(auto stripRGBA = convertToRGBA32(raw.get())) {
+                    auto merged = copySurface(highResBaseSurface[ObjPic_Terrain].get());
+                    if(merged) {
+                        const int tileW = merged->w / NUM_TERRAIN_TILES_X;
+                        const int tileH = merged->h / NUM_TERRAIN_TILES_Y;
+                        if(tileW > 0 && tileH > 0
+                           && stripRGBA->w == NUM_TERRAIN_TILES_X * tileW
+                           && stripRGBA->h == 3 * tileH) {
+                            SDL_SetSurfaceBlendMode(stripRGBA.get(), SDL_BLENDMODE_NONE);
+                            for(int i = 0; i < 33; ++i) {
+                                const int dstIdx = 52 + i;
+                                SDL_Rect srcRect{ (i % NUM_TERRAIN_TILES_X) * tileW,
+                                                  (i / NUM_TERRAIN_TILES_X) * tileH,
+                                                  tileW, tileH };
+                                SDL_Rect dstRect{ (dstIdx % NUM_TERRAIN_TILES_X) * tileW,
+                                                  (dstIdx / NUM_TERRAIN_TILES_X) * tileH,
+                                                  tileW, tileH };
+                                SDL_BlitSurface(stripRGBA.get(), &srcRect, merged.get(), &dstRect);
+                            }
+                            highResBaseSurface[id] = std::move(merged);
+                            highResHasHouseMask[id] = false;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Legacy fallback: full 1584x1152 sheet if present on disk.
+    const std::string fullPath = highResDirectory + "terrain_" + variantName + "_spice.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(fullPath.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto baseRGBA = convertToRGBA32(raw.get())) {
+                highResBaseSurface[id] = std::move(baseRGBA);
+                highResHasHouseMask[id] = false;
+            }
+        }
+    }
+}
+
 void GFXManager::loadHighResSpriteOverrides() {
     if(highResLoaded) {
         return;
     }
     highResLoaded = true;
 
-    const std::string hrDir = findHighResDirectory();
-    if(hrDir.empty()) {
+    highResDirectory = findHighResDirectory();
+    if(highResDirectory.empty()) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "GFXManager: High Res graphics selected, but imported_sprites/highres/ was not found");
         return;
     }
+    const std::string& hrDir = highResDirectory;
 
     struct HighResSheetSpec {
         unsigned int id;
@@ -8395,12 +8350,8 @@ void GFXManager::loadHighResSpriteOverrides() {
     };
 
     static const HighResSheetSpec specs[] = {
-        // Terrain & ground overlays
+        // Terrain & ground overlays (Tornie spice variants load lazily in ensureHighResSpiceTerrainLoaded)
         { ObjPic_Terrain,                 "terrain",                 false },
-        { ObjPic_Terrain_GreenSpice,      "terrain_green_spice",     false },
-        { ObjPic_Terrain_RedSpice,        "terrain_red_spice",       false },
-        { ObjPic_Terrain_PaleLilacSpice,  "terrain_palelilac_spice", false },
-        { ObjPic_Terrain_WhiteSpice,      "terrain_white_spice",     false },
         { ObjPic_RockDamage,              "rock_damage",             false },
         { ObjPic_SandDamage,              "sand_damage",             false },
         { ObjPic_Terrain_Hidden,          "terrain_hidden",          false },
@@ -8474,14 +8425,51 @@ void GFXManager::loadHighResSpriteOverrides() {
 
         highResBaseSurface[spec.id] = std::move(baseRGBA);
         highResHasHouseMask[spec.id] = false;
-        highResMaskSurface[spec.id].reset();
+        highResMask[spec.id].clear();
 
         if(spec.houseColored) {
             const std::string maskPath = hrDir + spec.stem + "_mask.png";
             if(auto mrw = sdl2::RWops_ptr{ SDL_RWFromFile(maskPath.c_str(), "rb") }) {
                 if(auto mraw = LoadPNG_RW(mrw.get())) {
-                    if(auto maskRGBA = convertToRGBA32(mraw.get())) {
-                        highResMaskSurface[spec.id] = std::move(maskRGBA);
+                    // Store mask as compact 1-byte/pixel grayscale (4x less RAM than RGBA32).
+                    HighResMask mask;
+                    mask.w = mraw->w;
+                    mask.h = mraw->h;
+                    mask.pixels.resize(static_cast<size_t>(mask.w) * static_cast<size_t>(mask.h));
+                    if(mraw->format->BytesPerPixel == 1) {
+                        sdl2::surface_lock lock{ mraw.get() };
+                        const SDL_Palette* pal = mraw->format->palette;
+                        for(int y = 0; y < mask.h; ++y) {
+                            const Uint8* src = static_cast<const Uint8*>(mraw->pixels) + y * mraw->pitch;
+                            Uint8* dst = mask.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(mask.w);
+                            if(pal != nullptr && pal->ncolors > 0) {
+                                for(int x = 0; x < mask.w; ++x) {
+                                    const SDL_Color& c = pal->colors[src[x] % pal->ncolors];
+                                    dst[x] = std::max({c.r, c.g, c.b});
+                                }
+                            } else {
+                                std::copy_n(src, mask.w, dst);
+                            }
+                        }
+                    } else if(auto maskRGBA = convertToRGBA32(mraw.get())) {
+                        sdl2::surface_lock lock{ maskRGBA.get() };
+                        const SDL_PixelFormat* mfmt = maskRGBA->format;
+                        const Uint8 rs = mfmt->Rshift, gs = mfmt->Gshift, bs = mfmt->Bshift;
+                        for(int y = 0; y < mask.h; ++y) {
+                            const Uint32* src = reinterpret_cast<const Uint32*>(
+                                static_cast<const Uint8*>(maskRGBA->pixels) + y * maskRGBA->pitch);
+                            Uint8* dst = mask.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(mask.w);
+                            for(int x = 0; x < mask.w; ++x) {
+                                const Uint32 p = src[x];
+                                const Uint8 r = static_cast<Uint8>((p >> rs) & 0xFFu);
+                                const Uint8 g = static_cast<Uint8>((p >> gs) & 0xFFu);
+                                const Uint8 b = static_cast<Uint8>((p >> bs) & 0xFFu);
+                                dst[x] = std::max({r, g, b});
+                            }
+                        }
+                    }
+                    if(!mask.pixels.empty()) {
+                        highResMask[spec.id] = std::move(mask);
                         highResHasHouseMask[spec.id] = true;
                     }
                 }
@@ -8489,6 +8477,9 @@ void GFXManager::loadHighResSpriteOverrides() {
         }
         ++loadedCount;
     }
+
+    highResIs144PxPack = highResBaseSurface[ObjPic_Terrain] != nullptr
+        && highResBaseSurface[ObjPic_Terrain]->w >= NUM_TERRAIN_TILES_X * 96;
 
     // Build soft truecolor shadows for High Res aircraft.
     for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 3>{{
@@ -8513,19 +8504,18 @@ void GFXManager::loadDuneCitySkinOverrides() {
         ObjPic_Airport, ObjPic_Hospital, ObjPic_Church
     };
 
-    // Start the Dune2 skin as a byte-for-byte visual clone of Stefan's native
-    // SimCity atlas. Exact mounted cells are overlaid below; missing cells and
-    // houses therefore retain native art instead of becoming blank.
-    // Player houses only: the Natives house never owns a zone or civic building, so its slot
-    // stays empty (setDuneCityHouseGraphicsSkin then copies nothing for it).
+    // Snapshot Stefan's native SimCity atlases in memory so switching back from the Dune2 skin
+    // is instant, while deferring decoding of the 800+ Dune2 skin PNGs until a house actually
+    // enables the Dune2 city skin (ensureDuneCityDune2SkinLoadedForHouse).
+    duneCityDune2HouseLoaded.fill(false);
     for(std::size_t zoneIndex = 0; zoneIndex < zoneObjPics.size(); ++zoneIndex) {
         const unsigned int id = zoneObjPics[zoneIndex];
         for(int house = 0; house < NUM_PLAYER_HOUSES; ++house) {
             for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) {
                 if(objPic[id][house][zoom]) {
                     duneCitySimCityZonePic[zoneIndex][house][zoom] = copySurface(objPic[id][house][zoom].get());
-                    duneCityDune2ZonePic[zoneIndex][house][zoom] = copySurface(objPic[id][house][zoom].get());
                 }
+                duneCityDune2ZonePic[zoneIndex][house][zoom].reset();
             }
         }
     }
@@ -8535,91 +8525,138 @@ void GFXManager::loadDuneCitySkinOverrides() {
             for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) {
                 if(objPic[id][house][zoom]) {
                     duneCitySimCityBuildingPic[buildingIndex][house][zoom] = copySurface(objPic[id][house][zoom].get());
-                    duneCityDune2BuildingPic[buildingIndex][house][zoom] = copySurface(objPic[id][house][zoom].get());
                 }
+                duneCityDune2BuildingPic[buildingIndex][house][zoom].reset();
+            }
+        }
+    }
+}
+
+void GFXManager::ensureDuneCityDune2SkinLoadedForHouse(int house) {
+    if(house < 0 || house >= NUM_PLAYER_HOUSES || duneCityDune2HouseLoaded[house]) {
+        return;
+    }
+    duneCityDune2HouseLoaded[house] = true;
+
+    static const std::array<unsigned int, 3> zoneObjPics = {
+        ObjPic_ZoneResidential, ObjPic_ZoneCommercial, ObjPic_ZoneIndustrial
+    };
+    static const std::array<unsigned int, 6> buildingObjPics = {
+        ObjPic_NuclearPlant, ObjPic_PoliceStation, ObjPic_Stadium,
+        ObjPic_Airport, ObjPic_Hospital, ObjPic_Church
+    };
+    static const std::array<int, 3> zonePictures = {
+        Picture_ZoneResidential, Picture_ZoneCommercial, Picture_ZoneIndustrial
+    };
+    static const std::array<int, 6> buildingPictures = {
+        Picture_NuclearPlant, Picture_PoliceStation, Picture_Stadium,
+        Picture_Airport, Picture_Hospital, Picture_Church
+    };
+
+    // Seed this house's Dune2 skin with a byte-for-byte clone of native SimCity art so
+    // any missing cells fall back cleanly instead of becoming blank.
+    for(std::size_t zoneIndex = 0; zoneIndex < zoneObjPics.size(); ++zoneIndex) {
+        for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) {
+            if(duneCitySimCityZonePic[zoneIndex][house][zoom]) {
+                duneCityDune2ZonePic[zoneIndex][house][zoom] =
+                    copySurface(duneCitySimCityZonePic[zoneIndex][house][zoom].get());
+            }
+        }
+    }
+    for(std::size_t buildingIndex = 0; buildingIndex < buildingObjPics.size(); ++buildingIndex) {
+        for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) {
+            if(duneCitySimCityBuildingPic[buildingIndex][house][zoom]) {
+                duneCityDune2BuildingPic[buildingIndex][house][zoom] =
+                    copySurface(duneCitySimCityBuildingPic[buildingIndex][house][zoom].get());
             }
         }
     }
 
     if(!ModManager::instance().isInitialized()) return;
-    const std::filesystem::path zonesRoot =
+
+    const std::filesystem::path skinRoot =
         std::filesystem::path(ModManager::instance().getModPath(ModManager::instance().getActiveModName()))
-        / "graphics_skins" / "Dune2" / "zones";
-    if(!std::filesystem::is_directory(zonesRoot)) {
-        SDL_Log("GFXManager: DuneCity Dune2 skin has no mounted zones; SimCity fallback remains active");
-        return;
-    }
+        / "graphics_skins" / "Dune2";
+    const std::filesystem::path zonesRoot = skinRoot / "zones";
+    const std::filesystem::path buildingsRoot = skinRoot / "buildings";
+
+    std::array<std::filesystem::path, NUM_SMALLDETAILPICS> authoredIcons{};
+    std::array<std::filesystem::path, NUM_SMALLDETAILPICS> representativeCompacts{};
+    const auto rememberIcon = [&](const std::filesystem::path& manifestPath, int picture) {
+        if(picture < 0 || picture >= NUM_SMALLDETAILPICS) return;
+        const auto iconPath = manifestPath.parent_path() / "icon.png";
+        if(std::filesystem::is_regular_file(iconPath)) {
+            authoredIcons[picture] = iconPath;
+        }
+    };
 
     int loadedCells = 0;
-    for(const auto& entry : std::filesystem::recursive_directory_iterator(zonesRoot)) {
-        if(!entry.is_regular_file() || entry.path().filename() != "zone.ini") continue;
-        try {
-            INIFile manifest(entry.path().string());
-            const int itemID = manifest.getIntValue("Zone", "ItemID", -1);
-            const int house = manifest.getIntValue("Zone", "HouseID", -1);
-            const int zoneIndex = itemID == 20 ? 0 : (itemID == 21 ? 1 : (itemID == 22 ? 2 : -1));
-            if(zoneIndex < 0 || house < 0 || house >= static_cast<int>(NUM_HOUSES)) {
-                SDL_Log("GFXManager: Ignoring DuneCity zone manifest with ItemID=%d HouseID=%d: %s",
-                        itemID, house, entry.path().string().c_str());
-                continue;
+    if(std::filesystem::is_directory(zonesRoot)) {
+        for(const auto& entry : std::filesystem::recursive_directory_iterator(zonesRoot)) {
+            if(!entry.is_regular_file() || entry.path().filename() != "zone.ini") continue;
+            try {
+                INIFile manifest(entry.path().string());
+                const int manifestHouse = manifest.getIntValue("Zone", "HouseID", -1);
+                if(manifestHouse != house) continue;
+                const int itemID = manifest.getIntValue("Zone", "ItemID", -1);
+                const int zoneIndex = itemID == 20 ? 0 : (itemID == 21 ? 1 : (itemID == 22 ? 2 : -1));
+                if(zoneIndex < 0) continue;
+
+                const int picture = zonePictures[zoneIndex];
+                rememberIcon(entry.path(), picture);
+                {
+                    std::string compact = manifest.getStringValue("Cell.2.0.Idle", "Atlas.0", "");
+                    if(compact.empty()) {
+                        compact = manifest.getStringValue("Cell.0.0.Idle", "Atlas.0", "");
+                    }
+                    const auto compactPath = entry.path().parent_path() / compact;
+                    if(!compact.empty() && std::filesystem::is_regular_file(compactPath)) {
+                        representativeCompacts[picture] = compactPath;
+                    }
+                }
+
+                SDL_Surface* target = duneCityDune2ZonePic[zoneIndex][house][0].get();
+                if(!target) continue;
+                const unsigned int objPicID = zoneObjPics[zoneIndex];
+                const int columns = std::max(1, objPicTiles[objPicID].x);
+                const int rows = std::max(1, objPicTiles[objPicID].y);
+                const int cellW = target->w / columns;
+                const int cellH = target->h / rows;
+
+                for(auto section = manifest.begin(); section != manifest.end(); ++section) {
+                    const std::string sectionName = section->getSectionName();
+                    int density = -1;
+                    int value = -1;
+                    if(std::sscanf(sectionName.c_str(), "Cell.%d.%d.Idle", &density, &value) != 2
+                       || density < 0 || density >= columns || value < 0 || value >= rows) continue;
+                    const std::string atlasName = manifest.getStringValue(sectionName, "Atlas.0", "");
+                    if(atlasName.empty()) continue;
+                    const std::filesystem::path atlasPath = entry.path().parent_path() / atlasName;
+                    if(!std::filesystem::is_regular_file(atlasPath)) continue;
+                    auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(atlasPath.string().c_str(), "rb") };
+                    auto cell = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
+                    if(!cell) continue;
+
+                    SDL_SetColorKey(cell.get(), SDL_FALSE, 0);
+                    SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
+                    SDL_Rect source{0, 0,
+                        std::min(cell->w, manifest.getIntValue(sectionName, "FrameWidth", cellW)),
+                        std::min(cell->h, manifest.getIntValue(sectionName, "FrameHeight", cellH))};
+                    SDL_Rect destination{density * cellW, value * cellH, cellW, cellH};
+                    const Uint32 transparent = SDL_MapRGBA(target->format, 0, 0, 0, 0);
+                    SDL_FillRect(target, &destination, transparent);
+                    blitScaled(cell.get(), &source, target, &destination);
+                    ++loadedCells;
+                }
+                duneCityDune2ZonePic[zoneIndex][house][1] =
+                    scaleDuneCitySkinEdgeAware(target, 2, columns, rows);
+                duneCityDune2ZonePic[zoneIndex][house][2] =
+                    scaleDuneCitySkinEdgeAware(target, 3, columns, rows);
+            } catch(const std::exception& e) {
+                SDL_Log("GFXManager: DuneCity skin manifest failed (%s): %s",
+                        entry.path().string().c_str(), e.what());
             }
-
-            SDL_Surface* target = duneCityDune2ZonePic[zoneIndex][house][0].get();
-            if(!target) continue;
-            const unsigned int objPicID = zoneObjPics[zoneIndex];
-            const int columns = std::max(1, objPicTiles[objPicID].x);
-            const int rows = std::max(1, objPicTiles[objPicID].y);
-            const int cellW = target->w / columns;
-            const int cellH = target->h / rows;
-
-            for(auto section = manifest.begin(); section != manifest.end(); ++section) {
-                const std::string sectionName = section->getSectionName();
-                int density = -1;
-                int value = -1;
-                if(std::sscanf(sectionName.c_str(), "Cell.%d.%d.Idle", &density, &value) != 2
-                   || density < 0 || density >= columns || value < 0 || value >= rows) continue;
-                const std::string atlasName = manifest.getStringValue(sectionName, "Atlas.0", "");
-                if(atlasName.empty()) continue;
-                const std::filesystem::path atlasPath = entry.path().parent_path() / atlasName;
-                if(!std::filesystem::is_regular_file(atlasPath)) continue;
-                auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(atlasPath.string().c_str(), "rb") };
-                auto cell = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
-                if(!cell) continue;
-
-                // Replace the complete atlas cell, including transparent
-                // pixels. Alpha blending would leave pieces of the native
-                // SimCity cell visible beneath transparent Compact corners.
-                // LoadPNG_RW may also preserve a PNG colour key; disable it
-                // explicitly or keyed pixels are skipped even with blending
-                // disabled, exposing the cloned SimCity fallback underneath.
-                SDL_SetColorKey(cell.get(), SDL_FALSE, 0);
-                SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
-                SDL_Rect source{0, 0,
-                    std::min(cell->w, manifest.getIntValue(sectionName, "FrameWidth", cellW)),
-                    std::min(cell->h, manifest.getIntValue(sectionName, "FrameHeight", cellH))};
-                SDL_Rect destination{density * cellW, value * cellH, cellW, cellH};
-                const Uint32 transparent = SDL_MapRGBA(target->format, 0, 0, 0, 0);
-                SDL_FillRect(target, &destination, transparent);
-                blitScaled(cell.get(), &source, target, &destination);
-                ++loadedCells;
-            }
-            duneCityDune2ZonePic[zoneIndex][house][1] =
-                scaleDuneCitySkinEdgeAware(target, 2, columns, rows);
-            duneCityDune2ZonePic[zoneIndex][house][2] =
-                scaleDuneCitySkinEdgeAware(target, 3, columns, rows);
-        } catch(const std::exception& e) {
-            SDL_Log("GFXManager: DuneCity skin manifest failed (%s): %s",
-                    entry.path().string().c_str(), e.what());
         }
-    }
-    SDL_Log("GFXManager: Loaded %d exact DuneCity Dune2 density/value cells", loadedCells);
-
-    const std::filesystem::path buildingsRoot =
-        std::filesystem::path(ModManager::instance().getModPath(ModManager::instance().getActiveModName()))
-        / "graphics_skins" / "Dune2" / "buildings";
-    if(!std::filesystem::is_directory(buildingsRoot)) {
-        SDL_Log("GFXManager: DuneCity Dune2 skin has no mounted special buildings; SimCity fallback remains active");
-        return;
     }
 
     const auto buildingIndexForName = [](const std::string& name) -> int {
@@ -8631,58 +8668,146 @@ void GFXManager::loadDuneCitySkinOverrides() {
         if(name == "Church") return 5;
         return -1;
     };
+
     int loadedBuildingFrames = 0;
-    for(const auto& entry : std::filesystem::recursive_directory_iterator(buildingsRoot)) {
-        if(!entry.is_regular_file() || entry.path().filename() != "building.ini") continue;
-        try {
-            INIFile manifest(entry.path().string());
-            const std::string objPicName = manifest.getStringValue("Building", "ObjPic", "");
-            const int buildingIndex = buildingIndexForName(objPicName);
-            const int house = manifest.getIntValue("Building", "HouseID", -1);
-            if(buildingIndex < 0 || house < 0 || house >= static_cast<int>(NUM_HOUSES)) {
-                SDL_Log("GFXManager: Ignoring DuneCity building manifest ObjPic=%s HouseID=%d: %s",
-                        objPicName.c_str(), house, entry.path().string().c_str());
-                continue;
-            }
+    if(std::filesystem::is_directory(buildingsRoot)) {
+        for(const auto& entry : std::filesystem::recursive_directory_iterator(buildingsRoot)) {
+            if(!entry.is_regular_file() || entry.path().filename() != "building.ini") continue;
+            try {
+                INIFile manifest(entry.path().string());
+                const int manifestHouse = manifest.getIntValue("Building", "HouseID", -1);
+                if(manifestHouse != house) continue;
+                const std::string objPicName = manifest.getStringValue("Building", "ObjPic", "");
+                const int buildingIndex = buildingIndexForName(objPicName);
+                if(buildingIndex < 0) continue;
 
-            const unsigned int objPicID = buildingObjPics[buildingIndex];
-            SDL_Surface* target = duneCityDune2BuildingPic[buildingIndex][house][0].get();
-            if(!target) continue;
-            const int columns = std::max(1, objPicTiles[objPicID].x);
-            const int rows = std::max(1, objPicTiles[objPicID].y);
-            const int cellW = target->w / columns;
-            const int cellH = target->h / rows;
-            const std::string fallbackFrame = manifest.getStringValue("Frame.0", "File", "");
+                rememberIcon(entry.path(), buildingPictures[buildingIndex]);
 
-            for(int frame = 0; frame < columns * rows; ++frame) {
-                const std::string sectionName = "Frame." + std::to_string(frame);
-                std::string frameName = manifest.getStringValue(sectionName, "File", "");
-                if(frameName.empty()) frameName = fallbackFrame;
-                if(frameName.empty()) continue;
-                const std::filesystem::path framePath = entry.path().parent_path() / frameName;
-                if(!std::filesystem::is_regular_file(framePath)) continue;
-                auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(framePath.string().c_str(), "rb") };
-                auto cell = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
-                if(!cell) continue;
-                SDL_SetColorKey(cell.get(), SDL_FALSE, 0);
-                SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
-                SDL_Rect source{0, 0, cell->w, cell->h};
-                SDL_Rect destination{(frame % columns) * cellW, (frame / columns) * cellH, cellW, cellH};
-                const Uint32 transparent = SDL_MapRGBA(target->format, 0, 0, 0, 0);
-                SDL_FillRect(target, &destination, transparent);
-                blitScaled(cell.get(), &source, target, &destination);
-                ++loadedBuildingFrames;
+                const unsigned int objPicID = buildingObjPics[buildingIndex];
+                SDL_Surface* target = duneCityDune2BuildingPic[buildingIndex][house][0].get();
+                if(!target) continue;
+                const int columns = std::max(1, objPicTiles[objPicID].x);
+                const int rows = std::max(1, objPicTiles[objPicID].y);
+                const int cellW = target->w / columns;
+                const int cellH = target->h / rows;
+                const std::string fallbackFrame = manifest.getStringValue("Frame.0", "File", "");
+
+                for(int frame = 0; frame < columns * rows; ++frame) {
+                    const std::string sectionName = "Frame." + std::to_string(frame);
+                    std::string frameName = manifest.getStringValue(sectionName, "File", "");
+                    if(frameName.empty()) frameName = fallbackFrame;
+                    if(frameName.empty()) continue;
+                    const std::filesystem::path framePath = entry.path().parent_path() / frameName;
+                    if(!std::filesystem::is_regular_file(framePath)) continue;
+                    auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(framePath.string().c_str(), "rb") };
+                    auto cell = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
+                    if(!cell) continue;
+                    SDL_SetColorKey(cell.get(), SDL_FALSE, 0);
+                    SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
+                    SDL_Rect source{0, 0, cell->w, cell->h};
+                    SDL_Rect destination{(frame % columns) * cellW, (frame / columns) * cellH, cellW, cellH};
+                    const Uint32 transparent = SDL_MapRGBA(target->format, 0, 0, 0, 0);
+                    SDL_FillRect(target, &destination, transparent);
+                    blitScaled(cell.get(), &source, target, &destination);
+                    ++loadedBuildingFrames;
+                }
+                duneCityDune2BuildingPic[buildingIndex][house][1] =
+                    scaleDuneCitySkinEdgeAware(target, 2, columns, rows);
+                duneCityDune2BuildingPic[buildingIndex][house][2] =
+                    scaleDuneCitySkinEdgeAware(target, 3, columns, rows);
+            } catch(const std::exception& e) {
+                SDL_Log("GFXManager: DuneCity building skin manifest failed (%s): %s",
+                        entry.path().string().c_str(), e.what());
             }
-            duneCityDune2BuildingPic[buildingIndex][house][1] =
-                scaleDuneCitySkinEdgeAware(target, 2, columns, rows);
-            duneCityDune2BuildingPic[buildingIndex][house][2] =
-                scaleDuneCitySkinEdgeAware(target, 3, columns, rows);
-        } catch(const std::exception& e) {
-            SDL_Log("GFXManager: DuneCity building skin manifest failed (%s): %s",
-                    entry.path().string().c_str(), e.what());
         }
     }
-    SDL_Log("GFXManager: Loaded %d DuneCity Dune2 special-building frame slots", loadedBuildingFrames);
+
+    // Build sidebar portraits for this house only.
+    constexpr int portraitW = 91;
+    constexpr int portraitH = 55;
+    const auto createPortrait = [&](SDL_Surface* atlas, const SDL_Rect& source,
+                                    const std::filesystem::path& authored,
+                                    const std::filesystem::path& compact) -> sdl2::texture_ptr {
+        if(!authored.empty()) {
+            auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(authored.string().c_str(), "rb") };
+            auto raw = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
+            if(raw) {
+                auto fitted = (raw->w == portraitW && raw->h == portraitH)
+                    ? copySurface(raw.get()) : resizeSurfaceNearest(raw.get(), portraitW, portraitH);
+                if(fitted) {
+                    SDL_SetColorKey(fitted.get(), SDL_FALSE, 0);
+                    SDL_SetSurfaceBlendMode(fitted.get(), SDL_BLENDMODE_BLEND);
+                    auto texture = convertSurfaceToTexture(fitted.get());
+                    if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
+                    return texture;
+                }
+            }
+        }
+        sdl2::surface_ptr compactSurface;
+        SDL_Surface* portraitSource = atlas;
+        SDL_Rect portraitRect = source;
+        if(!compact.empty()) {
+            auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(compact.string().c_str(), "rb") };
+            compactSurface = rwops ? LoadPNG_RW(rwops.get()) : sdl2::surface_ptr{};
+            if(compactSurface) {
+                SDL_SetColorKey(compactSurface.get(), SDL_FALSE, 0);
+                SDL_SetSurfaceBlendMode(compactSurface.get(), SDL_BLENDMODE_NONE);
+                portraitSource = compactSurface.get();
+                portraitRect = SDL_Rect{0, 0, compactSurface->w, compactSurface->h};
+            }
+        }
+        if(!portraitSource || portraitRect.w <= 0 || portraitRect.h <= 0) return {};
+        auto canvas = sdl2::surface_ptr{ SDL_CreateRGBSurfaceWithFormat(
+            0, portraitW, portraitH, 32, SDL_PIXELFORMAT_RGBA32) };
+        if(!canvas) return {};
+        SDL_FillRect(canvas.get(), nullptr, SDL_MapRGBA(canvas->format, 0, 0, 0, 0));
+        const int leftGutter = 16, bottomGutter = 14, topMargin = 2, rightMargin = 4;
+        const int usableW = portraitW - leftGutter - rightMargin;
+        const int usableH = portraitH - topMargin - bottomGutter;
+        const double scale = std::min(1.5, std::min(
+            static_cast<double>(usableW) / portraitRect.w,
+            static_cast<double>(usableH) / portraitRect.h));
+        SDL_Rect destination{
+            leftGutter + (usableW - static_cast<int>(portraitRect.w * scale)) / 2,
+            topMargin + (usableH - static_cast<int>(portraitRect.h * scale)) / 2,
+            static_cast<int>(portraitRect.w * scale), static_cast<int>(portraitRect.h * scale)};
+        SDL_BlendMode oldMode;
+        SDL_GetSurfaceBlendMode(portraitSource, &oldMode);
+        SDL_SetSurfaceBlendMode(portraitSource, SDL_BLENDMODE_NONE);
+        blitScaled(portraitSource, &portraitRect, canvas.get(), &destination);
+        SDL_SetSurfaceBlendMode(portraitSource, oldMode);
+        auto texture = convertSurfaceToTexture(canvas.get());
+        if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
+        return texture;
+    };
+
+    for(std::size_t zone = 0; zone < zonePictures.size(); ++zone) {
+        SDL_Surface* atlas = duneCityDune2ZonePic[zone][house][0].get();
+        const int columns = std::max(1, objPicTiles[zoneObjPics[zone]].x);
+        const int rows = std::max(1, objPicTiles[zoneObjPics[zone]].y);
+        const int picture = zonePictures[zone];
+        if(!atlas && representativeCompacts[picture].empty()) continue;
+        const int cellW = atlas ? atlas->w / columns : 0;
+        const int cellH = atlas ? atlas->h / rows : 0;
+        const int representativeDensity = std::min(2, columns - 1);
+        SDL_Rect source{representativeDensity * cellW, 0, cellW, cellH};
+        duneCityDune2DetailPicTex[picture][house] = createPortrait(
+            atlas, source, authoredIcons[picture], representativeCompacts[picture]);
+    }
+    for(std::size_t building = 0; building < buildingPictures.size(); ++building) {
+        const int picture = buildingPictures[building];
+        if(picture < 0) continue;
+        SDL_Surface* atlas = duneCityDune2BuildingPic[building][house][0].get();
+        if(!atlas) continue;
+        const int columns = std::max(1, objPicTiles[buildingObjPics[building]].x);
+        const int rows = std::max(1, objPicTiles[buildingObjPics[building]].y);
+        SDL_Rect source{0, 0, atlas->w / columns, atlas->h / rows};
+        duneCityDune2DetailPicTex[picture][house] = createPortrait(
+            atlas, source, authoredIcons[picture], {});
+    }
+
+    SDL_Log("GFXManager: Lazily loaded DuneCity Dune2 skin for house %d (%d zone cells, %d building frames)",
+            house, loadedCells, loadedBuildingFrames);
 }
 
 void GFXManager::resetDuneCityGraphicsSkins() {
@@ -8693,8 +8818,12 @@ void GFXManager::resetDuneCityGraphicsSkins() {
 
 void GFXManager::setDuneCityHouseGraphicsSkin(int house, bool useDune2) {
     if(house < 0 || house >= static_cast<int>(NUM_HOUSES)) return;
+    const bool alreadyMatches = (duneCityHouseUsesDune2[house] == useDune2);
     duneCityHouseUsesDune2[house] = useDune2;
-    if(HeadlessAssets::enabled()) return;
+    if(HeadlessAssets::enabled() || alreadyMatches) return;
+    if(useDune2) {
+        ensureDuneCityDune2SkinLoadedForHouse(house);
+    }
     static const std::array<unsigned int, 3> zoneObjPics = {
         ObjPic_ZoneResidential, ObjPic_ZoneCommercial, ObjPic_ZoneIndustrial
     };

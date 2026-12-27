@@ -31,17 +31,40 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Release build optimizations
+option(DUNECITY_ENABLE_LTO "Enable link-time optimization in Release builds" ON)
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     if(APPLE)
         # iOS builds choose their own minimum through scripts/build-ios.sh.
         if(NOT IOS)
             set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum OS X deployment version" FORCE)
         endif()
+    endif()
+    if(NOT MSVC AND NOT EMSCRIPTEN)
         # Network/config validation and deterministic simulation share these flags.
         # Fast-math assumes finite inputs and can remove security checks; it also
         # changes arithmetic relative to the browser and other native builds.
         set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3")
         set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3")
+        if(APPLE)
+            add_link_options(-Wl,-dead_strip)
+        elseif(UNIX)
+            add_compile_options(-ffunction-sections -fdata-sections)
+            add_link_options(-Wl,--gc-sections)
+        endif()
+    endif()
+    if(DUNECITY_ENABLE_LTO AND NOT EMSCRIPTEN)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            # ThinLTO enables cross-TU inlining across FixPoint, Tile, Map, AStarSearch,
+            # and ObjectManager while keeping incremental link times fast and deterministic.
+            add_compile_options(-flto=thin)
+            add_link_options(-flto=thin)
+        elseif(NOT MSVC)
+            include(CheckIPOSupported)
+            check_ipo_supported(RESULT DUNECITY_IPO_SUPPORTED OUTPUT DUNECITY_IPO_ERROR)
+            if(DUNECITY_IPO_SUPPORTED)
+                set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+            endif()
+        endif()
     endif()
 endif()
 

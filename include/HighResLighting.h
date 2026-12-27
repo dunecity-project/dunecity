@@ -146,10 +146,9 @@ private:
                                      Uint8 r, Uint8 g, Uint8 b, Uint8 a) const;
 
     SDL_Renderer* cachedRenderer_ = nullptr;
-    sdl2::texture_ptr shadowBoxTex_;
-    sdl2::texture_ptr shadowEllipseTex_;
-    sdl2::texture_ptr radialGlowTex_;
-    sdl2::texture_ptr headlightConeTex_;
+    // Packed atlases keep shadow passes and lightmap passes each in a single GPU draw call.
+    sdl2::texture_ptr shadowAtlasTex_;
+    sdl2::texture_ptr lightAtlasTex_;
 
     sdl2::texture_ptr lightmapTex_;
     int lightmapW_ = 0;

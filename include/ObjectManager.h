@@ -111,6 +111,15 @@ public:
     */
     template<typename Visitor>
     void forEachObject(Visitor&& visitor) const {
+        if(largeIDs == 0 && !byID.empty() && maxDenseID <= objectMap.size() * 8) {
+            const Uint32 limit = std::min<Uint32>(maxDenseID, static_cast<Uint32>(byID.size() - 1));
+            for(Uint32 id = 0; id <= limit; ++id) {
+                if(ObjectBase* pObj = byID[id]) {
+                    visitor(id, pObj);
+                }
+            }
+            return;
+        }
         for(const auto& entry : objectMap) {
             visitor(entry.first, entry.second);
         }
@@ -134,12 +143,16 @@ private:
             byID.resize(std::min<size_t>(kDenseIDs, std::max<size_t>(objectID + 1, byID.size() * 2)), nullptr);
         }
         byID[objectID] = pObject;
+        if(pObject && objectID > maxDenseID) {
+            maxDenseID = objectID;
+        }
     }
 
     Uint32 nextFreeObjectID;
     ObjectMap objectMap;
     std::vector<ObjectBase*> byID;
     size_t largeIDs = 0;
+    Uint32 maxDenseID = 0;
 };
 
 #endif //OBJECTMANAGER_H

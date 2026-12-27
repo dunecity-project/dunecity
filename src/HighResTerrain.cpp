@@ -115,8 +115,8 @@ sdl2::texture_ptr createTextureFromRGBA(SDL_Renderer* renderer,
     return tex;
 }
 
-sdl2::texture_ptr buildSandVariantTexture(SDL_Renderer* renderer, int size, int variant) {
-    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+void fillSandVariantRGBA(int size, int variant, std::vector<Uint8>& rgba) {
+    rgba.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
     const Uint32 seed = 0x5A1D0001u + static_cast<Uint32>(variant) * 977u;
 
     // Pick subtle desert feature flavor per variant: wind-scour drifts, soft sunlit crest,
@@ -188,12 +188,10 @@ sdl2::texture_ptr buildSandVariantTexture(SDL_Renderer* renderer, int size, int 
             rgba[idx + 3] = static_cast<Uint8>(std::clamp(a * 255.0f, 0.0f, 255.0f));
         }
     }
-
-    return createTextureFromRGBA(renderer, size, size, rgba);
 }
 
-sdl2::texture_ptr buildRockVariantTexture(SDL_Renderer* renderer, int size, int variant) {
-    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+void fillRockVariantRGBA(int size, int variant, std::vector<Uint8>& rgba) {
+    rgba.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
     const Uint32 seed = 0xB0C40001u + static_cast<Uint32>(variant) * 1301u;
 
     // Alternate between hairline fractures, mineral veins, weathered shadow pockets,
@@ -265,12 +263,10 @@ sdl2::texture_ptr buildRockVariantTexture(SDL_Renderer* renderer, int size, int 
             rgba[idx + 3] = static_cast<Uint8>(std::clamp(a * 255.0f, 0.0f, 255.0f));
         }
     }
-
-    return createTextureFromRGBA(renderer, size, size, rgba);
 }
 
-sdl2::texture_ptr buildSpiceVariantTexture(SDL_Renderer* renderer, int size, int variant) {
-    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+void fillSpiceVariantRGBA(int size, int variant, std::vector<Uint8>& rgba) {
+    rgba.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
     const Uint32 seed = 0x5B1CE001u + static_cast<Uint32>(variant) * 1733u;
     const bool brightDrift = (variant % 2 == 0);
 
@@ -300,8 +296,6 @@ sdl2::texture_ptr buildSpiceVariantTexture(SDL_Renderer* renderer, int size, int
             rgba[idx + 3] = static_cast<Uint8>(std::clamp(a * 255.0f, 0.0f, 255.0f));
         }
     }
-
-    return createTextureFromRGBA(renderer, size, size, rgba);
 }
 
 enum class CliffShadowKind {
@@ -310,8 +304,8 @@ enum class CliffShadowKind {
     SouthEastCorner  // Rock is NW of this tile    -> soft rounded corner shadow at top-left
 };
 
-sdl2::texture_ptr buildCliffShadowTexture(SDL_Renderer* renderer, int size, CliffShadowKind kind) {
-    std::vector<Uint8> rgba(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
+void fillCliffShadowRGBA(int size, CliffShadowKind kind, std::vector<Uint8>& rgba) {
+    rgba.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
 
     for(int y = 0; y < size; ++y) {
         const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
@@ -347,20 +341,35 @@ sdl2::texture_ptr buildCliffShadowTexture(SDL_Renderer* renderer, int size, Clif
             rgba[idx + 3] = static_cast<Uint8>(std::clamp(shadow * 255.0f, 0.0f, 255.0f));
         }
     }
+}
 
-    return createTextureFromRGBA(renderer, size, size, rgba);
+void blitTileIntoAtlas(std::vector<Uint8>& atlas, int atlasW, int dstX, int dstY,
+                       const std::vector<Uint8>& tile, int tileSize) {
+    const int rowBytes = tileSize * 4;
+    for(int y = 0; y < tileSize; ++y) {
+        std::copy_n(tile.data() + static_cast<size_t>(y) * static_cast<size_t>(rowBytes),
+                    rowBytes,
+                    atlas.data() + (static_cast<size_t>(dstY + y) * static_cast<size_t>(atlasW) + static_cast<size_t>(dstX)) * 4u);
+    }
 }
 
 } // namespace
 
 void HighResTerrain::reset() {
-    for(auto& tex : sandOverlays_) tex.reset();
-    for(auto& tex : rockOverlays_) tex.reset();
-    for(auto& tex : spiceOverlays_) tex.reset();
-    cliffShadowSouth_.reset();
-    cliffShadowEast_.reset();
-    cliffShadowSouthEastCorner_.reset();
+    atlasTex_.reset();
     cachedRenderer_ = nullptr;
+}
+
+SDL_Rect HighResTerrain::slotRect(int slotIndex) const noexcept {
+    const int stride = detailPixels_ + 2 * kAtlasGutter;
+    const int col = slotIndex % kAtlasCols;
+    const int row = slotIndex / kAtlasCols;
+    return SDL_Rect{
+        col * stride + kAtlasGutter,
+        row * stride + kAtlasGutter,
+        detailPixels_,
+        detailPixels_
+    };
 }
 
 bool HighResTerrain::ensureTextures(SDL_Renderer* renderer) {
@@ -368,45 +377,49 @@ bool HighResTerrain::ensureTextures(SDL_Renderer* renderer) {
         return false;
     }
 
-    if(cachedRenderer_ == renderer && cliffShadowSouth_ != nullptr) {
+    if(cachedRenderer_ == renderer && atlasTex_ != nullptr) {
         return true;
     }
 
     reset();
     cachedRenderer_ = renderer;
 
-    // True-HD 144x144 oversampled micro-detail textures matching the 144px/tile High Res sheets
-    constexpr int detailPixels = kTilePixels * 3;
+    // True-HD 144x144 oversampled micro-detail tiles packed into one atlas texture
+    // with 2px transparent gutters so linear filtering never bleeds across cells.
+    detailPixels_ = kTilePixels * 3;
+    const int stride = detailPixels_ + 2 * kAtlasGutter;
+    const int atlasW = kAtlasCols * stride;
+    const int atlasH = kAtlasRows * stride;
+    std::vector<Uint8> atlasRGBA(static_cast<size_t>(atlasW) * static_cast<size_t>(atlasH) * 4u, 0);
+    std::vector<Uint8> cellRGBA;
+
+    auto placeSlot = [&](int slot) {
+        const SDL_Rect r = slotRect(slot);
+        blitTileIntoAtlas(atlasRGBA, atlasW, r.x, r.y, cellRGBA, detailPixels_);
+    };
 
     for(int i = 0; i < kNumSandVariants; ++i) {
-        sandOverlays_[static_cast<size_t>(i)] = buildSandVariantTexture(renderer, detailPixels, i);
-        if(!sandOverlays_[static_cast<size_t>(i)]) {
-            reset();
-            return false;
-        }
+        fillSandVariantRGBA(detailPixels_, i, cellRGBA);
+        placeSlot(i);
     }
-
     for(int i = 0; i < kNumRockVariants; ++i) {
-        rockOverlays_[static_cast<size_t>(i)] = buildRockVariantTexture(renderer, detailPixels, i);
-        if(!rockOverlays_[static_cast<size_t>(i)]) {
-            reset();
-            return false;
-        }
+        fillRockVariantRGBA(detailPixels_, i, cellRGBA);
+        placeSlot(kNumSandVariants + i);
     }
-
     for(int i = 0; i < kNumSpiceVariants; ++i) {
-        spiceOverlays_[static_cast<size_t>(i)] = buildSpiceVariantTexture(renderer, detailPixels, i);
-        if(!spiceOverlays_[static_cast<size_t>(i)]) {
-            reset();
-            return false;
-        }
+        fillSpiceVariantRGBA(detailPixels_, i, cellRGBA);
+        placeSlot(kNumSandVariants + kNumRockVariants + i);
     }
+    const int cliffBase = kNumSandVariants + kNumRockVariants + kNumSpiceVariants;
+    fillCliffShadowRGBA(detailPixels_, CliffShadowKind::SouthEdge, cellRGBA);
+    placeSlot(cliffBase + 0);
+    fillCliffShadowRGBA(detailPixels_, CliffShadowKind::EastEdge, cellRGBA);
+    placeSlot(cliffBase + 1);
+    fillCliffShadowRGBA(detailPixels_, CliffShadowKind::SouthEastCorner, cellRGBA);
+    placeSlot(cliffBase + 2);
 
-    cliffShadowSouth_ = buildCliffShadowTexture(renderer, detailPixels, CliffShadowKind::SouthEdge);
-    cliffShadowEast_ = buildCliffShadowTexture(renderer, detailPixels, CliffShadowKind::EastEdge);
-    cliffShadowSouthEastCorner_ = buildCliffShadowTexture(renderer, detailPixels, CliffShadowKind::SouthEastCorner);
-
-    if(!cliffShadowSouth_ || !cliffShadowEast_ || !cliffShadowSouthEastCorner_) {
+    atlasTex_ = createTextureFromRGBA(renderer, atlasW, atlasH, atlasRGBA);
+    if(!atlasTex_) {
         reset();
         return false;
     }
@@ -433,6 +446,16 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
     const int maxX = std::min(map->getSizeX(), x2);
     const int maxY = std::min(map->getSizeY(), y2);
 
+    SDL_Texture* const atlas = atlasTex_.get();
+    constexpr int kRockSlotBase = kNumSandVariants;
+    constexpr int kSpiceSlotBase = kNumSandVariants + kNumRockVariants;
+    constexpr int kCliffSlotBase = kNumSandVariants + kNumRockVariants + kNumSpiceVariants;
+    const SDL_Rect cliffSouthSrc = slotRect(kCliffSlotBase + 0);
+    const SDL_Rect cliffEastSrc = slotRect(kCliffSlotBase + 1);
+    const SDL_Rect cliffCornerSrc = slotRect(kCliffSlotBase + 2);
+    Uint8 currentAlpha = 255;
+    SDL_SetTextureAlphaMod(atlas, 255);
+
     for(int tx = minX; tx < maxX; ++tx) {
         const int screenX = screenborder->world2screenX(tx * TILESIZE);
 
@@ -457,7 +480,7 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
             const Uint32 h = hashCoords(tx, ty, 0x9E3779B9u);
             const int coverageRoll = static_cast<int>(h % 100u);
 
-            // Deterministic flip gives 4x visual variety per overlay texture with zero extra VRAM.
+            // Deterministic flip gives 4x visual variety per overlay cell with zero extra VRAM.
             const Uint32 flipBits = (h >> 16) & 3u;
             const SDL_RendererFlip flip = static_cast<SDL_RendererFlip>(
                 ((flipBits & 1u) ? SDL_FLIP_HORIZONTAL : 0)
@@ -468,28 +491,28 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
             const int tileType = tile->getType();
             if(tileType == Terrain_Sand) {
                 if(coverageRoll < 65) {
-                    const size_t variant = static_cast<size_t>((h >> 8) % static_cast<Uint32>(kNumSandVariants));
+                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumSandVariants));
                     const Uint8 alpha = static_cast<Uint8>(20u + ((h >> 20) % 29u)); // 20..48
-                    SDL_Texture* tex = sandOverlays_[variant].get();
-                    SDL_SetTextureAlphaMod(tex, alpha);
-                    SDL_RenderCopyEx(renderer, tex, nullptr, &dest, 0.0, nullptr, flip);
+                    if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
+                    const SDL_Rect src = slotRect(variant);
+                    SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
                 }
             } else if(tileType == Terrain_Rock && !tile->hasAStructure()) {
                 // Interior flat rock tiles only (avoid stamping across plateau cliff borders)
                 if(coverageRoll < 65 && tile->getTerrainTile() == Tile::TerrainTile_RockFull) {
-                    const size_t variant = static_cast<size_t>((h >> 8) % static_cast<Uint32>(kNumRockVariants));
+                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumRockVariants));
                     const Uint8 alpha = static_cast<Uint8>(22u + ((h >> 20) % 27u)); // 22..48
-                    SDL_Texture* tex = rockOverlays_[variant].get();
-                    SDL_SetTextureAlphaMod(tex, alpha);
-                    SDL_RenderCopyEx(renderer, tex, nullptr, &dest, 0.0, nullptr, flip);
+                    if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
+                    const SDL_Rect src = slotRect(kRockSlotBase + variant);
+                    SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
                 }
             } else if(tile->isSpice()) {
                 if(coverageRoll < 60) {
-                    const size_t variant = static_cast<size_t>((h >> 8) % static_cast<Uint32>(kNumSpiceVariants));
+                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumSpiceVariants));
                     const Uint8 alpha = static_cast<Uint8>(18u + ((h >> 20) % 25u)); // 18..42
-                    SDL_Texture* tex = spiceOverlays_[variant].get();
-                    SDL_SetTextureAlphaMod(tex, alpha);
-                    SDL_RenderCopyEx(renderer, tex, nullptr, &dest, 0.0, nullptr, flip);
+                    if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
+                    const SDL_Rect src = slotRect(kSpiceSlotBase + variant);
+                    SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
                 }
             }
 
@@ -498,17 +521,20 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
             if(!tile->isRock()) {
                 const bool rockNorth = map->tileExists(tx, ty - 1) && map->getTile(tx, ty - 1)->isRock();
                 const bool rockWest  = map->tileExists(tx - 1, ty) && map->getTile(tx - 1, ty)->isRock();
+                const bool rockNW    = !rockNorth && !rockWest
+                    && map->tileExists(tx - 1, ty - 1) && map->getTile(tx - 1, ty - 1)->isRock();
 
-                if(rockNorth) {
-                    SDL_RenderCopy(renderer, cliffShadowSouth_.get(), nullptr, &dest);
-                }
-                if(rockWest) {
-                    SDL_RenderCopy(renderer, cliffShadowEast_.get(), nullptr, &dest);
-                }
-                if(!rockNorth && !rockWest
-                   && map->tileExists(tx - 1, ty - 1)
-                   && map->getTile(tx - 1, ty - 1)->isRock()) {
-                    SDL_RenderCopy(renderer, cliffShadowSouthEastCorner_.get(), nullptr, &dest);
+                if(rockNorth || rockWest || rockNW) {
+                    if(currentAlpha != 255) { SDL_SetTextureAlphaMod(atlas, 255); currentAlpha = 255; }
+                    if(rockNorth) {
+                        SDL_RenderCopy(renderer, atlas, &cliffSouthSrc, &dest);
+                    }
+                    if(rockWest) {
+                        SDL_RenderCopy(renderer, atlas, &cliffEastSrc, &dest);
+                    }
+                    if(rockNW) {
+                        SDL_RenderCopy(renderer, atlas, &cliffCornerSrc, &dest);
+                    }
                 }
             }
         }

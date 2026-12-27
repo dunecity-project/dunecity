@@ -847,6 +847,8 @@ private:
     sdl2::surface_ptr   generateTripledObjPic(unsigned int id, int h) const;
     void                loadCompactObjPicOverrides();
     void                loadDuneCitySkinOverrides();
+    void                ensureDuneCityDune2SkinLoadedForHouse(int house);
+    void                ensureHighResSpiceTerrainLoaded(unsigned int id);
     void                loadMegaDriveSpriteOverrides();
     void                loadHighResSpriteOverrides();
     void                ensureHighResHouseVariant(unsigned int id, int house);
@@ -1058,17 +1060,27 @@ private:
     static std::string findHighResDirectory();
     // Separate High Res mode (3D-rendered sprites, blended terrain, craters, soft fog)
     // cached lazily per house so toggling Classic / Mega Drive / High Res is instant.
+    struct HighResMask {
+        int w = 0;
+        int h = 0;
+        std::vector<Uint8> pixels;
+        void clear() { w = 0; h = 0; pixels.clear(); pixels.shrink_to_fit(); }
+        bool empty() const { return pixels.empty(); }
+    };
     std::array<sdl2::surface_ptr, NUM_OBJPICS> highResBaseSurface;
-    std::array<sdl2::surface_ptr, NUM_OBJPICS> highResMaskSurface;
+    std::array<HighResMask, NUM_OBJPICS> highResMask;
     std::array<bool, NUM_OBJPICS> highResHasHouseMask{};
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPic;
     std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPicTex;
+    std::string highResDirectory;
     bool highResLoaded = false;
+    bool highResIs144PxPack = false;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 6> duneCitySimCityBuildingPic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 6> duneCityDune2BuildingPic;
     std::array<bool, NUM_HOUSES> duneCityHouseUsesDune2{};
+    std::array<bool, NUM_HOUSES> duneCityDune2HouseLoaded{};
     std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS> scoutpostBaseGraphics{};
     std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS> chaosFactoryBaseGraphics{};
     std::array<std::array<sdl2::surface_ptr, NUM_HOUSE_COLOR_SLOTS>, NUM_UIGRAPHICS> uiGraphic;

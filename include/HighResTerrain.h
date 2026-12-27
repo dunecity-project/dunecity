@@ -59,16 +59,18 @@ private:
     static constexpr int kNumSandVariants = 8;
     static constexpr int kNumRockVariants = 8;
     static constexpr int kNumSpiceVariants = 4;
+    static constexpr int kAtlasCols = 6;
+    static constexpr int kAtlasRows = 4;
+    static constexpr int kAtlasGutter = 2;
 
     bool ensureTextures(SDL_Renderer* renderer);
+    SDL_Rect slotRect(int slotIndex) const noexcept;
 
     SDL_Renderer* cachedRenderer_ = nullptr;
-    std::array<sdl2::texture_ptr, kNumSandVariants> sandOverlays_{};
-    std::array<sdl2::texture_ptr, kNumRockVariants> rockOverlays_{};
-    std::array<sdl2::texture_ptr, kNumSpiceVariants> spiceOverlays_{};
-    sdl2::texture_ptr cliffShadowSouth_;
-    sdl2::texture_ptr cliffShadowEast_;
-    sdl2::texture_ptr cliffShadowSouthEastCorner_;
+    // Single packed atlas holding all 8 sand + 8 rock + 4 spice + 3 cliff-shadow
+    // tiles so drawGroundDetailPass executes in one batched GPU draw call.
+    sdl2::texture_ptr atlasTex_;
+    int detailPixels_ = kTilePixels * 3;
 };
 
 #endif // HIGHRESTERRAIN_H
