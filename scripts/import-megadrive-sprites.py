@@ -207,6 +207,39 @@ def detect_rom_layout(rom: bytes) -> dict:
     }
 
 
+def stamp_refinery_harvester(refinery_path: Path, harvester_path: Path) -> None:
+    """Stamp the Mega Drive south-facing Harvester onto Refinery unloading frames 8..9.
+
+    Verified against Genesis Plus GX hardware frames: while unloading spice, the
+    house-colored Harvester sits parked facing south centered at (80, 49) on the
+    96x64 Refinery landing pad. Preserves palette indices 64..66 for house ramps.
+    """
+    if not refinery_path.is_file() or not harvester_path.is_file():
+        return
+    ref = Image.open(refinery_path).copy()
+    harv = Image.open(harvester_path)
+    cw, ch = harv.width // 8, harv.height
+    south = harv.crop((6 * cw, 0, 7 * cw, ch))
+    sp = south.load()
+    rp = ref.load()
+    dx = 80 - cw // 2
+    dy = 49 - ch // 2
+    for frame in (8, 9):
+        fx0 = frame * 96
+        if fx0 + 96 > ref.width:
+            continue
+        for y in range(ch):
+            ry = dy + y
+            if not (0 <= ry < ref.height):
+                continue
+            for x in range(cw):
+                c = sp[x, y]
+                rx = dx + x
+                if c != 0 and 0 <= rx < 96:
+                    rp[fx0 + rx, ry] = c
+    ref.save(refinery_path, optimize=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", type=Path, help="Path to 1 MiB Dune - The Battle for Arrakis Mega Drive ROM")
@@ -658,6 +691,7 @@ def main() -> None:
     export_8dir_unit("quad.png", 238, 32, use_sector=True)
     export_8dir_unit("trike.png", 243, 32, use_sector=True)
     export_8dir_unit("harvester.png", 248, 44, use_sector=False)
+    stamp_refinery_harvester(out_dir / "refinery.png", out_dir / "harvester.png")
     export_8dir_unit("mcv.png", 253, 44, use_sector=False)
 
     # Carryall (8x2 of 48x48: row 0 empty = 283, row 1 carrying = 286)

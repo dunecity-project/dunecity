@@ -862,6 +862,7 @@ def export_sprites(rom: Rom, out: Path, art: Art = RAZOR_ART) -> None:
             if frame >= 2:
                 stamp_badge(img, frame * wide * 32 + 2, high * 32 - 15)
         img.save(out / f"{name}.png", optimize=True)
+    megadrive_importer().stamp_refinery_harvester(out / "refinery.png", out / "harvester.png")
 
     export_metatiles(rom, out / "metatiles.png")
     export_icons(rom, out, art, palette)
