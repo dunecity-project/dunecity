@@ -2279,7 +2279,7 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
     for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
         if (!known(x, y)) continue;
         const Tile* tile = map.getTile(x, y);
-        if (!tile->isRock() || tile->isMountain() || tile->isRoad() || planningHasCityZone(tile)
+        if (!map.isBuildableRock(x, y) || tile->isMountain() || tile->isRoad() || planningHasCityZone(tile)
             || tileBlocksOwnPlacement(tile) || overlapsReservedStructure(x, y, 1, 1)
             || rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_Slab1)
             || siteDangerAt(Coord(x, y), Coord(1, 1), Structure_Slab1) > 0) continue;
@@ -2378,7 +2378,7 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
                     state.exists = true;
                     state.prepared = tile->hasPreparedFoundation();
                     state.road = tile->isRoad();
-                    state.paveable = tile->isRock() && !tile->isMountain()
+                    state.paveable = map.isBuildableRock(tx, ty) && !tile->isMountain()
                         && !tileBlocksOwnPlacement(tile) && !planningHasCityZone(tile);
                     state.inBuildRange = map.isWithinBuildRange(tx, ty, getHouse())
                         || (std::abs(tx - endpoint % width) <= range && std::abs(ty - endpoint / width) <= range);

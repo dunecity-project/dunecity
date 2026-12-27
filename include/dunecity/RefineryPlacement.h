@@ -30,8 +30,6 @@ inline bool refinery(int item) {
     return item == Structure_Refinery || item == Structure_Doublefinery || item == Structure_Worfinery;
 }
 
-// N/S/W/E. A corner is not a side, a road is not sand, and an occupied sand tile
-// is not a harvester's way into the desert. Units are transient traffic, not buildings.
 // The Mega Drive packs' rock edge, half sand and closed to buildings, belongs to the desert it touches:
 // no buildable tile there has open sand beside it.
 template<class Map>
@@ -45,6 +43,8 @@ bool rockEdgeAtSand(const Map& map, int x, int y) {
     return false;
 }
 
+// N/S/W/E. A corner is not a side, a road is not sand, and an occupied sand tile
+// is not a harvester's way into the desert. Units are transient traffic, not buildings.
 template<class Map, class Occupancy = NativeOccupancy>
 unsigned sandSides(const Map& map, int x, int y, int w, int h, const Occupancy* occupancy = nullptr) {
     auto harvestable = [&](int tx, int ty) {

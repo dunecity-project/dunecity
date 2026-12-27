@@ -1125,7 +1125,7 @@ bool QuantBot::mcvSiteUsable(const MCV* pMCV, Coord site) const {
         const auto* tile=getMap().getTile(site.x+dx,site.y+dy);
         // Permanent obstacles only. A unit crossing the site is transient and
         // must not throw away a destination the MCV is still driving towards.
-        if(!tile->isRock()||tile->isMountain()||planningHasCityZone(tile)||planningHasStructure(tile)) return false;
+        if(!getMap().isBuildableRock(site.x+dx,site.y+dy)||tile->isMountain()||planningHasCityZone(tile)||planningHasStructure(tile)) return false;
     }
     if(overlapsReservedStructure(site.x,site.y,2,2)) return false;
     for(const auto& taken:otherMcvSites(pMCV))
@@ -1148,7 +1148,7 @@ Coord QuantBot::findLocalDeploySite(const MCV* pMCV, Coord current) {
         const auto* tile=map.getTile(xLo+x,yLo+y);
         const auto* ground=planningNonInfantryGroundObject(tile);
         auto& out=tiles[y*w+x];
-        out.rock=tile->isRock()&&!tile->isMountain();
+        out.rock=map.isBuildableRock(xLo+x,yLo+y)&&!tile->isMountain();
         out.free=!planningHasStructure(tile)&&(!planningHasGroundObject(tile)||ground==pMCV);
         out.passable=!tile->isMountain()&&!planningHasStructure(tile);
         out.owned=planningHasStructure(tile)&&tile->getOwner()==houseID;
@@ -1241,7 +1241,7 @@ bool QuantBot::clearMcvFootprint(const MCV* pMCV) {
     for(int dy=0;dy<size.y;++dy) for(int dx=0;dx<size.x;++dx) {
         if(!map.tileExists(at.x+dx,at.y+dy)) return false;
         const auto* tile=map.getTile(at.x+dx,at.y+dy);
-        if(!tile->isRock()||planningHasStructure(tile)) return false;
+        if(!map.isBuildableRock(at.x+dx,at.y+dy)||planningHasStructure(tile)) return false;
     }
     // Margin 0 is the footprint, margin 1 the ring round it.
     auto within=[&](Coord p,int margin) {
