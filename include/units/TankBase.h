@@ -34,6 +34,7 @@ public:
     TankBase& operator=(TankBase &&) = delete;
 
     void save(OutputStream& stream) const override;
+    void blitCarried(FixPoint x, FixPoint y, int angle) override;
     void revalidateMissionTarget() override;
 
     void navigate() override;

@@ -42,6 +42,9 @@
 #include <units/UnitMovementPolicy.h>
 #include <units/CarryallFlight.h>
 
+/// How far below the Carryall its load hangs, in world pixels (a tile is 64).
+constexpr int CARGO_HANG = 16;
+
 Carryall::Carryall(House* newOwner, int unitItemID) : AirUnit(newOwner)
 {
     Carryall::init(unitItemID);
@@ -99,7 +102,9 @@ void Carryall::save(OutputStream& stream) const
 
 void Carryall::blitToScreen()
 {
-    if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES || !hasCargo() || !currentGame) {
+    auto* cargo = hasCargo() && currentGame != nullptr
+        ? dynamic_cast<UnitBase*>(currentGame->getObjectManager().getObject(pickedUpUnitList.front())) : nullptr;
+    if(cargo == nullptr) {
         AirUnit::blitToScreen();
         return;
     }
@@ -107,12 +112,13 @@ void Carryall::blitToScreen()
     const bool rotateMode = settings.video.rotateUnitGraphics;
     const double rotationAngleDeg = -angle.toDouble() * 360.0 / 8.0;
     const int drawAngleIdx = rotateMode ? RIGHT : drawnAngle;
+    const int emptyFrame = 0;   // the loaded frame paints a nameless load of its own
 
     // 1. Draw Carryall ground shadow
     if(shadowGraphic[currentZoomlevel] != nullptr) {
         const int sx = screenborder->world2screenX(realX + 4);
         const int sy = screenborder->world2screenY(realY + 12);
-        SDL_Rect source = calcSpriteSourceRect(shadowGraphic[currentZoomlevel], drawAngleIdx, numImagesX, drawnFrame, numImagesY);
+        SDL_Rect source = calcSpriteSourceRect(shadowGraphic[currentZoomlevel], drawAngleIdx, numImagesX, emptyFrame, numImagesY);
         SDL_Rect dest = calcSpriteDrawingRect(shadowGraphic[currentZoomlevel], sx, sy, numImagesX, numImagesY, HAlign::Center, VAlign::Center);
         if(rotateMode) {
             SDL_RenderCopyEx(renderer, shadowGraphic[currentZoomlevel], &source, &dest, rotationAngleDeg, nullptr, SDL_FLIP_NONE);
@@ -121,76 +127,14 @@ void Carryall::blitToScreen()
         }
     }
 
-    // 2. Draw the actual carried vehicle slung cleanly underneath the Carryall
-    const UnitBase* cargo = dynamic_cast<const UnitBase*>(currentGame->getObjectManager().getObject(pickedUpUnitList.front()));
-    if(cargo && cargo->getOwner()) {
-        const int cargoHouse = cargo->getOwner()->getHouseID();
-        const int cid = cargo->getItemID();
-        int basePic = -1;
-        int gunPic = -1;
-        switch(cid) {
-            case Unit_Harvester:
-            case Unit_CapacityHarvester:
-            case Unit_FastHarvester:      basePic = ObjPic_Harvester; break;
-            case Unit_MCV:                basePic = ObjPic_MCV; break;
-            case Unit_Quad:
-            case Unit_RaiderQuad:         basePic = ObjPic_Quad; break;
-            case Unit_Trike:
-            case Unit_RaiderTrike:
-            case Unit_SonicTrike:         basePic = ObjPic_Trike; break;
-            case Unit_Tank:
-            case Unit_RangedTank:
-            case Unit_SlowTank:           basePic = ObjPic_Tank_Base; gunPic = ObjPic_Tank_Gun; break;
-            case Unit_SiegeTank:
-            case Unit_EliteSiegeTank:
-            case Unit_ChemicalSiegeTank:  basePic = ObjPic_Siegetank_Base; gunPic = ObjPic_Siegetank_Gun; break;
-            case Unit_Devastator:         basePic = ObjPic_Devastator_Base; gunPic = ObjPic_Devastator_Gun; break;
-            case Unit_Launcher:
-            case Unit_EliteLauncher:      basePic = ObjPic_Tank_Base; gunPic = ObjPic_Launcher_Gun; break;
-            case Unit_Deviator: {
-                const bool tornieOrMd = ModManager::instance().isInitialized()
-                    && (ModManager::instance().isTornieFamilyContentActive() || ModManager::instance().isMegaDriveContentActive());
-                basePic = ObjPic_Tank_Base;
-                gunPic = tornieOrMd ? ObjPic_DeviatorGunTornie : ObjPic_Launcher_Gun;
-                break;
-            }
-            case Unit_SonicTank:          basePic = ObjPic_Tank_Base; gunPic = ObjPic_Sonictank_Gun; break;
-            default: break;
-        }
+    // 2. The unit itself, hanging below the hull
+    cargo->blitCarried(realX, realY + CARGO_HANG, drawnAngle);
 
-        const int cx = screenborder->world2screenX(realX + 1);
-        const int cy = screenborder->world2screenY(realY + 7);
-        auto drawSlungLayer = [&](int picID) {
-            if(picID < 0) return;
-            SDL_Texture* tex = pGFXManager->getZoomedObjPic(picID, cargoHouse, currentZoomlevel);
-            if(!tex) return;
-            SDL_Rect src = calcSpriteSourceRect(tex, drawAngleIdx, NUM_ANGLES);
-            SDL_Rect dst = calcSpriteDrawingRect(tex, cx, cy, NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
-            // Slightly tuck slung vehicle beneath Carryall lift clamps and softly shade under its hull
-            const int nw = static_cast<int>(std::lround(dst.w * 0.90));
-            const int nh = static_cast<int>(std::lround(dst.h * 0.90));
-            dst.x += (dst.w - nw) / 2;
-            dst.y += (dst.h - nh) / 2;
-            dst.w = nw;
-            dst.h = nh;
-            SDL_SetTextureColorMod(tex, 224, 224, 232);
-            if(rotateMode) {
-                SDL_RenderCopyEx(renderer, tex, &src, &dst, rotationAngleDeg, nullptr, SDL_FLIP_NONE);
-            } else {
-                SDL_RenderCopy(renderer, tex, &src, &dst);
-            }
-            SDL_SetTextureColorMod(tex, 255, 255, 255);
-        };
-
-        drawSlungLayer(basePic);
-        drawSlungLayer(gunPic);
-    }
-
-    // 3. Draw Carryall body cleanly over the slung cargo
+    // 3. The Carryall over it
     const int x = screenborder->world2screenX(realX);
     const int y = screenborder->world2screenY(realY);
     SDL_Texture* pUnitGraphic = graphic[currentZoomlevel];
-    SDL_Rect source = calcSpriteSourceRect(pUnitGraphic, drawAngleIdx, numImagesX, drawnFrame, numImagesY);
+    SDL_Rect source = calcSpriteSourceRect(pUnitGraphic, drawAngleIdx, numImagesX, emptyFrame, numImagesY);
     SDL_Rect dest = calcSpriteDrawingRect(pUnitGraphic, x, y, numImagesX, numImagesY, HAlign::Center, VAlign::Center);
     if(rotateMode) {
         SDL_RenderCopyEx(renderer, pUnitGraphic, &source, &dest, rotationAngleDeg, nullptr, SDL_FLIP_NONE);

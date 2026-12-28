@@ -956,6 +956,7 @@ void QuantBot::build(int militaryValue) {
     planCityBootstrap(pass);
     planOpeningProduction(pass);
     planDefenceCoverage(pass);
+    planOrnithopterDefence(pass);
     planVanillaCoreDefence(pass);
     planTurretClusters(pass);
     planCityEconomyProjects(pass);
@@ -5163,7 +5164,6 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
     // unit production does not drain the till below it forever.
     pass.antiAirReserve = 0;
     bool enemyOrnithopters = false;
-    if (!costlyEconomy()) return;
     if (honestEnemyKnowledgeActive()) {
         for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
             if (QuantBotInternal::ornithopterItem(contact.item)
@@ -5183,7 +5183,8 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
             if (ornis > 0) { enemyOrnithopters = true; break; }
         }
     }
-    if (enemyOrnithopters && pass.routineRocketsAllowed
+    pass.enemyOrnithopters = enemyOrnithopters;
+    if (costlyEconomy() && enemyOrnithopters && pass.routineRocketsAllowed
         && pass.itemCount[Structure_RocketTurret] < 2
         && pass.itemCount[Structure_Refinery] >= 2
         && (pass.itemCount[Structure_HeavyFactory] > 0 || pass.itemCount[Structure_LightFactory] > 0
@@ -5204,24 +5205,9 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
                     pass.antiAirReserve = std::max(pass.antiAirReserve, buildingCapitalCost(pass, Structure_RocketTurret));
                 break;
             }
-            Uint32 step = Structure_RocketTurret;
-            for (int depth = 0; depth < Structure_LastID && step != NONE_ID; ++depth) {
-                if (step != Structure_RocketTurret && pass.itemCount[step] > getHouse()->getNumItems(step)) {
-                    step = NONE_ID;
-                    break;
-                }
-                if (step != Structure_RocketTurret && campaignAvailableToBuild(yard, step)) {
-                    if (findPlaceLocation(step).isValid())
-                        pass.antiAirReserve = std::max(pass.antiAirReserve, buildingCapitalCost(pass, step));
-                    break;
-                }
-                Uint32 missing = NONE_ID;
-                for (Uint32 pre = Structure_FirstID; pre <= Structure_LastID; ++pre) {
-                    if (data[step][houseID].prerequisiteStructuresSet[pre]
-                        && getHouse()->getNumItems(pre) == 0) { missing = pre; break; }
-                }
-                step = missing;
-            }
+            const Uint32 step = nextUnlockStep(pass, yard, Structure_RocketTurret);
+            if (step != NONE_ID && findPlaceLocation(step).isValid())
+                pass.antiAirReserve = std::max(pass.antiAirReserve, buildingCapitalCost(pass, step));
             break;
         }
     }

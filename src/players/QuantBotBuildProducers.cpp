@@ -1383,7 +1383,7 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
         protectedCash = std::max({protectedCash, pass.turretClusterReserve, pass.economyProjectReserve,
                                   pass.turretDrillReserve});
     if (producer != Structure_ConstructionYard && pass.antiAirReserve > 0
-        && (!pass.defendingEconomy || pass.militaryValue >= 1500))
+        && (!pass.defendingEconomy || pass.militaryValue >= 1500 || ornithopterDefence.attacked))
         protectedCash = std::max(protectedCash, pass.antiAirReserve);
     // EconomyFirst and AiParallelYards (default off): unit producers leave the hold for the yards (the Heavy
     // Factory's MCV is ordered from it in economyFirstMcv / parallelYardsMcv).

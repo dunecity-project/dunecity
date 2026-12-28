@@ -32,6 +32,45 @@ PREVIEW_DIR = Path("/private/tmp/dunecity-work/highres-classic-hd")
 PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
 
+# One wing stroke of the ornithopter: (visible span of each wing, brightness, tip sweep in px).
+# The hull, engines and tail do not move. Seen from above, a raised or lowered wing is shorter.
+ORNITHOPTER_STROKE = ((1.00, 1.00, 0.0), (0.76, 1.08, 5.0), (0.46, 0.74, 12.0))
+ORNITHOPTER_WING_ROOT = 22.0  # px from the hull axis; the engines sit inside it
+
+
+def ornithopter_flap_rows(body: Image.Image, mask: Image.Image) -> Tuple[Image.Image, Image.Image]:
+    """Build the three flap rows from one row of eight wings-level headings (144 px cells)."""
+    cell = 144
+    src = np.dstack([np.asarray(body.convert("RGBA"), np.float32), np.asarray(mask.convert("L"), np.float32)])
+    src[..., :3] *= src[..., 3:4] / 255.0  # premultiplied, so transparent pixels add no fringe
+    out = np.zeros((3 * cell, 8 * cell, 5), np.float32)
+    yy, xx = np.mgrid[:cell, :cell].astype(np.float32)
+    for col in range(8):
+        art = np.pad(src[:cell, col * cell:(col + 1) * cell], ((1, 1), (1, 1), (0, 0)))
+        weight = art[1:-1, 1:-1, 3]
+        cx, cy = (weight * xx).sum() / weight.sum(), (weight * yy).sum() / weight.sum()
+        ca, sa = math.cos(col * math.pi / 4), math.sin(col * math.pi / 4)
+        along = (xx - cx) * ca - (yy - cy) * sa    # towards the nose
+        side = (xx - cx) * sa + (yy - cy) * ca     # across, along the wings
+        for row, (span, light, sweep) in enumerate(ORNITHOPTER_STROKE):
+            beyond = np.maximum(np.abs(side) - ORNITHOPTER_WING_ROOT, 0.0)
+            tip = np.minimum(beyond / ((68.0 - ORNITHOPTER_WING_ROOT) * span), 1.0)
+            from_side = np.where(beyond > 0, np.sign(side) * (ORNITHOPTER_WING_ROOT + beyond / span), side)
+            from_along = along + sweep * tip       # tips trail behind the roots
+            sx = np.clip(cx + from_along * ca + from_side * sa + 1, 0, cell)
+            sy = np.clip(cy - from_along * sa + from_side * ca + 1, 0, cell)
+            x0, y0 = np.floor(sx).astype(int), np.floor(sy).astype(int)
+            fx, fy = (sx - x0)[..., None], (sy - y0)[..., None]
+            pose = ((art[y0, x0] * (1 - fx) + art[y0, x0 + 1] * fx) * (1 - fy)
+                    + (art[y0 + 1, x0] * (1 - fx) + art[y0 + 1, x0 + 1] * fx) * fy)
+            pose[..., :3] *= (1 + (light - 1) * np.minimum(tip * 3, 1))[..., None]
+            out[row * cell:(row + 1) * cell, col * cell:(col + 1) * cell] = pose
+    alpha = out[..., 3:4]
+    rgb = np.where(alpha > 0, out[..., :3] * 255.0 / np.maximum(alpha, 1e-3), 0)
+    rgba = np.clip(np.concatenate([rgb, alpha], -1) + 0.5, 0, 255).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA"), Image.fromarray(np.clip(out[..., 4] + 0.5, 0, 255).astype(np.uint8), "L")
+
+
 def find_latest(prefix: str) -> Optional[Path]:
     matches = sorted(ART_DIR.glob(f"{prefix}*.jpg"))
     return matches[-1] if matches else None
@@ -558,33 +597,11 @@ def build_all_units() -> Dict[str, Tuple[Image.Image, Image.Image]]:
         assembled["carryall"] = (r0_b, r0_m)
         print(f"Unit     {'carryall':18s}: {cb_full.size[0]}x{cb_full.size[1]} (from {cp.name})")
 
-    # Ornithopter (8x3, 144x144: 3 wing-flap rows!)
+    # Ornithopter (8x3, 144x144: 3 wing-flap rows, see ornithopter_flap_rows)
     op = find_latest("ornithopter")
     if op:
         mid_b, mid_m = extract_4x2_unit_sheet(op, 144, 144, 128, pivot_lock=False, strict_cyan=False)
-        ob_full = Image.new("RGBA", (8 * 144, 3 * 144), (0, 0, 0, 0))
-        om_full = Image.new("L", (8 * 144, 3 * 144), 0)
-        # Row 0: wings slightly expanded (1.06x), Row 1: mid (1.0x), Row 2: wings tucked (0.90x)
-        for row_idx, scl in enumerate([1.06, 1.00, 0.90]):
-            for i in range(8):
-                cb = mid_b.crop((i * 144, 0, (i + 1) * 144, 144))
-                cm = mid_m.crop((i * 144, 0, (i + 1) * 144, 144))
-                if scl != 1.0:
-                    nw = max(1, int(round(144 * scl)))
-                    cb_s = cb.resize((nw, nw), Image.LANCZOS)
-                    cm_s = cm.resize((nw, nw), Image.LANCZOS)
-                    c_b = Image.new("RGBA", (144, 144), (0, 0, 0, 0))
-                    c_m = Image.new("L", (144, 144), 0)
-                    ox = (144 - nw) // 2
-                    if ox >= 0:
-                        c_b.paste(cb_s, (ox, ox))
-                        c_m.paste(cm_s, (ox, ox))
-                    else:
-                        c_b.paste(cb_s.crop((-ox, -ox, -ox + 144, -ox + 144)), (0, 0))
-                        c_m.paste(cm_s.crop((-ox, -ox, -ox + 144, -ox + 144)), (0, 0))
-                    cb, cm = c_b, c_m
-                ob_full.paste(cb, (i * 144, row_idx * 144))
-                om_full.paste(cm, (i * 144, row_idx * 144))
+        ob_full, om_full = ornithopter_flap_rows(mid_b, mid_m)
         save_png(ob_full, OUT_DIR / "ornithopter.png")
         save_png(om_full, OUT_DIR / "ornithopter_mask.png")
         assembled["ornithopter"] = (mid_b, mid_m)

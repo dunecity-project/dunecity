@@ -33,6 +33,14 @@
 
 #define RANDOMTURRETTURNTIMER 8000    //less of this makes tank turrets randomly turn more
 
+void TankBase::blitCarried(FixPoint x, FixPoint y, int angle) {
+    // The turret points forward while the tank hangs under a carryall.
+    const auto ownTurretAngle = drawnTurretAngle;
+    drawnTurretAngle = angle;
+    TrackedUnit::blitCarried(x, y, angle);
+    drawnTurretAngle = ownTurretAngle;
+}
+
 TankBase::TankBase(House* newOwner) : TrackedUnit(newOwner) {
     TankBase::init();
 

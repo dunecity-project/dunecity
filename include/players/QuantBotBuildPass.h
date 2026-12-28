@@ -419,6 +419,7 @@ struct QuantBot::BuildPass {
     int earlyRocketLimit{2};
     bool airEngaged{};
     int antiAirReserve{};
+    bool enemyOrnithopters{};   ///< an enemy house owns ornithopters, as far as this house knows
     int uncoveredCoreAssets{};
     int coverageDemand{};
     Coord groundThreatAsset = Coord::Invalid();

@@ -328,6 +328,13 @@ void ObjectBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
         && !provenance.known() && provenance.allowsLiveLookup()
         ? DeviationReward::liveProvenance(currentGame->getObjectManager().getObject(damagerID), damagerOwner)
         : provenance;
+    // An ornithopter attack goes into the house's own air raid record, which its QuantBot answers
+    // with a Rocket Turret beside the place that was hit (QuantBot::planOrnithopterDefence).
+    if(damage > 0 && (credit.sourceItemID == Unit_Ornithopter || credit.sourceItemID == Unit_EliteOrnithopter)
+       && owner != nullptr && damagerOwner != nullptr && damagerOwner->getTeamID() != owner->getTeamID()
+       && currentGameMap != nullptr && currentGameMap->tileExists(location)) {
+        owner->noteBombHit(location.x, location.y, currentGame->getGameCycleCount());
+    }
     const FixPoint healthBefore = getHealth();
     if(damage >= 0) {
         FixPoint newHealth = getHealth();

@@ -132,8 +132,9 @@ struct Hit {
     uint32_t cycle = 0;     ///< game cycle it landed
 };
 
-/// What a house knows about being bombed by city airplanes, and what its QuantBot has ordered
-/// in answer. Written by the bomb's impact (Bullet.cpp) and by QuantBot when it orders a turret.
+/// What a house knows about being bombed by city airplanes or attacked by ornithopters, and what
+/// its QuantBot has ordered in answer. Written by the bomb's impact (Bullet.cpp), by an
+/// ornithopter's hit (ObjectBase::handleDamage) and by QuantBot when it orders a turret.
 /// Saved with the House from SAVEGAMEVERSION_AIR_RAID_RECORD.
 struct RaidRecord {
     uint32_t lastHitCycle = 0;      ///< cycle of the last bomb on one of the house's buildings; 0 = never
@@ -142,7 +143,7 @@ struct RaidRecord {
     uint8_t hitCount = 0;           ///< entries of hits in use
     std::array<Hit, kMaxHits> hits{};
 
-    /// A bomb landed on one of the house's buildings at tile (\a x, \a y).
+    /// A bomb or an ornithopter's rocket hit the house at tile (\a x, \a y).
     void noteHit(int x, int y, uint32_t cycle) {
         cycle = std::max<uint32_t>(1, cycle);
         // The first bomb after a quiet window opens a new raid with its own turret allowance.

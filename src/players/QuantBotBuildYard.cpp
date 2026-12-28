@@ -360,6 +360,7 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
         turn.installmentProject = NONE_ID;
         turn.installmentProjectStartBudget = 0;
     };
+    chooseYardOrnithopterDefence(pass, turn, yardTurn);
     if (pass.itemCount[Structure_HeavyFactory] == 0) chooseYardCostlyOpening(pass, turn, yardTurn);
     chooseYardAirDefence(pass, turn, yardTurn);
     releaseUnfundedChoice();
@@ -944,20 +945,7 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
             yardTurn.itemID = Structure_Radar; yardTurn.structureRule = "radar_prerequisite";
             logDebug("COUNTER-ORNITHOPTER: Building radar prerequisite (enemy ornis: %d)", yardTurn.maxEnemyOrnithopters);
         } else if (costly && !campaignAvailableToBuild(turn.pBuilder, Structure_RocketTurret)) {
-            Uint32 step = Structure_RocketTurret;
-            for (int depth = 0; depth < Structure_LastID && step != NONE_ID; ++depth) {
-                if (step != Structure_RocketTurret && pass.itemCount[step] > getHouse()->getNumItems(step)) {
-                    step = NONE_ID;
-                    break;
-                }
-                if (step != Structure_RocketTurret && campaignAvailableToBuild(turn.pBuilder, step)) break;
-                Uint32 missing = NONE_ID;
-                for (Uint32 pre = Structure_FirstID; pre <= Structure_LastID; ++pre) {
-                    if (data[step][houseID].prerequisiteStructuresSet[pre]
-                        && getHouse()->getNumItems(pre) == 0) { missing = pre; break; }
-                }
-                step = missing;
-            }
+            const Uint32 step = nextUnlockStep(pass, turn.pBuilder, Structure_RocketTurret);
             if (step == Structure_WindTrap) {
                 if (!powerGenerationPending(pass) && campaignAvailableToBuild(turn.pBuilder, Structure_WindTrap)) {
                     yardTurn.itemID = Structure_WindTrap; yardTurn.structureRule = "power";
@@ -1002,6 +990,119 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
             }
         }
     }
+}
+
+Uint32 QuantBot::nextUnlockStep(BuildPass& pass, const BuilderBase* yard, Uint32 item) const {
+    const auto& data = currentGame->objectData.data;
+    const int houseID = getHouse()->getHouseID();
+    for (int depth = 0; depth < Structure_LastID; ++depth) {
+        if (campaignAvailableToBuild(yard, item)) return item;
+        Uint32 missing = NONE_ID;
+        for (Uint32 pre = Structure_FirstID; pre <= Structure_LastID; ++pre)
+            if (data[item][houseID].prerequisiteStructuresSet[pre] && getHouse()->getNumItems(pre) == 0) {
+                missing = pre;
+                break;
+            }
+        if (missing == NONE_ID || pass.itemCount[missing] > getHouse()->getNumItems(missing)) return NONE_ID;
+        item = missing;
+    }
+    return NONE_ID;
+}
+
+void QuantBot::planOrnithopterDefence(BuildPass& pass) {
+    namespace Air = QuantBotAirDefencePolicy;
+    ornithopterDefence = OrnithopterDefencePlan();
+    const auto& turret = currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()];
+    // City games answer from the city's own budget (planAirRaidDefence). A campaign house that
+    // only rebuilds its authored base has no yard selection to take the step. Without income the
+    // harvester and the refinery come first.
+    if (pass.citySimEnabled || builderOnly()
+        || (gameMode == GameMode::Campaign && difficulty != Difficulty::Brutal)
+        || !turret.enabled || turret.techLevel > getHouse()->getTechLevel()
+        || pass.itemCount[Structure_Refinery] == 0 || pass.actualHarvesters == 0) return;
+
+    if (Air::orderHold(getHouse()->getAirRaid(), getGameCycleCount(), pass.itemCount[Structure_RocketTurret]) == Air::Hold::None) {
+        bool nearHit = false;
+        const Coord site = findAirRaidTurretSite(nullptr, &nearHit);
+        ornithopterDefence.attacked = site.isValid() && nearHit;
+        if (ornithopterDefence.attacked) ornithopterDefence.site = site;
+    }
+    // Not hit yet, but an enemy has ornithopters: the first turret, once the house has an economy.
+    if (!ornithopterDefence.attacked
+        && (costlyEconomy() || !pass.enemyOrnithopters || pass.itemCount[Structure_RocketTurret] > 0
+            || pass.itemCount[Structure_Refinery] < 2
+            || (pass.itemCount[Structure_HeavyFactory] == 0 && pass.itemCount[Structure_LightFactory] == 0
+                && pass.itemCount[Structure_StarPort] == 0)
+            || !findEffectiveTurretPlaceLocation(Structure_RocketTurret).isValid())) return;
+
+    // One yard takes the step: one that can build the turret now, else the one with the most
+    // upgrades. Without a yard that can ever build it there is nothing to save for.
+    const int level = rocketYardLevel();
+    const BuilderBase* best = nullptr;
+    int bestRank = -1;
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
+            || structure->getItemID() != Structure_ConstructionYard) continue;
+        const auto* yard = static_cast<const BuilderBase*>(structure);
+        if (yard->getMaxUpgradeLevel() < level) continue;
+        const int rank = campaignAvailableToBuild(yard, Structure_RocketTurret) ? 1000 : yard->getCurrentUpgradeLevel();
+        if (rank > bestRank) { bestRank = rank; best = yard; }
+    }
+    if (best == nullptr) return;
+    // While the upgrade or a prerequisite is under way the turret's own price is kept.
+    ornithopterDefence.cost = buildingCapitalCost(pass, Structure_RocketTurret);
+    if (best->getCurrentUpgradeLevel() < level) {
+        if (!best->isUpgrading()) {
+            ornithopterDefence.yard = best->getObjectID();
+            ornithopterDefence.cost = best->getUpgradeCost();
+        }
+    } else {
+        Uint32 step = nextUnlockStep(pass, best, Structure_RocketTurret);
+        if (step == Structure_RocketTurret && !hasPowerBufferForTurret(pass))
+            step = !powerGenerationPending(pass) && campaignAvailableToBuild(best, Structure_WindTrap)
+                ? Uint32(Structure_WindTrap) : Uint32(NONE_ID);
+        if (step != NONE_ID && (step == Structure_RocketTurret || findPlaceLocation(step).isValid())) {
+            ornithopterDefence.yard = best->getObjectID();
+            ornithopterDefence.item = step;
+            ornithopterDefence.cost = buildingCapitalCost(pass, step);
+        }
+    }
+    pass.antiAirReserve = std::max(pass.antiAirReserve, ornithopterDefence.cost);
+    if (pass.emitStatsLog)
+        logDebug("ORNITHOPTER-DEFENCE: attacked=%d step=%d yard=%d price=%d credits=%d", int(ornithopterDefence.attacked),
+                 int(ornithopterDefence.item), int(ornithopterDefence.yard), ornithopterDefence.cost, pass.money);
+}
+
+void QuantBot::chooseYardOrnithopterDefence(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn) {
+    auto& plan = ornithopterDefence;
+    if (plan.yard == NONE_ID || yardTurn.itemID != NONE_ID || yardTurn.skipRemainingStructureLogic) return;
+    if (pass.money < plan.cost) {
+        // Every yard waits: another one would spend what this one is saving.
+        yardTurn.skipRemainingStructureLogic = true;
+        yardTurn.serviceSavingHold = true;
+        yardTurn.structureRule = "save_rocket_defense";
+        return;
+    }
+    if (plan.yard != turn.pBuilder->getObjectID() || turn.pBuilder->isUpgrading()) return;
+    yardTurn.skipRemainingStructureLogic = true;
+    if (plan.item == NONE_ID) {
+        if (turn.pBuilder->getProductionQueueSize() > 0) return;
+        if (turn.pBuilder->getHealth() < turn.pBuilder->getMaxHealth()) {
+            if (!turn.pBuilder->isRepairing()) doRepair(turn.pBuilder);
+        } else {
+            upgradeWithLogging(pass, turn, __LINE__);
+        }
+    } else {
+        yardTurn.itemID = plan.item;
+        if (plan.item == Structure_RocketTurret) {
+            // The raid record paces the answer to an attack (noteAirRaidTurretOrdered).
+            yardTurn.structureRule = plan.attacked ? "air_raid_defence" : "rocket_defense";
+            yardTurn.crimeServiceSite = plan.site;
+        } else {
+            yardTurn.structureRule = plan.item == Structure_WindTrap ? "power" : "anti_air_prerequisite";
+        }
+    }
+    plan.yard = NONE_ID;   // one step per pass
 }
 
 // Power buffer check for the next turret and city growth.

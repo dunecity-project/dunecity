@@ -175,11 +175,52 @@ template<typename Done> int play(Fixture& f, int cycles, Done done, bool topUp =
     }
     return cycles;
 }
+/// An ornithopter keeps attacking the Refinery of a poor vanilla house whose factories spend every
+/// credit on units: the house must save for a Rocket Turret and put it beside the Refinery.
+void ornithopterCase() {
+    require(ModManager::instance().setActiveMod("vanilla"), "Missing vanilla mod");
+    gModOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    auto f = newGame(false, false, false, false);
+    ownBase(f);
+    enemyBase(f, 110);
+    place(f.own, Structure_LightFactory, 18, 28);
+    place(f.own, Structure_HeavyFactory, 21, 28);
+    unit(f.own, Unit_Harvester, 16, 36);
+    f.own->takeCredits(f.own->getCredits());
+    auto* raider = unit(f.enemy, Unit_Ornithopter, 24, 33);
+    const Uint32 raiderID = raider->getObjectID();
+    const StructureBase* refinery = nullptr;
+    for(const StructureBase* s : structureList)
+        if(s->getOwner() == f.own && s->getItemID() == Structure_Refinery) refinery = s;
+    const auto covered = [&] {
+        for(const auto* turret : rocketTurrets(f.own))
+            if(TurretFrontPolicy::tileDistance(turret->getLocation().x, turret->getLocation().y, 15, 33) <= 8) return true;
+        return false;
+    };
+    int cycle = 0;
+    for(; cycle < 9000 && !covered(); ++cycle) {
+        // 375 credits a game minute; a Rocket Turret costs 250 and its slabs.
+        if(cycle % 10 == 0) f.own->addCredits(FixPoint(1));
+        auto* alive = dynamic_cast<UnitBase*>(currentGame->getObjectManager().getObject(raiderID));
+        if(alive != nullptr && cycle % 64 == 0) {
+            alive->setHealth(alive->getMaxHealth());
+            // Repairs would take the income: this case is about units against the turret.
+            for(StructureBase* s : structureList)
+                if(s->getOwner() == f.own) s->setHealth(s->getMaxHealth());
+            if(alive->getTarget() != refinery) alive->doAttackObject(refinery, true);
+        }
+        f.game->updateGameState();
+    }
+    SDL_Log("ORNITHOPTER_DEFENCE cycle=%d credits=%d", cycle, f.own->getCredits());
+    require(covered(), "AI attacked by an ornithopter did not build a Rocket Turret beside its Refinery");
+    f.game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
+}
 } // namespace TurretFrontProbe
 int runTurretFrontProbe() {
     using namespace TurretFrontProbe;
-    require(ModManager::instance().setActiveMod("dunecity"),"Missing dunecity mod");
     settings.general.playerName="Turret tester";
+    ornithopterCase();
+    require(ModManager::instance().setActiveMod("dunecity"),"Missing dunecity mod");
     gModOptions=ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     auto f=newGame(true,false,false,false);
     ownBase(f); enemyBase(f,110);

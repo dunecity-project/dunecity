@@ -65,6 +65,9 @@ public:
     bool canCaptureStructures() const;
 
     void blitToScreen() override;
+    /// Draws this unit, which a carryall holds, centred on (\a x, \a y) and facing \a angle.
+    /// It is itself hidden and keeps its own position and heading.
+    virtual void blitCarried(FixPoint x, FixPoint y, int angle);
 
     ObjectInterface* getInterfaceContainer() override;
 

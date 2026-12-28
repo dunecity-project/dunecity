@@ -2810,6 +2810,24 @@ private:
     /// Opens this pass's plan when the house was bombed lately and may order: the cheap checks
     /// only (switch, record, pace, caps) and the cash that has to remain.
     void planAirRaidDefence(BuildPass& pass);
+    /// Outside city games: the next step towards a Rocket Turret against ornithopters, and its
+    /// price. Scratch refilled by planOrnithopterDefence every pass.
+    struct OrnithopterDefencePlan {
+        bool attacked = false;       ///< an ornithopter hit the base lately and no Rocket Turret covers that place
+        Uint32 yard = NONE_ID;       ///< the yard that takes the step; NONE_ID while a step is under way
+        Uint32 item = NONE_ID;       ///< what it builds; NONE_ID with a yard = upgrade the yard
+        int cost = 0;                ///< cash kept for the step
+        Coord site = Coord::Invalid();   ///< the turret's tile; invalid = the ordinary turret search
+    } ornithopterDefence;
+    /// Stefan, 2026-12-28: "if you are being attacked by ornithopter build a fucking rocket turret
+    /// to defend the area." While ornithopters hit the base, or an enemy has some and the house has
+    /// no Rocket Turret, the price of the next step is kept from unit production.
+    void planOrnithopterDefence(BuildPass& pass);
+    /// Takes the planned step, or holds the yards until it is paid.
+    void chooseYardOrnithopterDefence(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// The structure this yard can order now on the way to \a item: the item itself or its first
+    /// missing prerequisite. NONE_ID while that prerequisite is already on order, or without one.
+    Uint32 nextUnlockStep(BuildPass& pass, const BuilderBase* yard, Uint32 item) const;
     /// AirThreatTurrets: another team can bomb this house (it has an Airport or has flown a city
     /// airplane, and City Plane Bombing is on).
     bool cityPlaneThreat() const;

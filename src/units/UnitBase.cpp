@@ -675,6 +675,20 @@ void UnitBase::blitToScreen() {
     }
 }
 
+void UnitBase::blitCarried(FixPoint x, FixPoint y, int angle) {
+    // Every unit class knows how to draw itself, so the load is drawn by its own code from a
+    // borrowed position. Drawing runs between simulation steps; both are put back before return.
+    const FixPoint ownX = realX, ownY = realY;
+    const auto ownAngle = drawnAngle;
+    realX = x;
+    realY = y;
+    drawnAngle = angle;
+    blitToScreen();
+    realX = ownX;
+    realY = ownY;
+    drawnAngle = ownAngle;
+}
+
 ObjectInterface* UnitBase::getInterfaceContainer() {
     // isRespondable() still gates the owner's own panel (a unit inside a carryall has no
     // action bar), but an observer inspects any unit's real state regardless.
