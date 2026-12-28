@@ -114,12 +114,17 @@ void AirUnit::checkPos()
 
 void AirUnit::blitToScreen()
 {
+    drawAircraft(realX, realY, 4, 12);
+}
+
+void AirUnit::drawAircraft(FixPoint worldX, FixPoint worldY, int shadowX, int shadowY)
+{
     if(settings.video.rotateUnitGraphics) {
         double rotationAngleDeg = -angle.toDouble()*360.0/8.0;
 
         if(shadowGraphic[currentZoomlevel] != nullptr) {
-            int x = screenborder->world2screenX(realX + 4);
-            int y = screenborder->world2screenY(realY + 12);
+            int x = screenborder->world2screenX(worldX + shadowX);
+            int y = screenborder->world2screenY(worldY + shadowY);
 
             SDL_Rect source = calcSpriteSourceRect(shadowGraphic[currentZoomlevel], RIGHT, numImagesX, drawnFrame, numImagesY);
             SDL_Rect dest = calcSpriteDrawingRect(shadowGraphic[currentZoomlevel], x, y, numImagesX, numImagesY, HAlign::Center, VAlign::Center);
@@ -127,8 +132,8 @@ void AirUnit::blitToScreen()
             SDL_RenderCopyEx(renderer, shadowGraphic[currentZoomlevel], &source, &dest, rotationAngleDeg, nullptr, SDL_FLIP_NONE);
         }
 
-        int x = screenborder->world2screenX(realX);
-        int y = screenborder->world2screenY(realY);
+        int x = screenborder->world2screenX(worldX);
+        int y = screenborder->world2screenY(worldY);
 
         SDL_Texture* pUnitGraphic = graphic[currentZoomlevel];
         SDL_Rect source = calcSpriteSourceRect(pUnitGraphic, RIGHT, numImagesX, drawnFrame, numImagesY);
@@ -137,8 +142,8 @@ void AirUnit::blitToScreen()
         SDL_RenderCopyEx(renderer, pUnitGraphic, &source, &dest, rotationAngleDeg, nullptr, SDL_FLIP_NONE);
     } else {
         if(shadowGraphic[currentZoomlevel] != nullptr) {
-            int x = screenborder->world2screenX(realX + 4);
-            int y = screenborder->world2screenY(realY + 12);
+            int x = screenborder->world2screenX(worldX + shadowX);
+            int y = screenborder->world2screenY(worldY + shadowY);
 
             SDL_Rect source = calcSpriteSourceRect(shadowGraphic[currentZoomlevel], drawnAngle, numImagesX, drawnFrame, numImagesY);
             SDL_Rect dest = calcSpriteDrawingRect(shadowGraphic[currentZoomlevel], x, y, numImagesX, numImagesY, HAlign::Center, VAlign::Center);
@@ -146,8 +151,8 @@ void AirUnit::blitToScreen()
             SDL_RenderCopy(renderer, shadowGraphic[currentZoomlevel], &source, &dest);
         }
 
-        int x = screenborder->world2screenX(realX);
-        int y = screenborder->world2screenY(realY);
+        int x = screenborder->world2screenX(worldX);
+        int y = screenborder->world2screenY(worldY);
 
         SDL_Texture* pUnitGraphic = graphic[currentZoomlevel];
         SDL_Rect source = calcSpriteSourceRect(pUnitGraphic, drawnAngle, numImagesX, drawnFrame, numImagesY);

@@ -509,7 +509,6 @@ def build_all_units() -> Dict[str, Tuple[Image.Image, Image.Image]]:
         ("sonictank_gun",   "sonictank_gun_grid_hd_v2",      162, 162,  96, True,  None, True),
         ("mcv",             "mcv_grid_remaster",             198, 198, 174, False, [4, 5, 6, 7, 0, 1, 2, 3], False),
         ("harvester",       "harvester_remaster_grid",       198, 198, 184, False, None, False),
-        ("frigate",         "frigate_grid_hd",               288, 288, 268, False, None, False),
     ]
 
     for stem, prefix, cw, ch, span, plock, dorder, scyan in unit_specs:
@@ -522,6 +521,26 @@ def build_all_units() -> Dict[str, Tuple[Image.Image, Image.Image]]:
         save_png(sm, OUT_DIR / f"{stem}_mask.png")
         assembled[stem] = (sb, sm)
         print(f"Unit     {stem:18s}: {sb.size[0]}x{sb.size[1]} (from {p.name})")
+
+    # Frigate (8x1, 360x360): the 1984 film's Atreides frigate, one straight-overhead drawing with
+    # its ribbed front edge facing down, turned to each of the 8 directions (0 = E, counter-clockwise).
+    fp = ART_DIR / "frigate_1984_topdown.png"
+    if fp.exists():
+        ship = chroma_key_magenta(Image.open(fp).convert("RGB"))
+        ship = ship.crop(ship.getbbox())
+        ship = ship.resize((1360, round(ship.height * 1360 / ship.width)), Image.LANCZOS)
+        ship = ImageEnhance.Contrast(ImageEnhance.Brightness(ship).enhance(1.12)).enhance(1.12)
+        big = Image.new("RGBA", (1440, 1440), (0, 0, 0, 0))
+        big.paste(ship, ((1440 - ship.width) // 2, (1440 - ship.height) // 2))
+        fb_full = Image.new("RGBA", (8 * 360, 360), (0, 0, 0, 0))
+        for d in range(8):
+            cell = big.rotate(45 * d - 270, Image.BICUBIC).resize((360, 360), Image.LANCZOS)
+            fb_full.paste(cell.filter(ImageFilter.UnsharpMask(radius=0.9, percent=90, threshold=0)), (d * 360, 0))
+        fm_full = Image.new("L", fb_full.size, 0)  # film colours, no house tint
+        save_png(fb_full, OUT_DIR / "frigate.png")
+        save_png(fm_full, OUT_DIR / "frigate_mask.png")
+        assembled["frigate"] = (fb_full, fm_full)
+        print(f"Unit     {'frigate':18s}: {fb_full.size[0]}x{fb_full.size[1]} (from {fp.name})")
 
     # Carryall (8x2, 216x216: row 0 = empty, row 1 = loaded with subtle thruster glow!)
     cp = find_latest("carryall_remaster_sheet")
@@ -717,7 +736,7 @@ def apply_docked_and_active_overlays() -> None:
     - Heavy Factory frames 4-7: emerald active light + emerging tank chassis on rails
     - Light Factory frames 4-5: emerald active status beacon
     - Repair Yard frames 8-9: glowing open arched repair hangar doorway
-    - Starport frames 8-9: rising riveted house-colored orbital cargo crate
+    - Starport frames 8-9: the open pad with blinking lamp; the parked Frigate is drawn on top by the game
     """
     def composite_with_mask(bg_b, bg_m, fg_b, fg_m, x, y, clip_x0=0, add_shadow=True):
         out_b = bg_b.copy()
@@ -828,21 +847,12 @@ def apply_docked_and_active_overlays() -> None:
         lf_b.paste(fb, (f * 288, 0))
     save_png(lf_b, OUT_DIR / "light_factory.png")
 
-    # 5. Starport frames 8-9: orbital cargo crate
+    # 5. Starport frames 8-9: open pad, lamp off / on
     sp_b = Image.open(OUT_DIR / "starport.png").convert("RGBA")
     sp_m = Image.open(OUT_DIR / "starport_mask.png").convert("L")
-    sp2_b, sp2_m = sp_b.crop((2 * 432, 0, 3 * 432, 432)), sp_m.crop((2 * 432, 0, 3 * 432, 432))
-    crate_b = Image.new("RGBA", (116, 124), (0, 0, 0, 0))
-    crate_m = Image.new("L", (116, 124), 0)
-    cd, md = ImageDraw.Draw(crate_b), ImageDraw.Draw(crate_m)
-    cd.rounded_rectangle((4, 4, 111, 119), radius=8, fill=(138, 142, 148, 255), outline=(42, 46, 52, 255), width=3)
-    for y0, y1 in [(16, 54), (68, 106)]:
-        cd.rounded_rectangle((16, y0, 99, y1), radius=4, fill=(178, 178, 178, 255), outline=(54, 58, 64, 255), width=2)
-        md.rounded_rectangle((17, y0 + 1, 98, y1 - 1), radius=3, fill=245)
-    cd.rectangle((10, 56, 105, 66), fill=(96, 100, 106, 255), outline=(42, 46, 52, 255), width=1)
-    for f, dy in [(8, 2), (9, -3)]:
-        fb, fm = composite_with_mask(sp2_b, sp2_m, crate_b, crate_m, 138 - 58, 292 - 62 + dy)
-        sp_b.paste(fb, (f * 432, 0)); sp_m.paste(fm, (f * 432, 0))
+    for f, src in [(8, 2), (9, 6)]:
+        box = (src * 432, 0, (src + 1) * 432, 432)
+        sp_b.paste(sp_b.crop(box), (f * 432, 0)); sp_m.paste(sp_m.crop(box), (f * 432, 0))
     save_png(sp_b, OUT_DIR / "starport.png"); save_png(sp_m, OUT_DIR / "starport_mask.png")
 
 

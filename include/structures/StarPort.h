@@ -89,6 +89,9 @@ public:
     */
     void informFrigateDestroyed();
 
+    /// True while a delivered order is being unloaded.
+    inline bool isDeploying() const { return deploying; }
+
     inline bool okToOrder() const { return (arrivalTimer < 0); }
     inline int getArrivalTimer() const { return arrivalTimer; }
 

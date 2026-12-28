@@ -42,11 +42,21 @@ public:
 
     void deploy(const Coord& newLocation) override;
 
+    void blitToScreen() override;
+
 protected:
     virtual void turn() override;
 
 private:
+    /// True while this frigate stands at its Starport and the order is still being unloaded.
+    bool isUnloading() const;
+
     bool    droppedOffCargo;    ///< Is the cargo already dropped off?
+
+    // Drawing only: where the frigate touches down and how far the pad's centre is from there.
+    // Not saved and never read by the simulation.
+    Coord   drawnDock = Coord::Invalid();
+    Coord   drawnPadOffset = Coord(0, 0);
 };
 
 #endif // FRIGATE_H

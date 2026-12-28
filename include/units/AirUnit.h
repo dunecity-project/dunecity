@@ -52,6 +52,9 @@ protected:
     virtual void move() override;
     virtual void turn() override;
 
+    /// Draws the aircraft centred on a world position, with its shadow at the given world distance.
+    void drawAircraft(FixPoint x, FixPoint y, int shadowX, int shadowY);
+
     FixPoint currentMaxSpeed;               ///< The current maximum allowed speed
 
     zoomable_texture shadowGraphic{};       ///< The graphic for the shadow of this air unit
