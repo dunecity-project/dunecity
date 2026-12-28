@@ -841,6 +841,22 @@ int runDuneCityCampaignProbe() {
                             "Razor mission 9 win did not finish campaign");
                 }
                 finish(game);
+                if(set == 0 && chosen == HOUSE_ATREIDES && mission == 1) {
+                    // Guard rail: overriding max units in Game Rules applies to both
+                    // the human player and the AI opponent (matching Dune Legacy).
+                    const int savedOverride = razorOptions.maximumNumberOfUnitsOverride;
+                    for(const int limit : {0, 77}) {
+                        razorOptions.maximumNumberOfUnitsOverride = limit;
+                        auto overridden = start(HOUSE_ATREIDES, 1, false, 0);
+                        const House* p = overridden->getHouse(HOUSE_ATREIDES);
+                        const House* e = overridden->getHouse(HOUSE_ORDOS);
+                        require(p && e && p->getMaxUnits() == limit && e->getMaxUnits() == limit
+                                && p->getMaxHarvesters() == 0 && e->getMaxHarvesters() == 0,
+                                "Razor unit-limit override (" + std::to_string(limit) + ") did not apply to both player and opponent");
+                        finish(overridden);
+                    }
+                    razorOptions.maximumNumberOfUnitsOverride = savedOverride;
+                }
             }
             }
         }

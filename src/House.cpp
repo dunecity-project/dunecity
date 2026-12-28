@@ -1131,7 +1131,7 @@ void House::incrementUnits(int itemID, bool addMilitaryValue) {
 int House::getMaxUnits() const {
     if(currentGame && currentGame->getGameInitSettings().isRazorMissionsCampaign()) {
         const int override = currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride;
-        return !isAI() && override >= 0 ? override : maxUnits;
+        return override >= 0 ? override : maxUnits;
     }
     // Derive from the saved controllers; keep the authored cap intact for
     // Easy/Medium and for houses whose high-difficulty partner is removed.
