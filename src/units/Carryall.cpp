@@ -43,7 +43,7 @@
 #include <units/CarryallFlight.h>
 
 /// How far below the Carryall its load hangs, in world pixels (a tile is 64).
-constexpr int CARGO_HANG = 16;
+constexpr int CARGO_HANG = 26;
 
 Carryall::Carryall(House* newOwner, int unitItemID) : AirUnit(newOwner)
 {
