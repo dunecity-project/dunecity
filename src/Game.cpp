@@ -3117,8 +3117,9 @@ void Game::drawScreen()
                             bool tileValid = false;
                             if(footprintInsideMap && withinRange && currentGameMap->tileExists(i,j)) {
                                 Tile* pTile = currentGameMap->getTile(i,j);
-                                // Planning ignores units, which are asked to move when it is built.
-                                const bool occupied = planning ? pTile->hasAStructure() : pTile->hasAGroundObject();
+                                // Planning and concrete slabs ignore standing units; only structures block them.
+                                const bool occupied = (planning || placeItem == Structure_Slab1 || placeItem == Structure_Slab4)
+                                    ? pTile->hasAStructure() : pTile->hasAGroundObject();
                                 if(isZoneStructure(placeItem)) {
                                     tileValid = zoneFootprintAnchored
                                         && DuneCity::isCityZoneTerrain(pTile->getType())
@@ -7465,6 +7466,18 @@ void Game::handleKeyInput(SDL_KeyboardEvent& keyboardEvent)
             bShowFPS = !bShowFPS;
         } break;
 
+        case SDLK_h: {
+            if(!(keyboardEvent.keysym.mod & KMOD_CTRL)) break;
+            const bool show = !(settings.general.showObjectives || settings.general.showGraphicsButton);
+            settings.general.showObjectives = show;
+            settings.general.showGraphicsButton = show;
+            INIFile config(getConfigFilepath());
+            config.setBoolValue("General", "Show Objectives", settings.general.showObjectives);
+            config.setBoolValue("General", "Show Graphics Button", settings.general.showGraphicsButton);
+            config.saveChangesTo(getConfigFilepath());
+            addToNewsTicker(show ? _("HUD overlays shown (Ctrl+H to hide)") : _("HUD overlays hidden (Ctrl+H to restore)"));
+        } break;
+
         case SDLK_p: {
             // Ctrl+P is the fixed screenshot shortcut; plain P is the configurable Place structure.
             if(!(keyboardEvent.keysym.mod & KMOD_CTRL)) break;
@@ -7730,7 +7743,7 @@ bool Game::handlePlacementClick(int xPos, int yPos) {
 
             if(placeItem == Structure_Slab1) {
             if((currentGameMap->isWithinBuildRange(xPos, yPos, pBuilder->getOwner()))
-                && (currentGameMap->okayToPlaceStructure(xPos, yPos, 1, 1, false, pBuilder->getOwner()))
+                && (currentGameMap->okayToPlaceStructure(xPos, yPos, 1, 1, false, pBuilder->getOwner(), true))
                 && (currentGameMap->getTile(xPos, yPos)->isConcrete() == false)) {
                 getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_PLACE_STRUCTURE,pBuilder->getObjectID(), xPos, yPos));
                 //the user has tried to place and has been successful
@@ -7746,10 +7759,10 @@ bool Game::handlePlacementClick(int xPos, int yPos) {
     } else if(placeItem == Structure_Slab4) {
         if( (currentGameMap->isWithinBuildRange(xPos, yPos, pBuilder->getOwner()) || currentGameMap->isWithinBuildRange(xPos+1, yPos, pBuilder->getOwner())
                 || currentGameMap->isWithinBuildRange(xPos+1, yPos+1, pBuilder->getOwner()) || currentGameMap->isWithinBuildRange(xPos, yPos+1, pBuilder->getOwner()))
-            && ((currentGameMap->okayToPlaceStructure(xPos, yPos, 1, 1, false, pBuilder->getOwner())
-                || currentGameMap->okayToPlaceStructure(xPos+1, yPos, 1, 1, false, pBuilder->getOwner())
-                || currentGameMap->okayToPlaceStructure(xPos+1, yPos+1, 1, 1, false, pBuilder->getOwner())
-                || currentGameMap->okayToPlaceStructure(xPos, yPos, 1, 1+1, false, pBuilder->getOwner())))
+            && ((currentGameMap->okayToPlaceStructure(xPos, yPos, 1, 1, false, pBuilder->getOwner(), true)
+                || currentGameMap->okayToPlaceStructure(xPos+1, yPos, 1, 1, false, pBuilder->getOwner(), true)
+                || currentGameMap->okayToPlaceStructure(xPos+1, yPos+1, 1, 1, false, pBuilder->getOwner(), true)
+                || currentGameMap->okayToPlaceStructure(xPos, yPos+1, 1, 1, false, pBuilder->getOwner(), true)))
             && ((currentGameMap->getTile(xPos, yPos)->isConcrete() == false) || (currentGameMap->getTile(xPos+1, yPos)->isConcrete() == false)
                 || (currentGameMap->getTile(xPos, yPos+1)->isConcrete() == false) || (currentGameMap->getTile(xPos+1, yPos+1)->isConcrete() == false)) ) {
 
@@ -7862,7 +7875,9 @@ bool Game::handleSelectedObjectsAttackClick(int xPos, int yPos) {
     const ObjectBase* pClicked = (pTile != nullptr && pTile->hasAnObject()) ? pTile->getObject() : nullptr;
     const bool bloom = pLocalHouse && pClicked == nullptr && pTile != nullptr && pTile->isSpiceBloom()
         && pTile->isExploredByTeam(pLocalHouse->getTeamID());
-    const bool fireAtGround = (mod & KMOD_CTRL) != 0 || bloom;
+    const bool concreteSlab = pClicked == nullptr && pTile != nullptr && pTile->isConcrete();
+    const bool fireAtGround = (mod & KMOD_CTRL) != 0 || bloom || concreteSlab
+        || ModManager::instance().isMegaDriveContentActive();
     UnitBase* pResponder = nullptr;
     std::vector<UnitBase*> attackMovers;
     for(Uint32 objectID : selectedList) {
@@ -9905,12 +9920,11 @@ void Game::loadObserverRuntime(const std::string& bytes) {
 
 void Game::drawObjectivesPanel() {
     objectivePanelBounds = SDL_Rect{0, 0, 0, 0};
-    if(finished) return;
+    if(finished || !settings.general.showObjectives) return;
     auto lines = missionObjectives.describe(*this);
     if(lines.empty()) lines = RazorMissionRules::describe(*this);
     if(lines.empty()) return;
     lines.insert(lines.begin(), {std::string(_("Objectives")), true});
-    if(!settings.general.showObjectives) lines.resize(1);
     if(lines != objectivePanelLines || objectivePanelTextures.size() != lines.size()) {
         objectivePanelLines = lines;
         objectivePanelTextures.clear();

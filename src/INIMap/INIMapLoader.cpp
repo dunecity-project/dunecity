@@ -9,6 +9,7 @@
 #include <players/PlayerFactory.h>
 #include <players/Player.h>
 #include <players/AIPlayer.h>
+#include <players/RazorAIPlayer.h>
 #include <players/HumanPlayer.h>
 #include <players/OriginalCampaignPolicy.h>
 #include <players/QuantBotConfig.h>
@@ -1283,7 +1284,9 @@ void INIMapLoader::loadStructures()
             }
 
             const int faction = House::factionForRuntimeHouse(houseID);
-            if(BuildingStr == "Concrete" && pGame->objectData.data[Structure_Slab1][faction].enabled) {
+            if(BuildingStr == "Concrete"
+               && (pGame->objectData.data[Structure_Slab1][faction].enabled
+                   || pGame->objectData.data[Structure_Slab4][faction].enabled)) {
                 getOrCreateHouse(houseID)->placeStructure(NONE_ID, Structure_Slab1, getXPos(pos), getYPos(pos), true);
             } else if(BuildingStr == "Wall" && pGame->objectData.data[Structure_Wall][faction].enabled) {
                 if(getOrCreateHouse(houseID)->placeStructure(NONE_ID, Structure_Wall, getXPos(pos), getYPos(pos), true) == nullptr) {
@@ -1396,6 +1399,27 @@ void INIMapLoader::loadStructures()
         } else {
             logWarning(key.getLineNumber(), "Invalid structure key: '" + tmpkey + "'!");
             continue;
+        }
+    }
+
+    if(inifile->hasSection("PLANNED_STRUCTURES")) {
+        for(const INIFile::Key& key : inifile->getSection("PLANNED_STRUCTURES")) {
+            std::string HouseStr, BuildingStr, PosStr;
+            splitString(key.getStringValue(), HouseStr, BuildingStr, PosStr);
+            int pos = -1;
+            if(!parseString(PosStr, pos) || pos < 0) continue;
+            const int houseID = getHouseID(HouseStr);
+            if(houseID == HOUSE_UNUSED || houseID == HOUSE_INVALID) continue;
+            const int itemID = getItemIDByName(BuildingStr);
+            if(itemID == ItemID_Invalid || !isStructure(itemID)) continue;
+            House* house = getOrCreateHouse(houseID);
+            if(house == nullptr) continue;
+            const Coord loc(getXPos(pos), getYPos(pos));
+            for(const auto& player : house->getPlayerList()) {
+                if(auto* razorAI = dynamic_cast<RazorAIPlayer*>(player.get())) {
+                    razorAI->addPlannedStructure(itemID, loc);
+                }
+            }
         }
     }
 }

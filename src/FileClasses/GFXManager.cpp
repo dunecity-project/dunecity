@@ -235,6 +235,7 @@ static const Coord objPicTiles[] {
     { 3, 1 },   // ObjPic_ExplosionSpiceBloom
     { 6, 1 },   // ObjPic_DeadInfantry
     { 6, 1 },   // ObjPic_DeadAirUnit
+    { 6, 1 },   // ObjPic_DeadEliteAirUnit
     { 3, 1 },   // ObjPic_Smoke
     { 1, 1 },   // ObjPic_SandwormShimmerMask
     { 1, 1 },   // ObjPic_SandwormShimmerTemp
@@ -923,6 +924,7 @@ GFXManager::GFXManager() {
     objPic[ObjPic_ExplosionSpiceBloom][HOUSE_HARKONNEN][0] = units1->getPictureArray(3,1,7|TILE_NORMAL,6|TILE_NORMAL,5|TILE_NORMAL);
     objPic[ObjPic_DeadInfantry][HOUSE_HARKONNEN][0] = icon->getPictureArray(4,1,1,6);
     objPic[ObjPic_DeadAirUnit][HOUSE_HARKONNEN][0] = icon->getPictureArray(3,1,1,6);
+    objPic[ObjPic_DeadEliteAirUnit][HOUSE_HARKONNEN][0] = icon->getPictureArray(3,1,1,6);
     objPic[ObjPic_Smoke][HOUSE_HARKONNEN][0] = units1->getPictureArray(3,1,29|TILE_NORMAL,30|TILE_NORMAL,31|TILE_NORMAL);
     objPic[ObjPic_SandwormShimmerMask][HOUSE_HARKONNEN][0] = units1->getPicture(10);
     replaceColor(objPic[ObjPic_SandwormShimmerMask][HOUSE_HARKONNEN][0].get(), PALCOLOR_WHITE, PALCOLOR_BLACK);
@@ -7837,11 +7839,16 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_Sandworm,             "sandworm.png",             true,  false },
         { ObjPic_Smoke,                "smoke.png",                true,  false },
         { ObjPic_MegaDriveHouseLamp,   "house_lamp.png",           true,  true  },
-        { ObjPic_DeadInfantry,         "dead_infantry.png",        true,  false },
+        { ObjPic_DeadInfantry,         "dead_infantry.png",        true,  true  },
+        { ObjPic_DeadAirUnit,          "dead_air_unit.png",        true,  true  },
+        { ObjPic_DeadEliteAirUnit,     "dead_orka.png",            true,  true  },
         { ObjPic_DestroyedStructure,   "destroyed_structure.png",  true,  false },
         { ObjPic_Bullet_Small,         "bullet_shell.png",         true,  false },
         { ObjPic_Bullet_Medium,        "bullet_shell.png",         true,  false },
         { ObjPic_Bullet_Large,         "bullet_shell.png",         true,  false },
+        { ObjPic_Hit_ShellSmall,       "hit_shell_small.png",      true,  false },
+        { ObjPic_Hit_ShellMedium,      "hit_shell_medium.png",     true,  false },
+        { ObjPic_Hit_ShellLarge,       "hit_shell_large.png",      true,  false },
         { ObjPic_ExplosionSmall,       "explosion_small.png",      true,  false },
         { ObjPic_ExplosionMedium1,     "explosion_medium1.png",    true,  false },
         { ObjPic_ExplosionMedium2,     "explosion_medium2.png",    true,  false },
@@ -7870,6 +7877,7 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
             { ObjPic_GasInfantry,                 "fedaykin.png",        true, true  },
             { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
+            { ObjPic_DeadEliteAirUnit,            "dead_orka.png",       true, true  },
             { ObjPic_TameSandworm,                "sandworm.png",        true, false },
             { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
         },
@@ -7888,6 +7896,7 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             { ObjPic_RocketTrike,                 "sandsnake.png",       true, true  },
             { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
             { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
+            { ObjPic_DeadEliteAirUnit,            "dead_orka.png",       true, true  },
             { ObjPic_TameSandworm,                "sandworm.png",        true, false },
             { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
         },

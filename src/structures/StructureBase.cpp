@@ -794,9 +794,9 @@ void StructureBase::setDestination(int newX, int newY) {
 }
 
 void StructureBase::setJustPlaced() {
-    justPlacedTimer = 6;
+    justPlacedTimer = 2;
     curAnimFrame = 0;
-    animationCounter = -STRUCTURE_ANIMATIONTIMER; // make first build animation double as long
+    animationCounter = 0;
     enhancedPlacementStartMs = currentGame != nullptr
         ? currentGame->getGameTime()
         : 0;
@@ -898,14 +898,20 @@ bool StructureBase::update() {
     animationCounter++;
     if(animationCounter > STRUCTURE_ANIMATIONTIMER) {
         animationCounter = 0;
-        curAnimFrame++;
-        if((curAnimFrame < firstAnimFrame) || (curAnimFrame > lastAnimFrame)) {
-            curAnimFrame = firstAnimFrame;
-        }
-
-        justPlacedTimer--;
-        if((justPlacedTimer > 0) && (justPlacedTimer % 2 == 0)) {
-            curAnimFrame = 0;
+        if(justPlacedTimer > 0) {
+            justPlacedTimer--;
+            if(justPlacedTimer > 1) {
+                curAnimFrame = 0;
+            } else if(justPlacedTimer == 1) {
+                curAnimFrame = 1;
+            } else {
+                curAnimFrame = firstAnimFrame;
+            }
+        } else {
+            curAnimFrame++;
+            if((curAnimFrame < firstAnimFrame) || (curAnimFrame > lastAnimFrame)) {
+                curAnimFrame = firstAnimFrame;
+            }
         }
     }
 
@@ -952,9 +958,9 @@ void StructureBase::destroy() {
                                                 Destroyed3x2Structure_TopRight, Destroyed3x2Structure_BottomLeft,
                                                 Destroyed3x2Structure_BottomCenter, Destroyed3x2Structure_BottomCenter,
                                                 Destroyed3x2Structure_BottomCenter, Destroyed3x2Structure_BottomRight };
-    static int DestroyedStructureTiles2x3[] = { Destroyed3x3Structure_TopLeft, Destroyed3x3Structure_TopCenter,
-                                                Destroyed3x3Structure_CenterLeft, Destroyed3x3Structure_CenterCenter,
-                                                Destroyed3x3Structure_BottomLeft, Destroyed3x3Structure_BottomCenter};
+    static int DestroyedStructureTiles2x3[] = { Destroyed3x3Structure_TopLeft, Destroyed3x3Structure_TopRight,
+                                                Destroyed3x3Structure_CenterLeft, Destroyed3x3Structure_CenterRight,
+                                                Destroyed3x3Structure_BottomLeft, Destroyed3x3Structure_BottomRight};
     static int DestroyedStructureTiles3x3[] = { Destroyed3x3Structure_TopLeft, Destroyed3x3Structure_TopCenter, Destroyed3x3Structure_TopRight,
                                                 Destroyed3x3Structure_CenterLeft, Destroyed3x3Structure_CenterCenter, Destroyed3x3Structure_CenterRight,
                                                 Destroyed3x3Structure_BottomLeft, Destroyed3x3Structure_BottomCenter, Destroyed3x3Structure_BottomRight};

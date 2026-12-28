@@ -128,7 +128,8 @@ void Carryall::blitToScreen()
     }
 
     // 2. The unit itself, hanging below the hull
-    cargo->blitCarried(realX, realY + CARGO_HANG, drawnAngle);
+    const int cargoHang = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) ? 8 : CARGO_HANG;
+    cargo->blitCarried(realX, realY + cargoHang, drawnAngle);
 
     // 3. The Carryall over it
     const int x = screenborder->world2screenX(realX);

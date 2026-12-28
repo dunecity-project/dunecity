@@ -71,6 +71,7 @@ public:
     void turnLeft();
     void turnRight();
     virtual void attack();
+    void blitToScreen() override;
 
     inline int getTurretAngle() const { return lround(angle); }
 
@@ -88,6 +89,10 @@ protected:
     // turret state
     Sint32  findTargetTimer;    ///< Timer used for finding a new target
     Sint32  weaponTimer;        ///< Time until we can shot again
+
+    // Render-only firing muzzle flash state (intentionally unsaved / lockstep-safe)
+    Uint32  fireFlashStartMs = 0;
+    bool    fireFlashRocket = false;
 };
 
 #endif //TURRETBASE_H

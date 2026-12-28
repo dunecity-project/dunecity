@@ -14128,6 +14128,18 @@ msgstr "Цели: показаны"
 msgid "Objectives: hidden"
 msgstr "Цели: скрыты"
 
+msgid "Graphics button: shown"
+msgstr "Кнопка графики: показана"
+
+msgid "Graphics button: hidden"
+msgstr "Кнопка графики: скрыта"
+
+msgid "HUD overlays shown"
+msgstr "Панели интерфейса показаны"
+
+msgid "HUD overlays hidden"
+msgstr "Панели интерфейса скрыты"
+
 msgid "Override player unit limit"
 msgstr "Изменить лимит войск игрока"
 

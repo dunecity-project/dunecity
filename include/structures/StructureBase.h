@@ -81,6 +81,7 @@ public:
     Coord getClosestCenterPoint(const Coord& objectLocation) const override;
     void setDestination(int newX, int newY) override;
     void setJustPlaced();
+    int getCurAnimFrame() const { return curAnimFrame; }
     void setFogged(bool bFogged) { fogged = bFogged; }
 
     void playConfirmSound() override { }

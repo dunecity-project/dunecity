@@ -733,7 +733,12 @@ bool Sandworm::update() {
                             palaceWormLeave("sated");
                             return false;
                         }
-                    } else if(itemID != Unit_TameSandworm && kills >= 3) {
+                    } else if(kills >= 3 && (itemID != Unit_TameSandworm
+                                             || ModManager::instance().isMegaDriveContentActive())) {
+                        if(itemID == Unit_TameSandworm) {
+                            destroy();
+                            return false;
+                        }
                         if(sleepOrDie() == false) {
                             return false;
                         }

@@ -797,14 +797,17 @@ def main() -> None:
     # Cannon shells and machine-gun rounds share sprite 176 in the ROM.
     if 0 < (struct.unpack_from(">I", rom, sprite_base + 176 * 8 + 4)[0] & 0xFFFFFF) < len(rom):
         export_fx_strip("bullet_shell.png", [176], 8)
+    for fname, sid in (("hit_shell_small.png", 153), ("hit_shell_medium.png", 154), ("hit_shell_large.png", 155)):
+        export_fx_strip(fname, [sid], 24, 2)
     corpses = new_indexed(6 * 32, 32)
     for col, sid in enumerate((355, 355, 355, 355, 356, 356)):
         pieces, dyn = load_slot(sid)
         render_sprite_pieces(corpses, pieces, dyn, col * 32 + 16, 16,
-                             (col * 32, 0, (col + 1) * 32, 32), False, False, False, 0)
+                             (col * 32, 0, (col + 1) * 32, 32), False, False, True, 0)
     save_indexed(corpses, "dead_infantry.png")
+    # Every slot uses a self-contained ROM rubble tile (no craters sliced across 1x1/3x2/2x2 seams).
     rubble = new_indexed(14 * 32, 32)
-    for col, mid in enumerate((357, 353, *range(338, 347), 354, 355, 356)):
+    for col, mid in enumerate((357, 357, 354, 339, 345, 340, 342, 343, 344, 345, 346, 354, 345, 356)):
         blit_metatile(rubble, mid, col * 32, 0, transparent0=True)
     save_indexed(rubble, "destroyed_structure.png")
 

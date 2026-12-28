@@ -197,6 +197,8 @@ void RocketTurret::attack() {
                                                        pObject->isAFlyingUnit(),
                                                        pObject ) );
 
+                fireFlashStartMs = currentGame->getGameTime();
+                fireFlashRocket = false;
                 currentGameMap->viewMap(pObject->getOwner()->getHouseID(), location, 2);
                 if(!soundPlayer->playModAttackSoundAt(Structure_GunTurret, location)) {
                     soundPlayer->playSoundAt(Sound_ExplosionSmall, location);
@@ -215,6 +217,8 @@ void RocketTurret::attack() {
                                                    pObject->isAFlyingUnit(),
                                                    pObject ) );
 
+            fireFlashStartMs = currentGame->getGameTime();
+            fireFlashRocket = true;
             currentGameMap->viewMap(pObject->getOwner()->getHouseID(), location, 2);
             if(!soundPlayer->playModAttackSoundAt(itemID, location)) soundPlayer->playSoundAt(attackSound, location);
             weaponTimer = getWeaponReloadTime();

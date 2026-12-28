@@ -53,6 +53,16 @@ void AlternativeMusicPlayer::playPackTrack(MUSICTYPE musicType, std::size_t inde
             lastPackSlot = musicType;
             lastPackIndex = static_cast<int>(index % count);
             thisMusicID = lastPackIndex;
+            if(musicType == MUSIC_ATTACK) {
+                waitingForAmbientAfterAttack = true;
+                ambientCooldownTrackActive = false;
+            } else if(musicType == MUSIC_PEACE) {
+                ambientCooldownTrackActive = waitingForAmbientAfterAttack;
+                waitingForAmbientAfterAttack = false;
+            } else {
+                waitingForAmbientAfterAttack = false;
+                ambientCooldownTrackActive = false;
+            }
             Mix_VolumeMusic(musicVolume);
             SDL_Log("Alternative soundtrack: slot=%s file=%s", SoundtrackPack::slotName(musicType), filename->c_str());
             return;
@@ -76,6 +86,19 @@ void AlternativeMusicPlayer::changeMusic(MUSICTYPE musicType) {
     }
     if(!musicOn || (currentMusicType == musicType && isMusicPlaying())) return;
 
+    // After a combat track ends, let at least one full ambient track play before combat music can restart.
+    if(musicType == MUSIC_ATTACK) {
+        if(currentMusicType == MUSIC_PEACE && ambientCooldownTrackActive && isMusicPlaying()) {
+            return;
+        }
+        if(currentMusicType == MUSIC_PEACE && !isMusicPlaying()) {
+            ambientCooldownTrackActive = false;
+        }
+    } else if(musicType != MUSIC_PEACE) {
+        waitingForAmbientAfterAttack = false;
+        ambientCooldownTrackActive = false;
+    }
+
     const auto count = pack.trackCount(musicType);
     std::size_t selection = 0;
     if(count > 0) {
@@ -89,6 +112,8 @@ void AlternativeMusicPlayer::changeMusic(MUSICTYPE musicType) {
 
 void AlternativeMusicPlayer::nextTrack() {
     if(!musicOn) return;
+    waitingForAmbientAfterAttack = false;
+    ambientCooldownTrackActive = false;
     if(usingCurrentPlayer) {
         currentPlayer->nextTrack();
         return;

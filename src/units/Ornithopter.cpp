@@ -186,7 +186,8 @@ void Ornithopter::destroy() {
     // place wreck
     if(currentGameMap->tileExists(location)) {
         Tile* pTile = currentGameMap->getTile(location);
-        pTile->assignDeadUnit(DeadUnit_Ornithopter, owner->getHouseID(), Coord(lround(realX), lround(realY)));
+        const Uint8 deadType = (itemID == Unit_EliteOrnithopter) ? DeadUnit_EliteOrnithopter : DeadUnit_Ornithopter;
+        pTile->assignDeadUnit(deadType, owner->getHouseID(), Coord(lround(realX), lround(realY)));
     }
 
     AirUnit::destroy();

@@ -379,8 +379,8 @@ void HouseChoiceMenu::updateMissionDescription() {
             const auto& map = cityCampaign().maps[mission - 1];
             name = map.title ? map.title : ini.getStringValue("BRIEFING", "Name", "");
         } else {
-            name = ini.getStringValue("BRIEFING", "Name", "");
-            const std::string brief = ini.getStringValue("BRIEFING", "Text", "");
+            name = pTextManager->getMapText(ini, "BRIEFING", "Name");
+            const std::string brief = pTextManager->getMapText(ini, "BRIEFING", "Text");
             if(!brief.empty()) goals = brief;
         }
         // The enemy AI's difficulty sets the enemy strength, and with it the first attack.

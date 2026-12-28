@@ -1261,6 +1261,16 @@ void Tile::blitDeadUnits(int xPos, int yPos) {
                 }
             } break;
 
+            case DeadUnit_EliteOrnithopter: {
+                pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadEliteAirUnit, deadUnit.house, currentZoomlevel);
+                if (deadUnit.onSand) {
+                    source.x = (deadUnit.timer < 1000) ? 2 * zoomed_tile : zoomed_tile;
+                }
+                else {
+                    source.x = 0;
+                }
+            } break;
+
             default:
                 break;
         }

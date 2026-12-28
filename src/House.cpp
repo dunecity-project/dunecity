@@ -595,34 +595,99 @@ int uncountedWorms(const House& house) {
     return ModManager::instance().isMegaDriveContentActive() && currentGame->megaDriveRules().ownFactoryLists
         ? 0 : house.getNumItems(Unit_TameSandworm);
 }
+
+bool usesSharedAlliedAILimit(const House& house) {
+    return currentGame != nullptr
+        && house.isAI()
+        && ModManager::instance().isMegaDriveContentActive()
+        && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+        && currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride < 0;
+}
+
+int houseGroundUnitCount(const House& house, bool ceilSquads) {
+    int ground = house.getNumUnits() - house.getNumItems(Unit_Soldier) - house.getNumItems(Unit_Trooper)
+        - house.getNumItems(Unit_Carryall) - house.getNumItems(Unit_ChemicalCarryall)
+        - house.getNumItems(Unit_Ornithopter) - house.getNumItems(Unit_Sandworm);
+    if(ModManager::instance().usesExtendedUnits()) {
+        ground -= house.getNumItems(Unit_EliteOrnithopter) + uncountedWorms(house);
+    }
+    const int squad = currentGame->menPerOrder(Unit_Infantry);
+    const int soldiers = house.getNumItems(Unit_Soldier);
+    const int troopers = house.getNumItems(Unit_Trooper);
+    if(ceilSquads) {
+        return ground + (soldiers + squad - 1) / squad + (troopers + squad - 1) / squad;
+    }
+    return ground + soldiers / squad + troopers / squad;
+}
+
+int houseAirUnitCount(const House& house) {
+    return house.getNumItems(Unit_Carryall) + house.getNumItems(Unit_ChemicalCarryall)
+        + house.getNumItems(Unit_Ornithopter)
+        + (ModManager::instance().usesExtendedUnits() ? house.getNumItems(Unit_EliteOrnithopter) : 0);
+}
 }
 
 bool House::isGroundUnitLimitReached() const {
     const int limit = getMaxUnits();
     if(limit == 0) return false;
-    int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
-        - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
-    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + uncountedWorms(*this);
-    const int squad = currentGame->menPerOrder(Unit_Infantry);
-    return ground + (numItem[Unit_Soldier] + squad - 1) / squad + (numItem[Unit_Trooper] + squad - 1) / squad >= limit;
+    if(usesSharedAlliedAILimit(*this)) {
+        int totalLimit = 0;
+        int totalGround = 0;
+        for(int h = 0; h < NUM_HOUSES; ++h) {
+            const House* other = currentGame->getHouse(h);
+            if(other != nullptr && other->isAI() && other->getTeamID() == teamID && other->isAlive()) {
+                const int otherLimit = other->getMaxUnits();
+                if(otherLimit > 0) {
+                    totalLimit += otherLimit;
+                    totalGround += houseGroundUnitCount(*other, true);
+                }
+            }
+        }
+        return totalLimit > 0 && totalGround >= totalLimit;
+    }
+    return houseGroundUnitCount(*this, true) >= limit;
 }
 
 bool House::isInfantryUnitLimitReached() const {
     const int limit = getMaxUnits();
     if(limit == 0) return false;
-    int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
-        - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
-    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + uncountedWorms(*this);
-    const int squad = currentGame->menPerOrder(Unit_Infantry);
-    return ground + numItem[Unit_Soldier] / squad + numItem[Unit_Trooper] / squad >= limit;
+    if(usesSharedAlliedAILimit(*this)) {
+        int totalLimit = 0;
+        int totalGround = 0;
+        for(int h = 0; h < NUM_HOUSES; ++h) {
+            const House* other = currentGame->getHouse(h);
+            if(other != nullptr && other->isAI() && other->getTeamID() == teamID && other->isAlive()) {
+                const int otherLimit = other->getMaxUnits();
+                if(otherLimit > 0) {
+                    totalLimit += otherLimit;
+                    totalGround += houseGroundUnitCount(*other, false);
+                }
+            }
+        }
+        return totalLimit > 0 && totalGround >= totalLimit;
+    }
+    return houseGroundUnitCount(*this, false) >= limit;
 }
 
 bool House::isAirUnitLimitReached() const {
     const int limit = getMaxUnits();
     if(limit == 0) return false;
-    const int aircraft = numItem[Unit_Carryall] + numItem[Unit_ChemicalCarryall] + numItem[Unit_Ornithopter]
-        + (ModManager::instance().usesExtendedUnits() ? numItem[Unit_EliteOrnithopter] : 0);
-    return aircraft >= 11 * std::max(limit, 25) / 25;
+    if(usesSharedAlliedAILimit(*this)) {
+        int totalLimit = 0;
+        int totalAir = 0;
+        for(int h = 0; h < NUM_HOUSES; ++h) {
+            const House* other = currentGame->getHouse(h);
+            if(other != nullptr && other->isAI() && other->getTeamID() == teamID && other->isAlive()) {
+                const int otherLimit = other->getMaxUnits();
+                if(otherLimit > 0) {
+                    totalLimit += otherLimit;
+                    totalAir += houseAirUnitCount(*other);
+                }
+            }
+        }
+        return totalLimit > 0 && totalAir >= 11 * std::max(totalLimit, 25) / 25;
+    }
+    return houseAirUnitCount(*this) >= 11 * std::max(limit, 25) / 25;
 }
 
 void House::addUnstoredCredits(FixPoint amount) {
@@ -1779,7 +1844,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
             // Slabs are no normal buildings
             currentGameMap->for_each(xPos, yPos, xPos + 2, yPos + 2,
                 [=](Tile& t) {
-                    if (t.hasAGroundObject() || !t.isRock() || t.isMountain()
+                    if (t.hasAStructure() || !t.isRock() || t.isMountain()
                         || (!byScenario && !currentGameMap->isBuildableRock(t.getLocation().x, t.getLocation().y)))
                         return;
 
@@ -1929,10 +1994,15 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                 newStructure->setJustPlaced();
             }
 
-            // at the beginning of the game the first refinery gets a harvester for free (brought by a carryall)
+            // at the beginning of the game the first refinery gets a harvester for free (brought by a carryall);
+            // in Mega Drive campaigns every pre-placed AI Refinery starts with its own Harvester.
             const bool family = ModManager::instance().isTornieFamilyContentActive();
+            const bool mdStartRefinery = ModManager::instance().isMegaDriveContentActive()
+                && currentGame->gameState == GameState::Start && byScenario && isAI()
+                && numItem[Unit_Harvester] < numItem[Structure_Refinery];
             if((itemID == Structure_Refinery || (family && itemID == Structure_Doublefinery))
-               && (((currentGame->gameState == GameState::Start) && numItem[Unit_Harvester] <= 0
+               && (((currentGame->gameState == GameState::Start)
+                    && (numItem[Unit_Harvester] <= 0 || mdStartRefinery)
                     && (!family || byScenario)) || builderID != NONE_ID)) {
                 const int gifts = itemID == Structure_Doublefinery ? 2 : 1;
                 auto& authority = currentGame->getQuantBotMissionAuthority();

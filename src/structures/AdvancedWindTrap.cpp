@@ -73,7 +73,7 @@ bool AdvancedWindTrap::update() {
     bool bResult = StructureBase::update();
 
     if(bResult) {
-        if(justPlacedTimer <= 0 || curAnimFrame != 0) {
+        if(justPlacedTimer <= 0) {
             curAnimFrame = 2 + ((currentGame->getGameCycleCount() / 8) % NUM_WINDTRAP_ANIMATIONS);
         }
 

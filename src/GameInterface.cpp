@@ -206,7 +206,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     windowWidget.addWidget(&graphicsStyleButton,
         Point(viewControlsRight - viewButtonWidth, viewControlsY),
         Point(viewButtonWidth, viewButtonHeight));
-    graphicsStyleButton.setVisible(true);
+    graphicsStyleButton.setVisible(settings.general.showGraphicsButton);
     mapViewControlsRect = SDL_Rect{viewControlsRight - viewButtonWidth, viewControlsY,
                                    viewButtonWidth, viewButtonHeight};
 #ifdef DUNECITY_MOBILE
@@ -608,6 +608,9 @@ void GameInterface::draw(Point position) {
     const std::string visualLabel = _(graphicsStyleName(activeStyle));
     if(graphicsStyleButton.getText() != visualLabel) {
         graphicsStyleButton.setText(visualLabel);
+    }
+    if(graphicsStyleButton.isVisible() != settings.general.showGraphicsButton) {
+        graphicsStyleButton.setVisible(settings.general.showGraphicsButton);
     }
     if(pGFXManager) {
         pGFXManager->getDune2RVisualBlend();

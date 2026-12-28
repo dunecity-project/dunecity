@@ -269,6 +269,7 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
         }
     }
 
+    configItemOrder.clear();
     for(INIFile::Section& section : *objectDataFile) {
         const std::string& sectionName = section.getSectionName();
 
@@ -282,6 +283,10 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
         if(itemID == ItemID_Invalid) {
             SDL_Log("ObjectData::ObjectData(): '%s' is no valid unit/structure name!", sectionName.c_str());
             continue;
+        }
+
+        if(std::find(configItemOrder.begin(), configItemOrder.end(), static_cast<int>(itemID)) == configItemOrder.end()) {
+            configItemOrder.push_back(static_cast<int>(itemID));
         }
 
         for(int h=0;h<NUM_HOUSES;h++) {

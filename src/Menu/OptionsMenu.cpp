@@ -1001,6 +1001,7 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setBoolValue("General","Invert Right-Drag Pan",settings.general.invertRightDragPan);
     myINIFile.setBoolValue("General","Movement Paths",settings.general.showMovementPaths);
     myINIFile.setBoolValue("General","Show Objectives",settings.general.showObjectives);
+    myINIFile.setBoolValue("General","Show Graphics Button",settings.general.showGraphicsButton);
     myINIFile.setBoolValue("General","Formation Moves",settings.general.formationMoves);
     myINIFile.setIntValue("General","Formation Shape",settings.general.formationShape);
     myINIFile.setBoolValue("General","Diagnostic Logs",settings.general.diagnosticLogs);

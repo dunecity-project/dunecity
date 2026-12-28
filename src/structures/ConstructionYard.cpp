@@ -133,7 +133,7 @@ bool plotPlaceableNow(const House* house, Uint32 itemID, int x, int y) {
     }
     if(itemID == Structure_Slab1) {
         return currentGameMap->isWithinBuildRange(x, y, house)
-            && currentGameMap->okayToPlaceStructure(x, y, 1, 1, false, house)
+            && currentGameMap->okayToPlaceStructure(x, y, 1, 1, false, house, true)
             && !currentGameMap->getTile(x, y)->isConcrete();
     }
     if(itemID == Structure_Slab4) {
@@ -141,7 +141,7 @@ bool plotPlaceableNow(const House* house, Uint32 itemID, int x, int y) {
         bool unpaved = false;
         for(int dy = 0; dy < 2; ++dy) {
             for(int dx = 0; dx < 2; ++dx) {
-                usable |= currentGameMap->okayToPlaceStructure(x + dx, y + dy, 1, 1, false, house);
+                usable |= currentGameMap->okayToPlaceStructure(x + dx, y + dy, 1, 1, false, house, true);
                 unpaved |= !currentGameMap->getTile(x + dx, y + dy)->isConcrete();
             }
         }

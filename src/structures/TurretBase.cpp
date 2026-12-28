@@ -24,6 +24,9 @@
 #include <House.h>
 #include <Bullet.h>
 #include <SoundPlayer.h>
+#include <ScreenBorder.h>
+#include <FileClasses/GFXManager.h>
+#include <misc/draw_util.h>
 #include <mod/ModManager.h>
 
 #include <players/HumanPlayer.h>
@@ -238,7 +241,10 @@ void TurretBase::turnLeft() {
     if (angle >= 7.5_fix)    //must keep drawnangle between 0 and 7
         angle -= 8;
     drawnAngle = lround(angle);
-    curAnimFrame = firstAnimFrame = lastAnimFrame = ((10-drawnAngle) % 8) + 2;
+    firstAnimFrame = lastAnimFrame = ((10-drawnAngle) % 8) + 2;
+    if(justPlacedTimer <= 0) {
+        curAnimFrame = firstAnimFrame;
+    }
 }
 
 void TurretBase::turnRight() {
@@ -248,7 +254,62 @@ void TurretBase::turnRight() {
         angle += 8;
     }
     drawnAngle = lround(angle);
-    curAnimFrame = firstAnimFrame = lastAnimFrame = ((10-drawnAngle) % 8) + 2;
+    firstAnimFrame = lastAnimFrame = ((10-drawnAngle) % 8) + 2;
+    if(justPlacedTimer <= 0) {
+        curAnimFrame = firstAnimFrame;
+    }
+}
+
+void TurretBase::blitToScreen() {
+    StructureBase::blitToScreen();
+
+    if(currentGame == nullptr || pGFXManager == nullptr || fireFlashStartMs == 0 || justPlacedTimer > 0) {
+        return;
+    }
+    const Uint32 elapsedMs = currentGame->getGameTime() - fireFlashStartMs;
+    constexpr Uint32 kFlashFrameMs = 60;
+    constexpr Uint32 kFlashTotalMs = kFlashFrameMs * 3;
+    if(elapsedMs >= kFlashTotalMs) {
+        fireFlashStartMs = 0;
+        return;
+    }
+
+    const int stage = static_cast<int>(elapsedMs / kFlashFrameMs); // 0, 1, 2
+    const unsigned int flashPicID = (stage == 0) ? ObjPic_Hit_ShellSmall
+                                  : (stage == 1) ? ObjPic_Hit_ShellMedium
+                                                 : ObjPic_Hit_ShellLarge;
+    SDL_Texture* flashTex = pGFXManager->getZoomedObjPic(flashPicID, owner ? owner->getHouseID() : HOUSE_HARKONNEN, currentZoomlevel);
+    if(flashTex == nullptr) {
+        return;
+    }
+
+    // 8 Dune Legacy angles: 0=E, 1=NE, 2=N, 3=NW, 4=W, 5=SW, 6=S, 7=SE
+    static constexpr int kDirX[8] = {  1,  1,  0, -1, -1, -1,  0,  1 };
+    static constexpr int kDirY[8] = {  0, -1, -1, -1,  0,  1,  1,  1 };
+    const int dir = ((drawnAngle % 8) + 8) % 8;
+    const bool diag = (dir & 1) != 0;
+    const int fwd = diag ? 10 : 14;
+    const Coord center = getCenterPoint();
+
+    auto drawFlashAt = [&](int wx, int wy) {
+        const int sx = screenborder->world2screenX(wx);
+        const int sy = screenborder->world2screenY(wy);
+        SDL_Rect dest = calcSpriteDrawingRect(flashTex, sx, sy, 1, 1, HAlign::Center, VAlign::Center);
+        SDL_RenderCopy(renderer, flashTex, nullptr, &dest);
+    };
+
+    if(fireFlashRocket) {
+        // Twin rocket pods sit perpendicular to the barrel direction
+        const int perp = diag ? 6 : 9;
+        const int px = -kDirY[dir] * perp;
+        const int py =  kDirX[dir] * perp;
+        const int fx = center.x + kDirX[dir] * (diag ? 8 : 10);
+        const int fy = center.y + kDirY[dir] * (diag ? 8 : 10);
+        drawFlashAt(fx + px, fy + py);
+        drawFlashAt(fx - px, fy - py);
+    } else {
+        drawFlashAt(center.x + kDirX[dir] * fwd, center.y + kDirY[dir] * fwd);
+    }
 }
 
 void TurretBase::attack() {
@@ -264,6 +325,8 @@ void TurretBase::attack() {
                                                pObject->isAFlyingUnit(),
                                                pObject) );
 
+        fireFlashStartMs = currentGame->getGameTime();
+        fireFlashRocket = (bulletType == Bullet_TurretRocket);
         currentGameMap->viewMap(pObject->getOwner()->getHouseID(), location, 2);
         if(!soundPlayer->playModAttackSoundAt(itemID, location)) soundPlayer->playSoundAt(attackSound, location);
         weaponTimer = getWeaponReloadTime();

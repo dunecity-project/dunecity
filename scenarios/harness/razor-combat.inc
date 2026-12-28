@@ -532,36 +532,105 @@ inline void check() {
         clear();
     }
 
-    // Guard rails: C&C-style idle scanning in AREAGUARD (tanks sweep turrets & pivot tracks, troopers look around),
-    // while STOP stays locked; and Razor factory sizes match the ROM (Light Factory 3x2, Hi-Tech Factory 2x2).
+    // Guard rails: Mega Drive / Razor units stay still when idle (no fidgeting), factory footprints
+    // match the ROM (3x2 Light, 2x2 Hi-Tech), build tree removes Slab1/duplicate Barracks/WOR,
+    // slabs place under standing units, units don't auto-attack enemy walls, and construction
+    // animation progresses forward 0 -> 1 -> completed without blinking back.
     {
         require(getStructureSize(Structure_LightFactory) == Coord(3, 2)
                 && getStructureSize(Structure_HighTechFactory) == Coord(2, 2),
                 "Razor factory footprints do not match the ROM (3x2 Light, 2x2 Hi-Tech)");
+        require(!game->objectData.data[Structure_Slab1][HOUSE_ATREIDES].enabled
+                && !game->objectData.data[Structure_WOR][HOUSE_ATREIDES].enabled
+                && game->objectData.data[Structure_Barracks][HOUSE_ATREIDES].enabled
+                && game->objectData.data[Structure_WOR][HOUSE_HARKONNEN].enabled
+                && !game->objectData.data[Structure_Barracks][HOUSE_HARKONNEN].enabled,
+                "Razor build tree must disable Slab1 and split WOR (H/S) vs Barracks (A/O/F)");
+
         auto* tank = dynamic_cast<TankBase*>(place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(20, 20)));
-        auto* stoppedTank = dynamic_cast<TankBase*>(place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(24, 20)));
         auto* trooper = place(*game, HOUSE_ATREIDES, Unit_Trooper, Coord(20, 24));
-        require(tank != nullptr && stoppedTank != nullptr && trooper != nullptr, "Could not place idle test units");
+        require(tank != nullptr && trooper != nullptr, "Could not place idle test units");
         tank->setAngle(RIGHT);
         tank->setTurretAngle(RIGHT);
         tank->doSetAttackMode(AREAGUARD);
-        stoppedTank->setAngle(RIGHT);
-        stoppedTank->setTurretAngle(RIGHT);
-        stoppedTank->doSetAttackMode(STOP);
         trooper->setAngle(RIGHT);
         trooper->doSetAttackMode(AREAGUARD);
-        bool turretMoved = false, hullMoved = false, trooperTurned = false;
-        for(int cycle = 0; cycle < 4000; ++cycle) {
+        for(int cycle = 0; cycle < 1500; ++cycle) {
             step(1);
-            if(tank->getTurretAngle() != RIGHT) turretMoved = true;
-            if(tank->getAngle() != RIGHT) hullMoved = true;
-            if(trooper->getAngle() != RIGHT) trooperTurned = true;
-            require(stoppedTank->getAngle() == RIGHT && stoppedTank->getTurretAngle() == RIGHT,
-                    "A tank on STOP moved while idle");
+            require(tank->getAngle() == RIGHT && tank->getTurretAngle() == RIGHT && trooper->getAngle() == RIGHT,
+                    "Mega Drive / Razor unit fidgeted while idle");
         }
-        SDL_Log("RAZOR_IDLE: turret=%d hull=%d trooper=%d", turretMoved, hullMoved, trooperTurned);
-        require(turretMoved && hullMoved && trooperTurned,
-                "Idle units in AREAGUARD did not sweep turret, pivot tracks, and look around");
+
+        // Slabs can be placed directly underneath standing units (within build range).
+        for(int dy = -1; dy < 3; ++dy) for(int dx = -2; dx < 4; ++dx) {
+            currentGameMap->getTile(20 + dx, 20 + dy)->setType(Terrain_Rock);
+            currentGameMap->setMegaDriveMetatile(20 + dx, 20 + dy, 124, Terrain_Rock);
+        }
+        auto* anchor = game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_WindTrap, 18, 20, true, true);
+        require(anchor != nullptr, "Could not place build-range anchor for slab test");
+        require(!currentGameMap->okayToPlaceStructure(20, 20, 2, 2, false, game->getHouse(HOUSE_ATREIDES), false),
+                "Normal building should still be blocked by a standing unit");
+        require(currentGameMap->okayToPlaceStructure(20, 20, 2, 2, false, game->getHouse(HOUSE_ATREIDES), true),
+                "Slab4 rejected placement under a standing unit");
+        game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Slab4, 20, 20, false, true);
+        require(currentGameMap->getTile(20, 20)->isConcrete(), "Slab4 failed to lay concrete under standing unit");
+        anchor->destroy();
+
+        // Units do not auto-attack enemy walls.
+        auto* wall = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_Wall, 22, 20, true, true);
+        require(wall != nullptr, "Could not place enemy wall");
+        const FixPoint wallHP = wall->getHealth();
+        step(250);
+        require(wall->getHealth() == wallHP, "Unit auto-attacked an enemy wall");
+        wall->destroy();
+
+        // Construction animation plays forward cleanly (0 -> 1 -> firstAnimFrame, never flickering back to 0).
+        auto* windtrap = game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_WindTrap, 26, 20, true, true);
+        require(windtrap != nullptr, "Could not place construction animation test WindTrap");
+        windtrap->setJustPlaced();
+        bool saw0 = false, saw1 = false, sawCompleted = false;
+        for(int cycle = 0; cycle < 160; ++cycle) {
+            const int f = windtrap->getCurAnimFrame();
+            if(f == 0) {
+                require(!saw1 && !sawCompleted, "Construction animation flickered back to frame 0");
+                saw0 = true;
+            } else if(f == 1) {
+                require(!sawCompleted, "Construction animation flickered back to frame 1");
+                saw1 = true;
+            } else if(f >= 2) {
+                sawCompleted = true;
+            }
+            step(1);
+        }
+        require(saw0 && saw1 && sawCompleted, "Construction animation did not advance smoothly 0 -> 1 -> completed");
+        windtrap->destroy();
+        clear();
+    }
+
+    // Guard rail: playable Sandworm eats 3 enemy units and disappears after the 3rd (surviving meals 1 & 2).
+    {
+        for(int y = 20; y < 40; ++y) for(int x = 20; x < 40; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+        auto* worm = dynamic_cast<Sandworm*>(place(*game, HOUSE_ATREIDES, Unit_TameSandworm, Coord(28, 30)));
+        require(worm != nullptr, "Could not place playable sandworm");
+        const Uint32 wormID = worm->getObjectID();
+        for(int meal = 1; meal <= 3; ++meal) {
+            auto* prey = place(*game, HOUSE_HARKONNEN, Unit_Trike, Coord(30, 30));
+            const Uint32 preyID = prey->getObjectID();
+            auto* liveWorm = dynamic_cast<Sandworm*>(game->getObjectManager().getObject(wormID));
+            require(liveWorm != nullptr, "Playable sandworm vanished prematurely before meal " + std::to_string(meal));
+            liveWorm->doAttackObject(prey, true);
+            for(int cycle = 0; cycle < 900 && game->getObjectManager().getObject(preyID) != nullptr; ++cycle) step(1);
+            require(game->getObjectManager().getObject(preyID) == nullptr,
+                    "Playable sandworm failed to eat meal " + std::to_string(meal));
+            step(140);
+            if(meal < 3) {
+                require(game->getObjectManager().getObject(wormID) != nullptr,
+                        "Playable sandworm died after meal " + std::to_string(meal) + " instead of surviving to 3 meals");
+            } else {
+                require(game->getObjectManager().getObject(wormID) == nullptr,
+                        "Playable sandworm did not disappear after its 3rd meal");
+            }
+        }
         clear();
     }
 

@@ -28,6 +28,7 @@
 
 #include <bitset>
 #include <array>
+#include <vector>
 
 class INIFile;
 
@@ -179,6 +180,8 @@ public:
         for(auto& row : rows) row.fill(256);
         return rows;
     }();
+    /// Order in which unit/structure sections appeared in ObjectData.ini (runtime only, never saved).
+    std::vector<int> configItemOrder;
 
 private:
     int loadedItemCount = Num_ItemID; ///< runtime only, never saved

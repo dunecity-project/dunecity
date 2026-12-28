@@ -29,6 +29,7 @@
 #include <misc/exceptions.h>
 #include <units/DynastyMovement.h>
 #include <units/RazorMovement.h>
+#include <misc/MegaDriveGraphics.h>
 #include <FormationOrders.h>
 
 #include <globals.h>
@@ -862,7 +863,7 @@ void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID,
         AITelemetry::log().repairReturnAborted(currentGame->getGameCycleCount(), getObjectID(), "owner_changed");
         owner = newOwner;
 
-        graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
+        refreshGraphics();
         deviationTimer = DEVIATIONTIME;
 
         // The interrupted repair trip does not survive the conversion. setTarget(nullptr) above
@@ -1631,6 +1632,10 @@ void UnitBase::navigate() {
 }
 
 bool UnitBase::canIdleFidget() const {
+    if(ModManager::instance().isMegaDriveContentActive()
+       || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) {
+        return false;
+    }
     return isActive() && isAGroundUnit() && !moving && !justStoppedMoving
         && !target && attackPos.isInvalid()
         && !isHarvesterLikeUnit(itemID) && !isSandwormUnit(itemID) && itemID != Unit_MCV
@@ -3639,7 +3644,7 @@ void UnitBase::quitDeviation() {
         setDestination(location);
         AITelemetry::log().repairReturnAborted(currentGame->getGameCycleCount(), getObjectID(), "owner_changed");
         owner = currentGame->getHouse(originalHouseID);
-        graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
+        refreshGraphics();
         deviationTimer = INVALID;
         if(family) {
             setHealth(getMaxHealth() * healthRatio);

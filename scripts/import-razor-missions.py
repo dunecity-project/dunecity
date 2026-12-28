@@ -445,22 +445,37 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
         sites[index] = placed_at
         covered |= {placed_at + y * wide + x for y in range(down) for x in range(across)}
 
+    emitted_gen: set[int] = set()
     for record in d["structures"]:
         if record[0] is None:
             _, pos, h, kind = record
-            if must(pos) in covered or (not razor and STRUCTURES[kind] == "Wall" and must(pos) in unit_tiles):
-                continue
-            out.append(f"GEN{must(pos)}={HOUSES[h]},{'Wall' if STRUCTURES[kind] == 'Wall' else 'Concrete'}")
+            at = must(pos)
+            across, down = layout(kind) if STRUCTURES[kind] == "Slab4" else (1, 1)
+            for dy in range(down):
+                for dx in range(across):
+                    tx, ty = at % wide + dx, at // wide + dy
+                    if not (0 <= tx < wide and 0 <= ty < high):
+                        continue
+                    tile_idx = ty * wide + tx
+                    if tile_idx in covered or tile_idx in emitted_gen or (not razor and STRUCTURES[kind] == "Wall" and tile_idx in unit_tiles):
+                        continue
+                    emitted_gen.add(tile_idx)
+                    out.append(f"GEN{tile_idx}={HOUSES[h]},{'Wall' if STRUCTURES[kind] == 'Wall' else 'Concrete'}")
+    planned_lines = []
     for index, h, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
         # Health 0 marks the hack's planned buildings: the house has to build them itself, from its MCV.
         if health:
             out.append(f"ID{index:03}={HOUSES[h]},{MAP_NAMES.get(STRUCTURES[kind], STRUCTURES[kind])},{health},{sites[index]}")
+        else:
+            planned_lines.append(f"ID{index:03}={HOUSES[h]},{MAP_NAMES.get(STRUCTURES[kind], STRUCTURES[kind])},{sites[index]}")
     standing = [(sites[index], h) for index, h, _, health, _ in (r for r in d["structures"] if r[0] is not None) if health]
-    placed = covered | {must(r[1]) for r in d["structures"] if r[0] is None}
+    placed = covered | emitted_gen
     for spot, kind in ((y * wide + x, types[mid]) for y, line in enumerate(raw_rows) for x, mid in enumerate(line)):
         if not razor and kind in (10, 11) and spot not in placed and standing and not (kind == 11 and spot in unit_tiles):
             nearest = min(standing, key=lambda s: ((s[0] % wide - spot % wide) ** 2 + (s[0] // wide - spot // wide) ** 2, s))
             out.append(f"GEN{spot}={HOUSES[nearest[1]]},{'Wall' if kind == 11 else 'Concrete'}")
+    if planned_lines:
+        out += ["", "[PLANNED_STRUCTURES]", *planned_lines]
     out += ["", "[REINFORCEMENTS]"]
     count = 0
     for h, unit, pos, delay, repeat in d["reinforcements"]:
@@ -958,7 +973,7 @@ def export_world_art(rom: Rom, out: Path, art: Art, palette: list[int] | None = 
     strip("wall", [33 + frame for frame in base.wall_frame_indices()], 25, False)
     strip("rock_damage", range(1, 7), 6, True)
     strip("sand_damage", range(7, 10), 3, True)
-    strip("destroyed_structure", (357, 353, *range(338, 347), 354, 355, 356), 14, True)
+    strip("destroyed_structure", (357, 357, 354, 339, 345, 340, 342, 343, 344, 345, 346, 354, 345, 356), 14, True)
     strip("rocket_turret", (337, 337, *range(284, 292)), 10, False)
     strip("gun_turret", (337, 337, *range(276, 284)), 10, False)
     for name, first, count, cell in (("smoke", 180, 3, 32), ("explosion_small", 183, 5, 32),
@@ -966,9 +981,11 @@ def export_world_art(rom: Rom, out: Path, art: Art, palette: list[int] | None = 
                                     ("explosion_large1", 189, 5, 72), ("explosion_large2", 190, 5, 72),
                                     ("hit_gas", 208, 5, 32), ("explosion_spicebloom", 223, 3, 48)):
         sheets.save(name, [[sheets.pixels(*sheets.load(first + k), house=False) for k in range(count)]], cell)
+    for name, sid in (("hit_shell_small", 153), ("hit_shell_medium", 154), ("hit_shell_large", 155)):
+        sheets.save(name, [[sheets.pixels(*sheets.load(sid), house=False, plain_line=2)]], 24)
     if art.shell is not None:
         sheets.save("bullet_shell", [[sheets.pixels(*sheets.load(art.shell), house=False)]], 8)
-    sheets.save("dead_infantry", [[sheets.pixels(*sheets.load(sid), house=False)
+    sheets.save("dead_infantry", [[sheets.pixels(*sheets.load(sid), house=True)
                                   for sid in (355, 355, 355, 355, 356, 356)]], 32)
     for name, sid in (("bullet_small_rocket", 273), ("bullet_medium_rocket", 263), ("bullet_large_rocket", 278)):
         views = [SECTORS[(4 - a) % 16] for a in range(16)]

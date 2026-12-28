@@ -101,6 +101,8 @@ private:
     DropDownBox     soundtrackDropDownBox;
     TextButton      objectivesButton;
     bool            showObjectives = true;
+    TextButton      graphicsButtonToggle;
+    bool            showGraphicsButton = true;
     Checkbox        playCreditsSFXCheckbox;
 
     std::vector<SoundtrackChoice> soundtrackChoices;

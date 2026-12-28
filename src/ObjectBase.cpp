@@ -754,7 +754,8 @@ const ObjectBase* findClosestTargetLegacy(const ObjectBase& seeker, int explicit
             }
 
             ObjectBase* candidate = tile->getObject();
-            if(candidate != nullptr && !seeker.allowsMissionTarget(*candidate, explicitTeam)) return;
+            if(candidate == nullptr || candidate->getItemID() == Structure_Wall) return;
+            if(!seeker.allowsMissionTarget(*candidate, explicitTeam)) return;
             // A remote aircraft is immediately released by the engine, which
             // resets Hunt's destination and cooldown. Let this AI rocket unit find
             // reachable ground prey; keep every aircraft it can actually shoot.
@@ -828,7 +829,7 @@ const ObjectBase* findTargetLegacy(const ObjectBase& seeker, int checkRange, int
             }
 
             ObjectBase* candidate = tile->getObject();
-            if(candidate == nullptr) {
+            if(candidate == nullptr || candidate->getItemID() == Structure_Wall) {
                 return;
             }
             if(!seeker.allowsMissionTarget(*candidate, explicitTeam)) return;
@@ -917,7 +918,7 @@ const ObjectBase* findTargetViaGrid(const ObjectBase& seeker,
 
             for(const SpatialGridEntry& entry : entries) {
                 ObjectBase* candidate = entry.object;
-                if(candidate == nullptr || candidate == &seeker) {
+                if(candidate == nullptr || candidate == &seeker || candidate->getItemID() == Structure_Wall) {
                     continue;
                 }
 

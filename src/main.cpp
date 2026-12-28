@@ -1379,6 +1379,7 @@ int main(int argc, char *argv[]) {
             settings.general.invertRightDragPan = myINIFile.getBoolValue("General","Invert Right-Drag Pan",false);
             settings.general.showMovementPaths = myINIFile.getBoolValue("General","Movement Paths",true);
             settings.general.showObjectives = myINIFile.getBoolValue("General","Show Objectives",true);
+            settings.general.showGraphicsButton = myINIFile.getBoolValue("General","Show Graphics Button",true);
             settings.general.formationMoves = myINIFile.getBoolValue("General","Formation Moves",true);
             settings.general.formationShape = static_cast<int>(FormationPlanner::shapeFromId(
                 myINIFile.getIntValue("General","Formation Shape",0)));

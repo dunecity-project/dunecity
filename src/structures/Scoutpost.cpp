@@ -105,10 +105,10 @@ void Scoutpost::updateStructureSpecificStuff() {
             TurretBase::updateStructureSpecificStuff();
             const int frame = 2 + ((currentGame->getGameCycleCount() / 16) % 2);
             firstAnimFrame = lastAnimFrame = frame;
-            if(justPlacedTimer <= 0 || curAnimFrame != 0) curAnimFrame = frame;
+            if(justPlacedTimer <= 0) curAnimFrame = frame;
             return;
         }
-        if(justPlacedTimer <= 0 || curAnimFrame != 0) curAnimFrame = 2 + ((currentGame->getGameCycleCount() / 16) % 2);
+        if(justPlacedTimer <= 0) curAnimFrame = 2 + ((currentGame->getGameCycleCount() / 16) % 2);
     }
 
     if(target && target.getObjPointer() != nullptr) {

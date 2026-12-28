@@ -35,7 +35,7 @@
 
 
 InGameSettingsMenu::InGameSettingsMenu() : Window(0,0,0,0) {
-    const int width=440,height=444;
+    const int width=440,height=480;
     setCurrentPosition((getRendererWidth()-width)/2,(getRendererHeight()-height)/2,width,height);
     setWindowWidget(&windowWidget);
     title.setText(_("Game settings"));title.setTextFontSize(24);title.setAlignment(Alignment_HCenter);
@@ -82,18 +82,25 @@ InGameSettingsMenu::InGameSettingsMenu() : Window(0,0,0,0) {
 
     playCreditsSFXCheckbox.setText(_("Credits sound"));
     playCreditsSFXCheckbox.setChecked(settings.audio.playCreditsSFX);
-    windowWidget.addWidget(&playCreditsSFXCheckbox,Point(24,354),Point(190,28));
+    windowWidget.addWidget(&playCreditsSFXCheckbox,Point(24,354),Point(392,26));
     showObjectives = settings.general.showObjectives;
     objectivesButton.setText(showObjectives ? _("Objectives: shown") : _("Objectives: hidden"));
     objectivesButton.setOnClick([this] {
         showObjectives = !showObjectives;
         objectivesButton.setText(showObjectives ? _("Objectives: shown") : _("Objectives: hidden"));
     });
-    windowWidget.addWidget(&objectivesButton,Point(226,352),Point(190,32));
+    windowWidget.addWidget(&objectivesButton,Point(24,386),Point(190,32));
+    showGraphicsButton = settings.general.showGraphicsButton;
+    graphicsButtonToggle.setText(showGraphicsButton ? _("Graphics button: shown") : _("Graphics button: hidden"));
+    graphicsButtonToggle.setOnClick([this] {
+        showGraphicsButton = !showGraphicsButton;
+        graphicsButtonToggle.setText(showGraphicsButton ? _("Graphics button: shown") : _("Graphics button: hidden"));
+    });
+    windowWidget.addWidget(&graphicsButtonToggle,Point(226,386),Point(190,32));
     okButton.setText(_("Apply"));okButton.setOnClick(std::bind(&InGameSettingsMenu::onOK,this));
     cancelButton.setText(_("Cancel"));cancelButton.setOnClick(std::bind(&InGameSettingsMenu::onCancel,this));
-    windowWidget.addWidget(&okButton,Point(24,392),Point(190,36));
-    windowWidget.addWidget(&cancelButton,Point(226,392),Point(190,36));
+    windowWidget.addWidget(&okButton,Point(24,428),Point(190,36));
+    windowWidget.addWidget(&cancelButton,Point(226,428),Point(190,36));
 
     init();
 }
@@ -208,6 +215,7 @@ void InGameSettingsMenu::onCancel() {
 void InGameSettingsMenu::onOK() {
     settings.general.scrollSpeed = scrollSpeed;
     settings.general.showObjectives = showObjectives;
+    settings.general.showGraphicsButton = showGraphicsButton;
     settings.audio.sfxVolume = soundPlayer->getSfxVolume();
     settings.audio.musicVolume = musicPlayer->getMusicVolume();
     settings.audio.playCreditsSFX = playCreditsSFXCheckbox.isChecked();
@@ -218,6 +226,7 @@ void InGameSettingsMenu::onOK() {
     INIFile myINIFile(getConfigFilepath());
     myINIFile.setIntValue("General","Scroll Speed", settings.general.scrollSpeed);
     myINIFile.setBoolValue("General","Show Objectives", settings.general.showObjectives);
+    myINIFile.setBoolValue("General","Show Graphics Button", settings.general.showGraphicsButton);
     myINIFile.setIntValue("Audio","Music Volume", settings.audio.musicVolume);
     myINIFile.setIntValue("Audio","SFX Volume", settings.audio.sfxVolume);
     myINIFile.setBoolValue("Audio","Play Credits SFX", settings.audio.playCreditsSFX);

@@ -49,6 +49,9 @@ public:
     void onDecrementStructures(int itemID, const Coord& location) override;
     void onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) override;
 
+    /// Queue a scripted base building from [PLANNED_STRUCTURES] (ROM health==0 entries).
+    void addPlannedStructure(int itemID, const Coord& location);
+
     Difficulty getDifficulty() const { return difficulty; }
 
     /// ROM 0x25368 harvest credit rate (tenths of normal; player = 10).
@@ -97,6 +100,17 @@ private:
     void scrambleUnitsAndDefend(const ObjectBase* pIntruder);
     void launchStagedWave();
 
+    struct CombatTeam {
+        bool attacking = false;
+        int targetSize = 4;
+        std::vector<Uint32> memberIDs;
+    };
+
+    int nextTeamTargetSize();
+    void assignUnitToFormingTeam(Uint32 unitID);
+    void ensureCombatTeamsPopulated();
+    void updateCombatTeams(bool hasRepairYard, int credits);
+
     Difficulty difficulty = Difficulty::Normal;
     Uint32 attackWaveCounter = 0;
     Sint32 pendingPlaceItem = ItemID_Invalid;
@@ -104,6 +118,7 @@ private:
     Sint32 pendingRebuildIndex = -1;
     Uint32 placeWaitCycles = 0;
     std::vector<RebuildQueueEntry> rebuildQueue;
+    std::vector<CombatTeam> combatTeams;
 };
 
 #endif // RAZORAIPLAYER_H

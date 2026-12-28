@@ -343,9 +343,21 @@ void RazorAIPlayer::onObjectWasBuilt(const ObjectBase* pObject) {
     }
     if(!isCombatUnit(pUnit)) return;
 
-    // ROM 0x07AE0: newly produced AI combat units stage in Area Guard and increment the wave counter.
+    // ROM 0x07AE0 + Sega AI Teams: newly produced AI combat units join an open forming team
+    // (3-5 units) in Area Guard to escort harvesters until the team fills and launches.
     ++attackWaveCounter;
     doSetAttackMode(pUnit, AREAGUARD);
+    assignUnitToFormingTeam(pUnit->getObjectID());
+}
+
+void RazorAIPlayer::addPlannedStructure(int itemID, const Coord& location) {
+    if(itemID == Structure_Slab1 || itemID == Structure_Slab4 || itemID == Structure_Wall) {
+        return;
+    }
+    if(!location.isValid()) return;
+    if(rebuildQueue.size() < RazorAIRomData::kRebuildQueueSize) {
+        rebuildQueue.emplace_back(itemID, location);
+    }
 }
 
 void RazorAIPlayer::onDecrementStructures(int itemID, const Coord& location) {
@@ -1024,50 +1036,72 @@ Coord RazorAIPlayer::findMcvDeployLocation(const MCV* pMCV) const {
     const Coord start = pMCV->getLocation();
     const int mapW = getMap().getSizeX();
     const int mapH = getMap().getSizeY();
-    // The MCV itself occupies the map, so its own position needs the deploy test: otherwise it
-    // leaves a good site for the next one each time it arrives.
-    const auto isFree = [&](int x, int y) {
-        return start == Coord(x, y) ? pMCV->canDeploy() : getMap().okayToPlaceStructure(x, y, 2, 2, false, nullptr);
+    const House* house = getHouse();
+
+    // Check whether a 2x2 CY footprint is buildable rock and free of structures and other ground units
+    // (ignoring the MCV itself on any of the 4 tiles, and optionally ignoring own movable units for queued sites).
+    const auto isFootprintFree = [&](int x, int y, bool allowOwnUnits) {
+        if(x < 0 || y < 0 || x + 2 > mapW || y + 2 > mapH) return false;
+        for(int dy = 0; dy < 2; ++dy) {
+            for(int dx = 0; dx < 2; ++dx) {
+                const int tx = x + dx;
+                const int ty = y + dy;
+                if(!getMap().isBuildableRock(tx, ty)) return false;
+                const Tile* tile = getMap().getTile(tx, ty);
+                if(tile->hasAStructure()) return false;
+                if(tile->hasAGroundObject()) {
+                    const ObjectBase* obj = tile->getGroundObject();
+                    if(obj == pMCV) continue;
+                    if(allowOwnUnits && obj != nullptr && obj->isAUnit() && obj->getOwner() == house) continue;
+                    return false;
+                }
+            }
+        }
+        return true;
     };
 
-    // ROM 0x1A3EE: if a Construction Yard is in the rebuild queue, return to its site.
+    // ROM 0x1A3EE: if a Construction Yard is in the rebuild/planned queue, return to its exact site.
     for(const auto& entry : rebuildQueue) {
         if(entry.itemID == Structure_ConstructionYard && entry.location.isValid()) {
-            if(isFree(entry.location.x, entry.location.y)) {
+            if(isFootprintFree(entry.location.x, entry.location.y, true)) {
                 return entry.location;
             }
         }
     }
 
-    // Otherwise find a spacious rock plateau near the MCV (avoiding tiny islets).
-    Coord best = Coord::Invalid();
-    int bestScore = -(1 << 29);
-    const int radius = 16;
-    const int minX = std::max(1, start.x - radius);
-    const int maxX = std::min(mapW - 3, start.x + radius);
-    const int minY = std::max(1, start.y - radius);
-    const int maxY = std::min(mapH - 3, start.y + radius);
-
-    for(int y = minY; y <= maxY; ++y) {
-        for(int x = minX; x <= maxX; ++x) {
-            if(!isFree(x, y)) continue;
-            // Count buildable rock tiles in a 9x9 neighborhood so we pick a real base plateau.
-            int rockCount = 0;
-            for(int dy = -3; dy <= 5; ++dy) {
-                for(int dx = -3; dx <= 5; ++dx) {
-                    if(getMap().tileExists(x + dx, y + dy)
-                       && getMap().isBuildableRock(x + dx, y + dy)) {
-                        ++rockCount;
+    // Otherwise find a spacious rock plateau: search near the MCV first, then the entire map so an
+    // MCV built far from open rock never stalls idle.
+    auto searchBox = [&](int minX, int maxX, int minY, int maxY) -> Coord {
+        Coord best = Coord::Invalid();
+        int bestScore = -(1 << 29);
+        for(int y = minY; y <= maxY; ++y) {
+            for(int x = minX; x <= maxX; ++x) {
+                if(!isFootprintFree(x, y, false)) continue;
+                int rockCount = 0;
+                for(int dy = -3; dy <= 5; ++dy) {
+                    for(int dx = -3; dx <= 5; ++dx) {
+                        if(getMap().tileExists(x + dx, y + dy)
+                           && getMap().isBuildableRock(x + dx, y + dy)) {
+                            ++rockCount;
+                        }
                     }
                 }
-            }
-            const int dist = octileDistance(start, Coord(x, y));
-            const int score = rockCount * 10 - dist * 8;
-            if(score > bestScore) {
-                bestScore = score;
-                best = Coord(x, y);
+                const int dist = octileDistance(start, Coord(x, y));
+                const int score = rockCount * 10 - dist * 8;
+                if(score > bestScore) {
+                    bestScore = score;
+                    best = Coord(x, y);
+                }
             }
         }
+        return best;
+    };
+
+    const int radius = 16;
+    Coord best = searchBox(std::max(1, start.x - radius), std::min(mapW - 3, start.x + radius),
+                           std::max(1, start.y - radius), std::min(mapH - 3, start.y + radius));
+    if(!best.isValid()) {
+        best = searchBox(1, mapW - 3, 1, mapH - 3);
     }
     return best;
 }
@@ -1083,22 +1117,233 @@ void RazorAIPlayer::updateMCV(const MCV* pMCV) {
         return;
     }
 
-    if(octileDistance(loc, target) <= 1) {
-        if(pMCV->canDeploy()) {
-            doDeploy(pMCV);
-            // Clear CY from rebuild queue once deployed.
-            for(auto it = rebuildQueue.begin(); it != rebuildQueue.end(); ++it) {
-                if(it->itemID == Structure_ConstructionYard) {
-                    rebuildQueue.erase(it);
-                    break;
+    // Check whether target matches a planned/queued Construction Yard site.
+    bool queuedSite = false;
+    for(const auto& entry : rebuildQueue) {
+        if(entry.itemID == Structure_ConstructionYard && entry.location == target) {
+            queuedSite = true;
+            break;
+        }
+    }
+
+    // Nudge own units out of the 2x2 deployment plot when the MCV is close.
+    if(octileDistance(loc, target) <= 3) {
+        for(int dy = 0; dy < 2; ++dy) {
+            for(int dx = 0; dx < 2; ++dx) {
+                const Coord tilePos(target.x + dx, target.y + dy);
+                if(!getMap().tileExists(tilePos)) continue;
+                const ObjectBase* blocker = getMap().getTile(tilePos)->getGroundObject();
+                if(blocker != nullptr && blocker != pMCV && blocker->isAUnit() && blocker->getOwner() == getHouse()) {
+                    const auto* pBlocker = static_cast<const UnitBase*>(blocker);
+                    if(pBlocker->isRespondable() && !pBlocker->isMoving()) {
+                        const Coord away(std::clamp(target.x - 2, 1, getMap().getSizeX() - 2),
+                                         std::clamp(target.y + 3, 1, getMap().getSizeY() - 2));
+                        doMove2Pos(pBlocker, away.x, away.y, false);
+                    }
                 }
             }
-            return;
         }
+    }
+
+    const bool arrived = queuedSite ? (loc == target) : (octileDistance(loc, target) <= 1);
+    if(arrived && pMCV->canDeploy()) {
+        doDeploy(pMCV);
+        for(auto it = rebuildQueue.begin(); it != rebuildQueue.end(); ++it) {
+            if(it->itemID == Structure_ConstructionYard) {
+                rebuildQueue.erase(it);
+                break;
+            }
+        }
+        return;
     }
 
     if(!pMCV->isMoving() || pMCV->getDestination() != target) {
         doMove2Pos(pMCV, target.x, target.y, true);
+    }
+}
+
+int RazorAIPlayer::nextTeamTargetSize() {
+    const int base = std::clamp(waveThreshold(), 3, 5);
+    if(base <= 3) return getRandomGen().rand(3, 4);
+    if(base >= 5) return getRandomGen().rand(4, 5);
+    return getRandomGen().rand(3, 5);
+}
+
+void RazorAIPlayer::assignUnitToFormingTeam(Uint32 unitID) {
+    for(auto& team : combatTeams) {
+        if(!team.attacking && static_cast<int>(team.memberIDs.size()) < team.targetSize) {
+            if(std::find(team.memberIDs.begin(), team.memberIDs.end(), unitID) == team.memberIDs.end()) {
+                team.memberIDs.push_back(unitID);
+            }
+            return;
+        }
+    }
+    CombatTeam fresh;
+    fresh.attacking = false;
+    fresh.targetSize = nextTeamTargetSize();
+    fresh.memberIDs.push_back(unitID);
+    combatTeams.push_back(std::move(fresh));
+}
+
+void RazorAIPlayer::ensureCombatTeamsPopulated() {
+    // Reconstruct or catch any produced combat unit not currently tracked (e.g. after save/load).
+    const House* house = getHouse();
+    auto isTracked = [&](Uint32 id) {
+        for(const auto& team : combatTeams) {
+            if(std::find(team.memberIDs.begin(), team.memberIDs.end(), id) != team.memberIDs.end()) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for(const UnitBase* pUnit : getUnitList()) {
+        if(pUnit->getOwner() != house || !isCombatUnit(pUnit) || pUnit->isByScenario()) continue;
+        if(isTracked(pUnit->getObjectID())) continue;
+        if(pUnit->getAttackMode() == HUNT) {
+            bool added = false;
+            for(auto& team : combatTeams) {
+                if(team.attacking && static_cast<int>(team.memberIDs.size()) < 5) {
+                    team.memberIDs.push_back(pUnit->getObjectID());
+                    added = true;
+                    break;
+                }
+            }
+            if(!added) {
+                CombatTeam active;
+                active.attacking = true;
+                active.targetSize = 4;
+                active.memberIDs.push_back(pUnit->getObjectID());
+                combatTeams.push_back(std::move(active));
+            }
+        } else if(pUnit->getAttackMode() == AREAGUARD || pUnit->getAttackMode() == GUARD) {
+            assignUnitToFormingTeam(pUnit->getObjectID());
+        }
+    }
+}
+
+void RazorAIPlayer::updateCombatTeams(bool hasRepairYard, int credits) {
+    const House* house = getHouse();
+    ensureCombatTeamsPopulated();
+
+    // Pick a rally/escort anchor: prefer an active friendly Harvester, else main base center.
+    std::vector<Coord> escortAnchors;
+    for(const UnitBase* pUnit : getUnitList()) {
+        if(pUnit->getOwner() == house && pUnit->getItemID() == Unit_Harvester && pUnit->isActive()) {
+            escortAnchors.push_back(pUnit->getLocation());
+        }
+    }
+    const Coord baseCenter = house->getCenterOfMainBase();
+
+    // 1. Prune dead, captured, or invalid members from every team.
+    for(auto& team : combatTeams) {
+        team.memberIDs.erase(
+            std::remove_if(team.memberIDs.begin(), team.memberIDs.end(), [&](Uint32 id) {
+                const ObjectBase* obj = getObject(id);
+                if(obj == nullptr || !obj->isAUnit() || obj->getOwner() != house) return true;
+                const auto* u = static_cast<const UnitBase*>(obj);
+                return !isCombatUnit(u);
+            }),
+            team.memberIDs.end());
+    }
+    combatTeams.erase(
+        std::remove_if(combatTeams.begin(), combatTeams.end(),
+                       [](const CombatTeam& t) { return t.memberIDs.empty(); }),
+        combatTeams.end());
+
+    // 2. Retreat depleted attacking teams (< 3 survivors): send damaged ground vehicles to repair
+    //    and regroup all survivors into forming teams.
+    std::vector<Uint32> regroupSurvivors;
+    for(auto it = combatTeams.begin(); it != combatTeams.end(); ) {
+        if(it->attacking && it->memberIDs.size() < 3) {
+            for(Uint32 id : it->memberIDs) {
+                const auto* pUnit = static_cast<const UnitBase*>(getObject(id));
+                if(pUnit == nullptr) continue;
+                const bool sentToRepair = hasRepairYard && credits > 200
+                    && pUnit->isAGroundUnit() && !pUnit->isInfantry()
+                    && pUnit->isEligibleForRepair()
+                    && pUnit->getHealth() < pUnit->getMaxHealth();
+                if(sentToRepair) {
+                    const bool alreadyRepairing = pUnit->getTarget() != nullptr
+                        && pUnit->getTarget()->getItemID() == Structure_RepairYard;
+                    if(!alreadyRepairing) doRepair(pUnit);
+                } else {
+                    doSetAttackMode(pUnit, AREAGUARD);
+                    const Coord retreatTo = !escortAnchors.empty() ? escortAnchors.front() : baseCenter;
+                    if(retreatTo.isValid() && octileDistance(pUnit->getLocation(), retreatTo) > 5) {
+                        doMove2Pos(pUnit, retreatTo.x, retreatTo.y, false);
+                    }
+                }
+                regroupSurvivors.push_back(id);
+            }
+            it = combatTeams.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for(Uint32 id : regroupSurvivors) {
+        assignUnitToFormingTeam(id);
+    }
+
+    // 3. Advance forming teams (escort harvesters until full, then launch attack)
+    //    and keep attacking teams pressing their attack simultaneously.
+    for(size_t ti = 0; ti < combatTeams.size(); ++ti) {
+        auto& team = combatTeams[ti];
+        if(!team.attacking) {
+            std::vector<const UnitBase*> ready;
+            ready.reserve(team.memberIDs.size());
+            for(Uint32 id : team.memberIDs) {
+                const auto* pUnit = static_cast<const UnitBase*>(getObject(id));
+                if(pUnit == nullptr) continue;
+                const bool headingToRepair = pUnit->getTarget() != nullptr
+                    && pUnit->getTarget()->getItemID() == Structure_RepairYard;
+                if(!headingToRepair) {
+                    ready.push_back(pUnit);
+                }
+            }
+
+            if(house->isAIActivated() && static_cast<int>(ready.size()) >= team.targetSize) {
+                team.attacking = true;
+                attackWaveCounter = 0;
+                const ObjectBase* sharedTarget = findBestTarget(ready.front());
+                for(const UnitBase* pUnit : ready) {
+                    doSetAttackMode(pUnit, HUNT);
+                    const ObjectBase* target = (sharedTarget != nullptr && pUnit->canAttack(sharedTarget))
+                        ? sharedTarget : findBestTarget(pUnit);
+                    if(target != nullptr) {
+                        doAttackObject(pUnit, target, false);
+                    }
+                }
+            } else {
+                // Escort a friendly harvester (or base center if none) while forming.
+                const Coord escortPos = !escortAnchors.empty()
+                    ? escortAnchors[ti % escortAnchors.size()]
+                    : baseCenter;
+                for(const UnitBase* pUnit : ready) {
+                    if(pUnit->hasATarget()) continue;
+                    if(pUnit->getAttackMode() != AREAGUARD) {
+                        doSetAttackMode(pUnit, AREAGUARD);
+                    }
+                    if(escortPos.isValid() && !pUnit->isMoving()
+                       && octileDistance(pUnit->getLocation(), escortPos) > 6) {
+                        doMove2Pos(pUnit, escortPos.x, escortPos.y, false);
+                    }
+                }
+            }
+        } else {
+            for(Uint32 id : team.memberIDs) {
+                const auto* pUnit = static_cast<const UnitBase*>(getObject(id));
+                if(pUnit == nullptr) continue;
+                if(pUnit->getAttackMode() != HUNT) {
+                    doSetAttackMode(pUnit, HUNT);
+                }
+                if(!pUnit->hasATarget()) {
+                    if(const ObjectBase* target = findBestTarget(pUnit)) {
+                        doAttackObject(pUnit, target, false);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1108,7 +1353,6 @@ void RazorAIPlayer::updateUnits() {
     const bool hasRefinery = house->getNumItems(Structure_Refinery) > 0;
     const int credits = house->getCredits();
 
-    int stagedUnits = 0;
     std::vector<const MCV*> mcvs;
 
     for(const UnitBase* pUnit : getUnitList()) {
@@ -1136,7 +1380,7 @@ void RazorAIPlayer::updateUnits() {
 
         if(!isCombatUnit(pUnit)) continue;
 
-        // Send badly damaged ground vehicles to Repair Yard if one exists.
+        // Send badly damaged non-hunting ground vehicles to Repair Yard if one exists.
         if(hasRepairYard && credits > 200 && pUnit->isAGroundUnit() && !pUnit->isInfantry()
            && pUnit->isEligibleForRepair()
            && pUnit->getHealth() < pUnit->getMaxHealth() / 2
@@ -1149,10 +1393,8 @@ void RazorAIPlayer::updateUnits() {
             }
         }
 
-        const ATTACKMODE mode = pUnit->getAttackMode();
-        if(mode == AREAGUARD && !pUnit->isByScenario()) {
-            ++stagedUnits;
-        } else if(mode == HUNT && !pUnit->hasATarget()) {
+        // Pre-placed scenario hunters still acquire targets normally.
+        if(pUnit->isByScenario() && pUnit->getAttackMode() == HUNT && !pUnit->hasATarget()) {
             if(const ObjectBase* target = findBestTarget(pUnit)) {
                 doAttackObject(pUnit, target, false);
             }
@@ -1163,12 +1405,5 @@ void RazorAIPlayer::updateUnits() {
         updateMCV(pMCV);
     }
 
-    // ROM 0x1A49C: release produced staged AreaGuard units together once attackWaveCounter
-    // (incremented only on newly built units, ROM 0x07AE0) reaches the mission/difficulty threshold.
-    if(house->isAIActivated() && stagedUnits > 0) {
-        const int threshold = waveThreshold();
-        if(static_cast<int>(attackWaveCounter) >= threshold) {
-            launchStagedWave();
-        }
-    }
+    updateCombatTeams(hasRepairYard, credits);
 }

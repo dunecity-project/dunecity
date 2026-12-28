@@ -684,9 +684,23 @@ void BuilderBase::updateBuildList()
     const auto contentBase = tornieFamily
         ? ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) : std::string{};
 
-    for(int i = 0; itemOrder[i] != ItemID_Invalid; i++) {
+    std::vector<int> effectiveOrder;
+    const bool useConfigOrder = ModManager::instance().isMegaDriveContentActive()
+        && !currentGame->objectData.configItemOrder.empty();
+    if(useConfigOrder) {
+        effectiveOrder = currentGame->objectData.configItemOrder;
+        for(int i = 0; itemOrder[i] != ItemID_Invalid; i++) {
+            if(std::find(effectiveOrder.begin(), effectiveOrder.end(), itemOrder[i]) == effectiveOrder.end()) {
+                effectiveOrder.push_back(itemOrder[i]);
+            }
+        }
+    } else {
+        for(int i = 0; itemOrder[i] != ItemID_Invalid; i++) {
+            effectiveOrder.push_back(itemOrder[i]);
+        }
+    }
 
-        int itemID2Add = itemOrder[i];
+    for(const int itemID2Add : effectiveOrder) {
         if(!ModManager::instance().supportsItem(itemID2Add)) {
             removeItem(buildList, iter, itemID2Add);
             continue;

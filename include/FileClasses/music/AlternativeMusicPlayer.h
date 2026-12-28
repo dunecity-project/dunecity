@@ -44,6 +44,8 @@ private:
     bool usingCurrentPlayer = false;
     MUSICTYPE lastPackSlot = MUSIC_RANDOM;
     int lastPackIndex = -1;
+    bool waitingForAmbientAfterAttack = false;
+    bool ambientCooldownTrackActive = false;
 };
 
 /// Returns every soundtrack available in this installation, starting with Mod default ("") and Classic PC ("classic").
