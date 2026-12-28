@@ -371,15 +371,25 @@ void Sandworm::deploy(const Coord& newLocation) {
     }
 }
 
+bool Sandworm::usesSegaMoundDisplay() const {
+    const auto style = GFXManager::activeGraphicsStyle();
+    const bool hasMoundRow = (style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES);
+    // In the Sega Mega Drive ROM (unit 0x19 @ 0x082e10), every sandworm (wild, allied or player)
+    // stays beneath the sand as static sprite 213 (row 9) with no PC shimmer trail, and erupts with
+    // jaws only while eating.
+    return hasMoundRow && (ModManager::instance().isMegaDriveContentActive() || itemID == Unit_TameSandworm);
+}
+
 void Sandworm::blitJawsToScreen() const {
-    if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+    const bool segaMound = usesSegaMoundDisplay();
+    if(drawnFrame != INVALID || itemID == Unit_TameSandworm || segaMound) {
         SDL_Texture* tex = (pGFXManager != nullptr && owner != nullptr)
             ? pGFXManager->getZoomedObjPic(graphicID, owner->getHouseID(), currentZoomlevel)
             : graphic[currentZoomlevel];
         if(tex == nullptr) return;
         const auto style = GFXManager::activeGraphicsStyle();
         // Mega Drive (sprite 213) and High Res both append row 9: the raised sand mound shown while a
-        // friendly worm sits or travels below the sand. Only eating plays the 9-frame jaw sequence.
+        // sandworm sits or travels below the sand. Only eating plays the 9-frame jaw sequence.
         const bool hasMoundRow = (style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES);
         const int rows = hasMoundRow ? 10 : numImagesY;
         const int frame = drawnFrame == INVALID
@@ -397,8 +407,10 @@ void Sandworm::blitJawsToScreen() const {
 
 void Sandworm::blitToScreen() {
     static const int shimmerOffset[]  = { 1, 3, 2, 5, 4, 3, 2, 1 };
+    const bool segaMound = usesSegaMoundDisplay();
+    const bool showSprite = drawnFrame != INVALID || itemID == Unit_TameSandworm || segaMound;
 
-    if(shimmerOffsetIndex >= 0) {
+    if(!segaMound && shimmerOffsetIndex >= 0) {
         // render sandworm's shimmer
         SDL_Texture* shimmerMaskTex = pGFXManager->getZoomedObjPic(ObjPic_SandwormShimmerMask, currentZoomlevel);
 
@@ -412,7 +424,7 @@ void Sandworm::blitToScreen() {
                 source.x += shimmerOffset[(shimmerOffsetIndex + i) % 8] * 2;
                 currentGame->queueShimmer(shimmerMaskTex, source, dest);
             }
-            if(drawnFrame != INVALID || itemID == Unit_TameSandworm) {
+            if(showSprite) {
                 currentGame->queueDeferredSandwormJaws(this);
             }
             return;
@@ -455,6 +467,13 @@ void Sandworm::blitToScreen() {
             SDL_RenderCopy(renderer, shimmerTex, nullptr, &dest);
 
         }
+    }
+
+    if(currentGame != nullptr && currentGame->isShimmerBatchActive()) {
+        if(showSprite) {
+            currentGame->queueDeferredSandwormJaws(this);
+        }
+        return;
     }
 
     blitJawsToScreen();

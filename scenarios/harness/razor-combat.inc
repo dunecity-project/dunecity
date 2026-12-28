@@ -565,12 +565,25 @@ inline void check() {
         clear();
     }
 
-    // Guard rail: human-owned friendly worms reveal fog of war, while AI-allied Fremen worms do not.
+    // Guard rail: human-owned friendly worms reveal fog of war, while AI-allied Fremen worms do not;
+    // and in Mega Drive and High Res styles both wild and friendly worms render as the static Sega
+    // sand mound (sprite 213) without Dune Legacy's shimmer trail.
     {
         for(int y = 20; y < 40; ++y) for(int x = 20; x < 40; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
         auto* humanWorm = dynamic_cast<Sandworm*>(place(*game, HOUSE_ATREIDES, Unit_TameSandworm, Coord(30, 30)));
-        require(humanWorm != nullptr && humanWorm->revealsMap(),
-                "Human-owned friendly worm did not reveal map tiles");
+        auto* wildWorm = dynamic_cast<Sandworm*>(place(*game, HOUSE_HARKONNEN, Unit_Sandworm, Coord(34, 30)));
+        require(humanWorm != nullptr && wildWorm != nullptr && humanWorm->revealsMap() && !wildWorm->revealsMap(),
+                "Human-owned friendly worm did not reveal map tiles or wild worm did");
+        const int savedStyle = settings.video.graphicsStyle;
+        for(const int style : {GRAPHICS_STYLE_MEGADRIVE, GRAPHICS_STYLE_HIGHRES}) {
+            settings.video.graphicsStyle = style;
+            require(humanWorm->usesSegaMoundDisplay() && wildWorm->usesSegaMoundDisplay(),
+                    "Razor sandworms did not use the Sega mound display in Mega Drive / High Res style");
+        }
+        settings.video.graphicsStyle = GRAPHICS_STYLE_CLASSIC;
+        require(!humanWorm->usesSegaMoundDisplay() && !wildWorm->usesSegaMoundDisplay(),
+                "Razor sandworms tried to use the 10-row mound display in Classic style");
+        settings.video.graphicsStyle = savedStyle;
         clear();
     }
 

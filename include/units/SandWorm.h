@@ -95,6 +95,8 @@ public:
     bool isEating() const { return (drawnFrame != INVALID); }
     /// True when this worm uncovers map tiles for its owner's side (never wild worms or AI-allied Sega worms).
     bool revealsMap() const;
+    /// True when this worm renders as the Sega raised sand mound (row 9) instead of Dune Legacy's PC shimmer trail.
+    bool usesSegaMoundDisplay() const;
 
     /**
         The house whose reinforcement brought this worm (a map's [REINFORCEMENTS] line such as
