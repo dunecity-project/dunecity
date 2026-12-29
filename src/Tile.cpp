@@ -803,7 +803,7 @@ void Tile::blitGround(int xPos, int yPos) {
         return;
 
     // tracks
-    const bool highResTracks = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+    const bool highResTracks = GFXManager::isHighResStyle();
     SDL_Texture* pTracks = highResTracks ? pGFXManager->getHighResTracksTex() : nullptr;
     if(pTracks == nullptr) {
         pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
@@ -1142,7 +1142,7 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
     }
 
     if(!lists.tracks.empty()) {
-        const bool highResTracks = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+        const bool highResTracks = GFXManager::isHighResStyle();
         SDL_Texture* pTracks = highResTracks ? pGFXManager->getHighResTracksTex() : nullptr;
         if(pTracks == nullptr) {
             pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);

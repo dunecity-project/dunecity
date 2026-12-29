@@ -9060,7 +9060,7 @@ SDL_Texture* GFXManager::getHighResMountainMacroTex() {
 }
 
 SDL_Texture* GFXManager::getHighResSpiceMacroTex() {
-    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+    if(!isHighResStyle()) {
         return nullptr;
     }
     if(highResSpiceMacroTex) {
@@ -9090,7 +9090,7 @@ SDL_Texture* GFXManager::getHighResSpiceMacroTex() {
 }
 
 SDL_Texture* GFXManager::getHighResThickSpiceMacroTex() {
-    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+    if(!isHighResStyle()) {
         return nullptr;
     }
     if(highResThickSpiceMacroTex) {
@@ -9120,7 +9120,7 @@ SDL_Texture* GFXManager::getHighResThickSpiceMacroTex() {
 }
 
 SDL_Texture* GFXManager::getHighResTracksTex() {
-    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+    if(!isHighResStyle()) {
         return nullptr;
     }
     if(highResTracksTex) {
