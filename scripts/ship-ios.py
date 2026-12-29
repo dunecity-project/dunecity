@@ -26,6 +26,7 @@ APP = '6828374570'
 PUBLIC_GROUP = 'Public'   # the internal group "Team" gets every build by itself, without review
 KEY = 'op://Agent-Operator/App Store Connect API key/'
 SHOTS = Path('/private/tmp/dunecity-work')
+UPLOADED = Path.home() / '.local/state/dunecity-pipeline/ios-uploaded'   # last version; Apple lists an upload minutes later
 
 
 def output(*command, **options):
@@ -166,8 +167,8 @@ def main():
         print(f'Build v{args.version}, test it on the wired iPhone, upload it to TestFlight, submit it for beta review with:\n\n{notes}')
         return
     store = AppStoreConnect()
-    if store.build(args.version):
-        print(f'App Store Connect already has {args.version}; not uploading it again')
+    if store.build(args.version) or (UPLOADED.exists() and UPLOADED.read_text().strip() == args.version):
+        print(f'{args.version} was already uploaded; not uploading it again')
     else:
         def head(ref):
             return output('git', 'rev-parse', ref, cwd=ROOT, text=True).strip()
@@ -175,6 +176,7 @@ def main():
             raise RuntimeError(f'Needs a clean checkout of v{args.version}')
         test_on_phone(args.version)
         heavy('bash', 'scripts/build-ios.sh', '--testflight')
+        UPLOADED.write_text(args.version + '\n')
     store.give_to_testers(store.wait_until_processed(args.version), notes)
 
 
