@@ -198,7 +198,8 @@ Phones other than the developer's own need one of:
 | Ad Hoc | up to 100 registered devices a year | each tester's UDID, an Ad Hoc profile, an install page serving an `itms-services` manifest over HTTPS |
 | App Store | everyone | full App Review |
 
-Upload a build to App Store Connect (TestFlight) from the Mac that has the
+Releases do this through `scripts/ship-ios.py`, after a test on a real phone (`docs/release-operations.md`).
+By hand: upload a build to App Store Connect (TestFlight) from the Mac that has the
 team's Apple ID signed into Xcode:
 
 ```sh

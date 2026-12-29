@@ -81,6 +81,8 @@ public:
     /// @a watch it plays the player's house (Spectate); otherwise it is the one enemy. False when
     /// the AI lists do not offer @a playerClass.
     bool seatAI(const std::string& playerClass, bool watch);
+    /// Single player: starts a match from the last-used choices without showing the screen.
+    void playNow() { onStart(); }
 
 private:
     RandomSkirmishMenu(bool multiplayer, const std::string& hostMod,

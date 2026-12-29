@@ -5,13 +5,17 @@
 #include <Menu/CrossplayMenu.h>
 #include <Menu/HouseChoiceMenu.h>
 #include <Menu/PlaySetup.h>
+#include <Menu/RandomSkirmishMenu.h>
 #include <Menu/SinglePlayerMenu.h>
 #include <globals.h>
 #include <misc/RazorMissionsCampaign.h>
 #include <misc/string_util.h>
 #include <mod/ModManager.h>
 
+#include <SDL.h>
+
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 #ifdef __EMSCRIPTEN__
@@ -59,10 +63,20 @@ constexpr Destination kDestinations[] = {
     }},
     {"custom", [] { playCustomGame(settings.general.customGameOnline); }},
     {"online", [] { CrossplayMenu().showMenu(); }},
+    {"skirmish", [] { RandomSkirmishMenu().playNow(); }},
 };
 
 const Destination* destination = nullptr;
 std::string language;
+int quitAfterSeconds = 0;
+
+// Repeats: a match, its statistics and the menu each take one request.
+Uint32 requestQuit(Uint32, void*) {
+    SDL_Event event{};
+    event.type = SDL_QUIT;
+    SDL_PushEvent(&event);
+    return 1000;
+}
 
 const Destination* find(const std::string& name) {
     const auto found = std::find_if(std::begin(kDestinations), std::end(kDestinations),
@@ -80,6 +94,10 @@ bool readParameter(const std::string& parameter) {
     if(parameter.compare(0, 11, "--Language=") == 0) {
         language = strToLower(parameter.substr(11));
         return !language.empty();
+    }
+    if(parameter.compare(0, 12, "--QuitAfter=") == 0) {
+        quitAfterSeconds = std::atoi(parameter.c_str() + 12);
+        return quitAfterSeconds > 0 && quitAfterSeconds <= 86400;
     }
     return false;
 }
@@ -99,7 +117,13 @@ std::string firstLanguage() {
     return std::any_of(languages.begin(), languages.end(), [](const auto& l) { return l.code == language; }) ? language : "";
 }
 
+bool quitsItself() {
+    return quitAfterSeconds > 0;
+}
+
 void open() {
+    static bool clockStarted = false;
+    if(quitsItself() && !std::exchange(clockStarted, true)) SDL_AddTimer(quitAfterSeconds * 1000u, requestQuit, nullptr);
     if(const Destination* chosen = std::exchange(destination, nullptr)) chosen->open();
 }
 

@@ -20,6 +20,7 @@
 #include <Achievements/AchievementManager.h>
 #include <FramePacing.h>
 #include <FormationOrders.h>
+#include <misc/StartLink.h>
 #include <misc/OMemoryStream.h>
 #include <misc/Dune2RPresentation.h>
 #include <misc/MegaDriveGraphics.h>
@@ -34,6 +35,7 @@
 #include <misc/CampaignControls.h>
 #include <main.h>
 #include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <chrono>
@@ -3853,6 +3855,8 @@ case CursorMode_Heal: {
                 } break;
 
                 case (SDL_QUIT): {
+                    if(StartLink::quitsItself() && !bQuitGame)
+                        std::printf("Quit a match after %u game cycles\n", static_cast<unsigned>(gameCycleCount));
                     bQuitGame = true;
                 } break;
 

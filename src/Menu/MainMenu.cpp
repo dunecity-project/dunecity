@@ -618,7 +618,7 @@ void MainMenu::onQuit() {
 
 void MainMenu::showFirstLaunchCityPromptIfNeeded()
 {
-    if (bFirstLaunchPromptChecked) return;
+    if (bFirstLaunchPromptChecked || StartLink::quitsItself()) return;
     bFirstLaunchPromptChecked = true;
 
     // Don't compete with the version-update dialog.

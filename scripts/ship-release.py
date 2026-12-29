@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a desktop release from the last successfully landed staging commit."""
+"""Publish a release from the last successfully landed staging commit: desktop, browser, then iPhone."""
 import argparse
 import json
 from pathlib import Path
@@ -117,6 +117,13 @@ def main():
         print(shlex.join(command), flush=True)
         if args.execute:
             subprocess.run(command, cwd=ROOT, check=True)
+    # Last, so that the phone or Apple can never hold up the other platforms.
+    iphone = [sys.executable, 'scripts/ship-ios.py', '--version', args.version, '--execute']
+    print(shlex.join(iphone), flush=True)
+    if args.execute and subprocess.run(iphone, cwd=ROOT).returncode:
+        print(f'{args.version} is released on every other platform, but NOT on iPhone. Fix the cause and run:\n  '
+              + shlex.join(iphone), file=sys.stderr)
+        return 1
     return 0
 
 

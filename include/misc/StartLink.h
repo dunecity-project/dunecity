@@ -18,7 +18,13 @@ void readPageAddress();
 std::string firstLanguage();
 
 /// Shows the linked screen, once. Returns when the player leaves it, to the main menu.
+/// Starts the --QuitAfter clock.
 void open();
+
+/// Started with --QuitAfter=SECONDS: the program asks itself to quit after that time, as closing the desktop
+/// window does, first out of a running match and then out of the menu. scripts/test-ios-phone.py uses it to go
+/// through the real shutdown on a phone, where iOS builds have no Quit button.
+bool quitsItself();
 
 } // namespace StartLink
 

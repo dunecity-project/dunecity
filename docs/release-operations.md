@@ -20,7 +20,19 @@ is not the last good SHA. First write and land `releases/desktop/X.Y.Z.md`.
 Shipping bumps the three version files if needed, commits them, creates `vX.Y.Z`,
 and pushes main, staging and the tag together. It refuses a commit whose Linux,
 Windows or browser build already failed on GitHub. It observes CI and both distribution
-workflows, then checks the published downloads and live website.
+workflows, then checks the published downloads and live website. Last it runs `ship-ios.py`.
+
+## iPhone and iPad
+
+`scripts/ship-ios.py --version X.Y.Z --execute` builds the tagged commit on the Mini, tests it on
+the iPhone wired to it (`scripts/test-ios-phone.py`), uploads it to TestFlight, fills in "What to Test"
+from the release notes, adds the Public group and submits it for Apple's beta review. A failed phone
+test uploads nothing. A failure here leaves the other platforms released; run the command again.
+
+The phone must be wired, unlocked and set never to lock (Settings, Display & Brightness, Auto-Lock).
+The test starts the game, sends it to the background and back, closes and reopens it, plays a match
+and quits through the real shutdown. iOS builds have no Quit button because quitting once left a blank
+app behind; `--Open=skirmish --QuitAfter=25` is how the test still goes through that shutdown.
 
 ## What CI publishes
 
@@ -36,8 +48,8 @@ workflows, then checks the published downloads and live website.
   release: when SourceForge's upload server is down, the mirror run warns and
   a daily scheduled run of `sourceforge.yml` copies the latest release once
   it is back.
-- Android candidates and internal-only iOS exports remain separate builds.
-  iOS exports never upload to TestFlight. CI has no game test jobs.
+- Android candidates and internal-only iOS exports remain separate builds. CI never uploads
+  to TestFlight; `ship-ios.py` on the Mini does. CI has no game test jobs.
 
 Hosted Mac builds of staging sometimes get no runner within GitHub's 15 minutes and are
 dropped. `retry-mac.yml` reruns those, up to four attempts; a real build failure is never rerun.
