@@ -118,8 +118,11 @@ public:
     /// holder's own: once that garrison is gone by order, overflow or death, it goes back.
     int getGarrisonOriginalOwner() const { return garrisonOriginalOwner_; }
 
+protected:
+    bool defersOwnerFlag() const override { return !fogged && !garrison_.empty(); }
+
 private:
-    void drawZoneImage();
+    bool drawZoneImage();
     void updateGarrison();
     void dropDeadOccupants();
     /// A captured zone whose garrison is gone returns to its original owner, if that house lives.

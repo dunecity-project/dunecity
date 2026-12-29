@@ -232,6 +232,53 @@ int runMenuSkinProbe() {
     if(houseDiffPx < 100)
         throw std::runtime_error("High Res house tinting produced identical Harkonnen and Atreides tank sheets");
 
+    // Verify city flags use the refined Dune pennant and style-matched house colours (not oversized SimCity pink).
+    {
+        if(!mdGfx->highResBaseSurface[ObjPic_CityFlag] || !mdGfx->highResHasHouseMask[ObjPic_CityFlag])
+            throw std::runtime_error("High Res refined city flag sheet or house mask missing");
+        if(mdGfx->highResBaseSurface[ObjPic_CityFlag]->w != 288
+           || mdGfx->highResBaseSurface[ObjPic_CityFlag]->h != 72)
+            throw std::runtime_error("High Res city flag must be 4 frames of 72x72 at 144 px/tile");
+        mdGfx->ensureHighResHouseVariant(ObjPic_CityFlag, HOUSE_SARDAUKAR);
+        SDL_Surface* sardFlag = mdGfx->highResObjPic[ObjPic_CityFlag][HOUSE_SARDAUKAR][2].get();
+        if(!sardFlag)
+            throw std::runtime_error("High Res Sardaukar city flag failed to generate");
+        long long sumR = 0, sumG = 0, sumB = 0, clothCount = 0;
+        const auto& flagMask = mdGfx->highResMask[ObjPic_CityFlag];
+        for(int y = 0; y < sardFlag->h; ++y) {
+            const auto* row = reinterpret_cast<const Uint32*>(
+                static_cast<const Uint8*>(sardFlag->pixels) + y * sardFlag->pitch);
+            for(int x = 0; x < sardFlag->w; ++x) {
+                if(flagMask.pixels[static_cast<size_t>(y) * static_cast<size_t>(flagMask.w) + static_cast<size_t>(x)] > 200) {
+                    Uint8 r = 0, g = 0, b = 0, a = 0;
+                    SDL_GetRGBA(row[x], sardFlag->format, &r, &g, &b, &a);
+                    if(a > 200) { sumR += r; sumG += g; sumB += b; ++clothCount; }
+                }
+            }
+        }
+        if(clothCount < 200 || sumB <= sumR || sumG >= sumR)
+            throw std::runtime_error("High Res Sardaukar city flag must tint to Dune purple (B > R > G), not SimCity pink");
+
+        SDL_Texture* hrCityFlagTex = mdGfx->getZoomedObjPic(ObjPic_CityFlag, HOUSE_SARDAUKAR, 2);
+        if(!hrCityFlagTex || HighResTextureScale::densityOf(hrCityFlagTex) != HighResTextureScale::kOversampledClassicDensity)
+            throw std::runtime_error("High Res city flag texture must register at 144 px/tile density");
+
+        const SDL_Color hrSard = GFXManager::getStyleHouseColor(HOUSE_SARDAUKAR, 1);
+        const SDL_Color hrFrem = GFXManager::getStyleHouseColor(HOUSE_FREMEN, 1);
+        if(hrSard.r != 162 || hrSard.g != 58 || hrSard.b != 224)
+            throw std::runtime_error("High Res Sardaukar style colour must match Dune purple {162,58,224}");
+        if(hrFrem.r != 232 || hrFrem.g != 174 || hrFrem.b != 38)
+            throw std::runtime_error("High Res Fremen style colour must match Dune gold {232,174,38}");
+
+        for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+            SDL_Surface* classicFlag = mdGfx->objPic[ObjPic_CityFlag][HOUSE_HARKONNEN][z].get();
+            const int expectedW = 32 * (z + 1);
+            const int expectedH = 8 * (z + 1);
+            if(!classicFlag || classicFlag->w != expectedW || classicFlag->h != expectedH)
+                throw std::runtime_error("Classic city flag must use refined compact Dune pennant size at zoom " + std::to_string(z));
+        }
+    }
+
     // Verify Sega High Res mode: High Res 144 px/tile terrain/FX paired with native 32 px/tile Sega sprites
     // across base DuneCity/Vanilla and all three Mega Drive ROM hacks (Razor, Full Version, Tournament Edition).
     {
@@ -242,6 +289,9 @@ int runMenuSkinProbe() {
            || !GFXManager::isHighResStyle()
            || !GFXManager::usesMegaDriveSprites())
             throw std::runtime_error("Sega High Res graphics style flags did not activate");
+        const SDL_Color shrSard = GFXManager::getStyleHouseColor(HOUSE_SARDAUKAR, 1);
+        if(shrSard.b <= shrSard.r)
+            throw std::runtime_error("Sega High Res Sardaukar style colour must be Mega Drive purple, not SimCity pink");
         if(mdGfx->isDune2RGraphicsActive() || mdGfx->getDune2RVisualBlend() != 0)
             throw std::runtime_error("Sega High Res must remain distinct from Dune 2R");
         if(mdGfx->getMegaDriveMetatilesTex(1, 0) != nullptr)

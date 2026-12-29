@@ -8263,6 +8263,53 @@ SDL_Color highResHouseColor(int slot) {
     }
 }
 
+} // namespace
+
+SDL_Color GFXManager::getStyleHouseColor(int colorSlot, int shadeOffset) {
+    const int shade = std::clamp(shadeOffset, 0, 7);
+    const int style = activeGraphicsStyle();
+    if(style == GRAPHICS_STYLE_HIGHRES) {
+        const SDL_Color base = highResHouseColor(colorSlot);
+        static constexpr int kScalePct[8] = { 114, 100, 88, 76, 62, 48, 36, 24 };
+        static constexpr int kLift[8]     = {  14,   0,  0,  0,  0,  0,  0,  0 };
+        const int s = kScalePct[shade];
+        const int l = kLift[shade];
+        return SDL_Color{
+            static_cast<Uint8>(std::clamp((static_cast<int>(base.r) * s) / 100 + l, 0, 255)),
+            static_cast<Uint8>(std::clamp((static_cast<int>(base.g) * s) / 100 + l, 0, 255)),
+            static_cast<Uint8>(std::clamp((static_cast<int>(base.b) * s) / 100 + l, 0, 255)),
+            255
+        };
+    }
+    if(usesMegaDriveSpritesStyle(style)
+       && colorSlot >= HOUSE_HARKONNEN && colorSlot <= HOUSE_MERCENARY) {
+        const MegaDriveHack hack = ModManager::instance().isInitialized()
+            ? ModManager::instance().getMegaDriveHack()
+            : MegaDriveHack::None;
+        const auto ramp = MegaDriveGraphics::houseRamp(colorSlot, hack);
+        if(shade == 0) return ramp[0];
+        if(shade == 1) {
+            return SDL_Color{
+                static_cast<Uint8>((static_cast<int>(ramp[0].r) * 2 + static_cast<int>(ramp[1].r)) / 3),
+                static_cast<Uint8>((static_cast<int>(ramp[0].g) * 2 + static_cast<int>(ramp[1].g)) / 3),
+                static_cast<Uint8>((static_cast<int>(ramp[0].b) * 2 + static_cast<int>(ramp[1].b)) / 3),
+                255
+            };
+        }
+        if(shade <= 3) return ramp[1];
+        if(shade <= 5) return ramp[2];
+        return SDL_Color{
+            static_cast<Uint8>(ramp[2].r / 2),
+            static_cast<Uint8>(ramp[2].g / 2),
+            static_cast<Uint8>(ramp[2].b / 2),
+            255
+        };
+    }
+    return getHouseColorSDL(colorSlot, shade);
+}
+
+namespace {
+
 sdl2::surface_ptr convertToRGBA32(SDL_Surface* src) {
     if(!src) return nullptr;
     sdl2::surface_ptr rgba{ SDL_CreateRGBSurface(0, src->w, src->h,
@@ -8652,6 +8699,7 @@ void GFXManager::loadHighResSpriteOverrides() {
         { ObjPic_RocketTurret,            "rocket_turret",           true  },
         { ObjPic_Silo,                    "silo",                    true  },
         { ObjPic_Radar,                   "radar",                   true  },
+        { ObjPic_CityFlag,                "city_flag",               true  },
         // Ground & air units
         { ObjPic_Tank_Base,               "tank_base",               true  },
         { ObjPic_Tank_Gun,                "tank_gun",                true  },

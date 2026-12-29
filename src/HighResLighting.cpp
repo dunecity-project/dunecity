@@ -20,6 +20,7 @@
 #include <Bullet.h>
 #include <Definitions.h>
 #include <Explosion.h>
+#include <FileClasses/GFXManager.h>
 #include <Game.h>
 #include <House.h>
 #include <Map.h>
@@ -875,7 +876,7 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
                     } else if(isAccentStructure(itemID)) {
                         Uint8 ar = 235, ag = 205, ab = 155;
                         if(const House* owner = pStructure->getOwner()) {
-                            const SDL_Color hc = getHouseColorSDL(getHouseVisualHouse(owner->getHouseID()), 3);
+                            const SDL_Color hc = GFXManager::getStyleHouseColor(getHouseVisualHouse(owner->getHouseID()), 3);
                             ar = static_cast<Uint8>((static_cast<int>(hc.r) + 255) / 2);
                             ag = static_cast<Uint8>((static_cast<int>(hc.g) + 245) / 2);
                             ab = static_cast<Uint8>((static_cast<int>(hc.b) + 230) / 2);
