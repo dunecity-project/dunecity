@@ -17,7 +17,9 @@ namespace HighResTextureScale {
 
 /// 144 px/tile = 9 * 16 px/tile (3x zoom-2 native = 9x Classic linear resolution).
 inline constexpr int kOversampledClassicDensity = 9;
-/// 32 px/tile = 2 * 16 px/tile (native Sega Mega Drive resolution for crisp 1x/2x/3x Retina scaling).
+/// 96 px/tile = 6 * 16 px/tile (3x HD upscaled Sega Mega Drive resolution; 1:1 physical Retina pixels at zoom 2).
+inline constexpr int kSegaHighResDensity = 6;
+/// 32 px/tile = 2 * 16 px/tile (native Sega Mega Drive resolution).
 inline constexpr int kSegaNativeDensity = 2;
 
 struct FlatRegistry {

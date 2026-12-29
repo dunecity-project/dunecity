@@ -36,6 +36,7 @@
 #include <mod/Dune2RLocalPack.h>
 #include <misc/Dune2RClassicSprite.h>
 #include <misc/HighResTextureScale.h>
+#include <misc/SegaHighResUpscaler.h>
 #include <HighResBuildingDamage.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/FontManager.h>
@@ -6557,6 +6558,44 @@ bool isSegaHighResWorldOrFxPic(unsigned int id) noexcept {
     }
 }
 
+std::pair<int, int> segaHighResSheetGrid(unsigned int id, const SDL_Surface* surf) noexcept {
+    int cols = (id < NUM_OBJPICS) ? std::max(1, objPicTiles[id].x) : 1;
+    int rows = (id < NUM_OBJPICS) ? std::max(1, objPicTiles[id].y) : 1;
+    switch(id) {
+        case ObjPic_Radar:
+            cols = 6; rows = 1;
+            break;
+        case ObjPic_Sandworm:
+        case ObjPic_TameSandworm:
+            cols = 1; rows = 10;
+            break;
+        case ObjPic_Infantry:
+        case ObjPic_Troopers:
+            cols = 4; rows = 4;
+            break;
+        default:
+            break;
+    }
+    // Sega Mega Drive hack tank/artillery turrets carry a 2nd recoil row (e.g. 256x64 = 8x2).
+    if(surf && cols == 8 && rows == 1 && surf->w == surf->h * 4) {
+        rows = 2;
+    }
+    return {cols, rows};
+}
+
+bool segaHighResUseSurfaceDetail(unsigned int id) noexcept {
+    switch(id) {
+        case ObjPic_CarryallShadow:
+        case ObjPic_FrigateShadow:
+        case ObjPic_OrnithopterShadow:
+        case ObjPic_MegaDriveHouseLamp:
+        case ObjPic_Harvester_Sand:
+            return false;
+        default:
+            return true;
+    }
+}
+
 } // namespace
 
 SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned int z) {
@@ -6592,17 +6631,27 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
         ensureMegaDriveSpritesLoaded();
         if(megaDriveObjPic[id][house][1] != nullptr) {
             if(segaHighResObjPicTex[id][house] == nullptr) {
+                SDL_Surface* nativeSurf = megaDriveObjPic[id][house][1].get();
+                const auto [gridCols, gridRows] = segaHighResSheetGrid(id, nativeSurf);
+                sdl2::surface_ptr hdSurf = SegaHighResUpscaler::upscaleSheet3x(
+                    nativeSurf, gridCols, gridRows,
+                    segaHighResUseSurfaceDetail(id),
+                    static_cast<Uint32>(id * 97u + 17u));
+                SDL_Surface* uploadSurf = hdSurf ? hdSurf.get() : nativeSurf;
+                const int texDensity = hdSurf
+                    ? HighResTextureScale::kSegaHighResDensity
+                    : HighResTextureScale::kSegaNativeDensity;
                 if(id == ObjPic_Windtrap) {
                     segaHighResObjPicTex[id][house] = convertSurfaceToTexture(
-                        generateWindtrapAnimationFrames(megaDriveObjPic[id][house][1].get()));
+                        generateWindtrapAnimationFrames(uploadSurf));
                 } else {
-                    segaHighResObjPicTex[id][house] = convertSurfaceToTexture(megaDriveObjPic[id][house][1].get());
+                    segaHighResObjPicTex[id][house] = convertSurfaceToTexture(uploadSurf);
                 }
                 if(segaHighResObjPicTex[id][house]) {
                     SDL_SetTextureBlendMode(segaHighResObjPicTex[id][house].get(), SDL_BLENDMODE_BLEND);
-                    SDL_SetTextureScaleMode(segaHighResObjPicTex[id][house].get(), SDL_ScaleModeNearest);
-                    HighResTextureScale::registerTexture(segaHighResObjPicTex[id][house].get(),
-                                                         HighResTextureScale::kSegaNativeDensity);
+                    SDL_SetTextureScaleMode(segaHighResObjPicTex[id][house].get(),
+                                            hdSurf ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+                    HighResTextureScale::registerTexture(segaHighResObjPicTex[id][house].get(), texDensity);
                 }
             }
             if(segaHighResObjPicTex[id][house] != nullptr) {

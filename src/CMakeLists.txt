@@ -494,6 +494,7 @@ target_sources(dunecity
         misc/sound_util.cpp
         misc/string_util.cpp
         misc/Scaler.cpp
+        misc/SegaHighResUpscaler.cpp
         misc/TouchGestures.cpp
         misc/TouchInput.cpp
         misc/StartLink.cpp

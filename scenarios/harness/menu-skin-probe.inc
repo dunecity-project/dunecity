@@ -258,10 +258,10 @@ int runMenuSkinProbe() {
             throw std::runtime_error("Sega High Res terrain must use 144 px/tile High Res density");
         if(!shrExplosion || HighResTextureScale::densityOf(shrExplosion) != HighResTextureScale::kOversampledClassicDensity)
             throw std::runtime_error("Sega High Res explosions must use 144 px/tile High Res density");
-        if(!shrTank || HighResTextureScale::densityOf(shrTank) != HighResTextureScale::kSegaNativeDensity
-           || !shrRefinery || HighResTextureScale::densityOf(shrRefinery) != HighResTextureScale::kSegaNativeDensity
-           || !shrLamp || HighResTextureScale::densityOf(shrLamp) != HighResTextureScale::kSegaNativeDensity)
-            throw std::runtime_error("Sega High Res units/buildings/lamps must use native Sega density (2)");
+        if(!shrTank || HighResTextureScale::densityOf(shrTank) != HighResTextureScale::kSegaHighResDensity
+           || !shrRefinery || HighResTextureScale::densityOf(shrRefinery) != HighResTextureScale::kSegaHighResDensity
+           || !shrLamp || HighResTextureScale::densityOf(shrLamp) != HighResTextureScale::kSegaHighResDensity)
+            throw std::runtime_error("Sega High Res units/buildings/lamps must use 3x HD Sega density (6)");
 
         auto texDims = [](SDL_Texture* tex) {
             int w = 0, h = 0;
@@ -273,17 +273,17 @@ int runMenuSkinProbe() {
         if(!mods.setActiveMod("Razor")) throw std::runtime_error("Sega High Res probe could not activate Razor");
         if(!GFXManager::usesRazorSheets() || !GFXManager::usesRazorUI())
             throw std::runtime_error("Sega High Res did not enable Razor sheets/UI in Razor mod");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{576, 64})
-            throw std::runtime_error("Sega High Res Razor Light Factory must be 3x2 (576x64)");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{512, 64})
-            throw std::runtime_error("Sega High Res Razor Hi-Tech Factory must be 2x2 (512x64)");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_Tank_Gun, HOUSE_ATREIDES, 2)) != std::pair<int, int>{256, 64})
-            throw std::runtime_error("Sega High Res Razor Tank Gun must have 2 recoil rows (256x64)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{576 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Razor Light Factory must be 3x2 at 96 px/tile (1728x192)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{512 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Razor Hi-Tech Factory must be 2x2 at 96 px/tile (1536x192)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_Tank_Gun, HOUSE_ATREIDES, 2)) != std::pair<int, int>{256 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Razor Tank Gun must have 2 recoil rows at 96 px/tile (768x192)");
         for(unsigned int id : {ObjPic_RhinoBase, ObjPic_WolverineBase, ObjPic_EradicatorBase,
                                ObjPic_EliteLauncherGunTornie, ObjPic_SonicTrike, ObjPic_RocketTrike,
                                ObjPic_GasInfantry, ObjPic_EliteOrnithopter, ObjPic_Harvester_Sand}) {
             SDL_Texture* t = mdGfx->getZoomedObjPic(id, HOUSE_HARKONNEN, 2);
-            if(!t || HighResTextureScale::densityOf(t) != HighResTextureScale::kSegaNativeDensity)
+            if(!t || HighResTextureScale::densityOf(t) != HighResTextureScale::kSegaHighResDensity)
                 throw std::runtime_error("Sega High Res Razor hack sprite missing for ObjPic " + std::to_string(id));
         }
         if(!mdGfx->getSmallDetailPic(Picture_FlameTank, HOUSE_HARKONNEN))
@@ -293,14 +293,14 @@ int runMenuSkinProbe() {
         if(!mods.setActiveMod("FullVersion")) throw std::runtime_error("Sega High Res probe could not activate FullVersion");
         if(!GFXManager::usesRazorSheets() || GFXManager::usesRazorUI())
             throw std::runtime_error("Sega High Res Full Version sheet/UI flags mismatch");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{576, 64})
-            throw std::runtime_error("Sega High Res Full Version Light Factory must be 3x2 (576x64)");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{768, 64})
-            throw std::runtime_error("Sega High Res Full Version Hi-Tech Factory must be 3x2 (768x64)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{576 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Full Version Light Factory must be 3x2 at 96 px/tile (1728x192)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{768 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Full Version Hi-Tech Factory must be 3x2 at 96 px/tile (2304x192)");
         for(unsigned int id : {ObjPic_WolverineBase, ObjPic_EliteLauncherGunTornie, ObjPic_ChemicalSiegeTankGunTornie,
                                ObjPic_SonicTrike, ObjPic_GasInfantry, ObjPic_EliteOrnithopter, ObjPic_Harvester_Sand}) {
             SDL_Texture* t = mdGfx->getZoomedObjPic(id, HOUSE_ATREIDES, 2);
-            if(!t || HighResTextureScale::densityOf(t) != HighResTextureScale::kSegaNativeDensity)
+            if(!t || HighResTextureScale::densityOf(t) != HighResTextureScale::kSegaHighResDensity)
                 throw std::runtime_error("Sega High Res Full Version hack sprite missing for ObjPic " + std::to_string(id));
         }
 
@@ -308,13 +308,13 @@ int runMenuSkinProbe() {
         if(!mods.setActiveMod("TournamentEdition")) throw std::runtime_error("Sega High Res probe could not activate TournamentEdition");
         if(!GFXManager::usesRazorSheets() || GFXManager::usesRazorUI())
             throw std::runtime_error("Sega High Res Tournament Edition sheet/UI flags mismatch");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{576, 64})
-            throw std::runtime_error("Sega High Res Tournament Edition Light Factory must be 3x2 (576x64)");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{512, 64})
-            throw std::runtime_error("Sega High Res Tournament Edition Hi-Tech Factory must be 2x2 (512x64)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{576 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Tournament Edition Light Factory must be 3x2 at 96 px/tile (1728x192)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{512 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res Tournament Edition Hi-Tech Factory must be 2x2 at 96 px/tile (1536x192)");
         for(unsigned int id : {ObjPic_RocketTrike, ObjPic_EliteOrnithopter, ObjPic_DeviatorGunTornie, ObjPic_Harvester_Sand}) {
             SDL_Texture* t = mdGfx->getZoomedObjPic(id, HOUSE_ORDOS, 2);
-            if(!t || HighResTextureScale::densityOf(t) != HighResTextureScale::kSegaNativeDensity)
+            if(!t || HighResTextureScale::densityOf(t) != HighResTextureScale::kSegaHighResDensity)
                 throw std::runtime_error("Sega High Res Tournament Edition hack sprite missing for ObjPic " + std::to_string(id));
         }
 
@@ -322,10 +322,10 @@ int runMenuSkinProbe() {
         mods.setActiveMod(savedMod);
         if(GFXManager::usesRazorSheets())
             throw std::runtime_error("Sega High Res kept Razor sheets active outside Sega hacks");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{384, 64})
-            throw std::runtime_error("Sega High Res base Light Factory did not restore to 2x2 (384x64)");
-        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{768, 64})
-            throw std::runtime_error("Sega High Res base Hi-Tech Factory did not restore to 3x2 (768x64)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_LightFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{384 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res base Light Factory did not restore to 2x2 at 96 px/tile (1152x192)");
+        if(texDims(mdGfx->getZoomedObjPic(ObjPic_HighTechFactory, HOUSE_ATREIDES, 2)) != std::pair<int, int>{768 * 3, 64 * 3})
+            throw std::runtime_error("Sega High Res base Hi-Tech Factory did not restore to 3x2 at 96 px/tile (2304x192)");
     }
 
     // Verify Dune 2R style activates cleanly once Dune 2R Beta is enabled (no Dune2R mod required).
