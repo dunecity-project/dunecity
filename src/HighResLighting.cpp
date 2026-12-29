@@ -1018,15 +1018,22 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
             case Bullet_ShellLarge:
             case Bullet_ShellTurret:
                 r = 255; g = 204; b = 112;
-                lightRadiusTiles = 0.55f;
-                lightAlpha = 26;
+                lightRadiusTiles = 0.65f;
+                lightAlpha = 36;
                 break;
 
             case Bullet_ShellMedium:
+                r = 255; g = 196; b = 104;
+                lightRadiusTiles = 0.50f;
+                lightAlpha = 28;
+                break;
+
             case Bullet_ShellSmall:
             default:
-                // Let crisp High Res shell/tracer sprites read cleanly without circular light blobs.
-                lightAlpha = 0;
+                // Keep crisp High Res shells at full brightness through the lightmap without circular bloom.
+                r = 255; g = 192; b = 96;
+                lightRadiusTiles = 0.40f;
+                lightAlpha = 22;
                 break;
         }
 
