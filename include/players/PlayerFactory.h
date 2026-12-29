@@ -132,7 +132,7 @@ public:
         // An agent profile this machine lacks (a save or setting from elsewhere) plays as the
         // QuantBot Hard its entries create.
         if(AgentSeat::isAgentClass(playerclass)) {
-            return getByPlayerClass("qBotHard");
+            return getByPlayerClass(AgentSeat::isAgentFighter(playerclass) ? "qBotFighterHard" : "qBotHard");
         }
 
         return nullptr;

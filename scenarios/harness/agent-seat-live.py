@@ -216,6 +216,8 @@ def summary(orders, results, state):
             parts.append(f"{op} {buildings.get(order.get('builder'), 'a building')}")
         elif op == 'deploy':
             parts.append('deploy the MCV')
+        elif op == 'attack_move':
+            parts.append(f"attack {order['at'][0]},{order['at'][1]} with {result['units']} units")
         else:
             parts.append(str(op).replace('_', ' '))
     parts[:0] = [f'{count}x {item}' for item, count in queued.items()]
@@ -302,7 +304,7 @@ class Seat:
 
     def start(self):
         snapshot = self.game.get_state()
-        if snapshot['done'] or not builds(snapshot):
+        if snapshot['done'] or snapshot['partner'].get('role') == 'Off':
             return
         self.started += 1
         call = argparse.Namespace(**vars(self.args))

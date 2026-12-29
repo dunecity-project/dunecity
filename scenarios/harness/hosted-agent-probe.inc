@@ -1,8 +1,8 @@
 // A configured agent profile plays inside the game: the AI player lists offer it in local games
 // only, starting the game starts its bridge (dunecity-agent.py play) and turns on Plan Building
 // Sites, the bridge's orders place a real building while the game runs at its own pace, setting the
-// AI role to None stops it from building, and the bridge reports the game once it ends. scenario.py
-// writes the profile, a scripted decision command.
+// AI role to None stops it from building, as Fighter it only attacks when it's strong enough, and the
+// bridge reports the game once it ends. scenario.py writes the profile, a scripted decision command.
 #include <Game.h>
 #include <GameInitSettings.h>
 #include <House.h>
@@ -123,11 +123,44 @@ int runHostedAgentProbe() {
                 count += builder->getProductionQueue().size();
         return count;
     };
-    dynamic_cast<QuantBot*>(agent->getPlayerList().front().get())->setRole(AIRole::Off);
+    auto* bot = dynamic_cast<QuantBot*>(agent->getPlayerList().front().get());
+    bot->setRole(AIRole::Off);
     const size_t before = begun();
     for(const Uint32 until = cycles + MILLI2CYCLES(60000); cycles < until;) frame();
     require(begun() == before, "The agent kept building with the AI role on None");
     require(AgentSeat::ownsBuild(seat), "The seat shut down when the AI role was set to None");
+
+    // As Fighter it wants the enemy's only building with every reply. Three tanks have to stay home as long as eight
+    // are standing there. With 24 more and eight Quads it has to win, and the Quads have to wait for the tanks.
+    House* rival = game->getHouse(HOUSE_HARKONNEN);
+    rival->placeStructure(NONE_ID, Structure_WindTrap, 26, 26, true, true);
+    const auto place = [](House* house, int item, int count, int x, int y) {
+        for(int i = 0; i < count; ++i) house->placeUnit(item, x + i % 6, y + i / 6, true);
+    };
+    place(rival, Unit_Tank, 8, 21, 23);
+    place(agent, Unit_Tank, 3, 10, 4);
+    bot->setRole(AIRole::Fighter);
+    for(const Uint32 until = cycles + MILLI2CYCLES(40000); cycles < until;) {
+        frame();
+        for(const auto* unit : unitList)
+            require(unit->getOwner() != agent || unit->getX() + unit->getY() < 28, "Three tanks went off to attack eight");
+    }
+    place(agent, Unit_Tank, 24, 2, 14);
+    place(agent, Unit_Quad, 8, 16, 10);
+    bool close = false;
+    for(const Uint32 until = cycles + MILLI2CYCLES(400000); rival->getNumItems(Structure_WindTrap) > 0;) {
+        require(cycles < until, "27 tanks and eight Quads didn't get the Windtrap from eight tanks in six game minutes");
+        frame();
+        const UnitBase* first = nullptr; int all = 0, near = 0;
+        for(const auto* unit : unitList)
+            if(unit->getOwner() == agent && blockDistance(unit->getLocation(), Coord(26, 26)) <= 13) first = unit;
+        if(close || !first) continue;
+        close = true;
+        for(const auto* unit : unitList) if(unit->getOwner() == agent) {
+            ++all; near += blockDistance(unit->getLocation(), first->getLocation()) <= 12;
+        }
+        require(near * 2 >= all, "The Quads attacked without waiting for the tanks");
+    }
 
     game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.
     const auto ended = std::chrono::steady_clock::now();
