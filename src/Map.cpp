@@ -596,6 +596,16 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                 }
             }
 
+            // Force-attacking concrete slabs with tank shells also clears the slab.
+            if(affectTerrain && pTile && pTile->getType() == Terrain_Slab
+                && (bulletID == Bullet_ShellMedium || bulletID == Bullet_ShellLarge || bulletID == Bullet_ShellTurret)
+                && (!pTile->hasAGroundObject() || !pTile->getGroundObject()->isAStructure())) {
+                pTile->setType(Terrain_Rock);
+                pTile->setDestroyedStructureTile(Destroyed1x1Structure);
+                pTile->setOwner(NONE_ID);
+                pTile->addDamage(Tile::Terrain_RockDamage, Tile::RockDamage1, realPos);
+            }
+
             // Roads are tile flags, not structures — destroy them on sufficient impact.
             if (affectTerrain && pTile && pTile->isRoad() && damage >= 10) {
                 pTile->setRoad(false);

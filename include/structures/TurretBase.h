@@ -74,6 +74,7 @@ public:
     void blitToScreen() override;
 
     inline int getTurretAngle() const { return lround(angle); }
+    inline Uint32 getFireFlashStartMs() const { return fireFlashStartMs; }
 
 protected:
     /**

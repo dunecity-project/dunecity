@@ -202,6 +202,7 @@ public:
 
     inline int getQuota() const { return quota; };
     int getMaxUnits() const;
+    inline void setMaxUnits(int newMaxUnits) { maxUnits = newMaxUnits; }
     int getMaxHarvesters() const;
 
     inline void informContactWithEnemy() { bHadContactWithEnemy = true; };

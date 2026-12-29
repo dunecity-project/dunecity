@@ -206,16 +206,19 @@ void Worfinery::startAnimate() {
     if(!extractingSpice) {
         firstAnimFrame = 2;
         lastAnimFrame = 7;
-        curAnimFrame = 2;
-        justPlacedTimer = 0;
-        animationCounter = 0;
+        if(justPlacedTimer <= 0) {
+            curAnimFrame = 2;
+            animationCounter = 0;
+        }
     }
 }
 
 void Worfinery::stopAnimate() {
     firstAnimFrame = 2;
     lastAnimFrame = 3;
-    curAnimFrame = 2;
+    if(justPlacedTimer <= 0) {
+        curAnimFrame = 2;
+    }
 }
 void Worfinery::assignHarvester(TrackedUnit* unit) {
     extractingSpice = true;

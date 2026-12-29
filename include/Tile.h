@@ -365,6 +365,7 @@ public:
     }
 
     bool hasDeadUnits() const noexcept { return !deadUnits.empty(); }
+    const std::vector<DEADUNITTYPE>& getDeadUnits() const noexcept { return deadUnits; }
 
     /// Registry bookkeeping for Map's active-corpse list. "Registered" only
     /// promises the tile is in that list; a registered tile may already be

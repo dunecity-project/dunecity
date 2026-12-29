@@ -276,20 +276,22 @@ void Refinery::refreshAnimation() {
     drawnAngle = occupied ? 1 : 0;
     firstAnimFrame = occupied ? 8 : 2;
     lastAnimFrame = occupied ? 9 : (bookings ? 7 : 3);
-    if(curAnimFrame < firstAnimFrame || curAnimFrame > lastAnimFrame) curAnimFrame = firstAnimFrame;
+    if(justPlacedTimer <= 0 && (curAnimFrame < firstAnimFrame || curAnimFrame > lastAnimFrame)) {
+        curAnimFrame = firstAnimFrame;
+    }
 }
 
 void Refinery::startAnimate() {
     if(ModManager::instance().isTornieFamilyContentActive()) {
         refreshAnimation();
-        justPlacedTimer = 0;
-        animationCounter = 0;
+        if(justPlacedTimer <= 0) animationCounter = 0;
     } else if(!extractingSpice[0]) {
         firstAnimFrame = 2;
         lastAnimFrame = 7;
-        curAnimFrame = 2;
-        justPlacedTimer = 0;
-        animationCounter = 0;
+        if(justPlacedTimer <= 0) {
+            curAnimFrame = 2;
+            animationCounter = 0;
+        }
     }
 }
 
@@ -300,7 +302,9 @@ void Refinery::stopAnimate() {
     }
     firstAnimFrame = 2;
     lastAnimFrame = 3;
-    curAnimFrame = 2;
+    if(justPlacedTimer <= 0) {
+        curAnimFrame = 2;
+    }
 }
 
 void Refinery::updateStructureSpecificStuff() {

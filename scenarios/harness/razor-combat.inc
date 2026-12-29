@@ -1,11 +1,16 @@
 // The Mega Drive hack's movement times and weapons, measured on live units (Razor's own list of what was wrong, 26.12.2026).
 #include <Bullet.h>
+#include <FileClasses/FileManager.h>
+#include <FileClasses/GFXManager.h>
+#include <FileClasses/INIFile.h>
 #include <Game.h>
 #include <GameInitSettings.h>
 #include <House.h>
 #include <Map.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <misc/RazorMissionRules.h>
 #include <mod/ModManager.h>
+#include <players/RazorAIPlayer.h>
 #include <units/Frigate.h>
 #include <units/GroundUnit.h>
 #include <units/Harvester.h>
@@ -13,8 +18,11 @@
 #include <units/SandWorm.h>
 #include <units/TankBase.h>
 #include <sand.h>
+#include <structures/ConstructionYard.h>
 #include <structures/Palace.h>
+#include <structures/Refinery.h>
 #include <structures/StarPort.h>
+#include <structures/TurretBase.h>
 #include <units/Trooper.h>
 
 #include <algorithm>
@@ -604,6 +612,138 @@ inline void check() {
         }
         require(saw0 && saw1 && sawCompleted, "Construction animation did not advance smoothly 0 -> 1 -> completed");
         windtrap->destroy();
+
+        // Smoke_John: Refinery construction animation also plays forward cleanly even when Carryall
+        // books the pad immediately (startAnimate() must not cancel justPlacedTimer).
+        auto* refTest = dynamic_cast<Refinery*>(game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Refinery, 26, 20, true, true));
+        require(refTest != nullptr, "Could not place construction animation test Refinery");
+        refTest->setJustPlaced();
+        refTest->startAnimate();
+        bool rSaw0 = false, rSaw1 = false, rSawDone = false;
+        for(int cycle = 0; cycle < 160; ++cycle) {
+            const int f = refTest->getCurAnimFrame();
+            if(f == 0) {
+                require(!rSaw1 && !rSawDone, "Refinery construction animation flickered back to frame 0");
+                rSaw0 = true;
+            } else if(f == 1) {
+                require(!rSawDone, "Refinery construction animation flickered back to frame 1");
+                rSaw1 = true;
+            } else if(f >= 2) {
+                rSawDone = true;
+            }
+            step(1);
+        }
+        require(rSaw0 && rSaw1 && rSawDone, "Refinery construction animation was cut short by startAnimate()");
+        refTest->destroy();
+
+        // #3 Hold vs Guard: HOLD never chases out-of-range enemies and shoots in-range ones without moving.
+        {
+            auto* holder = place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(20, 26));
+            auto* farEnemy = place(*game, HOUSE_HARKONNEN, Unit_Trike, Coord(27, 26));
+            holder->doSetAttackMode(HOLD);
+            step(150);
+            require(holder->getLocation() == Coord(20, 26), "HOLD unit chased an out-of-range enemy");
+            farEnemy->destroy();
+            step(5);
+            auto* nearEnemy = place(*game, HOUSE_HARKONNEN, Unit_Trike, Coord(23, 26));
+            for(int cycle = 0; cycle < 300 && nearEnemy->getHealth() == nearEnemy->getMaxHealth(); ++cycle) step(1);
+            require(holder->getLocation() == Coord(20, 26) && nearEnemy->getHealth() < nearEnemy->getMaxHealth(),
+                    "HOLD unit failed to shoot in-range enemy while holding position");
+            nearEnemy->destroy();
+            holder->destroy();
+            step(5);
+        }
+
+        // #5 Force-attack anything (C&C style): concrete slabs, friendly units, and enemy walls.
+        {
+            currentGameMap->getTile(22, 20)->setType(Terrain_Slab);
+            auto* shooter = place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(20, 20));
+            shooter->doAttackPos(22, 20, true);
+            for(int cycle = 0; cycle < 400 && currentGameMap->getTile(22, 20)->isConcrete(); ++cycle) step(1);
+            require(!currentGameMap->getTile(22, 20)->isConcrete(), "Force-attacking a concrete slab did not destroy it");
+
+            auto* ally = place(*game, HOUSE_ATREIDES, Unit_Trike, Coord(22, 22));
+            shooter->doAttackObject(ally, true);
+            for(int cycle = 0; cycle < 400 && ally->getHealth() == ally->getMaxHealth(); ++cycle) step(1);
+            require(ally->getHealth() < ally->getMaxHealth(), "Force-attacking a friendly unit did not damage it");
+            ally->destroy();
+
+            auto* forceWall = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_Wall, 22, 20, true, true);
+            require(forceWall != nullptr, "Could not place force-attack wall");
+            shooter->doAttackObject(forceWall, true);
+            for(int cycle = 0; cycle < 400 && forceWall->getHealth() == forceWall->getMaxHealth(); ++cycle) step(1);
+            require(forceWall->getHealth() < forceWall->getMaxHealth(), "Force-attacking an enemy wall did not damage it");
+            forceWall->destroy();
+            shooter->destroy();
+            step(5);
+        }
+
+        // #7 Build menu order follows ObjectData.ini configItemOrder.
+        {
+            auto* cy = dynamic_cast<ConstructionYard*>(game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_ConstructionYard, 10, 10, true, true));
+            require(cy != nullptr, "Could not place CY for build-order test");
+            cy->updateBuildList();
+            const auto& cfg = game->objectData.configItemOrder;
+            int prevPos = -1;
+            for(const auto& item : cy->getBuildList()) {
+                auto it = std::find(cfg.begin(), cfg.end(), static_cast<int>(item.itemID));
+                if(it != cfg.end()) {
+                    const int pos = static_cast<int>(it - cfg.begin());
+                    require(pos > prevPos, "Mega Drive build menu order did not match ObjectData.ini order");
+                    prevPos = pos;
+                }
+            }
+            cy->destroy();
+        }
+
+        // #10, #12, #14 & Razor Crashes_Planes: house-colored corpses/wrecks, turret fire flash, deviated tank turret recolor.
+        {
+            const int savedStyle = settings.video.graphicsStyle;
+            settings.video.graphicsStyle = GRAPHICS_STYLE_MEGADRIVE;
+            if(pGFXManager != nullptr) {
+                require(pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, HOUSE_ATREIDES, 0)
+                        != pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, HOUSE_HARKONNEN, 0),
+                        "Mega Drive dead_infantry is not recolored per house");
+                require(pGFXManager->getZoomedObjPic(ObjPic_DeadAirUnit, HOUSE_ATREIDES, 0)
+                        != pGFXManager->getZoomedObjPic(ObjPic_DeadAirUnit, HOUSE_HARKONNEN, 0),
+                        "Mega Drive dead_air_unit is not recolored per house");
+                require(pGFXManager->getZoomedObjPic(ObjPic_DeadEliteAirUnit, HOUSE_ATREIDES, 0)
+                        != pGFXManager->getZoomedObjPic(ObjPic_DeadEliteAirUnit, HOUSE_HARKONNEN, 0),
+                        "Mega Drive dead_orka is not recolored per house");
+            }
+            // Elite Ornithopter (Orka) wreck emits DeadUnit_EliteOrnithopter.
+            auto* orka = game->getHouse(HOUSE_ATREIDES)->createUnit(Unit_EliteOrnithopter, true);
+            orka->deploy(Coord(15, 15));
+            orka->destroy();
+            bool sawOrkaWreck = false;
+            for(const auto& du : currentGameMap->getTile(15, 15)->getDeadUnits()) {
+                if(du.type == DeadUnit_EliteOrnithopter) sawOrkaWreck = true;
+            }
+            require(sawOrkaWreck, "Destroyed Orka did not leave DeadUnit_EliteOrnithopter wreck");
+
+            // Deviated tank turret switches to deviator house's graphic.
+            auto* devTank = dynamic_cast<TankBase*>(place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(15, 18)));
+            require(devTank != nullptr, "Could not place tank for deviation recolor test");
+            SDL_Texture* origTurret = devTank->getTurretGraphic()[0];
+            devTank->deviate(game->getHouse(HOUSE_HARKONNEN));
+            require(devTank->getTurretGraphic()[0] != origTurret,
+                    "Deviated tank turret graphic did not switch to new house palette");
+            devTank->destroy();
+
+            // GunTurret & RocketTurret trigger firing muzzle flash when shooting.
+            for(int tid : {Structure_GunTurret, Structure_RocketTurret}) {
+                auto* t = dynamic_cast<TurretBase*>(game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, tid, 15, 22, true, true));
+                require(t != nullptr, "Could not place turret for firing flash test");
+                auto* dummy = place(*game, HOUSE_HARKONNEN, Unit_MCV, Coord(19, 22));
+                t->doAttackObject(dummy);
+                for(int cycle = 0; cycle < 200 && t->getFireFlashStartMs() == 0; ++cycle) step(1);
+                require(t->getFireFlashStartMs() > 0, resolveItemName(tid) + " did not trigger firing animation flash");
+                t->destroy();
+                dummy->destroy();
+                step(5);
+            }
+            settings.video.graphicsStyle = savedStyle;
+        }
         clear();
     }
 
@@ -672,6 +812,152 @@ inline void check() {
     }
     callSquads(HOUSE_FREMEN);
     require(count(HOUSE_FREMEN, Unit_Trooper) == 0 && !game->finished, "The match ends with the Palace squads");
+
+    // End-to-end evals on real Razor campaign maps:
+    // #15 (2x2 slabs), #16/#17 (Russian [BRIEFING.ru] Name & sentence case), #19 (AI starting Harvesters per Refinery),
+    // #20 (allied AI shared unit limits), #21 (Sega AI teams), #22 (AI MCV rebuild), #23 (scripted AI base building).
+    game.reset();
+    currentGame = nullptr;
+    pLocalHouse = nullptr;
+    pLocalPlayer = nullptr;
+    resetHouseVisualHouseMapping();
+    {
+        auto startCampaign = [&](HOUSETYPE chosen, int mission, int overrideLimit = -1) {
+            auto opts = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+            opts.maximumNumberOfUnitsOverride = overrideLimit;
+            GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, opts, 0);
+            init.randomSeed = 777 + mission;
+            for(int h = 0; h < NUM_HOUSES; ++h) {
+                if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
+                GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), h == chosen ? 1 : 2);
+                if(h == chosen) {
+                    info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+                } else {
+                    info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "razorHard"});
+                }
+                init.addHouseInfo(info);
+            }
+            auto g = std::make_unique<Game>();
+            currentGame = g.get();
+            g->bReplay = true;
+            g->initGame(init);
+            g->bReplay = false;
+            g->initializeGameLoop();
+            return g;
+        };
+
+        // #16 & #17: Russian [BRIEFING.ru] Name and proper-noun sentence case on RAZOR_H01.INI.
+        {
+            INIFile h01(pFileManager->openCampaignFile("RAZOR_H01.INI").get());
+            const std::string ruName = h01.getStringValue("BRIEFING.ru", "Name", "");
+            const std::string ruText = h01.getStringValue("BRIEFING.ru", "Text", "");
+            require(ruName == "Дом Харконненов, миссия 1", "RAZOR_H01 missing Russian Name=: " + ruName);
+            require(ruText.find("Ментат Раднор") != std::string::npos, "RAZOR_H01 Russian text missing capitalized 'Ментат Раднор'");
+        }
+
+        // #19 (starting AI Harvesters per Refinery) & #23 (no unscripted campaign skirmish expansion) on RAZOR_H05.INI.
+        {
+            auto g = startCampaign(HOUSE_HARKONNEN, 5);
+            const House* atreides = g->getHouse(HOUSE_ATREIDES);
+            require(atreides != nullptr && atreides->getNumItems(Structure_Refinery) == 4,
+                    "RAZOR_H05 expected 4 Atreides Refineries");
+            require(atreides->getNumItems(Unit_Harvester) == 4,
+                    "RAZOR_H05 Atreides AI did not start with 1 Harvester per Refinery (got "
+                    + std::to_string(atreides->getNumItems(Unit_Harvester)) + ")");
+
+            // Verify #23: with empty rebuildQueue in campaign mode, CY does not start unscripted skirmish expansion.
+            const int startStructs = atreides->getNumStructures();
+            for(int c = 0; c < 600; ++c) g->updateGameState();
+            require(atreides->getNumStructures() <= startStructs,
+                    "Campaign AI built unscripted skirmish structures beyond the mission file");
+
+            // Verify #21: Sega AI teams — produced combat units form teams (3-5), launch into HUNT when full,
+            // and retreat/regroup when < 3 survivors remain.
+            RazorAIPlayer* ai = nullptr;
+            for(const auto& p : atreides->getPlayerList()) {
+                if(auto* r = dynamic_cast<RazorAIPlayer*>(p.get())) { ai = r; break; }
+            }
+            require(ai != nullptr, "RAZOR_H05 Atreides missing RazorAIPlayer");
+            const_cast<House*>(atreides)->activateAI();
+            std::vector<UnitBase*> waveTanks;
+            for(int k = 0; k < 5; ++k) {
+                auto* t = dynamic_cast<UnitBase*>(const_cast<House*>(atreides)->createUnit(Unit_Tank, false));
+                require(t != nullptr, "Could not create Sega AI team test tank");
+                t->deploy(Coord(4 + k * 2, 4));
+                ai->onObjectWasBuilt(t);
+                waveTanks.push_back(t);
+            }
+            require(ai->getCombatTeamCount() >= 1, "RazorAIPlayer did not assign built units to a combat team");
+            for(int c = 0; c < 90; ++c) g->updateGameState();
+            int hunting = 0;
+            for(UnitBase* t : waveTanks) if(t->getAttackMode() == HUNT) ++hunting;
+            require(hunting >= 3, "Full Sega AI team (3-5 units) did not launch into HUNT (hunting=" + std::to_string(hunting) + ")");
+            // Reduce the attacking team to 2 survivors -> they must retreat/regroup out of HUNT!
+            for(size_t k = 2; k < waveTanks.size(); ++k) waveTanks[k]->destroy();
+            for(int c = 0; c < 90; ++c) g->updateGameState();
+            int stillHunting = 0;
+            for(size_t k = 0; k < 2; ++k) {
+                if(waveTanks[k]->getAttackMode() == HUNT) ++stillHunting;
+            }
+            require(stillHunting == 0, "Depleted Sega AI team (< 3 survivors) did not retreat and regroup");
+            g.reset();
+            currentGame = nullptr;
+        }
+
+        // #20: Shared allied AI unit limits on RAZOR_H06.INI (Harkonnen player vs allied Atreides + Ordos AI).
+        {
+            auto g = startCampaign(HOUSE_HARKONNEN, 6, -1);
+            House* atreides = g->getHouse(HOUSE_ATREIDES);
+            House* ordos = g->getHouse(HOUSE_ORDOS);
+            House* player = g->getHouse(HOUSE_HARKONNEN);
+            require(atreides && ordos && player && atreides->isAI() && ordos->isAI()
+                    && atreides->getTeamID() == ordos->getTeamID() && player->getTeamID() != ordos->getTeamID(),
+                    "RAZOR_H06 allied AI setup mismatch");
+            atreides->setMaxUnits(48);
+            ordos->setMaxUnits(1);
+            // Spawn 3 Ordos ground units: exceeds Ordos's individual MaxUnit=1, but fits inside shared 48+1=49!
+            for(int k = 0; k < 3; ++k) {
+                auto* u = ordos->createUnit(Unit_Tank, true);
+                u->deploy(Coord(4 + k * 2, 4));
+            }
+            require(!ordos->isGroundUnitLimitReached(),
+                    "Allied AI house hit its individual cap instead of sharing combined team cap");
+            // Player cap stays independent of AI team pool.
+            player->setMaxUnits(1);
+            require(player->isGroundUnitLimitReached(), "Player unit limit was wrongly pooled with AI");
+            g.reset();
+            currentGame = nullptr;
+        }
+
+        // #22 & #23: Scripted AI base building & MCV deploy at exact planned cell on RAZOR_A04.INI.
+        {
+            auto g = startCampaign(HOUSE_ATREIDES, 4);
+            House* fremen = g->getHouse(HOUSE_FREMEN);
+            require(fremen != nullptr, "RAZOR_A04 missing Fremen house");
+            RazorAIPlayer* fremenAI = nullptr;
+            for(const auto& p : fremen->getPlayerList()) {
+                if(auto* r = dynamic_cast<RazorAIPlayer*>(p.get())) { fremenAI = r; break; }
+            }
+            require(fremenAI != nullptr && fremenAI->getRebuildQueueSize() == 7,
+                    "RAZOR_A04 Fremen AI did not load all 7 [PLANNED_STRUCTURES]");
+            const Coord wantCY(145 % currentGameMap->getSizeX(), 145 / currentGameMap->getSizeX());
+            bool cyDeployedAtScriptedSite = false;
+            for(int c = 0; c < 1800 && !cyDeployedAtScriptedSite; ++c) {
+                g->updateGameState();
+                for(const StructureBase* s : structureList) {
+                    if(s->getOwner() == fremen && s->getItemID() == Structure_ConstructionYard && s->getLocation() == wantCY) {
+                        cyDeployedAtScriptedSite = true;
+                        break;
+                    }
+                }
+            }
+            require(cyDeployedAtScriptedSite,
+                    "RAZOR_A04 Fremen MCV did not deploy its Construction Yard at scripted cell 145");
+            g.reset();
+            currentGame = nullptr;
+        }
+    }
+
     SDL_Log("RAZOR_COMBAT: passed");
 
     game.reset();

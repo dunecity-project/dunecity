@@ -611,8 +611,9 @@ void RazorAIPlayer::updateConstructionYard(const ConstructionYard* pConstYard) {
         chosenStruct = static_cast<Uint32>(rebuildQueue[bestRebuildIdx].itemID);
         chosenLoc = rebuildQueue[bestRebuildIdx].location;
         chosenRebuildIdx = bestRebuildIdx;
-    } else {
-        // 3. Base-building fallback for skirmish and MCV-start Razor missions.
+    } else if(!getGameInitSettings().isRazorMissionsCampaign()) {
+        // 3. Base-building fallback for skirmish/custom games only. Campaign AI builds strictly
+        //    from its mission-file [PLANNED_STRUCTURES] and destroyed-building rebuildQueue.
         chosenStruct = pickNextBaseStructure(pConstYard);
         if(chosenStruct != ItemID_Invalid) {
             chosenLoc = findBuildLocation(chosenStruct);

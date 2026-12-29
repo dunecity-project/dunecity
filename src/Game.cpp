@@ -132,6 +132,7 @@ std::mutex Game::performanceLogMutex;
 #include <structures/BuilderBase.h>
 #include <structures/RepairYard.h>
 #include <structures/Palace.h>
+#include <structures/TurretBase.h>
 #include <units/Harvester.h>
 #include <units/HarvesterHelpers.h>
 #include <units/InfantryBase.h>
@@ -7898,6 +7899,9 @@ bool Game::handleSelectedObjectsAttackClick(int xPos, int yPos) {
             } else {
                 attackMovers.push_back(pUnit);
             }
+        } else if(auto* pTurret = dynamic_cast<TurretBase*>(pObject);
+                  pTurret != nullptr && canControlHouse(pOwner) && pClicked != nullptr) {
+            pTurret->handleActionCommand(xPos, yPos);
         } else if(pObject->getItemID() == Structure_Palace && canControlHouse(pOwner)) {
             Palace* pPalace = static_cast<Palace*>(pObject);
             if(pPalace->isSpecialWeaponReady() && pPalace->usesTargetedSpecialWeapon()) {
@@ -8152,6 +8156,16 @@ CursorAppearance::Action Game::getHoverCursorAction() const {
 }
 
 bool Game::handleSelectedObjectsActionClick(int xPos, int yPos) {
+    // C&C-style Ctrl+click force-attacks anything under the cursor (friendly/enemy/wall/slab/ground).
+    if((SDL_GetModState() & KMOD_CTRL) != 0) {
+        for(Uint32 objectID : selectedList) {
+            const ObjectBase* pObject = objectManager.getObject(objectID);
+            if(pObject != nullptr && canControlHouse(pObject->getOwner()) && pObject->isRespondable()
+               && pObject->isAUnit() && pObject->canAttack()) {
+                return handleSelectedObjectsAttackClick(xPos, yPos);
+            }
+        }
+    }
     //let unit handle right click on map or target
     // With Shift the click is queued behind each unit's current orders (docs/rts-controls.md).
     const bool queued = (SDL_GetModState() & KMOD_SHIFT) != 0;

@@ -45,6 +45,7 @@ public:
 
     int getCurrentAttackAngle() const override;
     void refreshGraphics() override;
+    const zoomable_texture& getTurretGraphic() const { return turretGraphic; }
 
 protected:
     /// For a tank whose turret turns in the Razor mod only: elsewhere every rule here is TrackedUnit's, and nothing

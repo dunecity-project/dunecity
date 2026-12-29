@@ -1333,9 +1333,10 @@ def export_factory_header(rom: Rom) -> str:
 
 
 def localized_briefing(rom: Rom, house: int, number: int) -> str:
+    ru_houses = ("Дом Харконненов", "Дом Атрейдесов", "Дом Ордосов", "Фремены", "Сардаукары")
     brief, win, lose, advice = [rom.text(5 + (TEXT_ORDER[house] * 9 + number - 1) * 4 + k) for k in range(4)]
-    return "\n".join(["", "[BRIEFING.ru]", f"Text={brief} {advice}", f"Briefing={brief}",
-                      f"Advice={advice}", f"Win={win}", f"Lose={lose}", ""])
+    return "\n".join(["", "[BRIEFING.ru]", f"Name={ru_houses[house]}, миссия {number}", f"Text={brief} {advice}",
+                      f"Briefing={brief}", f"Advice={advice}", f"Win={win}", f"Lose={lose}", ""])
 
 
 def export_russian_catalogue(russian: Rom, english: Rom) -> None:

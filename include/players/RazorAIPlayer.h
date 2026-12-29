@@ -53,6 +53,8 @@ public:
     void addPlannedStructure(int itemID, const Coord& location);
 
     Difficulty getDifficulty() const { return difficulty; }
+    size_t getRebuildQueueSize() const { return rebuildQueue.size(); }
+    size_t getCombatTeamCount() const { return combatTeams.size(); }
 
     /// ROM 0x25368 harvest credit rate (tenths of normal; player = 10).
     int getHarvestRateTenths() const;
