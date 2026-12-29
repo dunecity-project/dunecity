@@ -53,6 +53,7 @@ COUNTS = ('decisions', 'timeouts', 'errors', 'discarded', 'skipped_starts', 'age
           'accepted_orders', 'rejected_orders', 'automatic_orders')
 PLAN_REFRESH_DECISIONS = 5
 FAILURE_STREAK = 3
+FIGHTER_SECONDS = 30  # Game seconds between a Fighter's decisions: about what a fast model takes at 8x speed.
 STOP_GRACE_SECONDS = 1.5  # A model call still running when play stops gets this long; then it is abandoned.
 CHAT_CHARACTERS = 96  # One chat line across the 960-pixel view; the spectator feed keeps the full text.
 
@@ -248,6 +249,7 @@ class Seat:
         self.cadence = loop.DecisionCadence()
         self.notes, self.previous, self.goals = '', None, []
         self.running, self.started = {}, 0
+        self.next_attack = 0  # The game second of a Fighter's next decision.
         self.count = Counter(dict.fromkeys(COUNTS, 0))
         self.reasons, self.tokens = Counter(), Counter()
         self.thinks, self.lags = [], []
@@ -303,9 +305,13 @@ class Seat:
             pass
 
     def start(self):
+        seen = self.game.state  # poll() has just refreshed it.
+        if 'free_army' in seen and (not seen['free_army']['units'] or seen['seconds'] < self.next_attack):
+            return  # A Fighter has nothing to decide without a free unit, and its army changes slowly.
         snapshot = self.game.get_state()
         if snapshot['done'] or snapshot['partner'].get('role') == 'Off':
             return
+        self.next_attack = snapshot['seconds'] + FIGHTER_SECONDS
         self.started += 1
         call = argparse.Namespace(**vars(self.args))
         call.agent_timeout = self.think
@@ -386,7 +392,8 @@ class Seat:
         text = f'{saw}, {lag:.0f}s late): {said}'
         self.write(row, kind='landed', applied_cycle=receipt['applied_cycle'], lag_cycles=receipt['lag_cycles'],
                    orders=orders, results=results, standing_plan=plan, notes=notes, goals=goals, text=text, **metadata)
-        self.announce(text, picture(orders, results), kind='landed', notes=notes[:300] or None)
+        if orders or 'free_army' not in snapshot:  # A Fighter that waits says nothing.
+            self.announce(text, picture(orders, results), kind='landed', notes=notes[:300] or None)
 
     def poll(self):
         """The current game: start idle producers' standing plans and refresh the spectator status."""
