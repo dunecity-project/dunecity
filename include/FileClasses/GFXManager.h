@@ -178,7 +178,7 @@ typedef enum {
     ObjPic_RhinoBase,      ///< Razor: tank hulls with their own Mega Drive sheets, vanilla hulls in Classic
     ObjPic_WolverineBase,
     ObjPic_EradicatorBase,
-    ObjPic_CityFlag,       ///< Owner's flag on the city buildings of the Classic graphics
+    ObjPic_CityFlag,       ///< Owner's flag on city buildings (Classic and High Res)
     ObjPic_CityCar,        ///< Cars on the city roads (dunecity/CityTrafficView.h)
     ObjPic_MegaDriveHouseLamp, ///< ROM's eight-frame house lamp, drawn over completed Mega Drive buildings
     NUM_OBJPICS
@@ -795,6 +795,8 @@ public:
     static bool      isHighResStyle();
     /// True when Sega Mega Drive unit/building/turret/city sprites are active (Mega Drive or Sega High Res).
     static bool      usesMegaDriveSprites();
+    /// Canonical house paint colour for the active graphics style (High Res, Mega Drive / Sega High Res, or Classic).
+    static SDL_Color getStyleHouseColor(int colorSlot, int shadeOffset = 1);
     /// A Sega Mega Drive hack mod rendered with Sega sprites (Mega Drive or Sega High Res): hack sheets, recoil turrets, whole vehicles, build icons.
     static bool      usesRazorSheets();
     static bool      usesRazorUI();

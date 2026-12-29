@@ -20,6 +20,7 @@
 #include <Bullet.h>
 #include <Definitions.h>
 #include <Explosion.h>
+#include <FileClasses/GFXManager.h>
 #include <Game.h>
 #include <House.h>
 #include <Map.h>
@@ -875,7 +876,7 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
                     } else if(isAccentStructure(itemID)) {
                         Uint8 ar = 235, ag = 205, ab = 155;
                         if(const House* owner = pStructure->getOwner()) {
-                            const SDL_Color hc = getHouseColorSDL(getHouseVisualHouse(owner->getHouseID()), 3);
+                            const SDL_Color hc = GFXManager::getStyleHouseColor(getHouseVisualHouse(owner->getHouseID()), 3);
                             ar = static_cast<Uint8>((static_cast<int>(hc.r) + 255) / 2);
                             ag = static_cast<Uint8>((static_cast<int>(hc.g) + 245) / 2);
                             ab = static_cast<Uint8>((static_cast<int>(hc.b) + 230) / 2);
@@ -1018,15 +1019,22 @@ void HighResLighting::drawLightingPassImpl(SDL_Renderer* renderer,
             case Bullet_ShellLarge:
             case Bullet_ShellTurret:
                 r = 255; g = 204; b = 112;
-                lightRadiusTiles = 0.55f;
-                lightAlpha = 26;
+                lightRadiusTiles = 0.65f;
+                lightAlpha = 36;
                 break;
 
             case Bullet_ShellMedium:
+                r = 255; g = 196; b = 104;
+                lightRadiusTiles = 0.50f;
+                lightAlpha = 28;
+                break;
+
             case Bullet_ShellSmall:
             default:
-                // Let crisp High Res shell/tracer sprites read cleanly without circular light blobs.
-                lightAlpha = 0;
+                // Keep crisp High Res shells at full brightness through the lightmap without circular bloom.
+                r = 255; g = 192; b = 96;
+                lightRadiusTiles = 0.40f;
+                lightAlpha = 22;
                 break;
         }
 

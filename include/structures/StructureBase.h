@@ -215,6 +215,7 @@ protected:
     bool scoutpostConversion_ = false;
     int productionHouseID_ = HOUSE_INVALID; ///< Explicit faction column, never a runtime house slot.
     virtual bool usesGreenPowerAnimation() const { return false; }
+    virtual bool defersOwnerFlag() const { return false; }
     void drawOwnerFlag() const;
     /**
         Used for updating things that are specific to that particular structure. Is called from

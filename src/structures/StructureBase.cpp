@@ -561,11 +561,11 @@ void StructureBase::blitToScreen() {
         }
     }
 
-    if(!enhancedDrawn) drawOwnerFlag();
+    if(!enhancedDrawn && !defersOwnerFlag()) drawOwnerFlag();
 }
 
-/// City art is the same for every house, so in the Classic graphics the owner's flag stands on it, as the
-/// flags in the art of the Dune II buildings do. The Mega Drive sheets carry their own house badges.
+/// City art is the same for every house, so in Classic and High Res graphics the owner's flag stands on it,
+/// matching the flags on the Dune II buildings. The Mega Drive sheets carry their own house badges.
 void StructureBase::drawOwnerFlag() const {
     if(owner == nullptr || GFXManager::usesMegaDriveSprites()) return;
 

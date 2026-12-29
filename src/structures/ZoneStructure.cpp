@@ -130,12 +130,15 @@ void ZoneStructure::updateStructureSpecificStuff() {
 }
 
 void ZoneStructure::blitToScreen() {
-    drawZoneImage();
+    const bool usedDune2Skin = drawZoneImage();
     // Zone Garrisons: sandbags around a held zone, over the lot and under its health bar.
-    if(!fogged && !garrison_.empty()) drawGarrisonSandbags();
+    if(!fogged && !garrison_.empty()) {
+        drawGarrisonSandbags();
+        if(!usedDune2Skin) drawOwnerFlag();
+    }
 }
 
-void ZoneStructure::drawZoneImage() {
+bool ZoneStructure::drawZoneImage() {
     // A Dune2 Compact replaces the SimCity zone cell; it is not an overlay.
     // Drawing StructureBase first leaves the native coloured R/C/I lot visible
     // through every transparent Compact pixel. Prefer the manifest draw as the
@@ -175,10 +178,11 @@ void ZoneStructure::drawZoneImage() {
                         ratio, currentGame->getGameCycleCount());
                 }
             }
-            return;
+            return true;
         }
     }
     StructureBase::blitToScreen();
+    return false;
 }
 
 void ZoneStructure::drawPreview(const SDL_Rect& bounds) const {

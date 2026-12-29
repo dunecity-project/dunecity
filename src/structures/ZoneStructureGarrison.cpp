@@ -857,8 +857,8 @@ void ZoneStructure::drawGarrisonSandbags() const {
         if(sBagH && sBagV && sHelmet) {
             const int bagL = std::max(8, w / 6);
             const int bagS = std::max(5, h / 10);
-            const SDL_Color factionCol = getHouseColorSDL(colorSlot, 1);
-            const SDL_Color factionDark = getHouseColorSDL(colorSlot, 5);
+            const SDL_Color factionCol = GFXManager::getStyleHouseColor(colorSlot, 1);
+            const SDL_Color factionDark = GFXManager::getStyleHouseColor(colorSlot, 5);
 
             // Subtle grounded drop shadow beneath perimeter parapet
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -933,10 +933,10 @@ void ZoneStructure::drawGarrisonSandbags() const {
     // remapped palette ramp, as unit and building owner colours do.
     const int bagL = std::max(5, w / 7);        // a bag's long side
     const int bagS = std::max(3, h / 10);       // its short side
-    const SDL_Color highlight = getHouseColorSDL(colorSlot, 0);
-    const SDL_Color body = getHouseColorSDL(colorSlot, 3);
-    const SDL_Color tie = getHouseColorSDL(colorSlot, 5);
-    const SDL_Color outline = getHouseColorSDL(colorSlot, 7);
+    const SDL_Color highlight = GFXManager::getStyleHouseColor(colorSlot, 0);
+    const SDL_Color body = GFXManager::getStyleHouseColor(colorSlot, 3);
+    const SDL_Color tie = GFXManager::getStyleHouseColor(colorSlot, 5);
+    const SDL_Color outline = GFXManager::getStyleHouseColor(colorSlot, 7);
 
     auto fill = [](int x, int y, int bw, int bh, Uint8 r, Uint8 g, Uint8 b) {
         SDL_Rect rect{x, y, std::max(1, bw), std::max(1, bh)};

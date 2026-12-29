@@ -687,7 +687,11 @@ function getNeutralMaterial(key, extra = {}) {
   ]);
   let m;
   if (customKeys.has(key)) {
-    m = new THREE.MeshStandardMaterial({ vertexColors: true });
+    // Only Builder-built unit meshes supply vertex color attributes; projectile meshes
+    // (rockets/shells) use standard Three.js geometries without vertex colors, which
+    // otherwise evaluate to black when vertexColors: true is set.
+    const needsVertexColors = !['rocketWhite', 'warheadRed', 'warheadWhite', 'shellBrass', 'shellSteel'].includes(key);
+    m = new THREE.MeshStandardMaterial({ vertexColors: needsVertexColors });
     m.envMap = null;
     switch (key) {
       case 'siegeDome':

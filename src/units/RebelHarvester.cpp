@@ -234,7 +234,7 @@ void RebelHarvester::checkPos()
                 Tile* pTile = currentGameMap->getTile(location);
                 ObjectBase *pObject = pTile->getGroundObject();
 
-                if( justStoppedMoving
+                if( !moving
                     && (pObject != nullptr)
                     && (pObject->getObjectID() == target.getObjectID()) )
                 {
@@ -242,10 +242,16 @@ void RebelHarvester::checkPos()
                         awaitingPickup = false;
                         setReturned();
                     } else {
-                        // the repair yard is already in use by some other unit => move out
+                        // The drop-off is already occupied: step off its footprint immediately
+                        // while preserving the harvester's spice guard point.
+                        const Coord savedGuardPoint = guardPoint;
                         Coord newDestination = currentGameMap->findDeploySpot(this, target.getObjPointer()->getLocation(), currentGame->randomGen, getLocation(), pRefinery->getStructureSize());
-                        doMove2Pos(newDestination, true);
-                        requestCarryall();
+                        if(newDestination.isValid()) {
+                            doMove2Pos(newDestination, true);
+                            if(savedGuardPoint.isValid()) {
+                                setGuardPoint(savedGuardPoint);
+                            }
+                        }
                     }
                 } else if(!awaitingPickup && owner->hasCarryalls() && pRefinery->isHarvesterDropoffFree() && blockDistance(location, pRefinery->getClosestPoint(location)) >= MIN_CARRYALL_LIFT_DISTANCE) {
                     requestCarryall();
@@ -351,7 +357,9 @@ void RebelHarvester::checkPos()
             // Successfully moving or have path - reset counter
             pathFailCounter = 0;
         } else if(respondable && !harvestingMode && attackMode != STOP) {
-            if(spiceCheckCounter == 0) {
+            if(spice >= HARVESTERMAXSPICE && (destination.isInvalid() || destination == location)) {
+                doReturn();
+            } else if(spiceCheckCounter == 0) {
                 // If stuck with unreachable destination, reset guardPoint to try new area
                 if(routeExhausted()) {
                     setGuardPoint(location);
