@@ -508,7 +508,7 @@ void StructureBase::blitToScreen() {
         classicDrawn = true;
     }
 
-    if(!fogged && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
+    if(!fogged && GFXManager::isHighResStyle()
        && getMaxHealth() > 0) {
         const float ratio = std::clamp(getHealth().toFloat() / static_cast<float>(getMaxHealth()), 0.0f, 1.0f);
         if(ratio < 0.78f) {
@@ -518,7 +518,7 @@ void StructureBase::blitToScreen() {
         }
     }
 
-    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE && owner != nullptr && index >= 2) {
+    if(GFXManager::usesMegaDriveSprites() && owner != nullptr && index >= 2) {
         bool lamp = false;
         switch(graphicID) {
             case ObjPic_ConstructionYard: case ObjPic_Windtrap: case ObjPic_Refinery:
@@ -534,7 +534,9 @@ void StructureBase::blitToScreen() {
             SDL_Texture* texture = pGFXManager->getZoomedObjPic(ObjPic_MegaDriveHouseLamp, owner->getHouseID(), currentZoomlevel);
             const int frame = static_cast<int>((SDL_GetTicks64() * 60 / 1000 / 8) % 8);
             const SDL_Rect lampSource = calcSpriteSourceRect(texture, frame, 8);
-            const SDL_Rect lampDest = {dest.x, dest.y + dest.h - lampSource.h, lampSource.w, lampSource.h};
+            const int lampW = HighResTextureScale::logicalSizeFor(texture, lampSource.w, currentZoomlevel);
+            const int lampH = HighResTextureScale::logicalSizeFor(texture, lampSource.h, currentZoomlevel);
+            const SDL_Rect lampDest = {dest.x, dest.y + dest.h - lampH, lampW, lampH};
             SDL_RenderCopy(renderer, texture, &lampSource, &lampDest);
         }
     }
@@ -565,7 +567,7 @@ void StructureBase::blitToScreen() {
 /// City art is the same for every house, so in the Classic graphics the owner's flag stands on it, as the
 /// flags in the art of the Dune II buildings do. The Mega Drive sheets carry their own house badges.
 void StructureBase::drawOwnerFlag() const {
-    if(owner == nullptr || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) return;
+    if(owner == nullptr || GFXManager::usesMegaDriveSprites()) return;
 
     struct Pole { int x, y; };          // foot of the pole in 1/16 tiles from the top left corner
     std::array<Pole, 2> poles{};

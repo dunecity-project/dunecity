@@ -372,8 +372,7 @@ void Sandworm::deploy(const Coord& newLocation) {
 }
 
 bool Sandworm::usesSegaMoundDisplay() const {
-    const auto style = GFXManager::activeGraphicsStyle();
-    const bool hasMoundRow = (style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES);
+    const bool hasMoundRow = GFXManager::usesMegaDriveSprites() || GFXManager::isHighResStyle();
     // In the Sega Mega Drive ROM (unit 0x19 @ 0x082e10), every sandworm (wild, allied or player)
     // stays beneath the sand as static sprite 213 (row 9) with no PC shimmer trail, and erupts with
     // jaws only while eating.
@@ -387,10 +386,9 @@ void Sandworm::blitJawsToScreen() const {
             ? pGFXManager->getZoomedObjPic(graphicID, owner->getHouseID(), currentZoomlevel)
             : graphic[currentZoomlevel];
         if(tex == nullptr) return;
-        const auto style = GFXManager::activeGraphicsStyle();
         // Mega Drive (sprite 213) and High Res both append row 9: the raised sand mound shown while a
         // sandworm sits or travels below the sand. Only eating plays the 9-frame jaw sequence.
-        const bool hasMoundRow = (style == GRAPHICS_STYLE_MEGADRIVE || style == GRAPHICS_STYLE_HIGHRES);
+        const bool hasMoundRow = GFXManager::usesMegaDriveSprites() || GFXManager::isHighResStyle();
         const int rows = hasMoundRow ? 10 : numImagesY;
         const int frame = drawnFrame == INVALID
             ? (hasMoundRow ? 9 : (ModManager::instance().isMegaDriveContentActive() ? 0 : 5))

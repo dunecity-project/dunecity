@@ -231,7 +231,7 @@ void Explosion::blitToScreen() const
             dest.h = side;
         }
         SDL_Rect source = calcSpriteSourceRect(graphic[currentZoomlevel], currentFrame, numFrames);
-        if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
+        if(GFXManager::isHighResStyle()
            && explosionID != Explosion_SpiceBloom) {
             // Keep fiery blasts crisp and readable without swallowing the hit unit underneath.
             float blastScale = 1.0f;

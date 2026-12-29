@@ -1640,7 +1640,7 @@ void UnitBase::navigate() {
 
 bool UnitBase::canIdleFidget() const {
     if(ModManager::instance().isMegaDriveContentActive()
-       || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) {
+       || GFXManager::usesMegaDriveSprites()) {
         return false;
     }
     return isActive() && isAGroundUnit() && !moving && !justStoppedMoving

@@ -373,7 +373,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     graphicsStyleHBox.addWidget(Spacer::create(), 0.5);
     graphicsStyleHBox.addWidget(optionLabel(_("Graphics Style")), 140);
     rebuildGraphicsStyleChoices(validatedGraphicsStyle(settings.video.graphicsStyle, settings.video.dune2rBeta));
-    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. High Res: 3D-rendered sprites, lighting, shadows, effects, and blended terrain."));
+    graphicsStyleDropDownBox.setTooltipText(_("Classic: PC Dune II. Mega Drive: 1993 Sega Mega Drive graphics. High Res: 3D-rendered sprites, lighting, shadows, effects, and blended terrain. Sega High Res: High Res terrain, lighting, and effects with Sega Mega Drive units and buildings."));
     graphicsStyleDropDownBox.setOnSelectionChange([this](bool interactive) {
         updateGraphicsStylePreview();
         onChangeOption(interactive);
@@ -686,10 +686,18 @@ void OptionsMenu::rebuildGraphicsStyleChoices(int preferredStyle) {
     graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
     graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
     graphicsStyleDropDownBox.addEntry(_("High Res"), GRAPHICS_STYLE_HIGHRES);
+    graphicsStyleDropDownBox.addEntry(_("Sega High Res"), GRAPHICS_STYLE_SEGA_HIGHRES);
     if(allowDune2R) {
         graphicsStyleDropDownBox.addEntry(_("Dune 2R"), GRAPHICS_STYLE_DUNE2R);
     }
-    graphicsStyleDropDownBox.setSelectedItem(targetStyle);
+    int selectedIndex = 0;
+    for(int i = 0; i < graphicsStyleDropDownBox.getNumEntries(); ++i) {
+        if(graphicsStyleDropDownBox.getEntryIntData(i) == targetStyle) {
+            selectedIndex = i;
+            break;
+        }
+    }
+    graphicsStyleDropDownBox.setSelectedItem(selectedIndex);
 }
 
 void OptionsMenu::updateGraphicsStylePreview() {

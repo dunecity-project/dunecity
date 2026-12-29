@@ -188,19 +188,22 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     };
     graphicsStyleButton.setText(_(graphicsStyleName(activeGraphicsStyle())));
     graphicsStyleButton.setTooltipText(settings.video.dune2rBeta
-        ? _("Cycle graphics style: Classic, Mega Drive, High Res, Dune 2R")
-        : _("Cycle graphics style: Classic, Mega Drive, High Res"));
+        ? _("Cycle graphics style: Classic, Mega Drive, High Res, Sega High Res, Dune 2R")
+        : _("Cycle graphics style: Classic, Mega Drive, High Res, Sega High Res"));
     graphicsStyleButton.setOnClick(std::bind(&Game::cycleGraphicsStyle, currentGame));
     // Keep the graphics toggle clear of the top bar and reserve the widest
-    // mode label ("Mega Drive") so cycling styles never resizes or shifts it.
+    // mode label ("Sega High Res") so cycling styles never resizes or shifts it.
     const Point classicButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Classic"));
     const Point megaDriveButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Mega Drive"));
     const Point highResButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("High Res"));
+    const Point segaHighResButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Sega High Res"));
     const Point dune2rButtonSize = GUIStyle::getInstance().getMinimumButtonSize(_("Dune 2R"));
     const int viewButtonWidth = std::max({104, classicButtonSize.x + 12,
-        megaDriveButtonSize.x + 12, highResButtonSize.x + 12, dune2rButtonSize.x + 12});
+        megaDriveButtonSize.x + 12, highResButtonSize.x + 12,
+        segaHighResButtonSize.x + 12, dune2rButtonSize.x + 12});
     const int viewButtonHeight = std::max({32, classicButtonSize.y,
-        megaDriveButtonSize.y, highResButtonSize.y, dune2rButtonSize.y});
+        megaDriveButtonSize.y, highResButtonSize.y,
+        segaHighResButtonSize.y, dune2rButtonSize.y});
     const int viewControlsRight = getRendererWidth() - sideBar.getSize().x - 10;
     const int viewControlsY = getHeight(pTopBarTex) + 6;
     windowWidget.addWidget(&graphicsStyleButton,

@@ -752,7 +752,7 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "Start Menu Mode = 0        # 0 = classic; 1 = enlarged TV/tablet/accessibility layout\n"
                                 "Menu Palette = 0           # 0 = standard skin text; 1 = high contrast\n"
                                 "UI Skin = 0                # 0 = Modern (default); 3 = Classic; 2 = Dune Legacy Classic\n"
-                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive 16-bit palette; 2 = Dune 2R (Beta)\n"
+                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive; 2 = Dune 2R (Beta); 3 = High Res; 4 = Sega High Res\n"
                                 "Dune 2R Beta = false       # Enable Dune 2R graphics (Beta) in the Graphics Style picker and toggle\n"
                                 "Fullscreen = true\n"
                                 "FrameLimit = true           # Enable VSync for smooth, tear-free rendering.\n"

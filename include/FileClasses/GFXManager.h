@@ -791,7 +791,11 @@ public:
     SDL_Texture*     getHighResMountainAlphaTex();
     SDL_Texture*     getMegaDriveMetatilesTex(unsigned int zoomlevel, int sheet);
     static int       activeGraphicsStyle();
-    /// The Razor mod in Mega Drive graphics: the hack's own sheets and icons, with whole vehicles on one sheet.
+    /// True for any High Res graphics option (High Res or Sega High Res): 144 px/tile terrain, lighting, effects, Retina board.
+    static bool      isHighResStyle();
+    /// True when Sega Mega Drive unit/building/turret/city sprites are active (Mega Drive or Sega High Res).
+    static bool      usesMegaDriveSprites();
+    /// A Sega Mega Drive hack mod rendered with Sega sprites (Mega Drive or Sega High Res): hack sheets, recoil turrets, whole vehicles, build icons.
     static bool      usesRazorSheets();
     static bool      usesRazorUI();
     /// Where a build picture made from one of the hack's 32x24 icons shows it: at twice its size, whole pixels only.
@@ -1093,6 +1097,10 @@ private:
     std::array<bool, NUM_OBJPICS> highResHasHouseMask{};
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPic;
     std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> highResObjPicTex;
+    // Native 32 px/tile Sega Mega Drive textures registered at density 2 for Sega High Res mode
+    // so Retina displays render Sega pixel art at exact 1x/2x/3x integer scale across zoom 0..2.
+    std::array<std::array<sdl2::texture_ptr, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> segaHighResObjPicTex;
+    void clearSegaHighResTextures();
     sdl2::texture_ptr highResSandMacroTex;
     sdl2::texture_ptr highResDunesMacroTex;
     sdl2::texture_ptr highResRockMacroTex;

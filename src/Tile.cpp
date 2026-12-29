@@ -564,7 +564,7 @@ void blitAlphaStripCell(SDL_Texture* stripTex, int cellIndex, int totalCells, co
 }
 
 bool blitHighResBaseTerrain(int displayTile, const Coord& location, const SDL_Rect& drawLocation) {
-    if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES || !pGFXManager) {
+    if(!GFXManager::isHighResStyle() || !pGFXManager) {
         return false;
     }
 
@@ -692,7 +692,7 @@ void Tile::blitGround(int xPos, int yPos) {
         if (groundObject != nullptr && groundObject->isAStructure()
             && !hasCityZone()
             && pGFXManager->getDune2RVisualBlend() == 0
-            && GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES
+            && !GFXManager::isHighResStyle()
             && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
             return;
         }
@@ -784,7 +784,9 @@ void Tile::blitGround(int xPos, int yPos) {
             const bool left  = !currentGameMap->tileExists(location.x - 1, location.y)
                                || currentGameMap->getTile(location.x - 1, location.y)->isRoadConnection();
             const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
-            SDL_Rect roadSrc = { mask * zoomed_tilesize, 0, zoomed_tilesize, zoomed_tilesize };
+            const int roadCellW = std::max(1, getWidth(cityRoadTex) / 16);
+            const int roadCellH = std::max(1, getHeight(cityRoadTex));
+            SDL_Rect roadSrc = { mask * roadCellW, 0, roadCellW, roadCellH };
             SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
         }
     }
@@ -931,7 +933,7 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
         if(groundObject != nullptr && groundObject->isAStructure()
            && !hasCityZone()
            && dune2rBlend == 0
-           && GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES
+           && !GFXManager::isHighResStyle()
            && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
             return;
         }
@@ -1051,7 +1053,8 @@ void drawCityCars(const std::vector<GroundTileDraw>& roads, bool observing, int 
     if(city == nullptr || !city->isInitialized() || cars == nullptr) return;
 
     trafficView.update(*currentGameMap, *city, gameCycle);
-    const int cell = zoomedTileSize * 3 / 8, drawnCell = drawnTileSize * 3 / 8;
+    const int cell = std::max(1, getWidth(cars) / DuneCity::CityTrafficView::headings);
+    const int drawnCell = drawnTileSize * 3 / 8;
     float scaleX = 1, scaleY = 1;
     SDL_RenderGetScale(renderer, &scaleX, &scaleY);
     for(const auto& entry : roads) {
@@ -1108,6 +1111,8 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.roads.empty()) {
         if(SDL_Texture* cityRoadTex = pGFXManager->getZoomedObjPic(ObjPic_CityRoad, currentZoomlevel)) {
+            const int roadCellW = std::max(1, getWidth(cityRoadTex) / 16);
+            const int roadCellH = std::max(1, getHeight(cityRoadTex));
             for(const auto& entry : lists.roads) {
                 const Tile* t = entry.tile;
                 const int lx = t->location.x;
@@ -1117,7 +1122,7 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
                 const bool down  = !currentGameMap->tileExists(lx, ly + 1) || currentGameMap->getTile(lx, ly + 1)->isRoadConnection();
                 const bool left  = !currentGameMap->tileExists(lx - 1, ly) || currentGameMap->getTile(lx - 1, ly)->isRoadConnection();
                 const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
-                SDL_Rect roadSrc = { mask * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                SDL_Rect roadSrc = { mask * roadCellW, 0, roadCellW, roadCellH };
                 SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
                 SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
             }
@@ -1298,51 +1303,51 @@ void Tile::blitDeadUnits(int xPos, int yPos) {
                screenborder->world2screenY(deadUnit.realPos.y))) {
             continue;
         }
-        SDL_Rect source = { 0, 0, zoomed_tile, zoomed_tile };
+        int frameIdx = 0;
         SDL_Texture* pTexture = nullptr;
         switch (deadUnit.type) {
             case DeadUnit_Infantry: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, deadUnit.house, currentZoomlevel);
-                source.x = (deadUnit.timer < 1000 && deadUnit.onSand) ? zoomed_tile : 0;
+                frameIdx = (deadUnit.timer < 1000 && deadUnit.onSand) ? 1 : 0;
             } break;
 
             case DeadUnit_Infantry_Squashed1: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, deadUnit.house, currentZoomlevel);
-                source.x = 4 * zoomed_tile;
+                frameIdx = 4;
             } break;
 
             case DeadUnit_Infantry_Squashed2: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, deadUnit.house, currentZoomlevel);
-                source.x = 5 * zoomed_tile;
+                frameIdx = 5;
             } break;
 
             case DeadUnit_Carrall: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadAirUnit, deadUnit.house, currentZoomlevel);
                 if (deadUnit.onSand) {
-                    source.x = (deadUnit.timer < 1000) ? 5 * zoomed_tile : 4 * zoomed_tile;
+                    frameIdx = (deadUnit.timer < 1000) ? 5 : 4;
                 }
                 else {
-                    source.x = 3 * zoomed_tile;
+                    frameIdx = 3;
                 }
             } break;
 
             case DeadUnit_Ornithopter: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadAirUnit, deadUnit.house, currentZoomlevel);
                 if (deadUnit.onSand) {
-                    source.x = (deadUnit.timer < 1000) ? 2 * zoomed_tile : zoomed_tile;
+                    frameIdx = (deadUnit.timer < 1000) ? 2 : 1;
                 }
                 else {
-                    source.x = 0;
+                    frameIdx = 0;
                 }
             } break;
 
             case DeadUnit_EliteOrnithopter: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadEliteAirUnit, deadUnit.house, currentZoomlevel);
                 if (deadUnit.onSand) {
-                    source.x = (deadUnit.timer < 1000) ? 2 * zoomed_tile : zoomed_tile;
+                    frameIdx = (deadUnit.timer < 1000) ? 2 : 1;
                 }
                 else {
-                    source.x = 0;
+                    frameIdx = 0;
                 }
             } break;
 
@@ -1351,6 +1356,9 @@ void Tile::blitDeadUnits(int xPos, int yPos) {
         }
 
         if (pTexture != nullptr) {
+            const int cellW = std::max(1, getWidth(pTexture) / 6);
+            const int cellH = std::max(1, getHeight(pTexture));
+            SDL_Rect source = { frameIdx * cellW, 0, cellW, cellH };
             SDL_Rect dest = { screenborder->world2screenX(deadUnit.realPos.x) - drawnTile / 2,
                 screenborder->world2screenY(deadUnit.realPos.y) - drawnTile / 2,
                 drawnTile,

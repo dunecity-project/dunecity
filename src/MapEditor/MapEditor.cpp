@@ -2203,7 +2203,9 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
             const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
 
             SDL_Texture* RoadSprite = pGFXManager->getZoomedObjPic(ObjPic_CityRoad, currentZoomlevel);
-            SDL_Rect source = { mask * zoomedTilesize, 0, zoomedTilesize, zoomedTilesize };
+            const int roadCellW = std::max(1, getWidth(RoadSprite) / 16);
+            const int roadCellH = std::max(1, getHeight(RoadSprite));
+            SDL_Rect source = { mask * roadCellW, 0, roadCellW, roadCellH };
             SDL_Rect dest = { pScreenborder->world2screenX(position.x*TILESIZE), pScreenborder->world2screenY(position.y*TILESIZE), zoomedTilesize, zoomedTilesize };
 
             SDL_RenderCopy(renderer, RoadSprite, &source, &dest);
@@ -2279,8 +2281,9 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
 
             // Load Wall texture
             SDL_Texture* WallSprite = pGFXManager->getZoomedObjPic(ObjPic_Wall, currentZoomlevel);
-
-            SDL_Rect source = { maketile * zoomedTilesize, 0, zoomedTilesize, zoomedTilesize };
+            const int wallCellW = std::max(1, getWidth(WallSprite) / 25);
+            const int wallCellH = std::max(1, getHeight(WallSprite) / 3);
+            SDL_Rect source = { maketile * wallCellW, 0, wallCellW, wallCellH };
             SDL_Rect dest = { pScreenborder->world2screenX(position.x*TILESIZE), pScreenborder->world2screenY(position.y*TILESIZE), zoomedTilesize, zoomedTilesize };
 
             SDL_RenderCopy(renderer, WallSprite, &source, &dest);
@@ -2338,6 +2341,11 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
                 : pGFXManager->getZoomedObjPic(objectPic, structure.house, currentZoomlevel);
 
             Coord frameSize = world2zoomedWorld(getStructureSize(structure.itemID)*TILESIZE);
+            const int hrDensity = ObjectSprite ? HighResTextureScale::densityOf(ObjectSprite) : 0;
+            const Coord srcFrameSize = (hrDensity > 0)
+                ? Coord(getStructureSize(structure.itemID).x * D2_TILESIZE * hrDensity,
+                        getStructureSize(structure.itemID).y * D2_TILESIZE * hrDensity)
+                : frameSize;
 
             // Frame index: vanilla WindTrap uses frame 9. Tornie custom atlases keep
             // construction/destroyed/active frames horizontally, so the active frame is 2.
@@ -2349,7 +2357,7 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
                  || structure.itemID == Structure_ZoneCommercial
                  || structure.itemID == Structure_ZoneIndustrial) frameIdx = 0;
             else if(structure.itemID == Structure_Park) frameIdx = DuneCity::CitySprites::parkFrame(0, position.x, position.y);
-            SDL_Rect source = { frameSize.x*frameIdx, 0, frameSize.x, frameSize.y };
+            SDL_Rect source = { srcFrameSize.x*frameIdx, 0, srcFrameSize.x, srcFrameSize.y };
             SDL_Rect dest = { pScreenborder->world2screenX(position.x*TILESIZE), pScreenborder->world2screenY(position.y*TILESIZE), frameSize.x, frameSize.y };
 
             bool structureDrawn = false;
@@ -2368,8 +2376,8 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
                     if(source.x < 0 || source.y < 0 || source.x + source.w > textureWidth || source.y + source.h > textureHeight) {
                         source.x = 0;
                         source.y = 0;
-                        source.w = std::min(frameSize.x, textureWidth);
-                        source.h = std::min(frameSize.y, textureHeight);
+                        source.w = std::min(srcFrameSize.x, textureWidth);
+                        source.h = std::min(srcFrameSize.y, textureHeight);
                     }
                 }
                 SDL_RenderCopy(renderer, ObjectSprite, &source, &dest);
@@ -2499,7 +2507,7 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
             case Unit_Ornithopter:      objectPicBase = ObjPic_Ornithopter;     framesY = 3;                                                                    break;
             case Unit_Quad:             objectPicBase = ObjPic_Quad;                                                                                            break;
             case Unit_Saboteur:         objectPicBase = ObjPic_Saboteur;        framesX = 4;    framesY = 3;                                                    break;
-            case Unit_Sandworm:         objectPicBase = ObjPic_Sandworm;        framesX = 1;    framesY = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) ? 10 : 9; break;
+            case Unit_Sandworm:         objectPicBase = ObjPic_Sandworm;        framesX = 1;    framesY = (GFXManager::usesMegaDriveSprites() || GFXManager::isHighResStyle()) ? 10 : 9; break;
             case Unit_SiegeTank:        objectPicBase = ObjPic_Siegetank_Base;  objectPicGun = ObjPic_Siegetank_Gun;    gunOffset = siegeTankTurretOffset;      break;
             case Unit_SonicTank:        objectPicBase = ObjPic_Tank_Base;       objectPicGun = ObjPic_Sonictank_Gun;    gunOffset = sonicTankTurretOffset;      break;
             case Unit_Tank:             objectPicBase = ObjPic_Tank_Base;       objectPicGun = ObjPic_Tank_Gun;         gunOffset = tankTurretOffset;           break;
@@ -2516,7 +2524,7 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
             case Unit_SlowTank:        objectPicBase = ObjPic_SlowTankBase; objectPicGun = ObjPic_SlowTankTurret; gunOffset = tankTurretOffset;                   break;
             case Unit_CapacityHarvester: objectPicBase = ObjPic_CapacityHarvester;                                                                               break;
             case Unit_FastHarvester:   objectPicBase = ObjPic_FastHarvester;                                                                                     break;
-            case Unit_TameSandworm:    objectPicBase = ObjPic_TameSandworm; framesX = 1; framesY = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES) ? 10 : 9; break;
+            case Unit_TameSandworm:    objectPicBase = ObjPic_TameSandworm; framesX = 1; framesY = (GFXManager::usesMegaDriveSprites() || GFXManager::isHighResStyle()) ? 10 : 9; break;
             case Unit_FlameQuad:       objectPicBase = ObjPic_FlameQuad;                                                                                        break;
             case Unit_GasInfantry:     objectPicBase = ObjPic_GasInfantry; framesX = 4; framesY = 3;                                                             break;
             case Unit_FlameTrooper:    objectPicBase = ObjPic_Trooper; framesX = 4; framesY = 3;                                                                 break;
