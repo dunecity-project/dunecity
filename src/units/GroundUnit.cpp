@@ -148,7 +148,7 @@ void GroundUnit::checkPos() {
         } else {
             ObjectBase *pObject = pTile->getGroundObject();
 
-            if( justStoppedMoving
+            if( !moving
                 && (pObject != nullptr)
                 && (pObject->getObjectID() == target.getObjectID())
                 && (target.getObjPointer()->getItemID() == Structure_RepairYard))
@@ -159,7 +159,36 @@ void GroundUnit::checkPos() {
                 } else {
                     // the repair yard is already in use by some other unit => move out
                     Coord newDestination = currentGameMap->findDeploySpot(this, target.getObjPointer()->getLocation(), currentGame->randomGen, getLocation(), pRepairYard->getStructureSize());
-                    doMove2Pos(newDestination, true);
+                    if(newDestination.isValid()) {
+                        doMove2Pos(newDestination, true);
+                    }
+                }
+            }
+        }
+    }
+
+    // Never leave a non-infantry ground unit parked on top of a structure tile, where
+    // Tile::getGroundObject() resolves to the structure and makes the unit unclickable.
+    // Harvesters docking at their target drop-off are handled in Harvester/RebelHarvester::checkPos().
+    if(active && !pickedUp && !moving && !isInfantry() && !isSandwormUnit(itemID)
+       && (destination.isInvalid() || destination == location)) {
+        ObjectBase* pGround = pTile->getGroundObject();
+        if(pGround != nullptr && pGround->isAStructure()) {
+            const auto* structure = static_cast<const StructureBase*>(pGround);
+            const bool enteringTargetDropoff = isHarvesterLikeUnit(itemID)
+                && harvesterIsReturning(this)
+                && target.getObjectID() == structure->getObjectID()
+                && structure->acceptsHarvesterDropoff();
+            if(!enteringTargetDropoff) {
+                const Coord savedGuardPoint = guardPoint;
+                const Coord exitSpot = currentGameMap->findDeploySpot(
+                    this, structure->getLocation(), currentGame->randomGen,
+                    location, structure->getStructureSize());
+                if(exitSpot.isValid()) {
+                    doMove2Pos(exitSpot, true);
+                    if(savedGuardPoint.isValid()) {
+                        setGuardPoint(savedGuardPoint);
+                    }
                 }
             }
         }

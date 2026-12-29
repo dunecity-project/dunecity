@@ -229,7 +229,7 @@ void Harvester::checkPos()
                 Tile* pTile = currentGameMap->getTile(location);
                 ObjectBase *pObject = pTile->getGroundObject();
 
-                if( justStoppedMoving
+                if( !moving
                     && (pObject != nullptr)
                     && (pObject->getObjectID() == target.getObjectID()) )
                 {
@@ -237,10 +237,17 @@ void Harvester::checkPos()
                         awaitingPickup = false;
                         setReturned();
                     } else {
-                        // the repair yard is already in use by some other unit => move out
+                        // The drop-off is already occupied: step off its footprint immediately
+                        // (without requesting a carryall, which would pause ground navigation on
+                        // top of the building) while preserving the harvester's spice guard point.
+                        const Coord savedGuardPoint = guardPoint;
                         Coord newDestination = currentGameMap->findDeploySpot(this, target.getObjPointer()->getLocation(), currentGame->randomGen, getLocation(), pRefinery->getStructureSize());
-                        doMove2Pos(newDestination, true);
-                        requestCarryall();
+                        if(newDestination.isValid()) {
+                            doMove2Pos(newDestination, true);
+                            if(savedGuardPoint.isValid()) {
+                                setGuardPoint(savedGuardPoint);
+                            }
+                        }
                     }
                 } else if(!awaitingPickup && owner->hasCarryalls() && pRefinery->isHarvesterDropoffFree() && blockDistance(location, pRefinery->getClosestPoint(location)) >= MIN_CARRYALL_LIFT_DISTANCE) {
                     requestCarryall();
@@ -346,7 +353,9 @@ void Harvester::checkPos()
             // Successfully moving or have path - reset counter
             pathFailCounter = 0;
         } else if(respondable && !harvestingMode && attackMode != STOP) {
-            if(spiceCheckCounter == 0) {
+            if(spice >= getSpiceCapacity() && (destination.isInvalid() || destination == location)) {
+                doReturn();
+            } else if(spiceCheckCounter == 0) {
                 // If stuck with unreachable destination, reset guardPoint to try new area
                 if(routeExhausted()) {
                     setGuardPoint(location);

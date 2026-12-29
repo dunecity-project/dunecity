@@ -168,6 +168,63 @@ int runSpiceIncomeProbe() {
     carryall->realX=-2*TILESIZE;
     require(!carryall->update(),"The Carryall did not leave the map");
     require(refinery->getHarvesterDropoffBookings()==booked,"The Carryall released its booking more than once");
+
+    // Regression (spriteissue.dls): a Harvester standing idle (!moving && !justStoppedMoving) on a
+    // Refinery tile targeting that Refinery used to stay frozen there forever (unclickable because
+    // Tile::getGroundObject() returns the Refinery), both while the Refinery was occupied and after
+    // it became free.
+    auto* parked = dynamic_cast<Harvester*>(own->createUnit(Unit_Harvester, true));
+    require(parked, "Could not create parked Harvester");
+    const Coord bayTile = refinery->getLocation() + Coord(2, 0);
+    auto tileHasObject = [](const Coord& pos, Uint32 id) {
+        for(Uint32 occ : currentGameMap->getTile(pos)->assignedNonInfantryGroundObjectList) {
+            if(occ == id) return true;
+        }
+        return false;
+    };
+
+    // Case 1: Refinery is occupied; parked Harvester must step off the refinery footprint.
+    harvesterSetAmountOfSpice(worker, FixPoint(200));
+    static_cast<Refinery*>(refinery)->assignHarvester(static_cast<TrackedUnit*>(worker));
+    require(!refinery->isHarvesterDropoffFree(), "Refinery should be occupied for parked-harvester check");
+    parked->deploy(bayTile);
+    parked->setAmountOfSpice(FixPoint(374));
+    parked->setGuardPoint(Coord(20, 20));
+    parked->doMove2Object(refinery);
+    parked->destination = bayTile;
+    parked->moving = false;
+    parked->justStoppedMoving = false;
+    for(int tick = 0; tick < 180; ++tick) {
+        game->updateGameState();
+        if(parked->isActive() && parked->getLocation() != bayTile && !tileHasObject(bayTile, parked->getObjectID())) {
+            break;
+        }
+    }
+    require(parked->isActive()
+            && currentGameMap->getTile(parked->getLocation())->getGroundObject() != refinery
+            && !tileHasObject(bayTile, parked->getObjectID()),
+            "Harvester parked on an occupied Refinery stayed stuck on top of the building");
+
+    // Case 2: Refinery is free; parked Harvester on its bay tile must dock and enter instead of freezing.
+    harvesterSetAmountOfSpice(worker, 0);
+    refinery->update();
+    require(refinery->isHarvesterDropoffFree(), "Refinery did not free up after unloading");
+    currentGameMap->removeObjectFromMap(parked->getObjectID());
+    parked->deploy(bayTile);
+    parked->setAmountOfSpice(FixPoint(100));
+    parked->doMove2Object(refinery);
+    parked->destination = bayTile;
+    parked->moving = false;
+    parked->justStoppedMoving = false;
+    for(int tick = 0; tick < 10; ++tick) {
+        game->updateGameState();
+        if(!parked->isActive()) break;
+    }
+    require(!parked->isActive() && !refinery->isHarvesterDropoffFree()
+            && refinery->getContainedHarvesterUnit() == parked
+            && !tileHasObject(bayTile, parked->getObjectID()),
+            "Harvester parked on a free Refinery did not dock into it");
+
     game.reset();currentGame=nullptr;pLocalHouse=nullptr;pLocalPlayer=nullptr;
     SDL_Log("SCENARIO_PASS: spice_income");return MENU_QUIT_DEFAULT;
 }
