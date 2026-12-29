@@ -294,6 +294,47 @@ void StructureBase::refreshGraphics() {
 
 void StructureBase::blitToScreen() {
     int index = fogged ? lastVisibleFrame : curAnimFrame;
+    const bool isHighRes = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+    int highResSiloStage = -1;
+    if(index >= 2) {
+        if(isHighRes && itemID == Structure_ConstructionYard) {
+            const auto* builder = static_cast<const BuilderBase*>(this);
+            const bool upgradingActive = builder->isUpgrading() && !builder->isUpgradePaused();
+            const bool producingActive = builder->getCurrentProducedItem() != ItemID_Invalid
+                && !builder->isOnHold()
+                && !builder->isWaitingToPlace()
+                && !builder->isAwaitingReservedPlacement()
+                && (owner == nullptr || owner->getCredits() > 0);
+            if(fogged || (!upgradingActive && !producingActive)) {
+                index = 2;
+            }
+        } else if(itemID == Structure_Silo) {
+            // Show stored spice fill level instead of flickering empty/full animation.
+            if(!fogged) {
+                float fillRatio = 0.0f;
+                if(owner != nullptr && owner->getCapacity() > 0) {
+                    fillRatio = std::clamp(
+                        owner->getStoredCredits().toFloat() / static_cast<float>(owner->getCapacity()),
+                        0.0f, 1.0f);
+                }
+                if(fillRatio <= 0.02f) {
+                    lastVisibleSiloStage = 0;
+                } else if(fillRatio < 0.45f) {
+                    lastVisibleSiloStage = 1;
+                } else if(fillRatio < 0.85f) {
+                    lastVisibleSiloStage = 2;
+                } else {
+                    lastVisibleSiloStage = 3;
+                }
+            }
+            if(isHighRes) {
+                highResSiloStage = static_cast<int>(lastVisibleSiloStage);
+                index = 2;
+            } else {
+                index = (lastVisibleSiloStage >= 2) ? 3 : 2;
+            }
+        }
+    }
     int indexX = index % numImagesX;
     int indexY = index / numImagesX;
 
@@ -321,6 +362,12 @@ void StructureBase::blitToScreen() {
                                             screenborder->world2screenY(lround(realY)),
                                             numImagesX, numImagesY);
     SDL_Rect source = calcSpriteSourceRect(structureTexture,indexX,numImagesX,indexY,numImagesY);
+    if(highResSiloStage >= 0 && owner != nullptr) {
+        if(SDL_Texture* siloLevelsTex = pGFXManager->getHighResSiloLevelsTex(owner->getHouseID())) {
+            structureTexture = siloLevelsTex;
+            source = calcSpriteSourceRect(siloLevelsTex, highResSiloStage, 4, 0, 1);
+        }
+    }
 
     // A compact Airport (Airport::isCompact(): an older save, or a map with no room for 4x4)
     // has a 3x3 footprint but the 4x4 Airport's 64 px sprite cell. Draw the cell into the
@@ -461,7 +508,7 @@ void StructureBase::blitToScreen() {
         classicDrawn = true;
     }
 
-    if(!fogged && GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES
+    if(!fogged && GFXManager::isHighResStyle()
        && getMaxHealth() > 0) {
         const float ratio = std::clamp(getHealth().toFloat() / static_cast<float>(getMaxHealth()), 0.0f, 1.0f);
         if(ratio < 0.78f) {
@@ -471,7 +518,7 @@ void StructureBase::blitToScreen() {
         }
     }
 
-    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE && owner != nullptr && index >= 2) {
+    if(GFXManager::usesMegaDriveSprites() && owner != nullptr && index >= 2) {
         bool lamp = false;
         switch(graphicID) {
             case ObjPic_ConstructionYard: case ObjPic_Windtrap: case ObjPic_Refinery:
@@ -487,7 +534,9 @@ void StructureBase::blitToScreen() {
             SDL_Texture* texture = pGFXManager->getZoomedObjPic(ObjPic_MegaDriveHouseLamp, owner->getHouseID(), currentZoomlevel);
             const int frame = static_cast<int>((SDL_GetTicks64() * 60 / 1000 / 8) % 8);
             const SDL_Rect lampSource = calcSpriteSourceRect(texture, frame, 8);
-            const SDL_Rect lampDest = {dest.x, dest.y + dest.h - lampSource.h, lampSource.w, lampSource.h};
+            const int lampW = HighResTextureScale::logicalSizeFor(texture, lampSource.w, currentZoomlevel);
+            const int lampH = HighResTextureScale::logicalSizeFor(texture, lampSource.h, currentZoomlevel);
+            const SDL_Rect lampDest = {dest.x, dest.y + dest.h - lampH, lampW, lampH};
             SDL_RenderCopy(renderer, texture, &lampSource, &lampDest);
         }
     }
@@ -518,7 +567,7 @@ void StructureBase::blitToScreen() {
 /// City art is the same for every house, so in the Classic graphics the owner's flag stands on it, as the
 /// flags in the art of the Dune II buildings do. The Mega Drive sheets carry their own house badges.
 void StructureBase::drawOwnerFlag() const {
-    if(owner == nullptr || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) return;
+    if(owner == nullptr || GFXManager::usesMegaDriveSprites()) return;
 
     struct Pole { int x, y; };          // foot of the pole in 1/16 tiles from the top left corner
     std::array<Pole, 2> poles{};

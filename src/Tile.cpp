@@ -510,12 +510,48 @@ namespace {
 void blitMacroCell(SDL_Texture* macroTex, const Coord& location, const SDL_Rect& drawLocation) {
     int mw = 0, mh = 0;
     SDL_QueryTexture(macroTex, nullptr, nullptr, &mw, &mh);
-    const int cellW = std::max(1, mw / 3);
-    const int cellH = std::max(1, mh / 3);
-    const int cx = ((location.x % 3) + 3) % 3;
-    const int cy = ((location.y % 3) + 3) % 3;
+    const int gridX = (mw >= 144 * 4 && (mw % 4) == 0) ? 4 : 3;
+    const int gridY = (mh >= 144 * 4 && (mh % 4) == 0) ? 4 : 3;
+    const int cellW = std::max(1, mw / gridX);
+    const int cellH = std::max(1, mh / gridY);
+    const int cx = ((location.x % gridX) + gridX) % gridX;
+    const int cy = ((location.y % gridY) + gridY) % gridY;
     SDL_Rect src = { cx * cellW, cy * cellH, cellW, cellH };
     SDL_RenderCopy(renderer, macroTex, &src, &drawLocation);
+}
+
+Uint32 trackVariantHash(int x, int y, int angle) noexcept {
+    Uint32 h = static_cast<Uint32>(x) * 374761393u
+             ^ static_cast<Uint32>(y) * 668265263u
+             ^ static_cast<Uint32>(angle + 1) * 2147483647u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+void drawHighResTrackTile(SDL_Texture* pTracks, int trkCellW, int trkCellH, int numRows,
+                          int tx, int ty, int angle, int tracktime, const SDL_Rect& drawLocation) {
+    const Uint32 h = trackVariantHash(tx, ty, angle);
+    const int row = (numRows > 1) ? static_cast<int>(h % static_cast<Uint32>(numRows)) : 0;
+    const int col = (10 - angle) % 8;
+    SDL_Rect trkSrc = { col * trkCellW, row * trkCellH, trkCellW, trkCellH };
+
+    // Keep track heading continuous across tile borders while breaking up visual repetition.
+    SDL_RendererFlip flip = SDL_FLIP_NONE;
+    if((h & 4u) != 0u) {
+        flip = static_cast<SDL_RendererFlip>(SDL_FLIP_HORIZONTAL | SDL_FLIP_VERTICAL);
+    }
+    if((col == 0 || col == 4) && ((h & 8u) != 0u)) {
+        flip = static_cast<SDL_RendererFlip>(flip ^ SDL_FLIP_HORIZONTAL);
+    } else if((col == 2 || col == 6) && ((h & 8u) != 0u)) {
+        flip = static_cast<SDL_RendererFlip>(flip ^ SDL_FLIP_VERTICAL);
+    }
+
+    const float ageFade = static_cast<float>(TRACKSTIME - tracktime) / static_cast<float>(TRACKSTIME);
+    // Subtler pressed-sand tracks with gentle per-tile wear variability (56%..82% strength).
+    const float tileStrength = 0.56f + 0.26f * (static_cast<float>((h >> 8) & 0xFFu) / 255.0f);
+    const Uint8 alpha = static_cast<Uint8>(std::clamp(ageFade * tileStrength * 255.0f, 0.0f, 255.0f));
+    SDL_SetTextureAlphaMod(pTracks, alpha);
+    SDL_RenderCopyEx(renderer, pTracks, &trkSrc, &drawLocation, 0.0, nullptr, flip);
 }
 
 void blitAlphaStripCell(SDL_Texture* stripTex, int cellIndex, int totalCells, const SDL_Rect& drawLocation) {
@@ -528,7 +564,7 @@ void blitAlphaStripCell(SDL_Texture* stripTex, int cellIndex, int totalCells, co
 }
 
 bool blitHighResBaseTerrain(int displayTile, const Coord& location, const SDL_Rect& drawLocation) {
-    if(GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES || !pGFXManager) {
+    if(!GFXManager::isHighResStyle() || !pGFXManager) {
         return false;
     }
 
@@ -566,6 +602,20 @@ bool blitHighResBaseTerrain(int displayTile, const Coord& location, const SDL_Re
         SDL_Texture* mtnMacro = pGFXManager->getHighResMountainMacroTex();
         if(!mtnMacro) return false;
         blitMacroCell(mtnMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_SpiceFull) {
+        SDL_Texture* spiceMacro = pGFXManager->getHighResSpiceMacroTex();
+        if(!spiceMacro) return false;
+        blitMacroCell(spiceMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_ThickSpiceFull) {
+        SDL_Texture* thickSpiceMacro = pGFXManager->getHighResThickSpiceMacroTex();
+        if(!thickSpiceMacro) return false;
+        blitMacroCell(thickSpiceMacro, location, drawLocation);
         return true;
     }
 
@@ -642,7 +692,7 @@ void Tile::blitGround(int xPos, int yPos) {
         if (groundObject != nullptr && groundObject->isAStructure()
             && !hasCityZone()
             && pGFXManager->getDune2RVisualBlend() == 0
-            && GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES
+            && !GFXManager::isHighResStyle()
             && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
             return;
         }
@@ -734,7 +784,9 @@ void Tile::blitGround(int xPos, int yPos) {
             const bool left  = !currentGameMap->tileExists(location.x - 1, location.y)
                                || currentGameMap->getTile(location.x - 1, location.y)->isRoadConnection();
             const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
-            SDL_Rect roadSrc = { mask * zoomed_tilesize, 0, zoomed_tilesize, zoomed_tilesize };
+            const int roadCellW = std::max(1, getWidth(cityRoadTex) / 16);
+            const int roadCellH = std::max(1, getHeight(cityRoadTex));
+            SDL_Rect roadSrc = { mask * roadCellW, 0, roadCellW, roadCellH };
             SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
         }
     }
@@ -751,17 +803,30 @@ void Tile::blitGround(int xPos, int yPos) {
         return;
 
     // tracks
-    SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+    const bool highResTracks = GFXManager::isHighResStyle();
+    SDL_Texture* pTracks = highResTracks ? pGFXManager->getHighResTracksTex() : nullptr;
+    if(pTracks == nullptr) {
+        pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+    }
     const int trkCellW = std::max(1, getWidth(pTracks) / 8);
-    const int trkCellH = std::max(1, getHeight(pTracks));
+    const int trkTexH = getHeight(pTracks);
+    const int trkNumRows = (highResTracks && trkCellW > 0 && trkTexH >= trkCellW * 2)
+        ? std::max(1, trkTexH / trkCellW) : 1;
+    const int trkCellH = std::max(1, trkTexH / trkNumRows);
     for (auto i = 0; i < NUM_ANGLES; i++) {
         const auto tracktime = static_cast<int>(currentGame->getGameCycleCount() - tracksCreationTime[i]);
         if ((tracksCreationTime[i] != 0) && (tracktime < TRACKSTIME)) {
-            SDL_Rect trkSrc = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
-            SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
-            SDL_RenderCopy(renderer, pTracks, &trkSrc, &drawLocation);
+            if(highResTracks) {
+                drawHighResTrackTile(pTracks, trkCellW, trkCellH, trkNumRows,
+                                     location.x, location.y, i, tracktime, drawLocation);
+            } else {
+                SDL_Rect trkSrc = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
+                SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
+                SDL_RenderCopy(renderer, pTracks, &trkSrc, &drawLocation);
+            }
         }
     }
+    SDL_SetTextureAlphaMod(pTracks, 255);
 
     // damage
     for (const auto& damageItem : damage) {
@@ -868,7 +933,7 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
         if(groundObject != nullptr && groundObject->isAStructure()
            && !hasCityZone()
            && dune2rBlend == 0
-           && GFXManager::activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES
+           && !GFXManager::isHighResStyle()
            && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
             return;
         }
@@ -988,7 +1053,8 @@ void drawCityCars(const std::vector<GroundTileDraw>& roads, bool observing, int 
     if(city == nullptr || !city->isInitialized() || cars == nullptr) return;
 
     trafficView.update(*currentGameMap, *city, gameCycle);
-    const int cell = zoomedTileSize * 3 / 8, drawnCell = drawnTileSize * 3 / 8;
+    const int cell = std::max(1, getWidth(cars) / DuneCity::CityTrafficView::headings);
+    const int drawnCell = drawnTileSize * 3 / 8;
     float scaleX = 1, scaleY = 1;
     SDL_RenderGetScale(renderer, &scaleX, &scaleY);
     for(const auto& entry : roads) {
@@ -1045,6 +1111,8 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.roads.empty()) {
         if(SDL_Texture* cityRoadTex = pGFXManager->getZoomedObjPic(ObjPic_CityRoad, currentZoomlevel)) {
+            const int roadCellW = std::max(1, getWidth(cityRoadTex) / 16);
+            const int roadCellH = std::max(1, getHeight(cityRoadTex));
             for(const auto& entry : lists.roads) {
                 const Tile* t = entry.tile;
                 const int lx = t->location.x;
@@ -1054,7 +1122,7 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
                 const bool down  = !currentGameMap->tileExists(lx, ly + 1) || currentGameMap->getTile(lx, ly + 1)->isRoadConnection();
                 const bool left  = !currentGameMap->tileExists(lx - 1, ly) || currentGameMap->getTile(lx - 1, ly)->isRoadConnection();
                 const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
-                SDL_Rect roadSrc = { mask * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                SDL_Rect roadSrc = { mask * roadCellW, 0, roadCellW, roadCellH };
                 SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
                 SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
             }
@@ -1074,18 +1142,30 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
     }
 
     if(!lists.tracks.empty()) {
-        SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+        const bool highResTracks = GFXManager::isHighResStyle();
+        SDL_Texture* pTracks = highResTracks ? pGFXManager->getHighResTracksTex() : nullptr;
+        if(pTracks == nullptr) {
+            pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+        }
         const int trkCellW = std::max(1, getWidth(pTracks) / 8);
-        const int trkCellH = std::max(1, getHeight(pTracks));
+        const int trkTexH = getHeight(pTracks);
+        const int trkNumRows = (highResTracks && trkCellW > 0 && trkTexH >= trkCellW * 2)
+            ? std::max(1, trkTexH / trkCellW) : 1;
+        const int trkCellH = std::max(1, trkTexH / trkNumRows);
         for(const auto& entry : lists.tracks) {
             const Tile* t = entry.tile;
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             for(int i = 0; i < NUM_ANGLES; ++i) {
                 const auto tracktime = static_cast<int>(gameCycle - t->tracksCreationTime[i]);
                 if(t->tracksCreationTime[i] != 0 && tracktime < TRACKSTIME) {
-                    SDL_Rect source = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
-                    SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
-                    SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
+                    if(highResTracks) {
+                        drawHighResTrackTile(pTracks, trkCellW, trkCellH, trkNumRows,
+                                             t->location.x, t->location.y, i, tracktime, drawLocation);
+                    } else {
+                        SDL_Rect source = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
+                        SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
+                        SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
+                    }
                 }
             }
         }
@@ -1223,51 +1303,51 @@ void Tile::blitDeadUnits(int xPos, int yPos) {
                screenborder->world2screenY(deadUnit.realPos.y))) {
             continue;
         }
-        SDL_Rect source = { 0, 0, zoomed_tile, zoomed_tile };
+        int frameIdx = 0;
         SDL_Texture* pTexture = nullptr;
         switch (deadUnit.type) {
             case DeadUnit_Infantry: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, deadUnit.house, currentZoomlevel);
-                source.x = (deadUnit.timer < 1000 && deadUnit.onSand) ? zoomed_tile : 0;
+                frameIdx = (deadUnit.timer < 1000 && deadUnit.onSand) ? 1 : 0;
             } break;
 
             case DeadUnit_Infantry_Squashed1: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, deadUnit.house, currentZoomlevel);
-                source.x = 4 * zoomed_tile;
+                frameIdx = 4;
             } break;
 
             case DeadUnit_Infantry_Squashed2: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadInfantry, deadUnit.house, currentZoomlevel);
-                source.x = 5 * zoomed_tile;
+                frameIdx = 5;
             } break;
 
             case DeadUnit_Carrall: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadAirUnit, deadUnit.house, currentZoomlevel);
                 if (deadUnit.onSand) {
-                    source.x = (deadUnit.timer < 1000) ? 5 * zoomed_tile : 4 * zoomed_tile;
+                    frameIdx = (deadUnit.timer < 1000) ? 5 : 4;
                 }
                 else {
-                    source.x = 3 * zoomed_tile;
+                    frameIdx = 3;
                 }
             } break;
 
             case DeadUnit_Ornithopter: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadAirUnit, deadUnit.house, currentZoomlevel);
                 if (deadUnit.onSand) {
-                    source.x = (deadUnit.timer < 1000) ? 2 * zoomed_tile : zoomed_tile;
+                    frameIdx = (deadUnit.timer < 1000) ? 2 : 1;
                 }
                 else {
-                    source.x = 0;
+                    frameIdx = 0;
                 }
             } break;
 
             case DeadUnit_EliteOrnithopter: {
                 pTexture = pGFXManager->getZoomedObjPic(ObjPic_DeadEliteAirUnit, deadUnit.house, currentZoomlevel);
                 if (deadUnit.onSand) {
-                    source.x = (deadUnit.timer < 1000) ? 2 * zoomed_tile : zoomed_tile;
+                    frameIdx = (deadUnit.timer < 1000) ? 2 : 1;
                 }
                 else {
-                    source.x = 0;
+                    frameIdx = 0;
                 }
             } break;
 
@@ -1276,6 +1356,9 @@ void Tile::blitDeadUnits(int xPos, int yPos) {
         }
 
         if (pTexture != nullptr) {
+            const int cellW = std::max(1, getWidth(pTexture) / 6);
+            const int cellH = std::max(1, getHeight(pTexture));
+            SDL_Rect source = { frameIdx * cellW, 0, cellW, cellH };
             SDL_Rect dest = { screenborder->world2screenX(deadUnit.realPos.x) - drawnTile / 2,
                 screenborder->world2screenY(deadUnit.realPos.y) - drawnTile / 2,
                 drawnTile,
@@ -1445,6 +1528,15 @@ void Tile::setTrack(int direction) {
     if (type == Terrain_Sand || type == Terrain_Dunes || isSpice()) {
         tracksCreationTime[direction] = currentGame->getGameCycleCount();
     }
+}
+
+bool Tile::hasActiveTrack(Uint32 gameCycle) const noexcept {
+    for (int i = 0; i < NUM_ANGLES; ++i) {
+        if (tracksCreationTime[i] != 0 && static_cast<int>(gameCycle - tracksCreationTime[i]) < TRACKSTIME) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Tile::selectAllPlayersUnits(int houseID, ObjectBase** lastCheckedObject, ObjectBase** lastSelectedObject) {

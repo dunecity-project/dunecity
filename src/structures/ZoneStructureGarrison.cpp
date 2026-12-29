@@ -742,7 +742,7 @@ void ZoneStructure::drawGarrisonSandbags() const {
     const int houseColor = house ? house->getHouseID() : owner->getHouseID();
     const int colorSlot = getHouseVisualHouse(houseColor);
 
-    if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES && w >= 16 && h >= 16) {
+    if(GFXManager::isHighResStyle() && w >= 16 && h >= 16) {
         // High Res woven burlap sandbag fortifications with stitched seams, soft drop shadows,
         // timber firing slits, house-coloured tactical pennant trim, and 3D-shaded helmets.
         auto& sBagRenderer = gGarrisonBagRenderer;

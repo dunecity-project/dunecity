@@ -2814,7 +2814,7 @@ void Game::drawScreen()
                                  zoomedTileSize, drawnTileSize);
     if(animateTerrain) pGFXManager->endEnhancedTerrainFrame();
 
-    const bool highRes = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+    const bool highRes = GFXManager::isHighResStyle();
     if(highRes) {
         if(!highResTerrain) highResTerrain = std::make_unique<HighResTerrain>();
         if(!highResLighting) highResLighting = std::make_unique<HighResLighting>();
@@ -5511,6 +5511,10 @@ void Game::applyGraphicsStyle(int style, bool announce) {
         } else if(nextStyle == GRAPHICS_STYLE_HIGHRES) {
             pGFXManager->ensureHighResSpritesLoaded();
             pGFXManager->setDune2RVisualsEnabled(false, true);
+        } else if(nextStyle == GRAPHICS_STYLE_SEGA_HIGHRES) {
+            pGFXManager->ensureHighResSpritesLoaded();
+            pGFXManager->ensureMegaDriveSpritesLoaded();
+            pGFXManager->setDune2RVisualsEnabled(false, true);
         } else if(nextStyle == GRAPHICS_STYLE_DUNE2R) {
             pGFXManager->setDune2RVisualsEnabled(true, false);
             pGFXManager->prepareMissionGraphics();
@@ -5596,7 +5600,7 @@ void Game::refreshZoomBoard() {
     const int style = GFXManager::activeGraphicsStyle();
     const bool whole = (style == GRAPHICS_STYLE_MEGADRIVE);
     const double curScale = windowPixelScale();
-    const bool highResRetina = (style == GRAPHICS_STYLE_HIGHRES) && (curScale > 1.01);
+    const bool highResRetina = isHighResGraphicsStyle(style) && (curScale > 1.01);
     if(currentGameMap == nullptr
        || (whole == zoomWholePixels && highResRetina == zoomHighResRetina
            && ((!whole && !highResRetina) || curScale == zoomPixelScale))) {
@@ -5624,7 +5628,7 @@ bool Game::applyZoomStepView(int step) {
     const int style = GFXManager::activeGraphicsStyle();
     zoomWholePixels = (style == GRAPHICS_STYLE_MEGADRIVE);
     zoomPixelScale = windowPixelScale();
-    zoomHighResRetina = (style == GRAPHICS_STYLE_HIGHRES) && (zoomPixelScale > 1.01);
+    zoomHighResRetina = isHighResGraphicsStyle(style) && (zoomPixelScale > 1.01);
     std::optional<ZoomSteps::Render> render = ZoomSteps::renderFor(step, area.w, area.h, maxTextureSize);
     if(zoomWholePixels) {
         render = ZoomSteps::WholePixels::renderFor(step, area.w, area.h, zoomPixelScale);

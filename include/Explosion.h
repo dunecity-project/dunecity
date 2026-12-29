@@ -42,6 +42,7 @@ public:
 
     void update();
 
+    Uint32 getExplosionID() const noexcept { return explosionID; }
     const Coord& getPosition() const { return position; }
 
 private:

@@ -491,7 +491,7 @@ void Bullet::blitToScreen() const
             SDL_SetTextureColorMod(pBulletGraphic, 255, 125, 35);
             SDL_RenderCopy(renderer, pBulletGraphic, &source, &dest);
             SDL_SetTextureColorMod(pBulletGraphic, 255, 255, 255);
-        } else if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES && numFrames == 1) {
+        } else if(GFXManager::isHighResStyle() && numFrames == 1) {
             // Orient single-frame High Res artillery shells & tracer rounds along flight velocity!
             const double vx = xSpeed.toDouble();
             const double vy = ySpeed.toDouble();

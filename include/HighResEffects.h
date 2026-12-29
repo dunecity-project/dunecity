@@ -153,7 +153,7 @@ private:
     bool ensureTextures(SDL_Renderer* renderer);
     void initSandStreaks();
     void spawnParticle(const Particle& p);
-    void spawnExplosionBurst(const Coord& worldPos, bool majorSite);
+    void spawnExplosionBurst(const Coord& worldPos, Uint32 explosionID, bool majorSite);
 
     // Local visual-only PRNG (xorshift32; never touches simulation RNG)
     Uint32 nextRand();

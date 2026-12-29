@@ -1612,6 +1612,13 @@ void UnitBase::navigate() {
                             moving = true;
                             nextSpotFound = false;
 
+                            if(isAGroundUnit() && !isInfantry() && !isSandwormUnit(itemID)) {
+                                if(Tile* pStartTile = currentGameMap->getTile(location);
+                                   pStartTile != nullptr && !pStartTile->hasActiveTrack(currentGame->getGameCycleCount())) {
+                                    pStartTile->setTrack(drawnAngle);
+                                }
+                            }
+
                             assignToMap(nextSpot);
                             angle = drawnAngle;
                             setSpeeds();
@@ -1633,7 +1640,7 @@ void UnitBase::navigate() {
 
 bool UnitBase::canIdleFidget() const {
     if(ModManager::instance().isMegaDriveContentActive()
-       || GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) {
+       || GFXManager::usesMegaDriveSprites()) {
         return false;
     }
     return isActive() && isAGroundUnit() && !moving && !justStoppedMoving

@@ -17,9 +17,11 @@ namespace HighResTextureScale {
 
 /// 144 px/tile = 9 * 16 px/tile (3x zoom-2 native = 9x Classic linear resolution).
 inline constexpr int kOversampledClassicDensity = 9;
+/// 32 px/tile = 2 * 16 px/tile (native Sega Mega Drive resolution for crisp 1x/2x/3x Retina scaling).
+inline constexpr int kSegaNativeDensity = 2;
 
 struct FlatRegistry {
-    static constexpr std::size_t kCapacity = 512;
+    static constexpr std::size_t kCapacity = 2048;
     static constexpr std::size_t kMask = kCapacity - 1;
     struct Entry {
         const SDL_Texture* key = nullptr;

@@ -21,30 +21,42 @@ inline constexpr int GRAPHICS_STYLE_CLASSIC = 0;
 inline constexpr int GRAPHICS_STYLE_MEGADRIVE = 1;
 inline constexpr int GRAPHICS_STYLE_DUNE2R = 2;
 inline constexpr int GRAPHICS_STYLE_HIGHRES = 3;
+inline constexpr int GRAPHICS_STYLE_SEGA_HIGHRES = 4;
+
+inline constexpr bool isHighResGraphicsStyle(int value) {
+    return value == GRAPHICS_STYLE_HIGHRES || value == GRAPHICS_STYLE_SEGA_HIGHRES;
+}
+
+inline constexpr bool usesMegaDriveSpritesStyle(int value) {
+    return value == GRAPHICS_STYLE_MEGADRIVE || value == GRAPHICS_STYLE_SEGA_HIGHRES;
+}
 
 inline constexpr int validatedGraphicsStyle(int value, bool allowDune2R = true) {
     if(value == GRAPHICS_STYLE_MEGADRIVE) return GRAPHICS_STYLE_MEGADRIVE;
     if(value == GRAPHICS_STYLE_HIGHRES) return GRAPHICS_STYLE_HIGHRES;
+    if(value == GRAPHICS_STYLE_SEGA_HIGHRES) return GRAPHICS_STYLE_SEGA_HIGHRES;
     if(allowDune2R && value == GRAPHICS_STYLE_DUNE2R) return GRAPHICS_STYLE_DUNE2R;
     return GRAPHICS_STYLE_CLASSIC;
 }
 
 inline constexpr int nextGraphicsStyle(int value, bool allowDune2R = true) {
     switch(validatedGraphicsStyle(value, allowDune2R)) {
-        case GRAPHICS_STYLE_CLASSIC:   return GRAPHICS_STYLE_MEGADRIVE;
-        case GRAPHICS_STYLE_MEGADRIVE: return GRAPHICS_STYLE_HIGHRES;
-        case GRAPHICS_STYLE_HIGHRES:   return allowDune2R ? GRAPHICS_STYLE_DUNE2R : GRAPHICS_STYLE_CLASSIC;
-        case GRAPHICS_STYLE_DUNE2R:    return GRAPHICS_STYLE_CLASSIC;
-        default:                       return GRAPHICS_STYLE_CLASSIC;
+        case GRAPHICS_STYLE_CLASSIC:      return GRAPHICS_STYLE_MEGADRIVE;
+        case GRAPHICS_STYLE_MEGADRIVE:    return GRAPHICS_STYLE_HIGHRES;
+        case GRAPHICS_STYLE_HIGHRES:      return GRAPHICS_STYLE_SEGA_HIGHRES;
+        case GRAPHICS_STYLE_SEGA_HIGHRES: return allowDune2R ? GRAPHICS_STYLE_DUNE2R : GRAPHICS_STYLE_CLASSIC;
+        case GRAPHICS_STYLE_DUNE2R:       return GRAPHICS_STYLE_CLASSIC;
+        default:                          return GRAPHICS_STYLE_CLASSIC;
     }
 }
 
 inline const char* graphicsStyleName(int value) {
     switch(validatedGraphicsStyle(value)) {
-        case GRAPHICS_STYLE_MEGADRIVE: return N_("Mega Drive");
-        case GRAPHICS_STYLE_HIGHRES:   return N_("High Res");
-        case GRAPHICS_STYLE_DUNE2R:    return N_("Dune 2R");
-        default:                       return N_("Classic");
+        case GRAPHICS_STYLE_MEGADRIVE:    return N_("Mega Drive");
+        case GRAPHICS_STYLE_HIGHRES:      return N_("High Res");
+        case GRAPHICS_STYLE_SEGA_HIGHRES: return N_("Sega High Res");
+        case GRAPHICS_STYLE_DUNE2R:       return N_("Dune 2R");
+        default:                          return N_("Classic");
     }
 }
 
@@ -119,6 +131,15 @@ inline sdl2::surface_ptr createPreviewSwatchSurface(int width, int height, int g
             COLOR_RGB( 52, 134, 232), // High Res Atreides cobalt
             COLOR_RGB(214,  44,  38), // High Res Harkonnen crimson
             COLOR_RGB( 46, 192, 116), // High Res Ordos emerald
+        }}
+        : (style == GRAPHICS_STYLE_SEGA_HIGHRES)
+        ? std::array<Uint32, 6>{{
+            COLOR_RGB(224, 178, 114), // High Res sunlit Arrakis sand
+            COLOR_RGB(108,  92,  76), // High Res beveled sandstone rock
+            COLOR_RGB(218,  98,  30), // High Res rich melange spice
+            COLOR_RGB(  0,  72, 218), // Real MD Atreides blue
+            COLOR_RGB(182,   0,   0), // Real MD Harkonnen red
+            COLOR_RGB(  0, 182,   0), // Real MD Ordos green
         }}
         : (style == GRAPHICS_STYLE_DUNE2R)
         ? std::array<Uint32, 6>{{

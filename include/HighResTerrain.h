@@ -58,9 +58,9 @@ private:
     static constexpr int kTilePixels = 48;
     static constexpr int kNumSandVariants = 8;
     static constexpr int kNumRockVariants = 8;
-    static constexpr int kNumSpiceVariants = 4;
+    static constexpr int kNumSpiceVariants = 8;
     static constexpr int kAtlasCols = 6;
-    static constexpr int kAtlasRows = 4;
+    static constexpr int kAtlasRows = 5;
     static constexpr int kAtlasGutter = 2;
 
     bool ensureTextures(SDL_Renderer* renderer);

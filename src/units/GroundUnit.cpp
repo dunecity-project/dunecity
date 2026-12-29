@@ -76,7 +76,9 @@ void GroundUnit::checkPos() {
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     revalidateMissionTarget();
     auto* pTile = currentGameMap->getTile(location);
-    if(!moving && (!justStoppedMoving || drivesWithoutPause()) && !isInfantry()) {
+    // Stamp tracks only when completing a move onto a tile, never while sitting still or
+    // rotating in place (which stamped criss-cross tracks across every intermediate angle).
+    if(!moving && justStoppedMoving && !isInfantry()) {
         pTile->setTrack(drawnAngle);
     }
 
