@@ -510,12 +510,48 @@ namespace {
 void blitMacroCell(SDL_Texture* macroTex, const Coord& location, const SDL_Rect& drawLocation) {
     int mw = 0, mh = 0;
     SDL_QueryTexture(macroTex, nullptr, nullptr, &mw, &mh);
-    const int cellW = std::max(1, mw / 3);
-    const int cellH = std::max(1, mh / 3);
-    const int cx = ((location.x % 3) + 3) % 3;
-    const int cy = ((location.y % 3) + 3) % 3;
+    const int gridX = (mw >= 144 * 4 && (mw % 4) == 0) ? 4 : 3;
+    const int gridY = (mh >= 144 * 4 && (mh % 4) == 0) ? 4 : 3;
+    const int cellW = std::max(1, mw / gridX);
+    const int cellH = std::max(1, mh / gridY);
+    const int cx = ((location.x % gridX) + gridX) % gridX;
+    const int cy = ((location.y % gridY) + gridY) % gridY;
     SDL_Rect src = { cx * cellW, cy * cellH, cellW, cellH };
     SDL_RenderCopy(renderer, macroTex, &src, &drawLocation);
+}
+
+Uint32 trackVariantHash(int x, int y, int angle) noexcept {
+    Uint32 h = static_cast<Uint32>(x) * 374761393u
+             ^ static_cast<Uint32>(y) * 668265263u
+             ^ static_cast<Uint32>(angle + 1) * 2147483647u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+void drawHighResTrackTile(SDL_Texture* pTracks, int trkCellW, int trkCellH, int numRows,
+                          int tx, int ty, int angle, int tracktime, const SDL_Rect& drawLocation) {
+    const Uint32 h = trackVariantHash(tx, ty, angle);
+    const int row = (numRows > 1) ? static_cast<int>(h % static_cast<Uint32>(numRows)) : 0;
+    const int col = (10 - angle) % 8;
+    SDL_Rect trkSrc = { col * trkCellW, row * trkCellH, trkCellW, trkCellH };
+
+    // Keep track heading continuous across tile borders while breaking up visual repetition.
+    SDL_RendererFlip flip = SDL_FLIP_NONE;
+    if((h & 4u) != 0u) {
+        flip = static_cast<SDL_RendererFlip>(SDL_FLIP_HORIZONTAL | SDL_FLIP_VERTICAL);
+    }
+    if((col == 0 || col == 4) && ((h & 8u) != 0u)) {
+        flip = static_cast<SDL_RendererFlip>(flip ^ SDL_FLIP_HORIZONTAL);
+    } else if((col == 2 || col == 6) && ((h & 8u) != 0u)) {
+        flip = static_cast<SDL_RendererFlip>(flip ^ SDL_FLIP_VERTICAL);
+    }
+
+    const float ageFade = static_cast<float>(TRACKSTIME - tracktime) / static_cast<float>(TRACKSTIME);
+    // Subtler pressed-sand tracks with gentle per-tile wear variability (56%..82% strength).
+    const float tileStrength = 0.56f + 0.26f * (static_cast<float>((h >> 8) & 0xFFu) / 255.0f);
+    const Uint8 alpha = static_cast<Uint8>(std::clamp(ageFade * tileStrength * 255.0f, 0.0f, 255.0f));
+    SDL_SetTextureAlphaMod(pTracks, alpha);
+    SDL_RenderCopyEx(renderer, pTracks, &trkSrc, &drawLocation, 0.0, nullptr, flip);
 }
 
 void blitAlphaStripCell(SDL_Texture* stripTex, int cellIndex, int totalCells, const SDL_Rect& drawLocation) {
@@ -566,6 +602,20 @@ bool blitHighResBaseTerrain(int displayTile, const Coord& location, const SDL_Re
         SDL_Texture* mtnMacro = pGFXManager->getHighResMountainMacroTex();
         if(!mtnMacro) return false;
         blitMacroCell(mtnMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_SpiceFull) {
+        SDL_Texture* spiceMacro = pGFXManager->getHighResSpiceMacroTex();
+        if(!spiceMacro) return false;
+        blitMacroCell(spiceMacro, location, drawLocation);
+        return true;
+    }
+
+    if(displayTile == Tile::TerrainTile_ThickSpiceFull) {
+        SDL_Texture* thickSpiceMacro = pGFXManager->getHighResThickSpiceMacroTex();
+        if(!thickSpiceMacro) return false;
+        blitMacroCell(thickSpiceMacro, location, drawLocation);
         return true;
     }
 
@@ -751,17 +801,30 @@ void Tile::blitGround(int xPos, int yPos) {
         return;
 
     // tracks
-    SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+    const bool highResTracks = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+    SDL_Texture* pTracks = highResTracks ? pGFXManager->getHighResTracksTex() : nullptr;
+    if(pTracks == nullptr) {
+        pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+    }
     const int trkCellW = std::max(1, getWidth(pTracks) / 8);
-    const int trkCellH = std::max(1, getHeight(pTracks));
+    const int trkTexH = getHeight(pTracks);
+    const int trkNumRows = (highResTracks && trkCellW > 0 && trkTexH >= trkCellW * 2)
+        ? std::max(1, trkTexH / trkCellW) : 1;
+    const int trkCellH = std::max(1, trkTexH / trkNumRows);
     for (auto i = 0; i < NUM_ANGLES; i++) {
         const auto tracktime = static_cast<int>(currentGame->getGameCycleCount() - tracksCreationTime[i]);
         if ((tracksCreationTime[i] != 0) && (tracktime < TRACKSTIME)) {
-            SDL_Rect trkSrc = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
-            SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
-            SDL_RenderCopy(renderer, pTracks, &trkSrc, &drawLocation);
+            if(highResTracks) {
+                drawHighResTrackTile(pTracks, trkCellW, trkCellH, trkNumRows,
+                                     location.x, location.y, i, tracktime, drawLocation);
+            } else {
+                SDL_Rect trkSrc = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
+                SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
+                SDL_RenderCopy(renderer, pTracks, &trkSrc, &drawLocation);
+            }
         }
     }
+    SDL_SetTextureAlphaMod(pTracks, 255);
 
     // damage
     for (const auto& damageItem : damage) {
@@ -1074,18 +1137,30 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
     }
 
     if(!lists.tracks.empty()) {
-        SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+        const bool highResTracks = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+        SDL_Texture* pTracks = highResTracks ? pGFXManager->getHighResTracksTex() : nullptr;
+        if(pTracks == nullptr) {
+            pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+        }
         const int trkCellW = std::max(1, getWidth(pTracks) / 8);
-        const int trkCellH = std::max(1, getHeight(pTracks));
+        const int trkTexH = getHeight(pTracks);
+        const int trkNumRows = (highResTracks && trkCellW > 0 && trkTexH >= trkCellW * 2)
+            ? std::max(1, trkTexH / trkCellW) : 1;
+        const int trkCellH = std::max(1, trkTexH / trkNumRows);
         for(const auto& entry : lists.tracks) {
             const Tile* t = entry.tile;
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             for(int i = 0; i < NUM_ANGLES; ++i) {
                 const auto tracktime = static_cast<int>(gameCycle - t->tracksCreationTime[i]);
                 if(t->tracksCreationTime[i] != 0 && tracktime < TRACKSTIME) {
-                    SDL_Rect source = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
-                    SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
-                    SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
+                    if(highResTracks) {
+                        drawHighResTrackTile(pTracks, trkCellW, trkCellH, trkNumRows,
+                                             t->location.x, t->location.y, i, tracktime, drawLocation);
+                    } else {
+                        SDL_Rect source = { ((10 - i) % 8) * trkCellW, 0, trkCellW, trkCellH };
+                        SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
+                        SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
+                    }
                 }
             }
         }
@@ -1445,6 +1520,15 @@ void Tile::setTrack(int direction) {
     if (type == Terrain_Sand || type == Terrain_Dunes || isSpice()) {
         tracksCreationTime[direction] = currentGame->getGameCycleCount();
     }
+}
+
+bool Tile::hasActiveTrack(Uint32 gameCycle) const noexcept {
+    for (int i = 0; i < NUM_ANGLES; ++i) {
+        if (tracksCreationTime[i] != 0 && static_cast<int>(gameCycle - tracksCreationTime[i]) < TRACKSTIME) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Tile::selectAllPlayersUnits(int houseID, ObjectBase** lastCheckedObject, ObjectBase** lastSelectedObject) {

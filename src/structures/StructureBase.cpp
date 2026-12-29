@@ -294,6 +294,47 @@ void StructureBase::refreshGraphics() {
 
 void StructureBase::blitToScreen() {
     int index = fogged ? lastVisibleFrame : curAnimFrame;
+    const bool isHighRes = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
+    int highResSiloStage = -1;
+    if(index >= 2) {
+        if(isHighRes && itemID == Structure_ConstructionYard) {
+            const auto* builder = static_cast<const BuilderBase*>(this);
+            const bool upgradingActive = builder->isUpgrading() && !builder->isUpgradePaused();
+            const bool producingActive = builder->getCurrentProducedItem() != ItemID_Invalid
+                && !builder->isOnHold()
+                && !builder->isWaitingToPlace()
+                && !builder->isAwaitingReservedPlacement()
+                && (owner == nullptr || owner->getCredits() > 0);
+            if(fogged || (!upgradingActive && !producingActive)) {
+                index = 2;
+            }
+        } else if(itemID == Structure_Silo) {
+            // Show stored spice fill level instead of flickering empty/full animation.
+            if(!fogged) {
+                float fillRatio = 0.0f;
+                if(owner != nullptr && owner->getCapacity() > 0) {
+                    fillRatio = std::clamp(
+                        owner->getStoredCredits().toFloat() / static_cast<float>(owner->getCapacity()),
+                        0.0f, 1.0f);
+                }
+                if(fillRatio <= 0.02f) {
+                    lastVisibleSiloStage = 0;
+                } else if(fillRatio < 0.45f) {
+                    lastVisibleSiloStage = 1;
+                } else if(fillRatio < 0.85f) {
+                    lastVisibleSiloStage = 2;
+                } else {
+                    lastVisibleSiloStage = 3;
+                }
+            }
+            if(isHighRes) {
+                highResSiloStage = static_cast<int>(lastVisibleSiloStage);
+                index = 2;
+            } else {
+                index = (lastVisibleSiloStage >= 2) ? 3 : 2;
+            }
+        }
+    }
     int indexX = index % numImagesX;
     int indexY = index / numImagesX;
 
@@ -321,6 +362,12 @@ void StructureBase::blitToScreen() {
                                             screenborder->world2screenY(lround(realY)),
                                             numImagesX, numImagesY);
     SDL_Rect source = calcSpriteSourceRect(structureTexture,indexX,numImagesX,indexY,numImagesY);
+    if(highResSiloStage >= 0 && owner != nullptr) {
+        if(SDL_Texture* siloLevelsTex = pGFXManager->getHighResSiloLevelsTex(owner->getHouseID())) {
+            structureTexture = siloLevelsTex;
+            source = calcSpriteSourceRect(siloLevelsTex, highResSiloStage, 4, 0, 1);
+        }
+    }
 
     // A compact Airport (Airport::isCompact(): an older save, or a map with no room for 4x4)
     // has a 3x3 footprint but the 4x4 Airport's 64 px sprite cell. Draw the cell into the

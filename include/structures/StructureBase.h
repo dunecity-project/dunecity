@@ -254,6 +254,7 @@ protected:
     int     enhancedVisualState = -1;
     Uint32  enhancedVisualStateStartMs = 0;
     Uint32  enhancedPlacementStartMs = std::numeric_limits<Uint32>::max();
+    mutable Uint8 lastVisibleSiloStage = 0;
 
     uint8_t cityOccupancy_ = 0; ///< City sim level for non-zone city-role structures (0=vacant)
 

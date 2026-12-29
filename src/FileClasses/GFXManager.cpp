@@ -4911,12 +4911,24 @@ void GFXManager::invalidateAllSpriteTextures() {
     highResDunesMacroTex.reset();
     highResRockMacroTex.reset();
     highResMountainMacroTex.reset();
+    highResSpiceMacroTex.reset();
+    highResThickSpiceMacroTex.reset();
+    highResTracksTex.reset();
+    highResSiloLevelsBaseSurface.reset();
+    highResSiloLevelsMask.clear();
+    for(auto& tex : highResSiloLevelsTex) {
+        tex.reset();
+    }
     highResRockAlphaTex.reset();
     highResMountainAlphaTex.reset();
     highResSandMacroAttempted = false;
     highResDunesMacroAttempted = false;
     highResRockMacroAttempted = false;
     highResMountainMacroAttempted = false;
+    highResSpiceMacroAttempted = false;
+    highResThickSpiceMacroAttempted = false;
+    highResTracksAttempted = false;
+    highResSiloLevelsAttempted = false;
     highResRockAlphaAttempted = false;
     highResMountainAlphaAttempted = false;
     HighResBuildingDamage::reset();
@@ -8948,6 +8960,183 @@ SDL_Texture* GFXManager::getHighResMountainMacroTex() {
         }
     }
     return highResMountainMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResSpiceMacroTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResSpiceMacroTex) {
+        return highResSpiceMacroTex.get();
+    }
+    if(highResSpiceMacroAttempted) {
+        return nullptr;
+    }
+    highResSpiceMacroAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_spice_macro.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResSpiceMacroTex = convertSurfaceToTexture(rgba.get());
+                if(highResSpiceMacroTex) {
+                    SDL_SetTextureBlendMode(highResSpiceMacroTex.get(), SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(highResSpiceMacroTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResSpiceMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResThickSpiceMacroTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResThickSpiceMacroTex) {
+        return highResThickSpiceMacroTex.get();
+    }
+    if(highResThickSpiceMacroAttempted) {
+        return nullptr;
+    }
+    highResThickSpiceMacroAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_thick_spice_macro.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResThickSpiceMacroTex = convertSurfaceToTexture(rgba.get());
+                if(highResThickSpiceMacroTex) {
+                    SDL_SetTextureBlendMode(highResThickSpiceMacroTex.get(), SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(highResThickSpiceMacroTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResThickSpiceMacroTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResTracksTex() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    if(highResTracksTex) {
+        return highResTracksTex.get();
+    }
+    if(highResTracksAttempted) {
+        return nullptr;
+    }
+    highResTracksAttempted = true;
+    ensureHighResSpritesLoaded();
+    if(highResDirectory.empty()) {
+        return nullptr;
+    }
+    const std::string path = highResDirectory + "terrain_tracks_variants.png";
+    if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") }) {
+        if(auto raw = LoadPNG_RW(rw.get())) {
+            if(auto rgba = convertToRGBA32(raw.get())) {
+                highResTracksTex = convertSurfaceToTexture(rgba.get());
+                if(highResTracksTex) {
+                    SDL_SetTextureBlendMode(highResTracksTex.get(), SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(highResTracksTex.get(), SDL_ScaleModeLinear);
+                }
+            }
+        }
+    }
+    return highResTracksTex.get();
+}
+
+SDL_Texture* GFXManager::getHighResSiloLevelsTex(int house) {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_HIGHRES) {
+        return nullptr;
+    }
+    const int slot = isValidHouseColorSlot(house) ? house : HOUSE_HARKONNEN;
+    if(highResSiloLevelsTex[slot]) {
+        return highResSiloLevelsTex[slot].get();
+    }
+    if(!highResSiloLevelsAttempted) {
+        highResSiloLevelsAttempted = true;
+        ensureHighResSpritesLoaded();
+        if(!highResDirectory.empty()) {
+            const std::string pngPath = highResDirectory + "silo_levels.png";
+            if(auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(pngPath.c_str(), "rb") }) {
+                if(auto raw = LoadPNG_RW(rw.get())) {
+                    highResSiloLevelsBaseSurface = convertToRGBA32(raw.get());
+                }
+            }
+            const std::string maskPath = highResDirectory + "silo_levels_mask.png";
+            if(highResSiloLevelsBaseSurface) {
+                if(auto mrw = sdl2::RWops_ptr{ SDL_RWFromFile(maskPath.c_str(), "rb") }) {
+                    if(auto mraw = LoadPNG_RW(mrw.get())) {
+                        HighResMask mask;
+                        mask.w = mraw->w;
+                        mask.h = mraw->h;
+                        mask.pixels.resize(static_cast<size_t>(mask.w) * static_cast<size_t>(mask.h));
+                        if(mraw->format->BytesPerPixel == 1) {
+                            sdl2::surface_lock lock{ mraw.get() };
+                            const SDL_Palette* pal = mraw->format->palette;
+                            for(int y = 0; y < mask.h; ++y) {
+                                const Uint8* src = static_cast<const Uint8*>(mraw->pixels) + y * mraw->pitch;
+                                Uint8* dst = mask.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(mask.w);
+                                if(pal != nullptr && pal->ncolors > 0) {
+                                    for(int x = 0; x < mask.w; ++x) {
+                                        const SDL_Color& c = pal->colors[src[x] % pal->ncolors];
+                                        dst[x] = std::max({c.r, c.g, c.b});
+                                    }
+                                } else {
+                                    std::copy_n(src, mask.w, dst);
+                                }
+                            }
+                        } else if(auto maskRGBA = convertToRGBA32(mraw.get())) {
+                            sdl2::surface_lock lock{ maskRGBA.get() };
+                            const SDL_PixelFormat* mfmt = maskRGBA->format;
+                            const Uint8 rs = mfmt->Rshift, gs = mfmt->Gshift, bs = mfmt->Bshift;
+                            for(int y = 0; y < mask.h; ++y) {
+                                const Uint32* src = reinterpret_cast<const Uint32*>(
+                                    static_cast<const Uint8*>(maskRGBA->pixels) + y * maskRGBA->pitch);
+                                Uint8* dst = mask.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(mask.w);
+                                for(int x = 0; x < mask.w; ++x) {
+                                    const Uint32 p = src[x];
+                                    dst[x] = std::max({
+                                        static_cast<Uint8>((p >> rs) & 0xFFu),
+                                        static_cast<Uint8>((p >> gs) & 0xFFu),
+                                        static_cast<Uint8>((p >> bs) & 0xFFu)
+                                    });
+                                }
+                            }
+                        }
+                        if(!mask.pixels.empty()) {
+                            highResSiloLevelsMask = std::move(mask);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if(!highResSiloLevelsBaseSurface) {
+        return nullptr;
+    }
+    sdl2::surface_ptr tinted = !highResSiloLevelsMask.empty()
+        ? tintHighResHouseSurface(highResSiloLevelsBaseSurface.get(),
+                                  highResSiloLevelsMask.pixels.data(),
+                                  highResSiloLevelsMask.w, highResSiloLevelsMask.h,
+                                  highResHouseColor(slot))
+        : copySurface(highResSiloLevelsBaseSurface.get());
+    if(!tinted) {
+        return nullptr;
+    }
+    highResSiloLevelsTex[slot] = convertSurfaceToTexture(tinted.get());
+    if(highResSiloLevelsTex[slot]) {
+        SDL_SetTextureBlendMode(highResSiloLevelsTex[slot].get(), SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(highResSiloLevelsTex[slot].get(), SDL_ScaleModeLinear);
+    }
+    return highResSiloLevelsTex[slot].get();
 }
 
 SDL_Texture* GFXManager::getHighResRockAlphaTex() {

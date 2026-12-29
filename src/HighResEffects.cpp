@@ -351,52 +351,74 @@ void HighResEffects::spawnParticle(const Particle& p) {
     overwriteCursor_ = (overwriteCursor_ + 1) % kMaxParticles;
 }
 
-void HighResEffects::spawnExplosionBurst(const Coord& worldPos, bool majorSite) {
+void HighResEffects::spawnExplosionBurst(const Coord& worldPos, Uint32 explosionID, bool majorSite) {
+    if(explosionID == Explosion_SpiceBloom
+       || explosionID == Explosion_Flames
+       || explosionID == Explosion_FlameImpact
+       || explosionID == Explosion_FlameImpactVisual) {
+        return;
+    }
+
     const float wx = static_cast<float>(worldPos.x);
     const float wy = static_cast<float>(worldPos.y);
 
+    const bool isShellHit = (explosionID == Explosion_ShellSmall
+                          || explosionID == Explosion_ShellMedium
+                          || explosionID == Explosion_ShellLarge
+                          || explosionID == Explosion_Gas);
+    const bool isSmallBlast = (explosionID == Explosion_Small
+                            || explosionID == Explosion_SmallUnit);
+    const bool isLargeBlast = majorSite
+                           || explosionID == Explosion_Large1
+                           || explosionID == Explosion_Large2
+                           || explosionID == Explosion_Bomb;
+
     // 1. Flying incandescent sparks & shrapnel embers (crisp streaks, NO circular light discs!)
-    const int sparkCount = majorSite ? 24 : 14;
+    const int sparkCount = isShellHit ? 5 : (isSmallBlast ? 9 : (isLargeBlast ? 20 : 12));
+    const float maxSpeed = isShellHit ? 140.0f : (isSmallBlast ? 165.0f : (isLargeBlast ? 245.0f : 185.0f));
     for(int i = 0; i < sparkCount; ++i) {
         const float angle = randFloat(0.0f, 2.0f * kPi);
-        const float speed = randFloat(75.0f, majorSite ? 270.0f : 195.0f);
+        const float speed = randFloat(65.0f, maxSpeed);
         Particle sp;
         sp.kind = Kind::EmberSpark;
-        sp.x = wx + randFloat(-6.0f, 6.0f);
-        sp.y = wy + randFloat(-6.0f, 6.0f);
+        sp.x = wx + randFloat(-5.0f, 5.0f);
+        sp.y = wy + randFloat(-5.0f, 5.0f);
         sp.vx = std::cos(angle) * speed;
-        sp.vy = std::sin(angle) * speed - randFloat(20.0f, 64.0f);
-        sp.drag = randFloat(2.4f, 4.2f);
-        sp.lifetime = randFloat(0.24f, majorSite ? 0.72f : 0.50f);
-        sp.startSize = randFloat(6.0f, 12.0f);
-        sp.endSize = randFloat(2.0f, 5.0f);
+        sp.vy = std::sin(angle) * speed - randFloat(18.0f, 54.0f);
+        sp.drag = randFloat(2.6f, 4.4f);
+        sp.lifetime = randFloat(0.20f, isLargeBlast ? 0.62f : (isShellHit ? 0.34f : 0.44f));
+        sp.startSize = randFloat(5.0f, isLargeBlast ? 10.5f : 8.5f);
+        sp.endSize = randFloat(1.8f, 4.0f);
         sp.r0 = 255; sp.g0 = static_cast<Uint8>(randFloat(188.0f, 238.0f)); sp.b0 = static_cast<Uint8>(randFloat(60.0f, 125.0f));
         sp.r1 = 230; sp.g1 = static_cast<Uint8>(randFloat(54.0f, 96.0f));   sp.b1 = 14;
-        sp.maxAlpha = 225;
+        sp.maxAlpha = isShellHit ? 190 : 215;
         spawnParticle(sp);
     }
 
-    // 2. Turbulent dark billowing explosion smoke (contrasty charcoal soot wrapping the blast)
-    const int smokeCount = majorSite ? 12 : 7;
+    // 2. Proportional explosion smoke so hits never blanket the unit being fired on
+    const int smokeCount = isShellHit ? 2 : (isSmallBlast ? 3 : (isLargeBlast ? 8 : 5));
+    const float sizeScale = isShellHit ? 0.42f : (isSmallBlast ? 0.56f : (isLargeBlast ? 1.05f : 0.78f));
+    const float spreadMax = isShellHit ? 8.0f : (isSmallBlast ? 12.0f : (isLargeBlast ? 26.0f : 16.0f));
+    const Uint8 smokeAlpha = isShellHit ? 62 : (isSmallBlast ? 82 : (isLargeBlast ? 136 : 104));
     for(int i = 0; i < smokeCount; ++i) {
         const float angle = randFloat(0.0f, 2.0f * kPi);
-        const float dist = randFloat(6.0f, majorSite ? 32.0f : 18.0f);
+        const float dist = randFloat(4.0f, spreadMax);
         Particle sm;
         sm.kind = Kind::SmokePuff;
         sm.x = wx + std::cos(angle) * dist;
         sm.y = wy + std::sin(angle) * dist;
-        sm.vx = std::cos(angle) * randFloat(12.0f, 34.0f) + 14.0f; // Arrakis wind NE
-        sm.vy = std::sin(angle) * randFloat(10.0f, 24.0f) - randFloat(18.0f, 40.0f);
-        sm.drag = 0.88f;
-        sm.lifetime = randFloat(1.15f, majorSite ? 2.40f : 1.75f);
-        sm.startSize = randFloat(26.0f, 42.0f) * (majorSite ? 1.32f : 1.05f);
-        sm.endSize = randFloat(66.0f, 102.0f) * (majorSite ? 1.38f : 1.10f);
+        sm.vx = std::cos(angle) * randFloat(10.0f, 28.0f) + 12.0f; // Arrakis wind NE
+        sm.vy = std::sin(angle) * randFloat(8.0f, 20.0f) - randFloat(16.0f, 34.0f);
+        sm.drag = 0.92f;
+        sm.lifetime = randFloat(0.75f, isLargeBlast ? 1.95f : (isShellHit ? 1.05f : 1.35f));
+        sm.startSize = randFloat(20.0f, 32.0f) * sizeScale;
+        sm.endSize = randFloat(48.0f, 76.0f) * sizeScale;
         sm.rotation = randFloat(0.0f, 360.0f);
         sm.rotSpeed = randFloat(-42.0f, 42.0f);
-        const Uint8 soot = static_cast<Uint8>(randFloat(26.0f, 54.0f));
+        const Uint8 soot = static_cast<Uint8>(randFloat(30.0f, 58.0f));
         sm.r0 = soot; sm.g0 = static_cast<Uint8>(soot * 0.88f); sm.b0 = static_cast<Uint8>(soot * 0.82f);
-        sm.r1 = 104;  sm.g1 = 96; sm.b1 = 88;
-        sm.maxAlpha = majorSite ? 165 : 132;
+        sm.r1 = 108;  sm.g1 = 100; sm.b1 = 92;
+        sm.maxAlpha = smokeAlpha;
         spawnParticle(sm);
     }
 }
@@ -793,7 +815,7 @@ void HighResEffects::updateImpl(const Map* map,
                && screenborder->isInsideScreen(pos, Coord(TILESIZE * 4, TILESIZE * 4))) {
                 const bool majorSite = pTile
                     && (pTile->getDestroyedStructureTile() != DestroyedStructure_None || pTile->hasAStructure());
-                spawnExplosionBurst(pos, majorSite);
+                spawnExplosionBurst(pos, pExp->getExplosionID(), majorSite);
                 ++burstsThisFrame;
             }
         } else {

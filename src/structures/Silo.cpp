@@ -46,7 +46,7 @@ void Silo::init() {
     numImagesX = 4;
     numImagesY = 1;
     firstAnimFrame = 2;
-    lastAnimFrame = 3;
+    lastAnimFrame = 2;
 }
 
 Silo::~Silo() = default;

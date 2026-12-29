@@ -119,22 +119,26 @@ void fillSandVariantRGBA(int size, int variant, std::vector<Uint8>& rgba) {
     rgba.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
     const Uint32 seed = 0x5A1D0001u + static_cast<Uint32>(variant) * 977u;
 
-    // Pick subtle desert feature flavor per variant: wind-scour drifts, soft sunlit crest,
-    // faint pebble cluster, or warm tonal sand patch.
-    const bool hasPebbles = (variant % 3 == 0);
+    // Distinct Arrakis desert feature flavors per variant:
+    //   0, 3, 6: wind-scour sand ripples & subtle sunlit/ochre drift streaks
+    //   1, 4:    broad organic warm/pale tonal desert sand patches
+    //   2, 5:    weathered desert pebble & coarse gravel scatter clusters
+    //   7:       angled wind-scoured ochre scour band with granular grit
+    const int mode = variant % 4;
+    const bool hasPebbles = (variant == 2 || variant == 5);
     const bool warmPatch = (variant % 2 == 0);
-    const float driftAngle = (0.55f + 0.25f * static_cast<float>(variant % 4)) * kPi;
+    const float driftAngle = (0.42f + 0.21f * static_cast<float>(variant)) * kPi;
     const float ca = std::cos(driftAngle);
     const float sa = std::sin(driftAngle);
 
     struct Pebble { float cx, cy, r; };
-    std::array<Pebble, 5> pebbles{};
+    std::array<Pebble, 7> pebbles{};
     if(hasPebbles) {
-        for(int i = 0; i < 5; ++i) {
+        for(int i = 0; i < 7; ++i) {
             pebbles[static_cast<size_t>(i)] = {
                 0.22f + 0.56f * hash01(i, variant, seed + 19u),
                 0.22f + 0.56f * hash01(variant, i, seed + 53u),
-                0.022f + 0.022f * hash01(i + 7, variant + 3, seed + 91u)
+                0.018f + 0.022f * hash01(i + 7, variant + 3, seed + 91u)
             };
         }
     }
@@ -143,34 +147,41 @@ void fillSandVariantRGBA(int size, int variant, std::vector<Uint8>& rgba) {
         const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
         for(int x = 0; x < size; ++x) {
             const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
-            const float border = interiorFade(u, v, 0.20f);
+            const float border = interiorFade(u, v, 0.17f);
             if(border <= 0.001f) continue;
 
             const float n = fbmNoise(u, v, seed);
-            const float grit = valueNoise(u, v, 48, seed + 881u);
+            const float grit = valueNoise(u, v, 56, seed + 881u);
             const float du = u - 0.5f;
             const float dv = v - 0.5f;
             const float proj = du * ca + dv * sa;
-            const float ripple = 0.5f + 0.5f * std::sin((proj * 5.0f + n * 1.4f) * kPi);
+            const float ripple = 0.5f + 0.5f * std::sin((proj * 5.5f + n * 1.5f) * kPi);
 
-            float r = warmPatch ? 174.0f : 246.0f;
-            float g = warmPatch ? 130.0f : 216.0f;
-            float b = warmPatch ? 72.0f  : 154.0f;
-            float a = (0.35f + 0.65f * ripple) * smoothstep(0.28f, 0.78f, n) * (0.72f + 0.28f * grit) * border * 0.78f;
+            float r = warmPatch ? 168.0f : 248.0f;
+            float g = warmPatch ? 124.0f : 220.0f;
+            float b = warmPatch ? 66.0f  : 158.0f;
+            float a = 0.0f;
+
+            if(mode == 1) {
+                // Broad soft sunlit or ochre desert sand tonal drift
+                a = smoothstep(0.24f, 0.78f, n) * (0.76f + 0.24f * grit) * border * 0.84f;
+            } else {
+                // Wind-carved sand ripple drift or scour streak
+                a = (0.30f + 0.70f * ripple) * smoothstep(0.26f, 0.76f, n) * (0.70f + 0.30f * grit) * border * 0.82f;
+            }
 
             if(hasPebbles) {
                 for(const auto& p : pebbles) {
                     const float dx = u - p.cx;
                     const float dy = v - p.cy;
                     const float d = std::sqrt(dx * dx + dy * dy);
-                    if(d < p.r * 1.55f) {
-                        const float core = 1.0f - smoothstep(p.r * 0.55f, p.r * 1.15f, d);
-                        // Sunlit NW pebble edge vs shaded SE underside
+                    if(d < p.r * 1.65f) {
+                        const float core = 1.0f - smoothstep(p.r * 0.50f, p.r * 1.08f, d);
                         const float side = (dx + dy) / std::max(p.r, 0.001f);
-                        const float pr = side < 0.0f ? 192.0f : 108.0f;
-                        const float pg = side < 0.0f ? 164.0f : 86.0f;
-                        const float pb = side < 0.0f ? 122.0f : 58.0f;
-                        const float pa = core * border * 0.92f;
+                        const float pr = side < 0.0f ? 212.0f : 112.0f;
+                        const float pg = side < 0.0f ? 180.0f : 86.0f;
+                        const float pb = side < 0.0f ? 132.0f : 56.0f;
+                        const float pa = core * border * 0.94f;
                         if(pa > a) {
                             r = lerp(r, pr, pa);
                             g = lerp(g, pg, pa);
@@ -269,25 +280,33 @@ void fillSpiceVariantRGBA(int size, int variant, std::vector<Uint8>& rgba) {
     rgba.assign(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0);
     const Uint32 seed = 0x5B1CE001u + static_cast<Uint32>(variant) * 1733u;
     const bool brightDrift = (variant % 2 == 0);
+    const bool windStreak = ((variant / 2) % 2 == 0);
+    const float ang = (0.35f + 0.20f * static_cast<float>(variant)) * kPi;
+    const float ca = std::cos(ang);
+    const float sa = std::sin(ang);
 
     for(int y = 0; y < size; ++y) {
         const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
         for(int x = 0; x < size; ++x) {
             const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
-            const float border = interiorFade(u, v, 0.20f);
+            const float border = interiorFade(u, v, 0.17f);
             if(border <= 0.001f) continue;
 
-            const float wu = u + (valueNoise(u, v, 3, seed + 17u) - 0.5f) * 0.25f;
-            const float wv = v + (valueNoise(u, v, 3, seed + 71u) - 0.5f) * 0.25f;
+            const float wu = u + (valueNoise(u, v, 3, seed + 17u) - 0.5f) * 0.26f;
+            const float wv = v + (valueNoise(u, v, 3, seed + 71u) - 0.5f) * 0.26f;
             const float swirl = fbmNoise(wu, wv, seed);
-            const float speck = valueNoise(u, v, 48, seed + 199u);
+            const float speck = valueNoise(u, v, 56, seed + 199u);
+            const float proj = (u - 0.5f) * ca + (v - 0.5f) * sa;
+            const float streak = windStreak
+                ? (0.45f + 0.55f * (0.5f + 0.5f * std::sin((proj * 4.5f + swirl * 1.6f) * kPi)))
+                : 1.0f;
 
             // Neutral bright-warm / deep-shadow granular modulation so it works harmoniously
             // across standard orange spice AND Tornie green/red/lilac/white spice!
-            const float r = brightDrift ? 250.0f : 44.0f;
-            const float g = brightDrift ? 238.0f : 30.0f;
-            const float b = brightDrift ? 220.0f : 22.0f;
-            const float a = smoothstep(0.35f, 0.82f, swirl) * (0.55f + 0.45f * speck) * border * 0.72f;
+            const float r = brightDrift ? 252.0f : 42.0f;
+            const float g = brightDrift ? 236.0f : 26.0f;
+            const float b = brightDrift ? 206.0f : 18.0f;
+            const float a = smoothstep(0.28f, 0.80f, swirl) * streak * (0.55f + 0.45f * speck) * border * 0.82f;
 
             const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
             rgba[idx + 0] = static_cast<Uint8>(r);
@@ -447,9 +466,22 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
     const int maxY = std::min(map->getSizeY(), y2);
 
     SDL_Texture* const atlas = atlasTex_.get();
+    constexpr int kSandSlotBase = 0;
+    constexpr int kRockSlotBase = kNumSandVariants;
     constexpr int kSpiceSlotBase = kNumSandVariants + kNumRockVariants;
     Uint8 currentAlpha = 255;
     SDL_SetTextureAlphaMod(atlas, 255);
+
+    auto drawVariant = [&](int slot, Uint8 alpha, Uint32 h, const SDL_Rect& dest) {
+        if(currentAlpha != alpha) {
+            SDL_SetTextureAlphaMod(atlas, alpha);
+            currentAlpha = alpha;
+        }
+        const double angle = static_cast<double>((h >> 14) & 3u) * 90.0;
+        const SDL_RendererFlip flip = ((h >> 16) & 1u) ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+        const SDL_Rect src = slotRect(slot);
+        SDL_RenderCopyEx(renderer, atlas, &src, &dest, angle, nullptr, flip);
+    };
 
     for(int tx = minX; tx < maxX; ++tx) {
         const int screenX = screenborder->world2screenX(tx * TILESIZE);
@@ -464,32 +496,55 @@ void HighResTerrain::drawGroundDetailPass(SDL_Renderer* renderer,
                 continue;
             }
 
-            // Skip tiles covered by concrete slabs, roads, or destroyed rubble so those stay crisp.
-            if(tile->isRoad() || tile->getDestroyedStructureTile() != DestroyedStructure_None) {
+            // Skip tiles covered by structures, concrete slabs, roads, or destroyed rubble so those stay crisp.
+            if(tile->isConcrete() || tile->isRoad()
+               || tile->hasAStructure()
+               || tile->getDestroyedStructureTile() != DestroyedStructure_None) {
                 continue;
             }
 
-            // 3x3 seamless macro textures (terrain_sand_macro / terrain_rock_macro /
-            // terrain_mountain_macro) and alpha-blended coastlines handle sand, rock, and
-            // cliff transitions cleanly without square tile-edge shadow boxes.
-            // Keep only subtle organic variation on spice fields here.
-            if(tile->isSpice()) {
-                const int screenY = screenborder->world2screenY(ty * TILESIZE);
-                const SDL_Rect dest = { screenX, screenY, drawnTileSize, drawnTileSize };
+            const Uint32 h = hashCoords(tx, ty, 0x9E3779B9u);
+            const int coverageRoll = static_cast<int>(h % 100u);
+            const int screenY = screenborder->world2screenY(ty * TILESIZE);
+            const SDL_Rect dest = { screenX, screenY, drawnTileSize, drawnTileSize };
 
-                const Uint32 h = hashCoords(tx, ty, 0x9E3779B9u);
-                const int coverageRoll = static_cast<int>(h % 100u);
-                if(coverageRoll < 55) {
-                    const Uint32 flipBits = (h >> 16) & 3u;
-                    const SDL_RendererFlip flip = static_cast<SDL_RendererFlip>(
-                        ((flipBits & 1u) ? SDL_FLIP_HORIZONTAL : 0)
-                        | ((flipBits & 2u) ? SDL_FLIP_VERTICAL : 0)
-                    );
+            // All micro-detail tiles fade smoothly to alpha=0 well inside tile borders,
+            // breaking up macro tiling homogeneity across sand, dunes, rock, mesas, and spice
+            // without ever introducing square tile seams.
+            if(tile->isSpice()) {
+                if(coverageRoll < 78) {
                     const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumSpiceVariants));
-                    const Uint8 alpha = static_cast<Uint8>(14u + ((h >> 20) % 20u)); // 14..33
-                    if(currentAlpha != alpha) { SDL_SetTextureAlphaMod(atlas, alpha); currentAlpha = alpha; }
-                    const SDL_Rect src = slotRect(kSpiceSlotBase + variant);
-                    SDL_RenderCopyEx(renderer, atlas, &src, &dest, 0.0, nullptr, flip);
+                    const Uint8 alpha = static_cast<Uint8>(36u + ((h >> 20) % 42u)); // 36..77
+                    drawVariant(kSpiceSlotBase + variant, alpha, h, dest);
+                }
+            } else if(tile->getType() == Terrain_Sand) {
+                if(coverageRoll < 68) {
+                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumSandVariants));
+                    const Uint8 alpha = static_cast<Uint8>(30u + ((h >> 20) % 36u)); // 30..65
+                    drawVariant(kSandSlotBase + variant, alpha, h, dest);
+                }
+            } else if(tile->getType() == Terrain_Dunes) {
+                if(coverageRoll < 56) {
+                    // Use smooth wind-scour & tonal drift sand variants (skip pebble clusters on dunes)
+                    static constexpr std::array<int, 6> kDuneSandSlots = { 0, 1, 3, 4, 6, 7 };
+                    const int variant = kDuneSandSlots[static_cast<size_t>((h >> 8) % kDuneSandSlots.size())];
+                    const Uint8 alpha = static_cast<Uint8>(22u + ((h >> 20) % 28u)); // 22..49
+                    drawVariant(kSandSlotBase + variant, alpha, h, dest);
+                }
+            } else if(tile->getType() == Terrain_Rock) {
+                const bool fullRock = (tile->getTerrainTile() == Tile::TerrainTile_RockFull);
+                if(coverageRoll < (fullRock ? 74 : 38)) {
+                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumRockVariants));
+                    const Uint8 alpha = fullRock
+                        ? static_cast<Uint8>(38u + ((h >> 20) % 42u))  // 38..79 on open rock plateaus
+                        : static_cast<Uint8>(18u + ((h >> 20) % 20u)); // 18..37 near rock-sand coastlines
+                    drawVariant(kRockSlotBase + variant, alpha, h, dest);
+                }
+            } else if(tile->getType() == Terrain_Mountain) {
+                if(tile->getTerrainTile() == Tile::TerrainTile_MountainFull && coverageRoll < 60) {
+                    const int variant = static_cast<int>((h >> 8) % static_cast<Uint32>(kNumRockVariants));
+                    const Uint8 alpha = static_cast<Uint8>(30u + ((h >> 20) % 34u)); // 30..63
+                    drawVariant(kRockSlotBase + variant, alpha, h, dest);
                 }
             }
         }
