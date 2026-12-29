@@ -582,6 +582,7 @@ public:
     void confirmSkipMission();
     void drawMovementPaths();
     void toggleMovementPaths();
+    void toggleWeaponRanges();
     /// Ctrl+F: switches "Move groups in formation" and persists it (docs/formations.md).
     void toggleFormationMoves();
     /// Ctrl+Shift+F: the next formation shape (Box, Combined arms, Line, Column), switching

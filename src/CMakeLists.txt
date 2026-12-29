@@ -136,6 +136,7 @@ target_sources(dunecity
         FormationOrders.cpp
         FormationPlanner.cpp
         Game.cpp
+        WeaponRangeOverlay.cpp
         GameInitSettings.cpp
         GameInterface.cpp
         HighResBuildingDamage.cpp
@@ -482,6 +483,7 @@ target_sources(dunecity
         misc/draw_util.cpp
         misc/FileSystem.cpp
         misc/fnkdat.cpp
+        misc/PortableMode.cpp
         misc/format.cpp
         misc/FrameYield.cpp
         misc/IFileStream.cpp

@@ -55,6 +55,7 @@ private:
     void    onOptionsOK();
     void    onOptionsCancel();
     void    onGameOptions();
+    void    onPortableMode();
     void    onRestoreDefaults();
     void    onClearDuneCityAssets();
 
@@ -107,8 +108,8 @@ private:
     DropDownBox aspectDropDownBox;
 #endif
     HBox        scrollHBox;
-    HBox        cameraKeysHBox, mouseOrdersHBox, movementPathsHBox, formationMovesHBox;
-    Checkbox    wasdCameraCheckbox, leftClickOrdersCheckbox, movementPathsCheckbox, formationMovesCheckbox;
+    HBox        cameraKeysHBox, mouseOrdersHBox, movementPathsHBox, weaponRangesHBox, formationMovesHBox;
+    Checkbox    wasdCameraCheckbox, leftClickOrdersCheckbox, movementPathsCheckbox, weaponRangesCheckbox, formationMovesCheckbox;
     HBox        rightDragPanHBox;
     Checkbox    invertRightDragPanCheckbox;
     DropDownBox scrollSpeedDropDownBox;
@@ -125,6 +126,9 @@ private:
     HBox        aiModelsHBox;
     TextButton  aiModelsButton;
 #endif
+
+    HBox        portableModeHBox;
+    Checkbox    portableModeCheckbox;
 
     HBox        languageHBox;
     DropDownBox languageDropDownBox;

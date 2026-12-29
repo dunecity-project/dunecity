@@ -35,7 +35,7 @@ enum class Action : int {
     Repair, Upgrade, PlaceStructure,
     NextConstructionYard, NextFactory, SelectOrnithopters, SelectSameTypeOnScreen, SelectSameTypeOnMap,
     SelectAllCombatUnits,
-    ToggleFormationMoves, NextFormationShape, ToggleMovementPaths,
+    ToggleFormationMoves, NextFormationShape, ToggleMovementPaths, ToggleWeaponRanges,
     CityZoneTool, CityRoadTool, CityBudget, CityStatsOverlay,
     ToggleGameTime,
     Count
@@ -100,6 +100,7 @@ inline const std::array<ActionInfo, actionCount>& actions() {
         {Action::ToggleFormationMoves,   "Formation Moves",         N_("Formation moves on/off"),        {SDLK_f, Mod::Ctrl},              false},
         {Action::NextFormationShape,     "Next Formation Shape",    N_("Next formation shape"),          {SDLK_f, Mod::Ctrl | Mod::Shift}, false},
         {Action::ToggleMovementPaths,    "Movement Paths",          N_("Show movement paths"),           {SDLK_v, 0},                      false},  // +
+        {Action::ToggleWeaponRanges,     "Weapon Ranges",           N_("Show weapon ranges"),            {SDLK_i, 0},                      false},  // +
         {Action::CityZoneTool,           "City Zone Tool",          N_("City zone tool"),                {SDLK_z, 0},                      true},
         {Action::CityRoadTool,           "City Road Tool",          N_("City road tool"),                {SDLK_r, Mod::Shift},             false},
         {Action::CityBudget,             "City Budget",             N_("City budget"),                   {SDLK_b, Mod::Shift},             false},

@@ -75,6 +75,9 @@ inline std::string heal() {
 inline std::string movementPaths() {
     return withHotkey(_("Show or hide movement paths for selected units"), Hotkeys::Action::ToggleMovementPaths, std::string());
 }
+inline std::string weaponRanges() {
+    return withHotkey(_("Show or hide how far selected towers and units can shoot"), Hotkeys::Action::ToggleWeaponRanges, std::string());
+}
 inline std::string stop() {
     return withHotkey(_("Stop"), Hotkeys::Action::Stop, _("unit will not move or attack"));
 }

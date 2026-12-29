@@ -168,6 +168,7 @@ private:
     SidebarButton       skipMissionButton;
     // Map views.
     SidebarButton       movementPathsButton;
+    SidebarButton       weaponRangesButton;
     SidebarButton       landValueOverlayButton;
     SidebarButton       crimeOverlayButton;
     SidebarButton       pollutionOverlayButton;
@@ -189,7 +190,7 @@ private:
         Structure_LightFactory, Structure_HeavyFactory, Structure_HighTechFactory,
         Structure_StarPort, Structure_ChaosFactory};
     std::array<SidebarButton, kBuilderShortcutTypes.size()> builderButtons; ///< Opens a builder's build menu
-    std::array<SidebarButton*, 6> toolTiles{};  ///< The two tools, then the four views
+    std::array<SidebarButton*, 7> toolTiles{};  ///< The two tools, then the five views
     std::array<SidebarButton*, 3> toolRows{};   ///< Below the tools, each as wide as the sidebar
     std::array<SidebarButton*, kBuilderShortcutTypes.size() + 2> placeTiles{};
     Uint32              shownSidebarTiles = 0;  ///< One bit per tile layoutSidebar placed

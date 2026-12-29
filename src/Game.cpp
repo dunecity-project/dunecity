@@ -66,6 +66,7 @@ std::mutex Game::performanceLogMutex;
 #include <misc/fnkdat.h>
 #include <misc/WebRuntime.h>
 #include <misc/draw_util.h>
+#include <WeaponRangeOverlay.h>
 #include <misc/md5.h>
 #include <misc/exceptions.h>
 #include <misc/format.h>
@@ -2906,6 +2907,7 @@ void Game::drawScreen()
                                           gameCycleCount, observing, localTeam, debug);
     }
 
+    if(settings.general.showWeaponRanges) WeaponRangeOverlay::draw(selectedList);
     if(settings.general.showMovementPaths)drawMovementPaths();
     drawQueuedOrders();
 
@@ -7668,6 +7670,7 @@ void Game::runHotkeyAction(Hotkeys::Action action, bool extraShift) {
         case Action::ToggleFormationMoves: toggleFormationMoves(); break;
         case Action::NextFormationShape: cycleFormationShape(); break;
         case Action::ToggleMovementPaths: toggleMovementPaths(); break;
+        case Action::ToggleWeaponRanges: toggleWeaponRanges(); break;
 
         case Action::CityZoneTool: {
             if(currentCursorMode == CursorMode_CityZone) {
@@ -9645,6 +9648,14 @@ void Game::toggleMovementPaths() {
     settings.general.showMovementPaths = !settings.general.showMovementPaths;
     INIFile config(getConfigFilepath());
     config.setBoolValue("General","Movement Paths",settings.general.showMovementPaths);
+    config.saveChangesTo(getConfigFilepath());
+    WebRuntime::syncPersistentFiles();
+}
+
+void Game::toggleWeaponRanges() {
+    settings.general.showWeaponRanges = !settings.general.showWeaponRanges;
+    INIFile config(getConfigFilepath());
+    config.setBoolValue("General","Weapon Ranges",settings.general.showWeaponRanges);
     config.saveChangesTo(getConfigFilepath());
     WebRuntime::syncPersistentFiles();
 }

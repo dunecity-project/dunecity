@@ -47,6 +47,7 @@
 #include <CursorManager.h>
 
 #include <misc/fnkdat.h>
+#include <misc/PortableMode.h>
 #include <misc/FileSystem.h>
 #include <misc/DisplayVersion.h>
 #include <misc/Scaler.h>
@@ -1167,6 +1168,7 @@ int main(int argc, char *argv[]) {
         if(fnkdat(nullptr, nullptr, 0, FNKDAT_INIT) < 0) {
             THROW(std::runtime_error, "Cannot initialize fnkdat!");
         }
+        const std::string portableModeError = PortableMode::applyRequest();
         checkPortableFolder();
 
         bool bShowDebugLog = false;
@@ -1285,6 +1287,9 @@ int main(int argc, char *argv[]) {
         if(fnkdatPortableDir() != nullptr) {
             SDL_Log("Portable mode: user files are in '%s'", fnkdatPortableDir());
         }
+        if(!portableModeError.empty()) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Portable mode was not changed: %s", portableModeError.c_str());
+        }
 
         // First check for missing files
         std::vector<std::string> missingFiles = FileManager::getMissingFiles();
@@ -1379,6 +1384,7 @@ int main(int argc, char *argv[]) {
             settings.general.leftClickOrders = myINIFile.getBoolValue("General","Left Click Orders",defaultLeftClickOrders);
             settings.general.invertRightDragPan = myINIFile.getBoolValue("General","Invert Right-Drag Pan",false);
             settings.general.showMovementPaths = myINIFile.getBoolValue("General","Movement Paths",true);
+            settings.general.showWeaponRanges = myINIFile.getBoolValue("General","Weapon Ranges",true);
             settings.general.showObjectives = myINIFile.getBoolValue("General","Show Objectives",true);
             settings.general.showGraphicsButton = myINIFile.getBoolValue("General","Show Graphics Button",true);
             settings.general.formationMoves = myINIFile.getBoolValue("General","Formation Moves",true);
@@ -1610,6 +1616,12 @@ int main(int argc, char *argv[]) {
 
                 // reinit text manager
                 pTextManager = std::make_unique<TextManager>();
+            }
+
+            if(bFirstInit && !portableModeError.empty() && errorDialogsEnabled()) {
+                const std::string message = _("Portable mode was not changed because your files could not be copied:")
+                    + std::string("\n\n") + portableModeError;
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "DuneCity", message.c_str(), nullptr);
             }
 
             for(int i=1; i < argc; i++) {

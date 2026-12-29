@@ -10,6 +10,7 @@
 #include <GUI/StaticContainer.h>
 #include <dunecity/HospitalCare.h>
 #include <globals.h>
+#include <WeaponRangeOverlay.h>
 #include <mod/ModManager.h>
 #include <structures/ZoneStructure.h>
 #include <units/Devastator.h>
@@ -30,7 +31,7 @@
 */
 class UnitOrders : public StaticContainer {
 public:
-    enum Order { Move, Attack, Patrol, Paths, Drop, Capture, Return, Deploy, Destruct, Bloom, Heal, Repair, kOrders };
+    enum Order { Move, Attack, Patrol, Paths, Range, Drop, Capture, Return, Deploy, Destruct, Bloom, Heal, Repair, kOrders };
     static constexpr int kStances = 8;
 
     explicit UnitOrders(int availableHeight) : availableHeight(availableHeight) {
@@ -44,6 +45,8 @@ public:
         cursorOrder(Patrol, Icon::Patrol, _("Patrol"), UnitCommandTooltips::patrol(), Game::CursorMode_Patrol);
         addOrder(Paths, Icon::Paths, _("Paths"), UnitCommandTooltips::movementPaths(), []() { currentGame->toggleMovementPaths(); });
         orders[Paths].setToggleButton(true);
+        addOrder(Range, Icon::Range, _("Range"), UnitCommandTooltips::weaponRanges(), []() { currentGame->toggleWeaponRanges(); });
+        orders[Range].setToggleButton(true);
         cursorOrder(Drop, Icon::Drop, _("Airlift"), UnitCommandTooltips::carryallDrop(), Game::CursorMode_CarryallDrop);
         cursorOrder(Capture, Icon::Capture, _("Capture"), UnitCommandTooltips::capture(ZoneStructure::garrisonsEnabled()), Game::CursorMode_Capture);
         addOrder(Return, Icon::Return, _("Return"), UnitCommandTooltips::returnHarvester(), []() {
@@ -96,6 +99,7 @@ public:
         orders[Bloom].setToggleState(cursor == Game::CursorMode_SpiceBloom);
         orders[Heal].setToggleState(cursor == Game::CursorMode_Heal);
         orders[Paths].setToggleState(settings.general.showMovementPaths);
+        orders[Range].setToggleState(settings.general.showWeaponRanges);
 
         std::array<bool, kOrders> can{};
         can[Move] = can[Patrol] = can[Paths] = true;
@@ -117,6 +121,7 @@ public:
                 if(kStanceModes[i] != SABOTAGE || captor) shared[i] = shared[i] && unit->getAttackMode() == kStanceModes[i];
             ownGroundUnits += unit->getOwner() == pLocalHouse && FormationOrders::eligible(unit);
             can[Attack] |= unit->canAttack();
+            can[Range] |= WeaponRangeOverlay::shows(*unit);
             can[Heal] |= unit->canHeal();
             can[Return] |= isHarvesterLikeUnit(unit->getItemID());
             can[Deploy] |= unit->getItemID() == Unit_MCV;

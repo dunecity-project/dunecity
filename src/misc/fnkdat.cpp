@@ -115,10 +115,18 @@
 /* The folder a player sees the game in, ending with a separator; empty when unknown. */
 static std::string gameFolder();
 
+const char* fnkdatGameFolder(void) {
+   static const std::string folder = gameFolder();
+   return folder.c_str();
+}
+
+/* Set while fnkdatProfileDir asks for the folder portable mode replaces. */
+static bool profileWanted = false;
+
 /* See fnkdat.h. The answer is fixed for the whole run: files must not change place mid-game. */
 const char* fnkdatPortableDir(void) {
    const char* userOverride = getenv("DUNECITY_USERDIR");
-   if (userOverride && userOverride[0])
+   if ((userOverride && userOverride[0]) || profileWanted)
       return NULL;
    static const std::string directory = [] {
       const std::string folder = gameFolder();
@@ -138,6 +146,13 @@ const char* fnkdatPortableDir(void) {
       return std::string();
    }();
    return directory.empty() ? NULL : directory.c_str();
+}
+
+int fnkdatProfileDir(char* buffer, int len) {
+   profileWanted = true;
+   const int result = fnkdat(NULL, buffer, len, FNKDAT_USER);
+   profileWanted = false;
+   return result;
 }
 
 

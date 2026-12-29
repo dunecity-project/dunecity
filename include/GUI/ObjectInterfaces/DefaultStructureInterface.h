@@ -32,6 +32,9 @@
 
 #include <structures/StructureBase.h>
 
+#include <array>
+#include <WeaponRangeOverlay.h>
+
 class DefaultStructureInterface : public DefaultObjectInterface {
 public:
     static DefaultStructureInterface* create(int objectID) {
@@ -71,6 +74,22 @@ protected:
             if(structure) structure->handleSellClick();
         });
         topBox.addWidget(&sellButton, Point(kRemoveButtonLeft, 1), Point(kHeaderButtonWidth, kHeaderButtonHeight));
+
+        // A tower's reach on the map, between the two.
+        const ObjectBase* tower = currentGame->getObjectManager().getObject(objectID);
+        if(tower != nullptr && WeaponRangeOverlay::shows(*tower)) {
+            rangeButton.setIcon(SidebarIcons::Icon::Range);
+            rangeButton.setLayout(SidebarButton::Layout::IconBeside);
+            rangeButton.setCaption(_("Range"));
+            rangeButton.setToggleButton(true);
+            rangeButton.setToggleState(settings.general.showWeaponRanges);
+            rangeButton.setTooltipText(UnitCommandTooltips::weaponRanges());
+            rangeButton.setOnClick([]() { currentGame->toggleWeaponRanges(); });
+            constexpr int left = kHeaderButtonWidth + SidebarGrid::kGap;
+            topBox.addWidget(&rangeButton, Point(left, 1), Point(kRemoveButtonLeft - SidebarGrid::kGap - left, kHeaderButtonHeight));
+            rangeButton.setFontSize(SidebarButton::commonFontSize(std::array<const SidebarButton*, 1>{&rangeButton},
+                                                                  rangeButton.getSize().x));
+        }
     }
 
     void draw(Point position) override {
@@ -137,6 +156,7 @@ protected:
                 repairButton.setVisible(true);
                 repairButton.setToggleState(pStructure->isRepairing());
             }
+            rangeButton.setToggleState(settings.general.showWeaponRanges);
             updateSellButton(pStructure);
             updateCapturedLabel(pStructure);
         }
@@ -149,6 +169,7 @@ protected:
     static constexpr int kRemoveButtonLeft = SidebarGrid::kWidth - kHeaderButtonWidth;
 
     SidebarButton repairButton;
+    SidebarButton rangeButton;  ///< Towers only
     SidebarButton destroyButton;
     SidebarButton sellButton;   ///< In the Destroy button's place where buildings can be sold
 };

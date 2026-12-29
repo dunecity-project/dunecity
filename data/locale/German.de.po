@@ -12383,3 +12383,36 @@ msgstr "Einheitenlimit des Spielers ersetzen"
 
 msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
 msgstr "Sega-Kampagnen: Ersetzt nur das Einheitenlimit des menschlichen Spielers. 0 = unbegrenzt; ohne Häkchen gilt das Missionslimit."
+
+msgid "Range"
+msgstr "Reichweite"
+
+msgid "Show weapon ranges"
+msgstr "Waffenreichweite anzeigen"
+
+msgid "Show or hide how far selected towers and units can shoot"
+msgstr "Schussweite ausgewählter Türme und Einheiten ein- oder ausblenden"
+
+msgid "Show weapon ranges for selected towers and units"
+msgstr "Waffenreichweite ausgewählter Türme und Einheiten anzeigen"
+
+msgid "A ring shows how far a selected tower or unit can shoot; red for an enemy's. A dashed ring is its longer reach against ornithopters."
+msgstr "Ein Ring zeigt, wie weit ein ausgewählter Turm oder eine Einheit schießen kann; bei Gegnern ist er rot. Ein gestrichelter Ring zeigt die größere Reichweite gegen Ornithopter."
+
+msgid "Portable mode (keep everything with the game)"
+msgstr "Portabler Modus (alles beim Spiel behalten)"
+
+msgid "Settings, saves, maps, mods and logs stay in a UserData folder beside the game instead of your user profile, so you can move the game to another drive or a USB stick. Changes at the next start."
+msgstr "Einstellungen, Spielstände, Karten, Mods und Protokolle liegen im Ordner UserData neben dem Spiel statt in deinem Benutzerprofil. So kannst du das Spiel auf ein anderes Laufwerk oder einen USB-Stick verschieben. Gilt ab dem nächsten Start."
+
+msgid "DuneCity cannot write to this folder:\n%s\n\nMove the game to a folder you can write to first.\nOn Windows, use the ZIP download."
+msgstr "DuneCity kann in diesen Ordner nicht schreiben:\n%s\n\nVerschiebe das Spiel zuerst in einen beschreibbaren Ordner.\nUnter Windows nimm den ZIP-Download."
+
+msgid "Portable mode starts the next time you open the game.\n\nYour settings, saves, maps and mods are then copied to:\n%s\n\nThe old files stay where they are."
+msgstr "Der portable Modus beginnt beim nächsten Start des Spiels.\n\nEinstellungen, Spielstände, Karten und Mods werden dann kopiert nach:\n%s\n\nDie alten Dateien bleiben, wo sie sind."
+
+msgid "Portable mode ends the next time you open the game.\n\nYour settings, saves, maps and mods are then copied back\nto your user profile. The UserData folder stays where it is."
+msgstr "Der portable Modus endet beim nächsten Start des Spiels.\n\nEinstellungen, Spielstände, Karten und Mods werden dann zurück\nin dein Benutzerprofil kopiert. Der Ordner UserData bleibt, wo er ist."
+
+msgid "Portable mode was not changed because your files could not be copied:"
+msgstr "Der portable Modus wurde nicht geändert, weil deine Dateien nicht kopiert werden konnten:"

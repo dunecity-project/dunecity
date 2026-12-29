@@ -95,6 +95,15 @@ int fnkdat(const char* target, char* buffer, int len, int flags);
  */
 const char* fnkdatPortableDir(void);
 
+/*
+ * The folder a player sees the game in, ending with a separator, in the platform's own encoding.
+ * Empty where there is none (phones, the browser).
+ */
+const char* fnkdatGameFolder(void);
+
+/* fnkdat(NULL, buffer, len, FNKDAT_USER) as it is without portable mode. */
+int fnkdatProfileDir(char* buffer, int len);
+
 
 #ifdef __cplusplus
 }

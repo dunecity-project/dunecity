@@ -282,6 +282,8 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
 
     addTile(movementPathsButton, Icon::Paths, _("Paths"), UnitCommandTooltips::movementPaths(),
             true, []() { currentGame->toggleMovementPaths(); });
+    addTile(weaponRangesButton, Icon::Range, _("Range"), UnitCommandTooltips::weaponRanges(),
+            true, []() { currentGame->toggleWeaponRanges(); });
     // Local display controls: no simulation command or save-state change needed.
     const auto addOverlayTile = [&](SidebarButton& button, Icon icon, const std::string& caption,
                                     const std::string& tooltip, DuneCity::CityOverlayMode mode) {
@@ -316,7 +318,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
             false, std::bind(&Game::selectAllChemicalCarryalls, currentGame));
 
     toolTiles = {&bulldozeButton, &aiRoleButton,
-                 &movementPathsButton, &landValueOverlayButton, &crimeOverlayButton, &pollutionOverlayButton};
+                 &movementPathsButton, &weaponRangesButton, &landValueOverlayButton, &crimeOverlayButton, &pollutionOverlayButton};
     toolRows = {&autoRepairButton, &autoUpgradeButton, &skipMissionButton};
     for(std::size_t i = 0; i < builderButtons.size(); ++i) placeTiles[i] = &builderButtons[i];
     placeTiles[builderButtons.size()] = &ornithopterSelectButton;
@@ -465,6 +467,7 @@ void GameInterface::updateSidebar() {
     skipMissionButton.setVisible(nothingSelected && currentGame->canSkipMission());
     // Views only change what this machine draws.
     movementPathsButton.setVisible(nothingSelected);
+    weaponRangesButton.setVisible(nothingSelected);
     for(SidebarButton* overlay : {&landValueOverlayButton, &crimeOverlayButton, &pollutionOverlayButton})
         overlay->setVisible(nothingSelected && currentGame->isCitySimEnabled());
 
@@ -479,6 +482,7 @@ void GameInterface::updateSidebar() {
     // The partner's live role, which a command changes a few cycles after the click.
     if(partner) aiRoleButton.setCaption(aiRoleLabel(partner->getRole()));
     movementPathsButton.setToggleState(settings.general.showMovementPaths);
+    weaponRangesButton.setToggleState(settings.general.showWeaponRanges);
     const auto overlay = currentGame->getCityOverlayMode();
     landValueOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::LandValue);
     crimeOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::CrimeRate);

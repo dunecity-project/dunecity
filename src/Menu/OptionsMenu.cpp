@@ -46,6 +46,8 @@
 
 #include <misc/Scaler.h>
 #include <misc/FileSystem.h>
+#include <misc/PortableMode.h>
+#include <misc/fnkdat.h>
 #include <misc/format.h>
 #include <misc/MenuPalette.h>
 #include <misc/MegaDriveGraphics.h>
@@ -290,6 +292,16 @@ OptionsMenu::OptionsMenu() : MenuBase()
     pages[0].addWidget(&aiModelsHBox, 32);
     pages[0].addWidget(VSpacer::create(6));
 #endif
+    if(PortableMode::available()) {
+        portableModeCheckbox.setText(_("Portable mode (keep everything with the game)"));
+        portableModeCheckbox.setChecked(PortableMode::requested());
+        portableModeCheckbox.setTooltipText(_("Settings, saves, maps, mods and logs stay in a UserData folder beside the game instead of your user profile, so you can move the game to another drive or a USB stick. Changes at the next start."));
+        portableModeCheckbox.setOnClick(std::bind(&OptionsMenu::onPortableMode, this));
+        portableModeHBox.addWidget(Spacer::create(), 0.5);
+        portableModeHBox.addWidget(&portableModeCheckbox, 480);
+        portableModeHBox.addWidget(Spacer::create(), 0.5);
+        pages[0].addWidget(&portableModeHBox, 32);
+    }
     showHarvesterCountCheckbox.setText(_("Show Harvester Count"));
     showHarvesterCountCheckbox.setChecked(settings.video.showHarvesterCount);
     showHarvesterCountCheckbox.setOnClick(std::bind(&OptionsMenu::onChangeOption, this, true));
@@ -451,6 +463,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
     addControl(rightDragPanHBox,invertRightDragPanCheckbox,N_("Invert right-drag pan"),settings.general.invertRightDragPan);
     invertRightDragPanCheckbox.setTooltipText(_("With nothing selected, hold right mouse and drag the map. Off: grab the map, moving it with the cursor. On: scroll the view in the cursor's direction."));
     addControl(movementPathsHBox,movementPathsCheckbox,N_("Show movement paths for selected units"),settings.general.showMovementPaths);
+    addControl(weaponRangesHBox,weaponRangesCheckbox,N_("Show weapon ranges for selected towers and units"),settings.general.showWeaponRanges);
+    weaponRangesCheckbox.setTooltipText(_("A ring shows how far a selected tower or unit can shoot; red for an enemy's. A dashed ring is its longer reach against ornithopters."));
     addControl(formationMovesHBox,formationMovesCheckbox,N_("Move groups in formation"),settings.general.formationMoves);
     formationMovesCheckbox.setTooltipText(fmt::sprintf(_("Two or more ground units ordered to one spot spread out in the chosen shape (Box, Combined arms, Line or Column) and keep the slowest one's pace; attack-move and patrol hunt in formation until they meet the enemy. %s switches it in game, %s picks the shape, and the unit panel shows both; picking a shape forms the selected units up in it where they stand."),
         UnitCommandTooltips::hotkeyText(Hotkeys::Action::ToggleFormationMoves),
@@ -735,6 +749,7 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= settings.general.leftClickOrders != leftClickOrdersCheckbox.isChecked();
     bChanged |= settings.general.invertRightDragPan != invertRightDragPanCheckbox.isChecked();
     bChanged |= settings.general.showMovementPaths != movementPathsCheckbox.isChecked();
+    bChanged |= settings.general.showWeaponRanges != weaponRangesCheckbox.isChecked();
     bChanged |= settings.general.formationMoves != formationMovesCheckbox.isChecked();
     bChanged |= settings.general.diagnosticLogs != diagnosticLogsCheckbox.isChecked();
     bChanged |= settings.general.aiDecisionLog != aiDecisionLogCheckbox.isChecked();
@@ -820,6 +835,7 @@ void OptionsMenu::onOptionsOK() {
     settings.general.leftClickOrders=leftClickOrdersCheckbox.isChecked();
     settings.general.invertRightDragPan=invertRightDragPanCheckbox.isChecked();
     settings.general.showMovementPaths=movementPathsCheckbox.isChecked();
+    settings.general.showWeaponRanges=weaponRangesCheckbox.isChecked();
     settings.general.formationMoves=formationMovesCheckbox.isChecked();
     settings.general.diagnosticLogs=diagnosticLogsCheckbox.isChecked();
     settings.general.aiDecisionLog=aiDecisionLogCheckbox.isChecked();
@@ -949,6 +965,23 @@ void OptionsMenu::onGameOptions() {
     openWindow(GameOptionsWindow::create(currentGameOptions));
 }
 
+// Takes effect at once, without Apply: it is a request for the next start, not a setting in the
+// file that the switch is about to move.
+void OptionsMenu::onPortableMode() {
+    const bool on = portableModeCheckbox.isChecked();
+    const std::string blocked = PortableMode::request(on);
+    if(!blocked.empty()) {
+        portableModeCheckbox.setChecked(PortableMode::requested());
+        openWindow(MsgBox::create(fmt::sprintf(
+            _("DuneCity cannot write to this folder:\n%s\n\nMove the game to a folder you can write to first.\nOn Windows, use the ZIP download."), blocked)));
+        return;
+    }
+    if(on == (fnkdatPortableDir() != nullptr)) return;  // Back to how the game is running.
+    openWindow(MsgBox::create(on
+        ? fmt::sprintf(_("Portable mode starts the next time you open the game.\n\nYour settings, saves, maps and mods are then copied to:\n%s\n\nThe old files stay where they are."), PortableMode::folder())
+        : _("Portable mode ends the next time you open the game.\n\nYour settings, saves, maps and mods are then copied back\nto your user profile. The UserData folder stays where it is.")));
+}
+
 void OptionsMenu::onRestoreDefaults() {
     // Restore config files
     if (restoreDefaultConfigs()) {
@@ -1010,6 +1043,7 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setBoolValue("General","Movement Paths",settings.general.showMovementPaths);
     myINIFile.setBoolValue("General","Show Objectives",settings.general.showObjectives);
     myINIFile.setBoolValue("General","Show Graphics Button",settings.general.showGraphicsButton);
+    myINIFile.setBoolValue("General","Weapon Ranges",settings.general.showWeaponRanges);
     myINIFile.setBoolValue("General","Formation Moves",settings.general.formationMoves);
     myINIFile.setIntValue("General","Formation Shape",settings.general.formationShape);
     myINIFile.setBoolValue("General","Diagnostic Logs",settings.general.diagnosticLogs);

@@ -155,8 +155,11 @@ def portable_directory():
         game = Path(os.environ['APPIMAGE']).parent
     else:
         game = HERE.parents[2] / 'bin'  # <prefix>/share/DuneCity/agent and <prefix>/bin/dunecity
-    if game and any((game / name).exists() for name in ('portable.txt', 'portable.txt.txt')):
-        return game / 'UserData'
+    for name in ('portable.txt', 'portable.txt.txt'):
+        if game and (game / name).exists():
+            # "import" is a request for the game's next start (src/misc/PortableMode.cpp).
+            requested = (game / name).read_text(errors='replace').split()[:1] == ['import']
+            return None if requested else game / 'UserData'
     return None
 
 

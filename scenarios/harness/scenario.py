@@ -170,7 +170,8 @@ def saves(build, out):
 
 
 def portable_mode(build, out):
-    """portable.txt beside the game keeps every user file in UserData there, and nothing in the profile."""
+    """The portable mode switch brings the player's files to UserData beside the game and takes them back;
+    while it is on, nothing is written to the profile."""
     import shutil
     folder, home = out / 'portable', out / 'home'
     home.mkdir()
@@ -181,26 +182,41 @@ def portable_mode(build, out):
     else:
         shutil.copytree(build / 'bin', folder, copy_function=os.link, symlinks=True)
         binary = folder / 'dunecity'
-    (folder / 'portable.txt').touch()
+    marker = folder / 'portable.txt'
+    marker.write_text('import\n')  # What the switch in Options writes.
+    profile = home / ('Library/Application Support/Dune City' if sys.platform == 'darwin' else 'DuneCity')
+    (profile / 'save').mkdir(parents=True)
+    (profile / 'save/mine.dls').write_text('first')
     env = {key: value for key, value in os.environ.items() if key not in ('DUNECITY_USERDIR', 'APPIMAGE')}
     # Both profile roots point into the results, so a broken build cannot touch the real profile.
     env.update(CFFIXED_USER_HOME=str(home), XDG_CONFIG_HOME=str(home), SDL_VIDEODRIVER='dummy',
                SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software')
     user = folder / 'UserData'
-    game = subprocess.Popen([str(binary), '--window', '--non-interactive'], cwd=out, env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        deadline = time.monotonic() + 60
-        while not ((user / 'Dune City.ini').is_file() and (user / 'mods').is_dir()):
-            if game.poll() is not None or time.monotonic() > deadline:
-                raise AssertionError(f'Portable mode did not fill {user}')
-            time.sleep(0.2)
-    finally:
-        game.kill()
-        game.wait()
-    stray = [path for path in home.rglob('*') if path.is_file()]
+
+    def start(until, problem):
+        game = subprocess.Popen([str(binary), '--window', '--non-interactive'], cwd=out, env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 60
+            while not until():
+                if game.poll() is not None or time.monotonic() > deadline:
+                    raise AssertionError(problem)
+                time.sleep(0.2)
+        finally:
+            game.kill()
+            game.wait()
+
+    start(lambda: (user / 'Dune City.ini').is_file() and (user / 'mods').is_dir(), f'Portable mode did not fill {user}')
+    stray = [path for path in home.rglob('*') if path.is_file() and path != profile / 'save/mine.dls']
     if stray:
         raise AssertionError(f'Portable mode wrote to the user profile: {stray[:5]}')
+    if (user / 'save/mine.dls').read_text() != 'first' or marker.read_text():
+        raise AssertionError('Switching portable mode on did not bring the saves along')
+    (user / 'save/mine.dls').write_text('second')
+    marker.write_text('export\n')
+    start(lambda: not marker.exists(), 'Switching portable mode off did not finish')
+    if (profile / 'save/mine.dls').read_text() != 'second' or not (profile / 'Dune City.ini').is_file():
+        raise AssertionError('Switching portable mode off did not bring the saves back')
     shutil.rmtree(folder)
 
 

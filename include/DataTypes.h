@@ -192,6 +192,7 @@ public:
         bool            leftClickOrders = false;
         bool            invertRightDragPan = false; ///< Off: grab map; on: scroll view with mouse movement
         bool            showMovementPaths = true;
+        bool            showWeaponRanges = true;    ///< Rings around selected towers and armed units
         bool            showObjectives = true; ///< Local panel preference; when off, hides the objectives panel completely.
         bool            showGraphicsButton = true; ///< Local HUD preference; when off, hides the graphics style button on the map.
         bool            formationMoves = true;    ///< Move groups of 2+ ground units in formation (Ctrl+F)

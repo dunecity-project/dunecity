@@ -14145,3 +14145,36 @@ msgstr "Изменить лимит войск игрока"
 
 msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
 msgstr "Кампании Sega: меняет лимит войск только для игрока-человека. 0 — без ограничений; без галочки действует лимит миссии."
+
+msgid "Range"
+msgstr "Дальность"
+
+msgid "Show weapon ranges"
+msgstr "Показывать дальность стрельбы"
+
+msgid "Show or hide how far selected towers and units can shoot"
+msgstr "Показать или скрыть дальность стрельбы выбранных башен и юнитов"
+
+msgid "Show weapon ranges for selected towers and units"
+msgstr "Показывать дальность стрельбы выбранных башен и юнитов"
+
+msgid "A ring shows how far a selected tower or unit can shoot; red for an enemy's. A dashed ring is its longer reach against ornithopters."
+msgstr "Кольцо показывает, как далеко стреляет выбранная башня или юнит; у врага оно красное. Пунктирное кольцо — увеличенная дальность против орнитоптеров."
+
+msgid "Portable mode (keep everything with the game)"
+msgstr "Портативный режим (хранить всё рядом с игрой)"
+
+msgid "Settings, saves, maps, mods and logs stay in a UserData folder beside the game instead of your user profile, so you can move the game to another drive or a USB stick. Changes at the next start."
+msgstr "Настройки, сохранения, карты, моды и журналы хранятся в папке UserData рядом с игрой, а не в профиле пользователя, поэтому игру можно перенести на другой диск или флешку. Вступает в силу при следующем запуске."
+
+msgid "DuneCity cannot write to this folder:\n%s\n\nMove the game to a folder you can write to first.\nOn Windows, use the ZIP download."
+msgstr "DuneCity не может записывать в эту папку:\n%s\n\nСначала перенесите игру в папку, доступную для записи.\nВ Windows используйте ZIP-архив."
+
+msgid "Portable mode starts the next time you open the game.\n\nYour settings, saves, maps and mods are then copied to:\n%s\n\nThe old files stay where they are."
+msgstr "Портативный режим включится при следующем запуске игры.\n\nНастройки, сохранения, карты и моды будут скопированы в:\n%s\n\nСтарые файлы останутся на месте."
+
+msgid "Portable mode ends the next time you open the game.\n\nYour settings, saves, maps and mods are then copied back\nto your user profile. The UserData folder stays where it is."
+msgstr "Портативный режим выключится при следующем запуске игры.\n\nНастройки, сохранения, карты и моды будут скопированы обратно\nв профиль пользователя. Папка UserData останется на месте."
+
+msgid "Portable mode was not changed because your files could not be copied:"
+msgstr "Портативный режим не изменён: не удалось скопировать файлы:"

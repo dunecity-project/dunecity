@@ -18,7 +18,7 @@ enum class Icon {
     // The whole game.
     Pause, Play, Options, Mentat, Stats, Budget, Feedback, ZoomOut, ZoomIn,
     // Tools, map views and building controls.
-    AiPartner, Skip, LandValue, Crime, Pollution, Sell, Upgrade, Bloom
+    AiPartner, Skip, LandValue, Crime, Pollution, Sell, Upgrade, Bloom, Range
 };
 
 inline float circle(SDL_FPoint p, float x, float y, float radius) {
@@ -111,6 +111,11 @@ inline float shape(Icon icon, SDL_FPoint p) {
             // Spice bursting from the sand.
             return std::min({std::max(circle(p, 14, 26, 9), p.y - 25), segmentDistance(p, {14,4}, {14,14}) - 1.4f,
                              segmentDistance(p, {5,8}, {9,16}) - 1.4f, segmentDistance(p, {23,8}, {19,16}) - 1.4f});
+        case Icon::Range: {
+            // A tower in the middle of its reach, a broken ring.
+            const bool gap = std::cos(6 * std::atan2(p.y - 14, p.x - 14)) < -0.45f;
+            return std::min(gap ? 1000.0f : ring(p, 14, 14, 11, 1.3f), circle(p, 14, 14, 3.5f));
+        }
     }
     return 1000;
 }
