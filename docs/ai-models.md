@@ -131,6 +131,7 @@ Online games and the **Campaign AI** option do not offer models.
 During the game:
 
 - The game never waits for the model. Each decision applies when it arrives, and the next request starts at once.
+- A **Fighter** is asked at most every 30 game seconds, and only while some of the army is free to attack. It says nothing in the chat when it decides to wait.
 - If the model stops answering, QuantBot plays on for that house.
 - Teammates and spectators see the model's decisions in the chat.
 - **Plan building sites when ordering** is switched on, and no replay is recorded.
