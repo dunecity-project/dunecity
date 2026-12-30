@@ -184,11 +184,17 @@ The **CONNECT YOUR AI** screen adds models with these defaults. To change a mode
 "$A" add --provider openai --model MODEL --id ID --replace --mode relay
 ```
 
+### Test your model with Dune Bench
+
+On the **CONNECT YOUR AI** screen, select the model, click **Dune Bench**, then **Run**. Your model plays eight games in the background, which takes a few hours and uses your plan or API credit. You can stop it and continue later. When the last game ends, the result goes to the public [leaderboard](https://dunelegacy.com/dune-bench.html) under your player name.
+
+From a terminal, `dunecity-agent bench` does the same.
+
 ### Watch a whole game in your browser
 
 The harness can also run a game by itself, from the game's source code, while you watch in a web browser. The page shows the game, the requests that are running and each decision with the model's notes. It needs a source build on macOS or Linux, so it suits developers.
 
-First install the build tools listed under **Dependencies** in https://dunelegacy.com/dune-bench/AGENTS.md. Then install Pillow, which draws the page: `python3 -m pip install --user Pillow`, or your Linux distribution's `python3-pil` package.
+First install the build tools listed under **Dependencies** in https://github.com/dunecity-project/dunecity/blob/main/docs/dune-bench/BUILD.md. Then install Pillow, which draws the page: `python3 -m pip install --user Pillow`, or your Linux distribution's `python3-pil` package.
 
 Get the source and build it. The first build takes a while:
 

@@ -124,6 +124,7 @@ struct Options {
     int creditFloor = 500;
     int cohortUnits = 0;            // scripted-rusher fixed cohort: 6 or 10
     int readFD = 0, writeFD = 1;
+    std::string endpoint;           // play over a loopback connection; its port and token go to this file
     std::string logPath = "agent-turns.jsonl";
     std::string label = "Agent";    // chat speaker
     /// The AGENT_SEAT_* environment of the scenario harness.
@@ -135,10 +136,15 @@ std::string presetFromEnv(const char* key);
 HOUSETYPE opponentHouse(int house);
 std::string run(Game& game, HOUSETYPE house, Uint32 end, const Options& options);
 inline std::string run(Game& game, HOUSETYPE house, Uint32 end) { return run(game, house, end, Options::fromEnvironment()); }
-/// Probe extension points, null in the game: the scripted rusher's once-a-minute diagnostic
-/// sample, and the deep world digest each state then carries.
+/// Dune Bench: AGENT_SEAT_ENDPOINT asks the game for one headless match in place of the menu. It
+/// plays the map, sides and rules of the AGENT_SEAT_* environment (scenarios/harness/agent_seat.py,
+/// InstalledGame) paused, turn by turn, for the client that connects.
+bool matchRequested();
+void playMatch();
+/// Every object's and house's exact state: two games with equal digests play on alike.
+std::uint64_t worldDigest(Game& game);
+/// The scripted rusher's once-a-minute diagnostic sample; null in the game.
 extern void (*sampleProbe)(Game& game);
-extern std::uint64_t (*digestProbe)(Game& game);
 #else
 inline bool ownsBuild(const Player*) { return false; }
 inline bool realtimeBuilder(const Player*) { return false; }
@@ -160,6 +166,8 @@ inline void startSeats(Game&) {}
 inline void stopSeats() {}
 inline void afterCycle(Game&) {}
 inline void serviceFrame(Game&) {}
+inline bool matchRequested() { return false; }
+inline void playMatch() {}
 #endif
 
 } // namespace AgentSeat

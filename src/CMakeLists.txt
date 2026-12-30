@@ -561,6 +561,7 @@ if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN
     set(DUNECITY_WITH_AGENT_SEAT ON)
     target_sources(dunecity PRIVATE
         ${CMAKE_SOURCE_DIR}/src/players/AgentSeat.cpp
+        ${CMAKE_SOURCE_DIR}/src/players/AgentSeatMatch.cpp
         ${CMAKE_SOURCE_DIR}/src/players/AgentSeatSystem.cpp
         ${CMAKE_SOURCE_DIR}/src/Menu/AIModelsMenu.cpp)
     target_compile_definitions(dunecity PRIVATE DUNECITY_AGENT_SEAT)
@@ -598,9 +599,26 @@ if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN
         # Paths relative to python.exe: the standard library, then the bridge one folder up.
         file(WRITE "${AGENT_PYTHON_DIR}/python313._pth" "python313.zip\n.\n..\n")
     endif()
+    # Dune Bench plays on this game (AgentSeat::playMatch): its runner, the newest suite and what was built.
+    set(DUNE_BENCH_DIR "${CMAKE_BINARY_DIR}/dune-bench")
+    file(GLOB DUNE_BENCH_SUITES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench/*-controls.json")
+    list(SORT DUNE_BENCH_SUITES COMPARE NATURAL)
+    list(GET DUNE_BENCH_SUITES -1 DUNE_BENCH_CONTROLS)
+    string(REPLACE "-controls.json" ".json" DUNE_BENCH_SUITE "${DUNE_BENCH_CONTROLS}")
+    file(GLOB_RECURSE DUNE_BENCH_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/tools/dune-bench/*" "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench/options/*")
+    file(REMOVE_RECURSE "${DUNE_BENCH_DIR}")
+    file(COPY ${DUNE_BENCH_SUITE} ${DUNE_BENCH_CONTROLS} "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench/options"
+        DESTINATION "${DUNE_BENCH_DIR}/benchmarks")
+    file(COPY "${CMAKE_SOURCE_DIR}/tools/dune-bench/" DESTINATION "${DUNE_BENCH_DIR}/tools"
+        FILES_MATCHING REGEX "/(run|common|harness|installed)\\.py$|/(result|suite|control-index)\\.schema\\.json$|/reference/"
+        PATTERN "__pycache__" EXCLUDE)
+    file(WRITE "${DUNE_BENCH_DIR}/build.txt" "${DUNECITY_DISPLAY_VERSION}\n$ENV{GITHUB_SHA}\n")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${DUNE_BENCH_SOURCES})
     # The setup guide ships beside the bridge as agent/README.md.
     set(AGENT_GUIDE "${CMAKE_SOURCE_DIR}/docs/ai-models.md")
-    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${AGENT_BRIDGE_FILES} "${AGENT_GUIDE}")
+    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
+        ${AGENT_BRIDGE_FILES} ${DUNE_BENCH_SOURCES} "${AGENT_GUIDE}")
 endif()
 
 # Source groups for better organization in IDEs
@@ -997,11 +1015,8 @@ if(APPLE)
             COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUNDLE_RESOURCES_DIR}/agent/"
             COMMAND chmod 755 "${BUNDLE_RESOURCES_DIR}/agent/dunecity-agent"
             COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUNDLE_RESOURCES_DIR}/agent/README.md"
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${BUNDLE_RESOURCES_DIR}/agent/bench"
-            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/tools/dune-bench" "${BUNDLE_RESOURCES_DIR}/agent/bench/tools"
-            COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUNDLE_RESOURCES_DIR}/agent/bench/tools/__pycache__"
-            COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUNDLE_RESOURCES_DIR}/agent/bench/tools/reference/5311/__pycache__"
-            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench" "${BUNDLE_RESOURCES_DIR}/agent/bench/benchmarks"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUNDLE_RESOURCES_DIR}/agent/bench"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${DUNE_BENCH_DIR}" "${BUNDLE_RESOURCES_DIR}/agent/bench"
             COMMENT "Copying the agent bridge and Dune Bench runner into app bundle Resources"
         )
     endif()
@@ -1085,13 +1100,7 @@ elseif(NOT EMSCRIPTEN)
         if(WIN32)
             set(AGENT_PLATFORM_COMMAND COMMAND ${CMAKE_COMMAND} -E copy_directory "${AGENT_PYTHON_DIR}" "${BUILD_RUNTIME_DIR}/agent/python")
         else()
-            set(AGENT_PLATFORM_COMMAND
-                COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent"
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/agent/bench"
-                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/tools/dune-bench" "${BUILD_RUNTIME_DIR}/agent/bench/tools"
-                COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUILD_RUNTIME_DIR}/agent/bench/tools/__pycache__"
-                COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUILD_RUNTIME_DIR}/agent/bench/tools/reference/5311/__pycache__"
-                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench" "${BUILD_RUNTIME_DIR}/agent/bench/benchmarks")
+            set(AGENT_PLATFORM_COMMAND COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent")
         endif()
         add_custom_command(
             TARGET dunecity
@@ -1099,6 +1108,8 @@ elseif(NOT EMSCRIPTEN)
             COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/agent"
             COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUILD_RUNTIME_DIR}/agent/"
             ${AGENT_PLATFORM_COMMAND}
+            COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUILD_RUNTIME_DIR}/agent/bench"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${DUNE_BENCH_DIR}" "${BUILD_RUNTIME_DIR}/agent/bench"
             COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUILD_RUNTIME_DIR}/agent/README.md"
             COMMENT "Copying the agent bridge to build output"
         )
@@ -1187,6 +1198,7 @@ if(WIN32)
         install(FILES ${AGENT_BRIDGE_FILES} DESTINATION agent)
         install(FILES "${AGENT_GUIDE}" DESTINATION agent RENAME README.md)
         install(DIRECTORY "${AGENT_PYTHON_DIR}/" DESTINATION agent/python)
+        install(DIRECTORY "${DUNE_BENCH_DIR}/" DESTINATION agent/bench)
     endif()
 elseif(NOT APPLE)
     # Linux: use FHS structure
@@ -1202,11 +1214,7 @@ elseif(NOT APPLE)
         install(PROGRAMS "${AGENT_BRIDGE_DIR}/dunecity-agent"
             DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
         install(FILES "${AGENT_GUIDE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent RENAME README.md)
-        install(DIRECTORY "${CMAKE_SOURCE_DIR}/tools/dune-bench/"
-            DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent/bench/tools
-            PATTERN "__pycache__" EXCLUDE)
-        install(DIRECTORY "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench/"
-            DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent/bench/benchmarks)
+        install(DIRECTORY "${DUNE_BENCH_DIR}/" DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent/bench)
     endif()
 endif()
 

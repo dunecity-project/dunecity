@@ -5,7 +5,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
-import platform
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,12 +14,16 @@ import threading
 import time
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # The Python the game ships on Windows does not add it.
 from common import (BENCHMARKS_DIR, HARNESS_DIR, ROOT, cell_definition, fighter_difficulty, resolve_repo_file,
                     scenario_sides, shown, suite_versions, wld, atomic_json, evidence, first_resolved, game_block,
                     harness_block, load, lock, money, now, object_digest, public_reason, reject_local_paths, sha256,
                     summarize, validate_document, validate_manifest, validate_result)
+import agent_seat_platform
+import installed
 
 HERE = Path(__file__).resolve().parent
+PYTHON = [sys.executable, '-B', '-X', 'utf8']
 STOP = threading.Event()
 INFORMED_FIX_ROUNDS = 3
 # Direct API / local / subscription providers reusing Dune City's built-in agent_seat_api & agent_seat_chatgpt.
@@ -67,21 +72,6 @@ def interrupted(_signal, _frame):
     raise KeyboardInterrupt()
 
 
-def configured_build_dir(requested, runtime_path):
-    if requested is not None:
-        return requested.resolve()
-    receipt = runtime_path / 'runtime.json'
-    if receipt.is_file():
-        data = load(receipt)
-        if data.get('native_build_dir'):
-            return Path(data['native_build_dir']).resolve()
-    return (ROOT.parent / (ROOT.name + '-dune-bench-build')).resolve()
-
-
-def _is_git_checkout(path):
-    return (Path(path) / '.git').exists()
-
-
 def _load_agent_profile(agent_id, config_path=None):
     """Load a saved AI model profile (from Dune City's Settings -> AI Models or dunecity-agent)."""
     import importlib.util
@@ -119,14 +109,14 @@ def _resolve_engine_call(args):
     return args.engine, None, None
 
 
-def game_arguments(cell, runtime=None):
+def game_arguments(cell):
     args = ['--minutes', str(cell['time_limit_seconds'] // 60), '--seed', str(cell['game_seed']),
             '--house', cell['house'], '--partner-difficulty', fighter_difficulty(cell),
             '--enemy-difficulty', cell['difficulty'], '--mod', 'vanilla', '--no-fog']
     if scenario_sides(cell):
         args += ['--scenario-sides', scenario_sides(cell)]
     if 'game_options' in cell:
-        args += ['--game-options', str(resolve_repo_file(cell['game_options']['path'], runtime=runtime).resolve())]
+        args += ['--game-options', str(resolve_repo_file(cell['game_options']['path']).resolve())]
     if cell['start_slot']:
         args.append('--swap-starts')
     if cell.get('loss_on_last_building'):
@@ -142,7 +132,7 @@ def game_arguments(cell, runtime=None):
                              credits=cell['credits'], symmetric=int(map_['symmetric']))
         args += ['--skirmish', ','.join(f'{key}={value}' for key, value in specification.items())]
     else:
-        args += ['--custom-map', str(resolve_repo_file(cell['map']['source'], runtime=runtime).resolve())]
+        args += ['--custom-map', str(resolve_repo_file(cell['map']['source']).resolve())]
     return args
 
 
@@ -234,7 +224,7 @@ def subprocess_game(command, directory, environment):
     started = time.monotonic()
     with (directory / 'stdout.log').open('wb') as stream:
         process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
-                                   env=environment, start_new_session=True)
+                                   stdin=subprocess.DEVNULL, env=environment, **agent_seat_platform.NEW_GROUP)
         try:
             while True:
                 if STOP.is_set():
@@ -246,13 +236,11 @@ def subprocess_game(command, directory, environment):
                     pass
         except BaseException:
             # harness.py converts TERM into an exception, closing its owned native Game.
+            agent_seat_platform.end(process)
             try:
-                os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=15)
-            except ProcessLookupError:
-                pass
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
+                agent_seat_platform.end(process, force=True)
                 process.wait()
             raise
     record = dict(returncode=returncode, wall_seconds=time.monotonic() - started)
@@ -260,28 +248,33 @@ def subprocess_game(command, directory, environment):
     return record
 
 
-def native_environment(runtime):
-    environment = dict(os.environ)
-    # Never accept inherited private research settings as a standardized game.
-    prohibited = [key for key in environment if key.startswith('BALANCE_')]
-    if prohibited:
-        raise ValueError('Unset native research overrides: ' + ', '.join(sorted(prohibited)))
-    for key in list(environment):
-        if key.startswith('AGENT_SEAT_') or key.startswith('DUNECITY_HEADLESS_'):
-            del environment[key]
-    environment.update(DUNECITY_HEADLESS_MOD_CACHE=str(runtime['mod_cache']),
-                       AGENT_SEAT_CONCURRENCY_LIMIT='1')
-    return environment
+def stopped_because(result, results):
+    """Why the first unfinished game stopped, in the words of the model's provider or program."""
+    for pending in result['pending_attempts']:
+        reason = pending['attempts'][-1]['reason']
+        said = re.search(r'\bsee (cells/[^()]+\.stderr)', reason)
+        if said and (results / said[1]).is_file():
+            lines = (results / said[1]).read_text(encoding='utf-8', errors='replace').split('\n')
+            reason = next((line.strip() for line in reversed(lines) if line.strip()), reason)
+        return re.sub(r' \(Agent/hook exited [^()]*\)$', '', reason)
+    return 'the game could not be played'
+
+
+def game_environment():
+    """This process's environment without anything that would change a standardized game."""
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith(('BALANCE_', 'AGENT_SEAT_', 'DUNECITY_HEADLESS_'))}
+    return dict(environment, AGENT_SEAT_CONCURRENCY_LIMIT='1')
 
 
 def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None, benchmark_dir=None, multi_map=False):
-    command = [sys.executable, str(HERE / 'harness.py'), cell['cadence'],
-               '--build-dir', str(runtime['build_dir']), '--prebuilt-probe', str(runtime['probe']),
-               '--build-sha', runtime['source_sha'], '--results', str(directory),
+    command = [*PYTHON, str(HERE / 'harness.py'), cell['cadence'],
+               '--game', str(runtime['game']), '--build-sha', runtime['source_sha'] or runtime['version'],
+               '--results', str(directory),
                '--preset', preset, '--observer', '--max-turns', '3000', '--seconds', '60',
                '--observation-detail', '6', '--strategy', 'standing', '--wake-policy', 'all',
                '--effort', args.effort, '--agent-timeout', str(args.agent_timeout),
-               *game_arguments(cell, runtime=runtime)]
+               *game_arguments(cell)]
     if cell['cadence'] != '5311':
         command.append('--describe-match')
     if preset != 'none':
@@ -315,8 +308,7 @@ def control_for(cell, runtime, args, results, environment):
                    if k not in ('id', 'tiers', 'expected_control', 'series_id', 'round', 'total_rounds')}
                   if 'series_id' in cell else cell)
     key = object_digest(dict(cell=cache_cell, binary=runtime['binary_sha256'],
-                             data=runtime['data_sha256'], seat=runtime.get('probe_sha256', runtime['binary_sha256']),
-                             seat_route='observer', harness=harness_digest(cell['cadence'])))
+                             data=runtime['data_sha256'], seat_route='observer', harness=harness_digest(cell['cadence'])))
     cache = args.control_cache / key
     with lock(args.control_cache / (key + '.lock')):
         receipt = args.control_cache / (key + '.json')
@@ -417,8 +409,8 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
             index = len(attempts) + 1
             directory = cell_dir / f'attempt-{index:04d}'
             # Reconcile a process that completed between score writing and journal commit.
-            interrupted = directory.exists()
-            if not interrupted:
+            stopped = interrupted = directory.exists()
+            if not stopped:
                 directory.mkdir()
                 atomic_json(directory / 'started.json', {'started_at': now()})
                 command = loop_command(runtime, cell, directory, 'builder', args,
@@ -452,6 +444,8 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
             atomic_json(journal, attempts)
             if outcome:
                 return resolved_cell(cell, attempts, control, results)
+            if stopped:
+                continue  # The game an earlier run was playing when it was stopped: play it now.
             print(f"{cell['id']}: censored infrastructure attempt {index}; evidence retained", file=sys.stderr, flush=True)
             if STOP.is_set() or not retryable_infrastructure(score, process, interrupted):
                 break
@@ -480,7 +474,7 @@ def reflect_round(cell, row, args, results, environment, prior_memory, prior_rou
         loop_engine, base_url, api_key_env = _resolve_engine_call(args)
         reflect_engine = 'command' if args.engine == 'command' else loop_engine
         command = [
-            sys.executable, str(HARNESS_DIR / 'agent_seat_reflection.py'),
+            *PYTHON, str(HARNESS_DIR / 'agent_seat_reflection.py'),
             '--attempt-dir', str(attempt_dir),
             '--output-dir', str(reflection_dir),
             '--round', str(cell['round']),
@@ -619,7 +613,8 @@ def harness_metadata(args, cells, tier_definition=None):
         if not tier_definition.get('stop_on_win'):
             configuration['multi_map'] = True
     if args.base_url:
-        configuration['base_url'] = args.base_url
+        # The address of someone's own server is theirs; results are public.
+        configuration['base_url'] = 'custom' if args.engine in ('server', 'ollama', 'lmstudio') else args.base_url
     informed = sorted({cell['cadence'] for cell in cells} & INFORMED.keys())
     if informed:
         revision = INFORMED[informed[-1]][0]
@@ -636,8 +631,6 @@ def harness_metadata(args, cells, tier_definition=None):
             raise ValueError('Adaptive multi-round tiers require learns_across_games=true in --harness-file')
         # Validate the complete public block after adding runner-owned fields below.
     else:
-        if args.engine == 'command':
-            raise ValueError('External harnesses require --harness-file (see PROTOCOL.md)')
         description = (
             'Shipped reference prompt, visible native state, management report, finite standing plans, '
             'and self-contained post-round reflection memory across sequential rounds (same model/engine/effort; '
@@ -649,7 +642,11 @@ def harness_metadata(args, cells, tier_definition=None):
         )
         if informed:
             description = INFORMED[informed[-1]][1]
-        metadata = dict(name='agent-seat-informed' if informed else 'agent-seat-reference', version='1.0.0',
+        name = 'agent-seat-informed' if informed else 'agent-seat-reference'
+        if args.engine == 'command':
+            name, description = 'own-program', "A player's own program, given what the reference seat shows a model."
+            configuration['command'] = 'custom'  # It names files on their computer; results are public.
+        metadata = dict(name=name, version='1.0.0',
                         repository='https://github.com/dunecity-project/dunecity', engine=args.engine,
                         model_id=args.model, thinking_effort=args.effort,
                         description=description,
@@ -683,15 +680,9 @@ def main():
     parser.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'),
                         help='Cash-cost basis; defaults by provider (pay_per_use for hosted APIs, subscription for chatgpt)')
     parser.add_argument('--results', type=Path, help='Run directory; repeat this exact command to resume')
-    parser.add_argument('--runtime', type=Path, help='Verified immutable runtime directory, or prepare/download one here')
-    parser.add_argument('--download-runtime', action='store_true',
-                        help='Download and verify a prebuilt headless runtime from --pin-url (or --runtime-url) instead of building')
-    parser.add_argument('--runtime-url', help='Prebuilt portable runtime tarball URL or local .tar.gz path')
-    parser.add_argument('--runtime-sha256', help='Expected SHA-256 checksum for --runtime-url')
-    parser.add_argument('--pin-url', default='https://dunelegacy.com/dune-bench/source.json',
-                        help='Published source.json pin URL for --download-runtime')
-    parser.add_argument('--build-dir', type=Path, help='New native build directory; existing runtimes reuse their recorded build unless explicitly overridden')
-    parser.add_argument('--build-jobs', type=int, default=4)
+    parser.add_argument('--game', type=Path, help='The Dune City program to play on (default: the installed one)')
+    parser.add_argument('--restart-changed', action='store_true',
+                        help='Start over when the results directory holds a run of another game version, model or effort')
     parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use 1')
     parser.add_argument('--infrastructure-retries', type=int, default=2, help='Availability/interruption replays per invocation; configuration errors require a corrected resume')
     parser.add_argument('--retry-delay', type=float, default=30)
@@ -704,11 +695,11 @@ def main():
     args = parser.parse_args()
     agent_env = {}
     if args.agent:
-        if args.engine or args.model:
-            parser.error('--agent already sets --engine and --model; omit them or pass only --effort/--billing to override')
+        if args.engine:
+            parser.error('--agent already names the engine')
         profile, saved_key, agent_home = _load_agent_profile(args.agent, args.agent_config)
         args.engine = profile['provider']
-        args.model = profile['model']
+        args.model = args.model or profile['model']  # --model: the exact id behind an alias such as sonnet
         if args.effort is None:
             args.effort = profile['effort']
         if profile.get('base_url'):
@@ -750,7 +741,7 @@ def main():
         parser.error(f'--engine {args.engine} requires --model; supported IDs: {hints[args.engine]}')
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    if min(args.jobs, args.build_jobs, args.agent_timeout) < 1 or args.infrastructure_retries < 0 or args.retry_delay < 0:
+    if min(args.jobs, args.agent_timeout) < 1 or args.infrastructure_retries < 0 or args.retry_delay < 0:
         parser.error('Jobs/timeouts must be positive; retry count/delay nonnegative')
     if bool(args.command) != (args.engine == 'command'):
         parser.error('--engine command and --command must be used together')
@@ -795,49 +786,14 @@ def main():
     if metadata['learns_across_games'] and args.jobs != 1:
         parser.error('Cross-game learning requires serial declared game order (--jobs 1)')
     cache_root = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'dune-bench'
-    import prepare
-    in_git = _is_git_checkout(ROOT)
-    source_sha = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip() if in_git else None
-    plat_tag = prepare.platform_tag()
-    if args.runtime is not None:
-        runtime_path = args.runtime.resolve()
-    elif source_sha is not None:
-        runtime_path = (cache_root / source_sha / (platform.system().lower() + '-' + platform.machine())).resolve()
-    else:
-        runtime_path = (cache_root / 'prebuilt' / args.suite_version / plat_tag).resolve()
-    default_results_parent = (ROOT.parent / 'dune-bench-results') if in_git else (Path.cwd() / 'dune-bench-results')
-    args.results = (args.results or default_results_parent / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
+    args.results = (args.results or Path.cwd() / 'dune-bench-results'
+                    / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
     args.control_cache = (args.control_cache or cache_root / 'controls').resolve()
     args.spend_ledger = (args.spend_ledger or args.results / 'spend.json').resolve()
-    if in_git:
-        for name, path in (('Results', args.results), ('Control cache', args.control_cache),
-                           ('Spend ledger', args.spend_ledger)):
-            if path == ROOT or ROOT in path.parents:
-                raise ValueError(name + ' must be outside the source checkout to keep build inputs immutable')
     args.results.mkdir(parents=True, exist_ok=True)
-    runtime_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock(runtime_path.parent / (runtime_path.name + '.prepare.lock')):
-        if runtime_path.exists() and (runtime_path / 'runtime.json').is_file() and load(runtime_path / 'runtime.json').get('portable'):
-            runtime = prepare.load_runtime(runtime_path, ROOT if in_git else None)
-        elif args.runtime_url or args.download_runtime or not in_git:
-            runtime = prepare.fetch_prebuilt_runtime(
-                runtime_path, pin_url=args.pin_url, runtime_url=args.runtime_url,
-                runtime_sha256=args.runtime_sha256,
-                expected_source_sha=source_sha if (in_git and not args.runtime_url) else None,
-            )
-            if runtime is None:
-                if in_git and not args.runtime_url:
-                    print(f'No prebuilt runtime published for {plat_tag}; building from source...', file=sys.stderr, flush=True)
-                    runtime = prepare.prepare(ROOT, configured_build_dir(args.build_dir, runtime_path), runtime_path, args.build_jobs)
-                else:
-                    raise RuntimeError(
-                        f'No prebuilt runtime is published yet for {plat_tag} at {args.pin_url}. '
-                        'Pass --runtime PATH (or --runtime-url TARBALL), use Docker (ghcr.io/dunecity-project/dune-bench), '
-                        'or run from a Git source checkout.')
-        else:
-            runtime = prepare.prepare(ROOT, configured_build_dir(args.build_dir, runtime_path), runtime_path, args.build_jobs)
-    validate_manifest(manifest, runtime=runtime)
-    environment = native_environment(runtime)
+    runtime = installed.describe(args.game or installed.find_game())
+    validate_manifest(manifest)
+    environment = game_environment()
     environment.update(agent_env)
     environment['AGENT_SEAT_MODEL_CLOCK'] = str(args.results / '.subscription-clock')
     environment['AGENT_SEAT_MODEL_START_SPACING'] = '10'
@@ -850,17 +806,20 @@ def main():
         identity['filled_elsewhere'] = filled
     with lock(args.results / '.run.lock'):
         checkpoint = args.results / 'run.json'
-        if checkpoint.exists():
-            recorded = load(checkpoint)
+        recorded = load(checkpoint) if checkpoint.exists() else None
+        if recorded and recorded['identity'] != identity and args.restart_changed:
+            print('The game, the model or the benchmark changed: starting over', flush=True)
+            shutil.rmtree(args.results / 'cells', ignore_errors=True)
+            recorded = None
+        if recorded:
             if recorded['identity'] != identity:
                 raise ValueError('Resume identity differs (suite, game or harness); choose a new result directory')
         else:
             recorded = dict(run_id=uuid.uuid4().hex, created_at=now(), identity=identity)
             atomic_json(checkpoint, recorded)
-        integrity = prepare.verify_control(runtime, ROOT, args.results / 'integrity')
         result = dict(schema_version=1, run_id=recorded['run_id'], created_at=recorded['created_at'],
                       **identity, status='partial', run_before_release=False, self_reported=True,
-                      integrity=integrity, cells=[], pending_cells=[cell['id'] for cell in cells], pending_attempts=[],
+                      cells=[], pending_cells=[cell['id'] for cell in cells], pending_attempts=[],
                       summary=summarize([], len(cells), args.tier, gap_fill=bool(filled),
                                         tier_definition=tier_definition, tier_cells=cells),
                       notes=['Self-reported; digests establish matched execution, not remote attestation.',
@@ -996,7 +955,10 @@ def main():
             if result['status'] == 'failed':
                 print('Smoke failed: each setup cell needs a valid model reply and a completed building or produced army item.', file=sys.stderr)
                 return 1
-        return 0 if result['status'] == 'completed' else 2
+        if result['status'] != 'completed':
+            print(f'Stopped: {stopped_because(result, args.results)}', flush=True)
+            return 2
+        return 0
 
 
 if __name__ == '__main__':

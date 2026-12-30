@@ -109,7 +109,7 @@ private:
     void onRemove();
     /// Asks whether to watch the selected model or play against it.
     void onPlay();
-    /// Opens the Dune Bench instructions and command dialog.
+    /// Benchmarks the selected model with Dune Bench.
     void onBench();
     /// Opens Random Skirmish with the chosen model seated.
     void play(const std::string& id, const std::string& label, bool watch);
@@ -162,7 +162,7 @@ private:
 
     TextView        statusText;
     TextButton      backButton;
-    TextButton      benchButton;        ///< opens Dune Bench instructions and runnable command
+    TextButton      benchButton;        ///< benchmarks the selected model
     TextButton      guideButton;        ///< opens the setup guide on dunelegacy.com
 };
 

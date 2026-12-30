@@ -1039,6 +1039,10 @@ def main():
         fighter_desk(build, out)
         realtime_seat(build, out)
         hosted_seat(build, out)
+        import bench_check
+        (out / 'bench').mkdir()
+        bench_check.check(build / ('bin/dunecity.app/Contents/Resources/agent' if sys.platform == 'darwin' else 'bin/agent'),
+                          out / 'bench')
     elif args.scenario == 'garrisons':
         for name, entry in (('release', 'runGarrisonHoldProbe'), ('capture_win', 'runGarrisonCaptureWinProbe')):
             (out / name).mkdir()

@@ -16,8 +16,7 @@ The versioned page links use `https://raw.githubusercontent.com/dunecity-project
 - `docs/dune-bench/AGENTS.md` — one end-to-end agent quick-start.
 - `docs/dune-bench/PROTOCOL.md` — harness protocol and authority boundary.
 - `docs/dune-bench/SUITE.md` — cells, controls, exclusions and changelog.
-- `docs/dune-bench/SUBMITTING.md` — result submission.
-The page publishes `https://dunelegacy.com/dune-bench/source.json` with full `source_sha`, `manifest_sha256`, and immutable manifest/protocol URLs. AGENTS.md resolves that pin and verifies the checkout; the guide never embeds a circular self-commit SHA.
+The page publishes `https://dunelegacy.com/dune-bench/source.json` with full `source_sha`, `manifest_sha256`, and immutable manifest/protocol URLs.
 
 
 Use a full source SHA rather than `main` when reproducing a run. The public page must not call these URLs runnable until the commit containing them and the existing seat code is public.
@@ -86,7 +85,7 @@ One `result.json`, validated against `result.schema.json`, with:
 
 - `schema_version`, `run_id`, `created_at`, `suite` (`id`,`version`,`manifest_sha256`), `tier`, `status`, `run_before_release`, `self_reported`.
 - `game`: `version`, `source_sha`, `binary_sha256`, `data_sha256`, platform/build description.
-- `integrity`: `seat_route`, control fixture identity; ordinary-native and seat-`none` world digests, expected reference digest when available, match flag; provenance of the trusted source/build. A digest demonstrates matched execution, not cryptographic proof against a dishonest submitter. Unreviewed submissions are self-reported.
+- `integrity` (older results only; runs of the installed game have none): `seat_route`, control fixture identity; ordinary-native and seat-`none` world digests, expected reference digest when available, match flag; provenance of the trusted source/build. A digest demonstrates matched execution, not cryptographic proof against a dishonest submitter. Unreviewed submissions are self-reported.
 - `harness`: `name`, `version`, `repository`, `seat_route`, `engine`, `model_id`, `thinking_effort`, `description` (prompt/tools/memory/playbook), `learns_across_games`, `human_in_the_loop`, and exact configuration digest. `configuration.billing` is `subscription`, `pay_per_use` or `unreported`; it is never inferred from a coding-agent CLI name. Shipped reference harness is `agent-seat-reference`; leaderboard row identity is `(harness, model, effort)` within a declared route, never the model alone.
 - `cells`: `cell_id`, outcome and primary time/call/reply/cost metrics from the first resolved game, matching native control, evidence paths/digests, and all attempts with their classification. Provider-reported model IDs are retained where available.
 - `pending_cells` and `pending_attempts` preserve unfinished/censored cells and their actual calls/cost/evidence. Partial tiers and smoke are unranked with null win rates.

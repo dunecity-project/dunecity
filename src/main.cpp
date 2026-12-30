@@ -64,6 +64,7 @@
 #include <misc/WebRuntime.h>
 #include <misc/MacTrackpad.h>
 
+#include <players/AgentSeat.h>
 #include <players/QuantBotConfig.h>
 #include <mod/ModManager.h>
 #include <mod/Workshop.h>
@@ -1948,15 +1949,18 @@ int main(int argc, char *argv[]) {
                 // Re-apply the selected cursor policy for the main menu.
                 applyCursorVisibilitySetting();
 
-                // Initialize Discord Rich Presence
-                DiscordManager::instance().initialize();
-                if (!settings.discord.webhookUrl.empty()) {
-                    DiscordManager::instance().setWebhookUrl(settings.discord.webhookUrl);
-                    SDL_Log("Discord webhook configured");
-                }
+                if(AgentSeat::matchRequested()) {
+                    AgentSeat::playMatch(); // Dune Bench: one headless match, then exit.
+                    bExitGame = true;
+                } else {
+                    // Initialize Discord Rich Presence
+                    DiscordManager::instance().initialize();
+                    if (!settings.discord.webhookUrl.empty()) {
+                        DiscordManager::instance().setWebhookUrl(settings.discord.webhookUrl);
+                        SDL_Log("Discord webhook configured");
+                    }
 
-                SDL_Log("Starting main menu...");
-                { // Scope
+                    SDL_Log("Starting main menu...");
                     int menuResult = MainMenu().showMenu();
                     if (menuResult == MENU_QUIT_DEFAULT) {
                         bExitGame = true;

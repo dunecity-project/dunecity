@@ -62,6 +62,8 @@ public:
     int port() const { return listeningPort; }
     /// The secret the bridge sends first (it gets it in its environment, not its arguments).
     const std::string& token() const { return secret; }
+    /// True once a client sent the token.
+    bool connected() const { return verified; }
     /// Accepts the bridge if it has not connected yet and appends what it sent to `inbox`.
     /// False once the connection closed.
     bool receive(std::string& inbox);

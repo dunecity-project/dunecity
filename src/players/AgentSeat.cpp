@@ -4,6 +4,7 @@
 #include <players/AgentSeat.h>
 #include <players/AgentJson.h>
 #include <players/AgentSeatFleet.h>
+#include <players/AgentSeatMatch.h>
 #include <Game.h>
 #include <GameInitSettings.h>
 #include <House.h>
@@ -17,6 +18,8 @@
 #include <misc/FileSystem.h>
 #include <misc/RazorMissionRules.h>
 #include <misc/fnkdat.h>
+#include <Network/GameStateDigest.h>
+#include <mod/ModManager.h>
 #include <Command.h>
 #include <CommandAuthorization.h>
 #include <structures/ZoneStructure.h>
@@ -79,6 +82,8 @@ public:
         auto options=game.gameInitSettings.getGameOptions(); options.planBuildingSites=true;
         game.gameInitSettings.setGameOptions(options);
     }
+    static std::uint64_t worldDigest(Game& game);
+    static std::unique_ptr<Game> startMatch(const GameInitSettings& init);
     static bool extractingSpice(const Refinery& refinery, int bay) { return refinery.extractingSpice[bay]; }
     static Uint32 bayHarvester(const Refinery& refinery, int bay) { return refinery.harvesters[bay].getObjectID(); }
 };
@@ -290,7 +295,6 @@ struct AuditRegistration {
     ~AuditRegistration() { seatAudits[house->getHouseID()]=nullptr; --registeredSeats; }
 };
 void (*sampleProbe)(Game&)=nullptr;
-std::uint64_t (*digestProbe)(Game&)=nullptr;
 // Houses that take part: a team and at least one player (sandworm/neutral owners excluded).
 static std::vector<const House*> playingHouses(const Game& game) {
     std::vector<const House*> houses;
@@ -390,6 +394,7 @@ Options Options::fromEnvironment() {
     }
     if(const char* fd=std::getenv("AGENT_SEAT_READ_FD")) o.readFD=std::stoi(fd);
     if(const char* fd=std::getenv("AGENT_SEAT_WRITE_FD")) o.writeFD=std::stoi(fd);
+    if(const char* path=std::getenv("AGENT_SEAT_ENDPOINT")) o.endpoint=path;
     if(const char* path=std::getenv("AGENT_SEAT_LOG")) o.logPath=path;
     return o;
 }
@@ -1989,7 +1994,7 @@ class Access::Session : private SeatAudit {
         return result;
     }
     Json state() const {
-        const std::string digest=digestProbe ? std::to_string(digestProbe(game)) : std::string();
+        const std::string digest=seatOptions.hosted ? std::string() : std::to_string(worldDigest(game));
         if(!versus) return seatState(digest);
         Json s=Json::object(); s["schema"]=1; s["mode"]="versus";
         s["game_id"]=gameID; s["turn_id"]=turn; s["cycle"]=game.getGameCycleCount();
@@ -2862,10 +2867,45 @@ public:
         }
         throw std::runtime_error("unknown method");
     }
+    // A paused match over a loopback connection: the port and token go to the endpoint file, the
+    // client connects within a minute and then takes its turns for as long as it likes.
+    void runConnected() {
+        System::Channel channel;
+        std::string inbox, outbox;
+        const std::string partial=seatOptions.endpoint+".tmp";
+        std::ofstream endpoint(partial,std::ios::trunc);
+        endpoint<<channel.port()<<' '<<channel.token()<<'\n';
+        endpoint.close();
+        if(!endpoint) throw std::runtime_error("cannot write the agent endpoint");
+        std::filesystem::rename(partial,seatOptions.endpoint);
+        log.open(seatOptions.logPath,std::ios::trunc);
+        if(!log) throw std::runtime_error("cannot create agent turn log");
+        const Json initial=state(); record("state",initial); outbox=initial.dump()+"\n";
+        const Uint32 opened=SDL_GetTicks();
+        Uint32 active=opened;
+        while(!ended || !outbox.empty()) {
+            const size_t held=inbox.size();
+            const bool open=channel.receive(inbox) && channel.send(outbox);
+            if(inbox.size()!=held) active=SDL_GetTicks();
+            const size_t end=inbox.find('\n');
+            if(end!=std::string::npos && !ended) {
+                const std::string line=inbox.substr(0,end);
+                inbox.erase(0,end+1);
+                outbox+=answer(line).dump()+"\n";
+                continue;
+            }
+            if(!open) { disconnect(); break; }
+            if(inbox.size()>65536) throw std::runtime_error("agent request exceeds 64 KiB");
+            if(!channel.connected() && SDL_GetTicks()-opened>60000) throw std::runtime_error("no agent connected");
+            // Prompt while requests follow each other, almost idle while the model thinks.
+            SDL_Delay(SDL_GetTicks()-active<1000 ? 1 : 20);
+        }
+    }
     void run() {
+        if(!seatOptions.endpoint.empty()) { runConnected(); return; }
         const int in=seatOptions.readFD, out=seatOptions.writeFD;
 #ifdef _WIN32
-        // Scenario seats (Dune Bench) read and write inherited descriptors: macOS and Linux only.
+        // Scenario probes read and write inherited descriptors: macOS and Linux only.
         (void)out;
         throw std::runtime_error("the scenario agent transport needs macOS or Linux");
 #else
@@ -2927,6 +2967,102 @@ public:
 };
 std::string run(Game& game,HOUSETYPE house,Uint32 end,const Options& options) {
     Session session(game,house,end,options); session.run(); return session.result();
+}
+
+std::uint64_t Access::worldDigest(Game& game) {
+    const GameStateDigest::Digest lockstep = game.computeStateDigest();
+    GameStateDigest::Hasher hash;
+    hash.mixUint32(lockstep.gameCycle);
+    hash.mixUint32(lockstep.randomSeed);
+    hash.mixUint32(lockstep.objectCount);
+    hash.mixUint64(lockstep.objectHash);
+    hash.mixUint64(lockstep.houseHash);
+    for (int h = 0; h < NUM_HOUSES; ++h) {
+        const House* house = game.getHouse(static_cast<HOUSETYPE>(h));
+        hash.mixUint8(house != nullptr ? 1 : 0);
+        if (house == nullptr) continue;
+        hash.mixInt64(static_cast<std::int64_t>(house->getStoredCredits().getRawValue()));
+        hash.mixInt64(static_cast<std::int64_t>(house->getStartingCredits().getRawValue()));
+        hash.mixInt64(static_cast<std::int64_t>(house->getCityCredits().getRawValue()));
+    }
+    game.getObjectManager().forEachObject([&](Uint32 objectID, const ObjectBase* object) {
+        if (object == nullptr) return;
+        hash.mixUint32(objectID);
+        hash.mixInt64(static_cast<std::int64_t>(object->getRealX().getRawValue()));
+        hash.mixInt64(static_cast<std::int64_t>(object->getRealY().getRawValue()));
+        hash.mixInt64(static_cast<std::int64_t>(object->angle.getRawValue()));
+        hash.mixInt32(object->getDestination().x);
+        hash.mixInt32(object->getDestination().y);
+        hash.mixUint32(object->target.getObjectID());
+    });
+    return hash.value();
+}
+std::uint64_t worldDigest(Game& game) { return Access::worldDigest(game); }
+
+// ---- Dune Bench matches ----------------------------------------------------------------------
+std::unique_ptr<Game> Access::startMatch(const GameInitSettings& init) {
+    auto game=std::make_unique<Game>();
+    currentGame=game.get();
+    game->bReplay=true;     // Set up without a recording, an autosave or a match report.
+    game->initGame(init);
+    game->bReplay=false;
+    game->initializeGameLoop();
+    game->frameTiming.unitPhases=false;
+    return game;
+}
+static std::string matchSetting(const char* name) {
+    const char* value=std::getenv(name);
+    return value ? value : "";
+}
+bool matchRequested() { return !matchSetting("AGENT_SEAT_ENDPOINT").empty(); }
+void playMatch() {
+    const Options options=Options::fromEnvironment();
+    if(options.preset=="scripted-rusher" || !options.observer || options.versus)
+        throw std::runtime_error("a headless match needs the observer seat");
+    if(!ModManager::instance().setActiveMod("vanilla")) throw std::runtime_error("the vanilla rules did not load");
+    auto& rules=settings.gameOptions;
+    rules=ModManager::instance().loadEffectiveGameOptions(rules);
+    rules.garrisoningAndCapturing=false;
+    rules.fogOfWar=matchSetting("AGENT_SEAT_FOG")=="1";
+    rules.immortalHumanPlayer=false;
+    if(options.preset=="builder") rules.planBuildingSites=true;
+    if(const std::string file=matchSetting("AGENT_SEAT_GAME_OPTIONS"); !file.empty()) {
+        const INIFile frozen(file);
+        if(!frozen.hasSection("Game Options")) throw std::runtime_error("no [Game Options] in "+file);
+        applyGameOptionsFromConfig(frozen,"Game Options",rules);
+    }
+    const auto sides=Match::parseSides(matchSetting("AGENT_SEAT_SIDES"));
+    if(sides.empty()) throw std::runtime_error("a headless match needs its sides");
+    bool constructionYardOnly=false;
+    const std::string skirmishText=matchSetting("AGENT_SEAT_SKIRMISH");
+    GameInitSettings init=[&] {
+        if(!skirmishText.empty()) {
+            const Match::Skirmish skirmish=Match::parseSkirmish(skirmishText,int(sides.size()));
+            constructionYardOnly=skirmish.constructionYardOnly;
+            return Match::makeSkirmishInit(skirmish,rules);
+        }
+        const std::string name=matchSetting("AGENT_SEAT_MAP");
+        std::ifstream file(name,std::ios::binary);
+        if(!file) throw std::runtime_error("cannot read the map "+name);
+        const std::string contents((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
+        return GameInitSettings(name,contents,true,rules);
+    }();
+    init.setRandomSeed(Uint32(std::stoul(matchSetting("AGENT_SEAT_SEED"))));
+    init.setLocalSpectator(true);
+    init.setMultiplePlayersPerHouse(false);
+    for(const auto& side:sides) {
+        GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(side.house),side.team);
+        info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(side.house)),side.playerClass});
+        init.addHouseInfo(info);
+    }
+    {
+        auto game=Access::startMatch(init);
+        if(!game->isObserving()) throw std::runtime_error("the headless match has no observer");
+        const Uint32 end=game->getGameCycleCount()+MILLI2CYCLES(std::stoi(matchSetting("AGENT_SEAT_MINUTES"))*60000);
+        if(constructionYardOnly) Match::deployMcvs(*game);
+        SDL_Log("Headless match: %s",run(*game,static_cast<HOUSETYPE>(std::stoi(matchSetting("AGENT_SEAT_HOUSE"))),end,options).c_str());
+    }
+    currentGame=nullptr; pLocalPlayer=nullptr; pLocalHouse=nullptr;
 }
 
 // ---- Game seats -------------------------------------------------------------------------------

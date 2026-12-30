@@ -189,7 +189,8 @@ Process Process::start(const std::vector<std::string>& argv, const Environment& 
     Handle job(CreateJobObjectW(nullptr,nullptr));
     if(!job.value) throw std::runtime_error(lastError("job"));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        |JOB_OBJECT_LIMIT_BREAKAWAY_OK;  // A benchmark goes on after the window that started it closes.
     if(!SetInformationJobObject(job.value,JobObjectExtendedLimitInformation,&limits,sizeof limits))
         throw std::runtime_error(lastError("job limits"));
     PROCESS_INFORMATION started{};

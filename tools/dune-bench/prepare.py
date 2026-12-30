@@ -12,7 +12,6 @@ from contextlib import contextmanager, redirect_stdout
 import fcntl
 import hashlib
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path
@@ -23,12 +22,8 @@ import signal
 import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
-import urllib.request
 from datetime import datetime, timezone
-
-DEFAULT_PIN_URL = "https://dunelegacy.com/dune-bench/source.json"
 
 
 def native_roster(line):
@@ -254,424 +249,6 @@ def _seal(directory: Path) -> None:
     directory.chmod(0o555)
 
 
-def _norm_arch(machine: str) -> str:
-    m = machine.lower()
-    if m in ("arm64", "aarch64"):
-        return "arm64"
-    if m in ("x86_64", "amd64"):
-        return "x64"
-    return m
-
-
-def platform_tag() -> str:
-    system = platform.system().lower()
-    os_name = "macos" if system == "darwin" else system
-    return f"{os_name}-{_norm_arch(platform.machine())}"
-
-
-def _harness_dir(root: Path) -> Path:
-    candidate = root / "scenarios/harness"
-    if (candidate / "agent_seat.py").is_file():
-        return candidate
-    here = Path(__file__).resolve().parent
-    # Desktop app layout: <app>/agent/bench/tools/prepare.py -> <app>/agent
-    app_agent = here.parents[1]
-    if (app_agent / "agent_seat.py").is_file():
-        return app_agent
-    return candidate
-
-
-def _validate_portable_runtime(runtime: dict, runtime_dir: Path, *, expected_source_sha: str | None = None) -> dict:
-    runtime_dir = Path(runtime_dir).resolve()
-    if runtime.get("format") != FORMAT or runtime.get("recipe") != RECIPE:
-        raise ValueError("Unsupported runtime manifest")
-    if runtime.get("seat_route") != SEAT_ROUTE or runtime.get("build_recipe") != BUILD_RECIPE:
-        raise ValueError("Runtime must use the detached observer recipe; human runtimes cannot be reused")
-    if not runtime.get("portable"):
-        raise ValueError("Runtime is not a portable prebuilt runtime")
-    source_sha = runtime.get("source_sha", "")
-    if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
-        raise ValueError("Portable runtime lacks a valid full Git source SHA")
-    if expected_source_sha and source_sha != expected_source_sha:
-        raise ValueError(f"Portable runtime source SHA {source_sha} differs from expected {expected_source_sha}")
-    if runtime["platform_details"]["system"].lower() != platform.system().lower():
-        raise ValueError("Portable runtime belongs to a different operating system")
-    if _norm_arch(runtime["platform_details"]["machine"]) != _norm_arch(platform.machine()):
-        raise ValueError("Portable runtime belongs to a different machine architecture")
-    if (runtime_dir / "runtime.json").stat().st_mode & 0o222:
-        raise ValueError("Writable runtime manifest")
-    resolved = dict(runtime)
-    resolved["runtime_dir"] = str(runtime_dir)
-    for key, rel_key in (("probe", "probe_rel"), ("game_binary", "game_binary_rel"),
-                         ("build_dir", "build_dir_rel"), ("mod_cache", "mod_cache_rel")):
-        rel = runtime.get(rel_key)
-        if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
-            raise ValueError(f"Invalid portable runtime relative path: {rel_key}")
-        path = (runtime_dir / rel).resolve(strict=True)
-        if not path.is_relative_to(runtime_dir):
-            raise ValueError(f"Runtime path escapes immutable payload: {key}")
-        resolved[key] = str(path)
-    for base, _, _ in os.walk(runtime_dir):
-        if Path(base).stat().st_mode & 0o222:
-            raise ValueError(f"Writable runtime directory: {base}")
-    files = _inventory(runtime_dir)
-    files.pop("runtime.json", None)
-    if files != runtime.get("files"):
-        raise ValueError("Portable runtime files changed; arbitrary or mutable supplied binaries are not accepted")
-    for name in files:
-        if (runtime_dir / name).stat().st_mode & 0o222:
-            raise ValueError(f"Writable runtime payload: {name}")
-        if (runtime_dir / name).stat().st_nlink != 1:
-            raise ValueError(f"Hardlinked runtime payload: {name}")
-    if _hash(Path(resolved["probe"])) != runtime["binary_sha256"]:
-        raise ValueError("Probe binary hash differs")
-    if _hash(Path(resolved["game_binary"])) != runtime["game_binary_sha256"]:
-        raise ValueError("Ordinary game binary hash differs")
-    if _digest(_data_files(files)) != runtime["data_sha256"]:
-        raise ValueError("Runtime data hash differs")
-    return resolved
-
-
-def _bundle_macos_dylibs(staging: Path, binaries: list[Path]) -> None:
-    """Copy non-system macOS dylibs into Contents/Frameworks and rewrite load paths to @executable_path."""
-    app_contents = binaries[0].parents[1]  # .../dunecity.app/Contents
-    frameworks = app_contents / "Frameworks"
-    frameworks.mkdir(parents=True, exist_ok=True)
-    queue = list(binaries)
-    seen = set()
-    bundled: dict[str, Path] = {}
-    while queue:
-        current = queue.pop(0)
-        key = str(current.resolve())
-        if key in seen:
-            continue
-        seen.add(key)
-        out = subprocess.check_output(["otool", "-L", str(current)], text=True)
-        for line in out.splitlines()[1:]:
-            dep = line.strip().split(" (", 1)[0]
-            if not dep or dep.startswith(("/System/", "/usr/lib/", "@rpath/", "@executable_path/", "@loader_path/")):
-                continue
-            dep_path = Path(dep)
-            if not dep_path.is_file():
-                continue
-            real_dep = dep_path.resolve()
-            dest_name = dep_path.name
-            dest = frameworks / dest_name
-            if dest_name not in bundled:
-                shutil.copy2(real_dep, dest)
-                dest.chmod(0o755)
-                subprocess.run(["install_name_tool", "-id", f"@loader_path/{dest_name}", str(dest)],
-                               check=True, stderr=subprocess.DEVNULL)
-                bundled[dest_name] = dest
-                queue.append(dest)
-            new_ref = f"@loader_path/{dest_name}" if current.parent == frameworks else f"@executable_path/../Frameworks/{dest_name}"
-            subprocess.run(["install_name_tool", "-change", dep, new_ref, str(current)],
-                           check=True, stderr=subprocess.DEVNULL)
-    for target in list(bundled.values()) + binaries:
-        subprocess.run(["codesign", "--force", "--sign", "-", str(target)], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def _bundle_linux_libs(staging: Path, binaries: list[Path]) -> None:
-    """Copy non-core Linux shared libraries into build/lib and rewrite RPATH when patchelf is available."""
-    patchelf = shutil.which("patchelf")
-    ldd = shutil.which("ldd")
-    if not patchelf or not ldd:
-        return
-    lib_dir = staging / "build/lib"
-    lib_dir.mkdir(parents=True, exist_ok=True)
-    # Keep core libc/loader/C++ runtime from the host system; bundle SDL2, miniupnpc, curl, etc.
-    system_prefixes = (
-        "linux-vdso.", "ld-linux", "libc.so", "libm.so", "libdl.so", "librt.so",
-        "libpthread.so", "libresolv.so", "libgcc_s.so", "libstdc++.so",
-    )
-    copied: dict[str, Path] = {}
-    queue = list(binaries)
-    seen = set()
-    while queue:
-        current = queue.pop(0)
-        key = str(current.resolve())
-        if key in seen:
-            continue
-        seen.add(key)
-        out = subprocess.check_output([ldd, str(current)], text=True, errors="replace")
-        for line in out.splitlines():
-            if "=>" not in line:
-                continue
-            parts = line.split("=>", 1)[1].strip().split()
-            if not parts or not parts[0].startswith("/"):
-                continue
-            src = Path(parts[0])
-            name = line.split("=>", 1)[0].strip()
-            if any(name.startswith(prefix) for prefix in system_prefixes) or not src.is_file():
-                continue
-            if name not in copied:
-                dest = lib_dir / name
-                shutil.copy2(src.resolve(), dest)
-                dest.chmod(0o755)
-                copied[name] = dest
-                queue.append(dest)
-    for binary in binaries:
-        subprocess.run([patchelf, "--set-rpath", "$ORIGIN/../lib", str(binary)], check=True)
-    for lib in copied.values():
-        subprocess.run([patchelf, "--set-rpath", "$ORIGIN", str(lib)], check=True)
-
-
-def package_runtime(runtime_dir: Path, archive_path: Path) -> dict:
-    """Package a sealed Dune Bench runtime into a self-contained deterministic portable .tar.gz archive."""
-    runtime_dir = Path(runtime_dir).resolve()
-    archive_path = Path(archive_path).resolve()
-    runtime = json.loads((runtime_dir / "runtime.json").read_text())
-    files = _inventory(runtime_dir)
-    files.pop("runtime.json", None)
-    if files != runtime.get("files"):
-        raise ValueError("Runtime files do not match runtime.json; cannot package")
-    if _hash(Path(runtime["probe"])) != runtime["binary_sha256"]:
-        raise ValueError("Probe binary hash differs")
-    if _hash(Path(runtime["game_binary"])) != runtime["game_binary_sha256"]:
-        raise ValueError("Ordinary game binary hash differs")
-    if _digest(_data_files(files)) != runtime["data_sha256"]:
-        raise ValueError("Runtime data hash differs")
-
-    probe_rel = Path(runtime["probe"]).relative_to(runtime_dir).as_posix()
-    game_rel = Path(runtime["game_binary"]).relative_to(runtime_dir).as_posix()
-    build_rel = Path(runtime["build_dir"]).relative_to(runtime_dir).as_posix()
-    mod_rel = Path(runtime["mod_cache"]).relative_to(runtime_dir).as_posix()
-
-    archive_path.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".dune-bench-pkg-", dir=archive_path.parent))
-    fd, tmp_name = tempfile.mkstemp(prefix="." + archive_path.name + "-", dir=archive_path.parent)
-    os.close(fd)
-    try:
-        for rel in sorted(files):
-            src = runtime_dir / rel
-            dest = staging / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
-            dest.chmod(0o755 if files[rel]["executable"] else 0o644)
-        binaries = [staging / probe_rel, staging / game_rel]
-        if sys.platform == "darwin":
-            _bundle_macos_dylibs(staging, binaries)
-        elif sys.platform == "linux":
-            _bundle_linux_libs(staging, binaries)
-
-        pkg_probe_sha = _hash(staging / probe_rel)
-        pkg_game_sha = _hash(staging / game_rel)
-        # Relocating/bundling libraries updates the probe binary's SHA-256 without changing rules;
-        # re-key the seeded headless-mod-cache manifest to the relocated probe hash.
-        mod_cache_staging = staging / mod_rel
-        if mod_cache_staging.is_dir():
-            for child in list(mod_cache_staging.iterdir()):
-                manifest_path = child / "manifest.json"
-                if child.is_dir() and manifest_path.is_file():
-                    mdata = json.loads(manifest_path.read_text())
-                    ident = mdata.get("identity")
-                    if isinstance(ident, dict) and ident.get("binary") != pkg_probe_sha:
-                        ident["binary"] = pkg_probe_sha
-                        new_key = hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()
-                        manifest_path.write_text(json.dumps(mdata, indent=2, sort_keys=True) + "\n")
-                        if new_key != child.name:
-                            child.rename(mod_cache_staging / new_key)
-
-        pkg_files = _inventory(staging)
-        pkg_data_sha = _digest(_data_files(pkg_files))
-
-        portable = {key: value for key, value in runtime.items()
-                    if key not in ("source_root", "native_build_dir", "runtime_dir",
-                                   "build_dir", "probe", "game_binary", "mod_cache",
-                                   "configure_command", "build_command")}
-        portable["portable"] = True
-        portable["platform_tag"] = platform_tag()
-        portable["build_dir_rel"] = build_rel
-        portable["probe_rel"] = probe_rel
-        portable["game_binary_rel"] = game_rel
-        portable["mod_cache_rel"] = mod_rel
-        portable["binary_sha256"] = pkg_probe_sha
-        portable["probe_sha256"] = pkg_probe_sha
-        portable["game_binary_sha256"] = pkg_game_sha
-        portable["data_sha256"] = pkg_data_sha
-        portable["files"] = pkg_files
-        if isinstance(portable.get("compiler"), dict):
-            portable["compiler"] = {
-                lang: {**info, "path": Path(info["path"]).name}
-                for lang, info in portable["compiler"].items()
-            }
-        manifest_bytes = (json.dumps(portable, indent=2, sort_keys=True) + "\n").encode("utf-8")
-
-        with tarfile.open(tmp_name, "w:gz", format=tarfile.PAX_FORMAT) as tar:
-            info = tarfile.TarInfo(name="runtime.json")
-            info.size = len(manifest_bytes)
-            info.mode = 0o444
-            info.mtime = 0
-            info.uid = 0
-            info.gid = 0
-            info.uname = ""
-            info.gname = ""
-            tar.addfile(info, io.BytesIO(manifest_bytes))
-            for rel in sorted(pkg_files):
-                src = staging / rel
-                st = src.stat()
-                tinfo = tarfile.TarInfo(name=rel)
-                tinfo.size = st.st_size
-                tinfo.mode = 0o555 if pkg_files[rel]["executable"] else 0o444
-                tinfo.mtime = 0
-                tinfo.uid = 0
-                tinfo.gid = 0
-                tinfo.uname = ""
-                tinfo.gname = ""
-                with src.open("rb") as stream:
-                    tar.addfile(tinfo, stream)
-        os.replace(tmp_name, archive_path)
-    finally:
-        Path(tmp_name).unlink(missing_ok=True)
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
-
-    return {
-        "archive": str(archive_path),
-        "sha256": _hash(archive_path),
-        "size_bytes": archive_path.stat().st_size,
-        "platform_tag": portable["platform_tag"],
-        "source_sha": portable["source_sha"],
-        "game_version": portable["game_version"],
-        "binary_sha256": portable["binary_sha256"],
-        "data_sha256": portable["data_sha256"],
-    }
-
-
-def unpack_runtime(source: str | Path, runtime_dir: Path, *,
-                   expected_sha256: str | None = None,
-                   expected_source_sha: str | None = None) -> dict:
-    """Download/verify and unpack a portable prebuilt Dune Bench runtime."""
-    if sys.platform not in ("darwin", "linux"):
-        raise ValueError("The private native seat transport requires macOS or Linux")
-    runtime_dir = Path(runtime_dir).resolve()
-    runtime_dir.parent.mkdir(parents=True, exist_ok=True)
-    with _lock(runtime_dir.parent / ("." + runtime_dir.name + ".prepare.lock")):
-        if runtime_dir.exists():
-            existing = json.loads((runtime_dir / "runtime.json").read_text())
-            return _validate_portable_runtime(existing, runtime_dir, expected_source_sha=expected_source_sha)
-        source_str = str(source)
-        downloaded = None
-        try:
-            if source_str.startswith(("https://", "http://")):
-                if not source_str.startswith("https://") and not source_str.startswith("http://127.0.0.1"):
-                    raise ValueError("Prebuilt runtime URLs must use https://")
-                fd, tmp_dl = tempfile.mkstemp(prefix=".dune-bench-runtime-", suffix=".tar.gz", dir=runtime_dir.parent)
-                os.close(fd)
-                downloaded = Path(tmp_dl)
-                print(f"Downloading prebuilt runtime from {source_str} ...", file=sys.stderr, flush=True)
-                req = urllib.request.Request(source_str, headers={"user-agent": "dune-bench"})
-                with urllib.request.urlopen(req, timeout=180) as resp, downloaded.open("wb") as out:
-                    shutil.copyfileobj(resp, out, 1024 * 1024)
-                archive_path = downloaded
-            else:
-                archive_path = Path(source_str).resolve()
-                if not archive_path.is_file():
-                    raise ValueError(f"Runtime archive not found: {archive_path}")
-            actual_sha = _hash(archive_path)
-            if expected_sha256 and actual_sha != expected_sha256.lower():
-                raise ValueError(f"Prebuilt runtime archive SHA-256 mismatch: got {actual_sha}, expected {expected_sha256}")
-            staging = Path(tempfile.mkdtemp(prefix="." + runtime_dir.name + ".incoming-", dir=runtime_dir.parent))
-            try:
-                with tarfile.open(archive_path, "r:gz") as tar:
-                    for member in tar.getmembers():
-                        member_path = Path(member.name)
-                        if member_path.is_absolute() or ".." in member_path.parts or not member.name:
-                            raise ValueError(f"Unsafe archive entry path: {member.name}")
-                        if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
-                            raise ValueError(f"Unsupported non-regular archive entry: {member.name}")
-                        dest = (staging / member_path).resolve()
-                        if not dest.is_relative_to(staging.resolve()):
-                            raise ValueError(f"Archive entry escapes staging directory: {member.name}")
-                        if member.isdir():
-                            dest.mkdir(parents=True, exist_ok=True)
-                        else:
-                            dest.parent.mkdir(parents=True, exist_ok=True)
-                            src_stream = tar.extractfile(member)
-                            if src_stream is None:
-                                raise ValueError(f"Cannot read archive entry: {member.name}")
-                            with src_stream, dest.open("wb") as out:
-                                shutil.copyfileobj(src_stream, out, 1024 * 1024)
-                            dest.chmod(0o755 if (member.mode & 0o111) else 0o644)
-                manifest_file = staging / "runtime.json"
-                if not manifest_file.is_file():
-                    raise ValueError("Prebuilt runtime archive is missing runtime.json")
-                runtime = json.loads(manifest_file.read_text())
-                if not runtime.get("portable"):
-                    raise ValueError("Runtime archive manifest is not marked portable")
-                build_dir = staging / runtime["build_dir_rel"]
-                build_dir.mkdir(parents=True, exist_ok=True)
-                cache_owner = build_dir.stat()
-                _atomic_json(build_dir / ".cache-reader.lock",
-                             {"format": 1, "root": [cache_owner.st_dev, cache_owner.st_ino], "uid": os.getuid()})
-                mod_cache_dir = staging / runtime["mod_cache_rel"]
-                if mod_cache_dir.is_dir():
-                    for child in sorted(mod_cache_dir.iterdir()):
-                        if child.is_dir() and re.fullmatch(r"[0-9a-f]{64}", child.name):
-                            (mod_cache_dir / f"{child.name}.lock").touch()
-                # Record local resolved paths while preserving portable=True and *_rel fields.
-                runtime["runtime_dir"] = str(runtime_dir)
-                runtime["build_dir"] = str(runtime_dir / runtime["build_dir_rel"])
-                runtime["probe"] = str(runtime_dir / runtime["probe_rel"])
-                runtime["game_binary"] = str(runtime_dir / runtime["game_binary_rel"])
-                runtime["mod_cache"] = str(runtime_dir / runtime["mod_cache_rel"])
-                _atomic_json(manifest_file, runtime)
-                _seal(staging)
-                os.rename(staging, runtime_dir)
-            finally:
-                if staging.exists():
-                    for directory, _, _ in os.walk(staging):
-                        Path(directory).chmod(0o755)
-                    shutil.rmtree(staging)
-        finally:
-            if downloaded is not None:
-                downloaded.unlink(missing_ok=True)
-        loaded = json.loads((runtime_dir / "runtime.json").read_text())
-        return _validate_portable_runtime(loaded, runtime_dir, expected_source_sha=expected_source_sha)
-
-
-def fetch_prebuilt_runtime(runtime_dir: Path, *, pin_url: str = DEFAULT_PIN_URL,
-                           runtime_url: str | None = None, runtime_sha256: str | None = None,
-                           expected_source_sha: str | None = None) -> dict | None:
-    """Resolve and unpack a prebuilt runtime from an explicit URL/file or source.json pin."""
-    runtime_dir = Path(runtime_dir).resolve()
-    if runtime_dir.exists() and (runtime_dir / "runtime.json").is_file():
-        existing = json.loads((runtime_dir / "runtime.json").read_text())
-        if existing.get("portable"):
-            return _validate_portable_runtime(existing, runtime_dir, expected_source_sha=expected_source_sha)
-    if runtime_url:
-        return unpack_runtime(runtime_url, runtime_dir, expected_sha256=runtime_sha256,
-                              expected_source_sha=expected_source_sha)
-    req = urllib.request.Request(pin_url, headers={"user-agent": "dune-bench"})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        pin = json.load(response)
-    runtimes = pin.get("runtimes")
-    if not isinstance(runtimes, dict):
-        return None
-    entry = runtimes.get(platform_tag())
-    if not isinstance(entry, dict) or not entry.get("url") or not entry.get("sha256"):
-        return None
-    entry_sha = entry.get("source_sha") or pin.get("source_sha")
-    if expected_source_sha and entry_sha and entry_sha != expected_source_sha:
-        return None
-    return unpack_runtime(entry["url"], runtime_dir, expected_sha256=entry["sha256"],
-                          expected_source_sha=expected_source_sha or entry_sha)
-
-
-def load_runtime(runtime_dir: Path, root: Path | None = None) -> dict:
-    """Validate and load an existing sealed runtime (either portable/prebuilt or source-built)."""
-    runtime_dir = Path(runtime_dir).resolve()
-    runtime = json.loads((runtime_dir / "runtime.json").read_text())
-    if runtime.get("portable"):
-        return _validate_portable_runtime(runtime, runtime_dir)
-    if root is None:
-        raise ValueError("Non-portable runtime requires a Git source checkout")
-    root = Path(root).resolve()
-    identity = _source_identity(root)
-    return _validate_runtime(runtime, root, runtime_dir, identity, runtime["preparation_sources"])
-
-
 def _validate_runtime(runtime: dict, root: Path, runtime_dir: Path, identity: dict, preparation_sources: dict) -> dict:
     if runtime.get("format") != FORMAT or runtime.get("recipe") != RECIPE:
         raise ValueError("Unsupported runtime manifest")
@@ -823,7 +400,7 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
                 staging = Path(tempfile.mkdtemp(prefix="." + runtime_dir.name + ".incoming-", dir=runtime_dir.parent))
                 try:
                     shutil.copytree(build_dir / "bin", staging / "build/bin", symlinks=False,
-                                    ignore=shutil.ignore_patterns("balance-probe-*", "__pycache__", "*.pyc"))
+                                    ignore=shutil.ignore_patterns("balance-probe-*"))
                     shutil.copytree(build_dir / "headless-mod-cache", staging / "build/headless-mod-cache", symlinks=False)
                     if sys.platform == "darwin":
                         probe_relative = Path("build/bin/dunecity.app/Contents/MacOS/balance-probe")
@@ -916,11 +493,8 @@ def _signal_control_group(pid: int, signum: int) -> None:
 def verify_control(runtime: dict, root: Path, output: Path) -> dict:
     """Verify/reuse one free fixture without changing the caller's environment."""
     root, output = Path(root).resolve(), Path(output).resolve()
-    if runtime.get("portable"):
-        runtime = _validate_portable_runtime(runtime, Path(runtime["runtime_dir"]))
-    else:
-        identity = _source_identity(root)
-        _validate_runtime(runtime, root, Path(runtime["runtime_dir"]), identity, runtime["preparation_sources"])
+    identity = _source_identity(root)
+    _validate_runtime(runtime, root, Path(runtime["runtime_dir"]), identity, runtime["preparation_sources"])
     if output.is_relative_to(root) or output.is_relative_to(Path(runtime["runtime_dir"])):
         raise ValueError("Control evidence must be outside source and immutable runtime")
     output.mkdir(parents=True, exist_ok=True)
@@ -970,10 +544,7 @@ def _control_fixture(runtime: dict, root: Path, output: Path) -> dict:
     if output.is_relative_to(root) or output.is_relative_to(Path(runtime["runtime_dir"])):
         raise ValueError("Control evidence must be outside source and immutable runtime")
     output.mkdir(parents=True, exist_ok=False)
-    hdir = _harness_dir(root)
-    if str(hdir) not in sys.path:
-        sys.path.insert(0, str(hdir))
-    seat = _module(hdir / "agent_seat.py", "dune_bench_agent_seat")
+    seat = _module(root / "scenarios/harness/agent_seat.py", "dune_bench_agent_seat")
     samples = {}
     with seat.Game(Path(runtime["build_dir"]), output / "none", preset="none", observer=True,
                    seed=43, minutes=1, skirmish=FIXTURE, house="atreides",
@@ -1063,39 +634,16 @@ def main(argv=None) -> int:
         return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--build-dir", type=Path)
+    parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--runtime-dir", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--verify-control", type=Path, metavar="OUTPUT", help="Run the free control after preparation")
-    parser.add_argument("--package-runtime", type=Path, metavar="ARCHIVE",
-                        help="Package an existing sealed --runtime-dir into a portable .tar.gz archive")
-    parser.add_argument("--unpack-runtime", metavar="PATH_OR_URL",
-                        help="Unpack and verify a portable prebuilt runtime archive into --runtime-dir")
-    parser.add_argument("--download-runtime", action="store_true",
-                        help="Download and verify the matching prebuilt runtime from --pin-url into --runtime-dir")
-    parser.add_argument("--pin-url", default=DEFAULT_PIN_URL, help="Published source.json pin URL")
-    parser.add_argument("--expected-sha256", help="Expected SHA-256 of --unpack-runtime archive")
     args = parser.parse_args(arguments)
     with redirect_stdout(sys.stderr):
-        if args.package_runtime:
-            output_doc = package_runtime(args.runtime_dir, args.package_runtime)
-        elif args.unpack_runtime:
-            output_doc = unpack_runtime(args.unpack_runtime, args.runtime_dir, expected_sha256=args.expected_sha256)
-            if args.verify_control:
-                output_doc = {**output_doc, "control": verify_control(output_doc, args.root, args.verify_control)}
-        elif args.download_runtime:
-            output_doc = fetch_prebuilt_runtime(args.runtime_dir, pin_url=args.pin_url)
-            if output_doc is None:
-                raise RuntimeError(f"No prebuilt runtime published for {platform_tag()} at {args.pin_url}")
-            if args.verify_control:
-                output_doc = {**output_doc, "control": verify_control(output_doc, args.root, args.verify_control)}
-        else:
-            if args.build_dir is None:
-                parser.error("--build-dir is required when preparing from source")
-            output_doc = prepare(args.root, args.build_dir, args.runtime_dir, args.jobs)
-            if args.verify_control:
-                output_doc = {**output_doc, "control": verify_control(output_doc, args.root, args.verify_control)}
-    json.dump(output_doc, sys.stdout, indent=2, sort_keys=True)
+        runtime = prepare(args.root, args.build_dir, args.runtime_dir, args.jobs)
+        if args.verify_control:
+            runtime = {**runtime, "control": verify_control(runtime, args.root, args.verify_control)}
+    json.dump(runtime, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
     return 0
 

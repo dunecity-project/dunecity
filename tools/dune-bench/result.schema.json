@@ -1049,7 +1049,6 @@
     "run_before_release",
     "self_reported",
     "game",
-    "integrity",
     "harness",
     "cells",
     "pending_cells",

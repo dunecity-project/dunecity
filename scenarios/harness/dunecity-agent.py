@@ -12,7 +12,7 @@ production and research in real time while QuantBot moves its army.
   dunecity-agent add --provider P --model M    ask the model one test question, then add it
   dunecity-agent list                          the models the game offers
   dunecity-agent test [ID ...]                 ask each for one trivial decision again
-  dunecity-agent bench [--agent ID] [--tier T] run Dune Bench using a saved AI model (default tier: lite)
+  dunecity-agent bench                         benchmark an AI and put the result on the leaderboard
   dunecity-agent remove ID                     remove one
   dunecity-agent key PROVIDER                  save or replace a provider's API key, or --remove it
 
@@ -44,6 +44,7 @@ from dataclasses import dataclass
 import functools
 import getpass
 import importlib.util
+import io
 import json
 import math
 import os
@@ -55,8 +56,11 @@ import signal
 import socket
 import subprocess
 import tempfile
+import time
 import traceback
+import urllib.error
 import urllib.parse
+import urllib.request
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -136,6 +140,11 @@ THINK_SECONDS = 60
 TEST_SECONDS = 60
 TEST_GAME = 'dunecity-agent-test'
 SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
+BENCH_NOTICE = ('This takes a few hours and uses your plan or API credit. Stop with Ctrl-C; the same command continues '
+                'after the last finished game.')
+BENCH_STOPPED = 'Dune Bench cancelled; existing evidence is retained. Repeat the same command to resume.'
+BENCH_BOARD = 'https://dunelegacy.com/dune-bench.html'
+BENCH_SUBMIT = 'https://dunelegacy.com/metaserver/dune-bench.php'
 CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
 HEADER = ("; Dune City AI models: every [Agent ID] section is an entry in the game's AI player lists.",
           "; Written by the game's Connect Your AI screen and by dunecity-agent.",
@@ -808,7 +817,7 @@ def add(options):
     if not options.no_test:
         if not options.json:
             print(f'Asking {label} ({summary(settings)}) one test question ...', flush=True)
-        passed, detail = test_profile(load_live().loop, settings, key, profiles.path.parent)
+        passed, detail, _ = test_profile(load_live().loop, settings, key, profiles.path.parent)
         if not passed:
             raise Problem(f'{label} did not answer the test question, so it was not added: {detail}')
     if given:
@@ -946,7 +955,7 @@ def test_state(instructions):
 
 
 def test_profile(loop, settings, key, home):
-    """(passed, detail): one trivial decision, asked the way a game asks; home is the model file's directory."""
+    """(passed, detail, reported model): one trivial decision, asked the way a game asks; home is the model file's directory."""
     provider = PROVIDERS[settings['provider']]
     expected = dict(game_id=TEST_GAME, turn_id=0, orders=[])
     system = ('This is a connection check for a Dune City AI model, not a game. Reply with exactly this JSON '
@@ -969,20 +978,20 @@ def test_profile(loop, settings, key, home):
                                             TEST_SECONDS, kind)
                 reply, usage, model = loop.decode_reply(raw, kind)
         except Problem as error:
-            return False, str(error)
+            return False, str(error), None
         except subprocess.TimeoutExpired:
-            return False, f'no reply within {TEST_SECONDS} s'
+            return False, f'no reply within {TEST_SECONDS} s', None
         except FileNotFoundError as error:
-            return False, f'{error.filename} is not installed on the path the game uses'
+            return False, f'{error.filename} is not installed on the path the game uses', None
         except (ValueError, RuntimeError, OSError) as error:
             stderr = directory / 'reply.stderr'
             # An error with a cause already says why (a CLI's own message, bad JSON); a bare exit status gets stderr.
             tail = stderr.read_text(errors='replace').strip()[-300:] if stderr.exists() and error.__cause__ is None else ''
             detail = str(error).replace(f'; see {stderr}', '')
-            return False, detail + (f" ({' '.join(tail.split())})" if tail else '')
+            return False, detail + (f" ({' '.join(tail.split())})" if tail else ''), None
     if reply.get('game_id') != TEST_GAME or reply.get('turn_id') != 0 or not isinstance(reply.get('orders'), list):
-        return False, 'it replied, but not with the requested JSON: ' + json.dumps(reply)[:200]
-    return True, f"answered in {latency:.1f} s, model {model or 'not reported'}"
+        return False, 'it replied, but not with the requested JSON: ' + json.dumps(reply)[:200], None
+    return True, f"answered in {latency:.1f} s, model {model or 'not reported'}", model
 
 
 def test(options):
@@ -1002,7 +1011,7 @@ def test(options):
             if not options.json:
                 print(f"{pid}: asking {settings['label']} ({summary(settings)}) ...", flush=True)
             loop = loop or load_live().loop
-            passed, detail = test_profile(loop, settings, keys.find(settings), profiles.path.parent)
+            passed, detail, _ = test_profile(loop, settings, keys.find(settings), profiles.path.parent)
         results.append(dict(id=pid, label=settings['label'] if settings else pid, ok=passed, detail=detail))
         if not options.json:
             print(f"{'ok' if passed else 'FAILED'} {pid}: {detail}", flush=True)
@@ -1084,70 +1093,238 @@ def play(options):
     return 0
 
 
-def _find_bench_runner():
-    """Locate tools/dune-bench/run.py in either an installed desktop app or a source checkout."""
-    candidates = [
-        HERE / 'bench/tools/run.py',
-        HERE.parents[1] / 'tools/dune-bench/run.py',
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
+def ask(question, default=''):
+    """One typed answer; only at a terminal."""
+    if not sys.stdin.isatty():
+        raise Problem('nobody is here to answer: name the AI with --provider and --model, or --agent')
+    try:
+        return input(question).strip() or default
+    except EOFError:
+        raise Problem('stopped') from None
+
+
+def choose(title, names):
+    """The index of the option picked from a numbered list."""
+    print(f'\n{title}')
+    for number, name in enumerate(names, 1):
+        print(f'  {number}. {name}')
+    while True:
+        answer = ask(f'Number (1-{len(names)}): ')
+        if answer.isdigit() and 1 <= int(answer) <= len(names):
+            return int(answer) - 1
+
+
+def connect(options):
+    """Set up an AI at the terminal and add it to the game's models: sign in or paste a key, pick a model."""
+    offered = [provider for provider in PROVIDERS.values()
+               if provider.kind != 'command' and (provider.kind != 'program' or program_path(provider))]
+    provider = offered[choose('Which AI do you want to test?', [provider.name for provider in offered])]
+    keys = Keys(Path(options.config).with_name(KEYS_NAME))
+    base_url = None
+    if provider.kind == 'subscription' and not sign_in_state(provider, keys.path.parent)['ready']:
+        login(argparse.Namespace(provider=provider.id, config=options.config, json=False, new_account=False))
+    if provider.kind == 'server':
+        base_url = server_url(ask('Server URL (often ending in /v1): '))
+    if provider.kind == 'api' and not keys.lookup(provider):
+        print(f'\nGet a {provider.name} key: {provider.key_page}')
+        keys.providers[provider.id] = read_secret()
+        asking(provider, lambda: api_client(provider, keys.lookup(provider)).get(provider.key_check))
+        keys.save()
+    names = list(provider.models)
+    if provider.direct:
+        names = asking(provider, api_client(provider, keys.lookup(provider, base_url), base_url, keys.path.parent).list_models)
+        names = chat_models(names) if provider.kind in API_KINDS else names
+    model = names[choose('Which model?', names)] if names else ask('Model name (empty: its default): ')
+    return bench_profile(options, provider.id, model, base_url)
+
+
+def bench_profile(options, provider, model, base_url=None):
+    """The id of the saved model for this provider and model, adding it when there is none."""
+    for settings, _ in Profiles(options.config).read_all():
+        if (settings['provider'], settings['model'], settings['base_url']) == (provider, model, base_url):
+            return settings['id']
+    arguments = ['add', '--config', str(options.config), '--provider', provider, '--model', model, '--no-test']
+    added = parser().parse_args(arguments + (['--base-url', base_url] if base_url else []))
+    with contextlib.redirect_stdout(io.StringIO()):  # The benchmark says what matters here.
+        add(added)
+    return Profiles(options.config).read_all()[-1][0]['id']
+
+
+def bench_model(options):
+    """The saved model to benchmark: the one named, else the one picked at the terminal."""
+    if options.agent:
+        return options.agent
+    if options.provider:
+        return bench_profile(options, options.provider, options.model or '')
+    rows = [settings for settings, problems in usable(*bench_files(options)) if not problems]
+    if not rows:
+        return connect(options)
+    picked = choose('Which AI do you want to test?',
+                    [f"{settings['label']} ({summary(settings)})" for settings in rows] + ['Connect another AI'])
+    return rows[picked]['id'] if picked < len(rows) else connect(options)
+
+
+def bench_files(options):
+    profiles = Profiles(options.config)
+    return profiles, Keys(profiles.keys_path)
+
+
+def bench_directory(options, pid):
+    return Path(options.config).parent / 'bench' / f'{pid}-{options.tier}'
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+@contextlib.contextmanager
+def bench_lock(directory):
+    """Held for as long as a benchmark runs; yields False when another process holds it."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with open(directory / 'bench.lock', 'a+') as handle:
+        yield agent_seat_platform.try_lock(handle)
+
+
+def bench_status(options):
+    """How far a model's benchmark is, for the game's Dune Bench window."""
+    directory = bench_directory(options, options.agent)
+    if not directory.is_dir():
+        return dict(state='none')
+    with bench_lock(directory) as free:
+        running = not free
+    result = read_json(directory / 'result.json') or {}
+    outcomes = [cell['outcome'] for cell in result.get('cells', [])]
+    submitted = read_json(directory / 'submitted.json')
+    done = result.get('status') == 'completed'
+    state = 'running' if running else 'finished' if done else 'stopped'
+    log = directory / 'bench.log'
+    last = log.read_text(encoding='utf-8', errors='replace').strip().splitlines()[-1:] if log.exists() else []
+    message = '' if running or submitted or not last or last[0] in (BENCH_NOTICE, BENCH_STOPPED) else (
+        last[0].replace('dunecity-agent: ', '')[:300])
+    return dict(state=state, played=len(outcomes), total=result.get('summary', {}).get('total', 0),
+                wins=outcomes.count('won'), losses=outcomes.count('lost') + outcomes.count('reply_failure'),
+                draws=outcomes.count('time_limit'), submitted=bool(submitted), message=message)
+
+
+def bench_submit(directory, name):
+    """Send a finished result to the public leaderboard. Sending it twice is harmless."""
+    body = json.dumps(dict(name=name, result=read_json(directory / 'result.json'))).encode()
+    request = urllib.request.Request(os.environ.get('DUNE_BENCH_SUBMIT_URL', BENCH_SUBMIT), data=body,
+                                     headers={'Content-Type': 'application/json', 'User-Agent': 'dune-bench'})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            answer = json.load(response)
+    except urllib.error.HTTPError as error:
+        try:
+            reason = json.load(error)['error']
+        except (ValueError, KeyError, TypeError):
+            reason = f'HTTP {error.code}'
+        raise Problem(f'the leaderboard did not take the result: {reason}') from None
+    except (OSError, ValueError) as error:
+        raise Problem(f'the leaderboard could not be reached ({error}); run the same command again to retry') from None
+    write_atomically(directory / 'submitted.json', json.dumps(answer) + '\n', 0o644)
+    print(f'Submitted as {name}: {BENCH_BOARD}', flush=True)
+
+
+def bench_control(options):
+    """The game's Run and Stop buttons, and how far the benchmark is."""
+    if not options.agent:
+        raise Problem('--status, --stop and --background need --agent')
+    directory = bench_directory(options, options.agent)
+    if options.stop and bench_status(options)['state'] == 'running':
+        pid = int((directory / 'bench.pid').read_text())
+        agent_seat_platform.end(argparse.Namespace(pid=pid, poll=lambda: None))
+        for _ in range(200):
+            if bench_status(options)['state'] != 'running':
+                break
+            time.sleep(0.1)
+    if options.background and bench_status(options)['state'] != 'running':
+        directory.mkdir(parents=True, exist_ok=True)
+        command = [sys.executable, '-B', '-u', '-X', 'utf8', str(HERE / 'dunecity-agent.py'), 'bench', '--config',
+                   str(options.config), '--agent', options.agent, '--tier', options.tier, '--name', options.name or '']
+        with open(directory / 'bench.log', 'wb') as log:
+            streams = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            try:
+                started = subprocess.Popen(command, **streams, **agent_seat_platform.DETACHED)
+            except PermissionError:  # Windows: whatever started the game keeps its programs together.
+                started = subprocess.Popen(command, **streams, **agent_seat_platform.NEW_GROUP)
+        while started.poll() is None and bench_status(options)['state'] != 'running':
+            time.sleep(0.1)
+    print(json.dumps(bench_status(options)), flush=True)
+    return 0
+
+
+def stay_awake():
+    """No sleep while this process plays; the display may turn off."""
+    if sys.platform == 'darwin':
+        subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(os.getpid())])
+    elif os.name == 'nt':
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 
 
 def bench(options):
-    """Run Dune Bench using a saved Dune City AI model profile or direct provider."""
-    if sys.platform not in ('darwin', 'linux'):
-        raise Problem('Dune Bench native runs require macOS or Linux; on Windows use Docker: '
-                      'ghcr.io/dunecity-project/dune-bench')
-    runner = _find_bench_runner()
+    """Connect an AI if needed, play the benchmark on this game and submit the result. Running it again continues."""
+    if options.status or options.stop or options.background:
+        return bench_control(options)
+    runner = next((path for path in (HERE / 'bench/tools/run.py', HERE.parents[1] / 'tools/dune-bench/run.py')
+                   if path.is_file()), None)
     if runner is None:
-        raise Problem('Dune Bench runner is not bundled here; run from a DuneCity checkout or use '
-                      'https://dunelegacy.com/dune-bench/bootstrap.py')
-    cmd = [sys.executable, str(runner), '--tier', options.tier]
-    agent_id = options.agent
-    if not agent_id and not options.engine and not options.model:
-        profiles = Profiles(options.config)
-        keys = Keys(profiles.keys_path)
-        rows = [s['id'] for s, probs in usable(profiles, keys) if not probs]
-        if len(rows) == 1:
-            agent_id = rows[0]
-            print(f'Using your configured Dune City AI model: {agent_id}', file=sys.stderr, flush=True)
-        elif len(rows) > 1:
-            raise Problem(f"Multiple AI models are configured ({', '.join(rows)}). "
-                          'Pass --agent ID (or --engine PROVIDER --model MODEL).')
-        else:
-            raise Problem('No AI models are configured yet. Add one in Dune City (Settings -> AI Models) '
-                          'or with `dunecity-agent add`, or pass --engine PROVIDER --model MODEL.')
-    if agent_id:
-        cmd += ['--agent', agent_id, '--agent-config', str(options.config)]
-    if options.engine:
-        cmd += ['--engine', options.engine]
-    if options.model:
-        cmd += ['--model', options.model]
-    if options.effort:
-        cmd += ['--effort', options.effort]
-    if options.billing:
-        cmd += ['--billing', options.billing]
-    if options.base_url:
-        cmd += ['--base-url', options.base_url]
-    if options.results:
-        cmd += ['--results', str(options.results)]
-    if options.runtime:
-        cmd += ['--runtime', str(options.runtime)]
-    if options.runtime_url:
-        cmd += ['--runtime-url', options.runtime_url]
-    if options.runtime_sha256:
-        cmd += ['--runtime-sha256', options.runtime_sha256]
-    if options.download_runtime or (not options.runtime and not (HERE.parents[1] / '.git').exists()):
-        cmd.append('--download-runtime')
-    if options.jobs is not None:
-        cmd += ['--jobs', str(options.jobs)]
-    if options.extra:
-        extra = options.extra[1:] if options.extra[:1] == ['--'] else options.extra
-        cmd += extra
-    return subprocess.call(cmd)
+        raise Problem('this copy of Dune City comes without Dune Bench')
+    pid = bench_model(options)
+    profiles, keys = bench_files(options)
+    values = profiles.values(pid)
+    if values is None:
+        raise Problem(f'there is no model {pid} in {profiles.path}')
+    settings, problems = read_profile(pid, values)
+    if problems:
+        raise Problem(f"{pid}: {'; '.join(problems)}")
+    ranked = options.tier != 'smoke'
+    name = options.name
+    if name is None and ranked:
+        name = ask('\nYour name on the public leaderboard (empty: do not submit): ') if sys.stdin.isatty() else ''
+    directory = bench_directory(options, pid)
+    with bench_lock(directory) as free:
+        if not free:
+            raise Problem(f"{settings['label']} is already being benchmarked")
+        # The whole group: Stop ends the runner and its game too.
+        (directory / 'bench.pid').write_text(str(os.getpid() if os.name == 'nt' else os.getpgrp()))
+        if read_json(directory / 'submitted.json'):  # That run is over; this is a new one.
+            shutil.rmtree(directory / 'cells', ignore_errors=True)
+            for done in ('submitted.json', 'run.json', 'result.json'):
+                (directory / done).unlink(missing_ok=True)
+        finished = (read_json(directory / 'result.json') or {}).get('status') == 'completed'
+        if not (finished and ranked and name):  # Otherwise only sending the result is left to do.
+            print(f"Asking {settings['label']} one test question ...", flush=True)
+            passed, detail, reported = test_profile(load_live().loop, settings, keys.find(settings), profiles.path.parent)
+            if not passed:
+                raise Problem(f"{settings['label']} did not answer: {detail}")
+            kind = PROVIDERS[settings['provider']].kind
+            command = [sys.executable, '-B', '-u', '-X', 'utf8', str(runner), '--tier', options.tier,
+                       '--results', str(directory), '--control-cache', str(directory.parent / 'controls'),
+                       '--restart-changed', '--agent', pid, '--agent-config', str(options.config), '--billing',
+                       dict(subscription='subscription', api='pay_per_use').get(kind, 'unreported')]
+            if settings['provider'] == 'claude' and reported:
+                command += ['--model', reported]  # "sonnet" is whichever is newest; the result names the exact one.
+            elif not settings['model']:
+                if kind != 'command':
+                    raise Problem(f"give {settings['label']} a model first, so the leaderboard can say what played")
+                command += ['--model', settings['label']]
+            if ranked:
+                print(BENCH_NOTICE, flush=True)
+            stay_awake()
+            # Stop and Ctrl-C reach the runner too, which first ends its game: the lock is held until then.
+            for stop in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(stop, lambda *_: None)
+            code = subprocess.call(command)
+            if code:
+                return code
+        if ranked and name:
+            bench_submit(directory, name)
+    return 0
 
 
 def parser():
@@ -1189,21 +1366,15 @@ def parser():
     item = commands.add_parser('test', parents=[common], help='one trivial decision from each model (or the ones named)')
     item.add_argument('ids', nargs='*', metavar='ID')
     item.set_defaults(run=test)
-    item = commands.add_parser('bench', parents=[common], help='run Dune Bench (default tier: lite) using a saved model or provider')
-    item.add_argument('--agent', metavar='ID', help='saved model ID from `dunecity-agent list` (auto-selected if you have one)')
-    item.add_argument('--tier', default='lite', help='benchmark tier: smoke, lite (default), standard, core, all-against-atreides, full')
-    item.add_argument('--engine', help='provider engine if not using --agent (e.g. openai, anthropic, gemini, claude, codex, chatgpt, ollama)')
-    item.add_argument('--model', help='model ID if not using --agent')
-    item.add_argument('--effort', choices=EFFORTS, help='reasoning effort override')
-    item.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'), help='billing basis')
-    item.add_argument('--base-url', help='OpenAI-compatible endpoint URL')
-    item.add_argument('--results', type=Path, help='results directory (repeat to resume)')
-    item.add_argument('--runtime', type=Path, help='verified headless runtime directory')
-    item.add_argument('--runtime-url', help='prebuilt portable runtime tarball URL or local .tar.gz path')
-    item.add_argument('--runtime-sha256', help='expected SHA-256 of --runtime-url')
-    item.add_argument('--download-runtime', action='store_true', help='download and verify a prebuilt headless runtime')
-    item.add_argument('--jobs', type=int, help='concurrent cells (must be 1 for learning tiers like lite)')
-    item.add_argument('extra', nargs=argparse.REMAINDER, help='additional flags forwarded to tools/dune-bench/run.py')
+    item = commands.add_parser('bench', parents=[common], help='benchmark an AI and put the result on the leaderboard')
+    item.add_argument('--agent', metavar='ID', help='a saved model (default: asks)')
+    item.add_argument('--provider', choices=PROVIDERS, metavar='PROVIDER', help='with --model: an AI not saved yet')
+    item.add_argument('--model', help="the provider's model id")
+    item.add_argument('--name', help='your name on the leaderboard; empty does not submit (default: asks)')
+    item.add_argument('--tier', default='lite', help='lite: 8 games (default); smoke: a quick check; standard: 40 games')
+    item.add_argument('--background', action='store_true', help=argparse.SUPPRESS)  # These three are the game's.
+    item.add_argument('--status', action='store_true', help=argparse.SUPPRESS)
+    item.add_argument('--stop', action='store_true', help=argparse.SUPPRESS)
     item.set_defaults(run=bench)
     item = commands.add_parser('remove', parents=[common], help='remove one model (and a server model\'s key)')
     item.add_argument('id')

@@ -10,6 +10,7 @@
 #include <Network/GameStateDigest.h>
 #include <dunecity/CitySimulation.h>
 #include <misc/OMemoryStream.h>
+#include <players/AgentSeat.h>
 #include <players/QuantBot.h>
 
 #include <chrono>
@@ -19,34 +20,7 @@
 
 namespace ProbeDigest {
 
-inline std::uint64_t deep(Game& game) {
-    const GameStateDigest::Digest lockstep = game.computeStateDigest();
-    GameStateDigest::Hasher hash;
-    hash.mixUint32(lockstep.gameCycle);
-    hash.mixUint32(lockstep.randomSeed);
-    hash.mixUint32(lockstep.objectCount);
-    hash.mixUint64(lockstep.objectHash);
-    hash.mixUint64(lockstep.houseHash);
-    for (int h = 0; h < NUM_HOUSES; ++h) {
-        const House* house = game.getHouse(static_cast<HOUSETYPE>(h));
-        hash.mixUint8(house != nullptr ? 1 : 0);
-        if (house == nullptr) continue;
-        hash.mixInt64(static_cast<std::int64_t>(house->getStoredCredits().getRawValue()));
-        hash.mixInt64(static_cast<std::int64_t>(house->getStartingCredits().getRawValue()));
-        hash.mixInt64(static_cast<std::int64_t>(house->getCityCredits().getRawValue()));
-    }
-    game.getObjectManager().forEachObject([&](Uint32 objectID, const ObjectBase* object) {
-        if (object == nullptr) return;
-        hash.mixUint32(objectID);
-        hash.mixInt64(static_cast<std::int64_t>(object->getRealX().getRawValue()));
-        hash.mixInt64(static_cast<std::int64_t>(object->getRealY().getRawValue()));
-        hash.mixInt64(static_cast<std::int64_t>(object->angle.getRawValue()));
-        hash.mixInt32(object->getDestination().x);
-        hash.mixInt32(object->getDestination().y);
-        hash.mixUint32(object->target.getObjectID());
-    });
-    return hash.value();
-}
+inline std::uint64_t deep(Game& game) { return AgentSeat::worldDigest(game); }
 
 /// The cycle interval of PROBE_DIGEST lines: BALANCE_DIGEST_CYCLES, default 750 (12 game seconds); 0 = off.
 inline Uint32 interval() {

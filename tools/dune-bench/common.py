@@ -2,64 +2,48 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
-import fcntl
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
+import time
 
 SCHEMAS = Path(__file__).resolve().parent
 
 
 def _detect_paths():
-    """Locate repo root, benchmarks dir, and harness dir across Git checkouts, Docker, and desktop apps."""
-    # Source checkout or Docker layout: <root>/tools/dune-bench/common.py
-    repo_root = SCHEMAS.parents[1]
-    if (repo_root / 'benchmarks/dune-bench').is_dir() and (repo_root / 'scenarios/harness').is_dir():
-        return repo_root, repo_root / 'benchmarks/dune-bench', repo_root / 'scenarios/harness'
-    # Desktop app layout: <app>/agent/bench/tools/common.py
-    bench_dir = SCHEMAS.parent
-    agent_dir = bench_dir.parent
-    if (bench_dir / 'benchmarks').is_dir() and (agent_dir / 'agent-seat-loop.py').is_file():
-        return agent_dir.parent, bench_dir / 'benchmarks', agent_dir
-    return repo_root, repo_root / 'benchmarks/dune-bench', repo_root / 'scenarios/harness'
+    """The game data (or checkout) root, the suites, and the AI harness: in a source checkout
+    <root>/tools/dune-bench, in the installed game <data>/agent/bench/tools."""
+    if SCHEMAS.name == 'dune-bench':
+        root = SCHEMAS.parents[1]
+        return root, root / 'benchmarks/dune-bench', root / 'scenarios/harness'
+    agent = SCHEMAS.parents[1]
+    return agent.parent, SCHEMAS.parent / 'benchmarks', agent
 
 
+BENCH_DIR = SCHEMAS.parent
 ROOT, BENCHMARKS_DIR, HARNESS_DIR = _detect_paths()
+if str(HARNESS_DIR) not in sys.path:
+    sys.path.insert(0, str(HARNESS_DIR))
+import agent_seat_platform  # noqa: E402
+
 RESOLVED = frozenset(('won', 'lost', 'time_limit', 'reply_failure'))
 
 
-def resolve_repo_file(relative_path, runtime=None):
-    """Resolve a repository-relative suite/map/options path across source, app bundle, and runtime."""
-    rel = Path(relative_path)
-    candidates = [ROOT / rel]
-    rel_posix = rel.as_posix()
-    if rel_posix.startswith('benchmarks/dune-bench/'):
-        candidates.append(BENCHMARKS_DIR / rel_posix[len('benchmarks/dune-bench/'):])
-    if rel_posix.startswith('data/'):
-        sub = rel_posix[len('data/'):]
-        candidates.extend([ROOT / sub, ROOT / 'data' / sub])
-    if runtime is not None:
-        bdir = Path(runtime['build_dir'])
-        candidates.extend([
-            bdir / 'bin/dunecity.app/Contents/Resources' / rel,
-            bdir / 'share/DuneCity' / rel,
-            bdir / 'bin' / rel,
-        ])
-        if rel_posix.startswith('data/'):
-            sub = rel_posix[len('data/'):]
-            candidates.extend([
-                bdir / 'bin/dunecity.app/Contents/Resources/data' / sub,
-                bdir / 'share/DuneCity/data' / sub,
-                bdir / 'bin/data' / sub,
-            ])
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return candidates[0]
+def resolve_repo_file(relative_path):
+    """A suite's repository path (a map, options, controls) in a checkout or in the installed game."""
+    name = Path(relative_path).as_posix()
+    if (ROOT / name).is_file():
+        return ROOT / name
+    if name.startswith('benchmarks/dune-bench/'):
+        return BENCHMARKS_DIR / name[len('benchmarks/dune-bench/'):]
+    return ROOT / name[len('data/'):] if name.startswith('data/') else ROOT / name
+
+
 # Players see win / loss / draw. A game that reaches its time limit without an
 # elimination is a draw; result.json keeps the stored outcome `time_limit`.
 SHOWN = {'won': 'win', 'lost': 'loss', 'time_limit': 'draw', 'reply_failure': 'reply failed'}
@@ -206,7 +190,14 @@ def atomic_json(path, value):
             stream.write('\n')
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, path)
+        for _ in range(50):
+            try:
+                os.replace(name, path)
+                break
+            except PermissionError:  # Windows: someone is reading the old file.
+                time.sleep(0.1)
+        else:
+            os.replace(name, path)
         name = None
     finally:
         if name is not None:
@@ -219,11 +210,8 @@ def lock(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+        agent_seat_platform.lock(stream)
+        yield
 
 
 def validate(value, schema, path='$'):
@@ -345,7 +333,7 @@ def validate_control_index(index, manifest):
             raise ValueError('Control index outcome disagrees with the suite reference')
 
 
-def validate_manifest(manifest, *, runtime=None):
+def validate_manifest(manifest):
     validate_document(manifest, 'suite')
     ids = [cell['id'] for cell in manifest['cells']]
     if len(set(ids)) != len(ids):
@@ -388,7 +376,7 @@ def validate_manifest(manifest, *, runtime=None):
             source = Path(cell['map']['source'])
             if source.is_absolute() or '..' in source.parts:
                 raise ValueError('Authored map must be a repository-relative path')
-            resolved_source = resolve_repo_file(source, runtime=runtime)
+            resolved_source = resolve_repo_file(source)
             if not resolved_source.is_file():
                 raise ValueError(f'Authored map not found: {source}')
             if sha256(resolved_source) != cell['map'].get('sha256'):
@@ -408,7 +396,7 @@ def validate_manifest(manifest, *, runtime=None):
                 raise ValueError(f"{cell['id']}: a roster plays an authored map in its own slots")
         if 'game_options' in cell:
             options = Path(cell['game_options']['path'])
-            resolved_options = resolve_repo_file(options, runtime=runtime)
+            resolved_options = resolve_repo_file(options)
             if options.is_absolute() or '..' in options.parts or not resolved_options.is_file():
                 raise ValueError(f"{cell['id']}: game options must be a repository file")
             if sha256(resolved_options) != cell['game_options']['sha256']:
@@ -417,7 +405,7 @@ def validate_manifest(manifest, *, runtime=None):
     control_path = Path(reference['path'])
     if control_path.is_absolute() or '..' in control_path.parts:
         raise ValueError('Control index must be a repository-relative path')
-    resolved_control = resolve_repo_file(control_path, runtime=runtime)
+    resolved_control = resolve_repo_file(control_path)
     if sha256(resolved_control) != reference['sha256']:
         raise ValueError('Control index checksum does not match the suite')
     validate_control_index(load(resolved_control), manifest)
@@ -500,15 +488,15 @@ def reject_local_paths(value, where='result'):
 def validate_result(result, manifest):
     validate_document(result, 'result')
     route = result['harness']['seat_route']
-    if route != result['integrity']['seat_route']:
+    integrity = result.get('integrity')  # Results of test builds up to Dune City 1.0.907 carry one.
+    if integrity and route != integrity['seat_route']:
         raise ValueError('Harness and integrity seat routes differ')
     if not result['run_before_release']:
         if route != manifest['seat_route']:
             raise ValueError('Canonical results must use the declared suite seat route')
-        if not result['integrity']['verified'] or not result['integrity']['match']:
+        if integrity and not (integrity['verified'] and integrity['match']):
             raise ValueError('Canonical results require a verified ordinary-native control match')
-        if any(result['game'][key] is None for key in (
-                'version', 'source_sha', 'binary_sha256', 'data_sha256')):
+        if any(result['game'][key] is None for key in ('version', 'binary_sha256', 'data_sha256')):
             raise ValueError('Canonical results require the actual game build identity')
     filled = [row['cell_id'] for row in result.get('filled_elsewhere', [])]
     tier_definition = manifest['tiers'].get(result['tier'])

@@ -31,7 +31,7 @@ Open **City Budget** to set the tax rate and police funding. Higher taxes bring 
 
 On desktop, open **Connect Your AI** to [set up a language model](docs/ai-models.md). You can play against it, watch it play or let it build for you in an offline campaign. When the model controls a house, it plans construction, production and research while QuantBot commands the army and harvesters.
 
-[Dune Bench](docs/dune-bench/AGENTS.md) runs headless matches to test a model and the software that connects it to the game. The simulation pauses while the model thinks. The [setup guide](https://dunelegacy.com/dune-bench-harness.html) starts with two short games you can run without an AI account.
+**Dune Bench**, on the same screen, tests how well your model plays and puts the result on the public [leaderboard](https://dunelegacy.com/dune-bench.html). See [Test your AI](https://dunelegacy.com/dune-bench-run.html).
 
 ## Build and contribute
 

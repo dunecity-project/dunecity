@@ -2,7 +2,7 @@
 def scripted_orders(state):
     """Item-level decisions for every idle producer, never a hidden game-side build policy."""
     orders = []
-    credits = state['economy']['credits']
+    credits = state['economy'].get('credits', 0)  # The informed seat names its economy differently.
     counts = {}
     for building in state['buildings']:
         counts[building['item']] = counts.get(building['item'], 0) + 1

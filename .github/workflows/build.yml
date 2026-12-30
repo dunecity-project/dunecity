@@ -329,6 +329,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           sccache --show-stats
 
+      - name: Play Dune Bench on the built game
+        if: needs.select-inputs.outputs.run == 'true' && needs.select-inputs.outputs.windows_run == ''
+        timeout-minutes: 8
+        run: python scenarios/harness/bench_check.py build/bin/agent
+
       - name: Create Installer Package
         if: env.PACKAGE_BUILD == 'true' && needs.select-inputs.outputs.windows_run == ''
         run: |
@@ -619,6 +624,10 @@ jobs:
           ccache --zero-stats
           cmake --build build --config Release --parallel 2
           ccache --show-stats
+
+      - name: Play Dune Bench on the built game
+        timeout-minutes: 8
+        run: python3 scenarios/harness/bench_check.py build/bin/agent
 
       - name: Create Linux Packages
         if: needs.select-inputs.outputs.package == 'true'

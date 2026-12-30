@@ -1,5 +1,8 @@
 # Building the Dune Bench native runtime
 
+**Not needed to run Dune Bench**, which plays on the installed game ([AGENTS.md](AGENTS.md)). This separate
+source build is for the [versus](VERSUS.md) and [city](CITY.md) experiments and for recording native references.
+
 Dune Bench uses the existing game target and private builder-seat probe. It does
 not fork the game, change its protocol or saves, or add benchmark rules. Use a
 full, published Git commit containing the suite; a private staging SHA is not a

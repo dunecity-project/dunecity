@@ -465,21 +465,25 @@ class AttachedGame:
         self.state = self.turn_id = self.capabilities = None
         self.connection = None
         try:
-            self.connection = socket.create_connection(('127.0.0.1', port), timeout=30)
-            self.connection.settimeout(None)
-            self.connection.sendall(token.encode('ascii') + b'\n')
-            state = self._read()
-            if 'error' in state:
-                raise RuntimeError(f"The game refused the agent: {state['error']}")
-            if state.get('game_id') != game_id:
-                raise RuntimeError(f"The game sent game_id {state.get('game_id')!r}, expected {game_id!r}")
-            self.state, self.turn_id = state, state['turn_id']
-            self.capabilities = self.request('get_capabilities')
+            self._connect(port, token)
             if self.capabilities.get('hosted') is not True:
                 raise RuntimeError('The agent connection is not a hosted seat')
         except BaseException:
             self.close()
             raise
+
+    def _connect(self, port, token, timeout=None):
+        """Open the connection and read the game's first state. timeout bounds every later read as well."""
+        self.connection = socket.create_connection(('127.0.0.1', port), timeout=30)
+        self.connection.settimeout(timeout)
+        self.connection.sendall(token.encode('ascii') + b'\n')
+        state = self._read()
+        if 'error' in state:
+            raise RuntimeError(f"The game refused the agent: {state['error']}")
+        if state.get('game_id') != self.game_id:
+            raise RuntimeError(f"The game sent game_id {state.get('game_id')!r}, expected {self.game_id!r}")
+        self.state, self.turn_id = state, state['turn_id']
+        self.capabilities = self.request('get_capabilities')
 
     def _read(self):
         while True:
@@ -580,7 +584,135 @@ class AttachedGame:
         self.close()
 
 
+HOUSES = ('harkonnen', 'atreides', 'ordos', 'fremen', 'sardaukar', 'mercenary',
+          'neutral', 'rebels', 'custom', 'wildspade', 'kleshmersh', 'tharpique')
+
+
+class InstalledGame(AttachedGame):
+    """One paused, headless match played by the installed game itself: Dune Bench on Windows, macOS and
+    Linux. The game reads the match from AGENT_SEAT_* (AgentSeat::playMatch), writes the port and token of
+    its loopback connection to a file and exits when the match ends."""
+
+    def __init__(self, game, results, *, preset='builder', seed=42, minutes=5, fog=False, credit_floor=500,
+                 timeout=180, skirmish=None, custom_map=None, house='harkonnen', partner_difficulty='hard',
+                 enemy_difficulty='easy', swap_starts=False, scenario_sides=None, game_options=None,
+                 informed=0, loss_on_last_building=False, concrete_first=False, partner_role='both'):
+        if bool(skirmish) == bool(custom_map):
+            raise ValueError('A match needs one skirmish specification or custom map')
+        fighter = 'Fighter' if partner_role == 'fighter' else ''
+        sides = [side.split(':', 1) for side in scenario_sides.split(',')] if scenario_sides else [
+            [house, f'1:qBot{fighter}{partner_difficulty.title()}'],
+            ['atreides' if house == 'harkonnen' else 'harkonnen', f'2:qBot{enemy_difficulty.title()}']]
+        if swap_starts:
+            sides.reverse()
+        self.results, self.timeout, self.game_id = Path(results).resolve(), timeout, uuid.uuid4().hex
+        self.closed, self.buffer, self.scanned = False, bytearray(), 0
+        self.state = self.turn_id = self.capabilities = self.connection = self.process = None
+        self.directory = self.results / 'game'
+        profile = self.directory / 'profile'
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / 'Dune City.ini').write_text(
+            '[Video]\nPhysical Width = 640\nPhysical Height = 480\nWidth = 640\nHeight = 480\n'
+            'Fullscreen = false\nPreferred Renderer = software\n[General]\nPlay Intro = false\n', encoding='utf-8')
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(('AGENT_SEAT_', 'BALANCE_', 'DUNECITY_')) and not key.endswith('_API_KEY')}
+        # File names are relative to the game's folder, so any characters in the player's folder names work.
+        env.update(DUNECITY_USERDIR=str(profile), DUNECITY_HEADLESS_ASSETS='1', DUNECITY_AI_TELEMETRY='0',
+                   DUNECITY_PATH_WORKERS='1', SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
+                   SDL_RENDER_DRIVER='software', AGENT_SEAT_ENDPOINT='endpoint', AGENT_SEAT_LOG='turns.jsonl',
+                   AGENT_SEAT_OBSERVER='1', AGENT_SEAT_PRESET=preset, AGENT_SEAT_GAME_ID=self.game_id,
+                   AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
+                   AGENT_SEAT_SEED=str(seed), AGENT_SEAT_MINUTES=str(minutes),
+                   AGENT_SEAT_HOUSE=str(HOUSES.index(house)),
+                   AGENT_SEAT_SIDES=','.join(f'{HOUSES.index(name)}:{rest}' for name, rest in sides))
+        if informed:
+            env['AGENT_SEAT_INFORMED'] = str(int(informed))
+        for name, wanted in (('LOSS_ON_LAST_BUILDING', loss_on_last_building), ('CONCRETE_FIRST', concrete_first)):
+            if wanted:
+                env['AGENT_SEAT_' + name] = '1'
+        if skirmish:
+            env['AGENT_SEAT_SKIRMISH'] = skirmish
+        for name, source in (('AGENT_SEAT_MAP', custom_map), ('AGENT_SEAT_GAME_OPTIONS', game_options)):
+            if source:
+                shutil.copyfile(source, self.directory / Path(source).name)
+                env[name] = Path(source).name
+        endpoint = self.directory / 'endpoint'
+        endpoint.unlink(missing_ok=True)
+        try:
+            with (self.results / 'launcher.log').open('wb') as log:
+                self.process = subprocess.Popen([str(game), '--window', '--non-interactive'], cwd=self.directory,
+                                                env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                                **agent_seat_platform.NEW_GROUP)
+            deadline = time.monotonic() + timeout
+            while not endpoint.exists():
+                if self.process.poll() is not None or time.monotonic() > deadline:
+                    raise self._failure('The game did not start the match')
+                time.sleep(0.05)
+            port, token = endpoint.read_text(encoding='ascii').split()
+            self._connect(int(port), token, timeout)
+        except BaseException:
+            self.close()
+            raise
+
+    def _failure(self, what):
+        """What went wrong, with the last thing the game said about it."""
+        said = []
+        for log in (self.directory / 'profile' / 'Dune City.log', self.results / 'launcher.log'):
+            if log.is_file():
+                said += log.read_text(encoding='utf-8', errors='replace').splitlines()
+        errors = [line for line in said if 'error' in line.lower() or 'exception' in line.lower()]
+        return RuntimeError(f"{what}: {(errors or said or ['the game printed nothing'])[-1].strip()}")
+
+    def _receive(self):
+        try:
+            super()._receive()
+        except TimeoutError as error:
+            raise TimeoutError(f'The game did not answer for {self.timeout} seconds') from error
+        except GameClosed as error:
+            raise self._failure('The game stopped') from error
+
+    def end_game(self):
+        """The final state; the game then exits by itself."""
+        if self.closed:
+            return self.state
+        try:
+            self.state = self.request('end_game')
+            self.connection.close()
+            try:
+                self.process.wait(timeout=self.timeout)
+            except subprocess.TimeoutExpired as error:
+                raise NativeShutdownError(f'The game did not exit within {self.timeout}s', self.state) from error
+            if self.process.returncode:
+                raise NativeShutdownError(f'The game exited with {self.process.returncode}', self.state)
+            return self.state
+        finally:
+            self.close()
+
+    def close(self):
+        if self.closed:
+            return
+        super().close()
+        if self.process is not None:
+            if self.process.poll() is None:
+                agent_seat_platform.end(self.process)
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    agent_seat_platform.end(self.process, force=True)
+                    self.process.wait()
+        # Keep the recording and the log; the profile holds only copies of the game's own files.
+        recording, log = self.directory / 'turns.jsonl', self.directory / 'profile' / 'Dune City.log'
+        if recording.is_file():
+            with recording.open('rb') as source, gzip.open(self.results / 'turns.jsonl.gz', 'wb', compresslevel=6) as target:
+                shutil.copyfileobj(source, target)
+            recording.unlink()
+        if log.is_file():
+            shutil.copyfile(log, self.directory / 'run.log')
+        shutil.rmtree(self.directory / 'profile', ignore_errors=True)
+
+
 def arguments(parser):
+    parser.add_argument('--game', type=Path, help='Play on this installed game; without it a test build plays (developers)')
     parser.add_argument('--build-dir', type=Path, default=ROOT / 'build-int')
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--preset', choices=('builder', 'none', 'scripted-rusher'), default='builder')
@@ -621,6 +753,17 @@ def arguments(parser):
 
 
 def game_from_args(args, **extra):
+    if args.game:
+        if args.mod != 'vanilla' or args.enemy_style or not args.observer or extra:
+            raise ValueError('The installed game plays vanilla matches from the observer seat')
+        return InstalledGame(args.game, args.results, preset=args.preset, seed=args.seed, minutes=args.minutes,
+                             fog=args.fog, credit_floor=args.credit_floor, timeout=args.timeout,
+                             skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
+                             partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
+                             swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
+                             game_options=args.game_options, informed=args.informed,
+                             loss_on_last_building=args.loss_on_last_building, concrete_first=args.concrete_first,
+                             partner_role=args.partner_role)
     return Game(args.build_dir, args.results, preset=args.preset, seed=args.seed,
                 minutes=args.minutes, mod=args.mod, level=args.level, fog=args.fog,
                 credit_floor=args.credit_floor, timeout=args.timeout,

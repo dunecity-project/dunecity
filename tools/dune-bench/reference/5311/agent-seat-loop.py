@@ -9,10 +9,10 @@ import os
 from pathlib import Path
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import time
+import agent_seat_platform
 from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
 from agent_seat_report import ManagementReport, compact_state
 
@@ -151,11 +151,10 @@ def planning_view(state, args):
 
 def pace_model_start(path, spacing):
     """Serialize subscription request starts across games, without changing simulation time."""
-    import fcntl
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a+') as clock:
-        fcntl.flock(clock, fcntl.LOCK_EX)
+        agent_seat_platform.lock(clock)
         clock.seek(0)
         prior = clock.read()
         delay = max(0, (float(prior) if prior else 0) + spacing - time.time())
@@ -173,25 +172,19 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     if command[0] == 'omp' and clock:
         pace_model_start(clock, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
-        process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
-                                   stdout=stdout, stderr=stderr, start_new_session=True)
+        process = subprocess.Popen(agent_seat_platform.command(command), stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
+                                   stdout=stdout, stderr=stderr, **agent_seat_platform.NEW_GROUP)
         try:
             process.communicate(None if payload is None else payload.encode(), timeout=timeout)
             if process.returncode:
                 raise RuntimeError(f'Agent/hook exited {process.returncode}; see {stderr_path}')
         finally:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            agent_seat_platform.end(process)
             try:
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            agent_seat_platform.end(process, force=True)
             process.wait()
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
         raise DecisionFormatError('Agent/hook response exceeds 2 MiB', None, None)
@@ -208,12 +201,11 @@ def run_command(command, payload, stdout_path, stderr_path, timeout):
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if not clock:
         return admitted_command(command, payload, stdout_path, stderr_path, timeout)
-    import fcntl
     started = time.monotonic()
     path = Path(clock)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(path.name + '.active').open('a') as active:
-        fcntl.flock(active, fcntl.LOCK_EX)
+        agent_seat_platform.lock(active)
         raw, _ = admitted_command(command, payload, stdout_path, stderr_path, timeout)
     return raw, time.monotonic() - started
 
@@ -390,8 +382,10 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     args.model, instructions, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
                 response = parse_decision(text, usage, actual_model)
             else:
-                raw, latency = run_command(command, stdin, raw_path,
-                                           directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
+                with agent_seat_platform.long_arguments(
+                        engine, command, stdin, raw_path.with_suffix('.system-prompt.txt')) as (call, call_stdin):
+                    raw, latency = run_command(call, call_stdin, raw_path,
+                                               directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
                 response, usage, actual_model = decode_reply(raw, engine)
             if (response.get('game_id') != state['game_id'] or
                     type(response.get('turn_id')) is not int or response.get('turn_id') != turn):
@@ -596,7 +590,8 @@ def main():
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             chatgpt_home = mod.user_directory()
-        args.api_client = agent_seat_chatgpt.ChatGPTClient(chatgpt_home)
+        args.api_client = agent_seat_chatgpt.PlanClient(
+                agent_seat_chatgpt.Account(chatgpt_home / agent_seat_chatgpt.FILE_NAME))
     elif args.engine in ('anthropic', 'openai') and not args.command and args.preset != 'none':
         from agent_seat_api import client_from_environment
         if not args.model:

@@ -17,6 +17,8 @@ WINDOWS = os.name == 'nt'
 # Popen arguments for a child that gets its own process group, so end() reaches what it starts too.
 NEW_GROUP = (dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if WINDOWS
              else dict(start_new_session=True))
+# The same for a child that outlives this process and the game (Windows: outside the game's job).
+DETACHED = dict(creationflags=NEW_GROUP['creationflags'] | subprocess.CREATE_BREAKAWAY_FROM_JOB) if WINDOWS else NEW_GROUP
 
 
 def lock(handle):
@@ -37,6 +39,21 @@ def lock(handle):
             if error.errno not in (errno.EACCES, errno.EDEADLK):
                 raise
             # LK_LOCK gives up after ten seconds; the other holder may hold it longer.
+
+
+def try_lock(handle):
+    """lock() without waiting: False while another process holds it."""
+    try:
+        if not WINDOWS:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            import msvcrt
+            os.lseek(handle.fileno(), 0, os.SEEK_SET)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        return False
+    return True
 
 
 def end(process, force=False):

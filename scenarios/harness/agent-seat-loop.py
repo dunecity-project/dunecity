@@ -1024,7 +1024,8 @@ def main():
             spec.loader.exec_module(mod)
             chatgpt_home = mod.user_directory()
         try:
-            args.api_client = agent_seat_chatgpt.ChatGPTClient(chatgpt_home)
+            args.api_client = agent_seat_chatgpt.PlanClient(
+                agent_seat_chatgpt.Account(chatgpt_home / agent_seat_chatgpt.FILE_NAME))
         except (RuntimeError, ValueError) as error:
             parser.error(str(error))
     elif args.engine in API_ENGINES and not args.command and args.preset != 'none':

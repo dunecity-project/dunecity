@@ -577,7 +577,8 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             chatgpt_home = mod.user_directory()
-        api_client = agent_seat_chatgpt.ChatGPTClient(chatgpt_home)
+        api_client = agent_seat_chatgpt.PlanClient(
+                agent_seat_chatgpt.Account(chatgpt_home / agent_seat_chatgpt.FILE_NAME))
     elif engine in ('anthropic', 'openai'):
         from agent_seat_api import client_from_environment
         api_client = client_from_environment(engine, getattr(args, 'base_url', None),

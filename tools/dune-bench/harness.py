@@ -5,6 +5,7 @@ import runpy
 import signal
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # The Python the game ships on Windows does not add it.
 from common import HARNESS_DIR
 
 
@@ -17,7 +18,6 @@ def main():
         raise SystemExit('usage: harness.py {5311,cadence-v2,informed-v1,informed-v2} [agent-seat-loop arguments]')
     signal.signal(signal.SIGTERM, interrupted)
     cadence = sys.argv.pop(1)
-    sys.path.insert(0, str(HARNESS_DIR))
     loop = (Path(__file__).parent / 'reference/5311/agent-seat-loop.py' if cadence == '5311'
             else HARNESS_DIR / 'agent-seat-loop.py')
     sys.argv[0] = str(loop)
