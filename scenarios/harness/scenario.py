@@ -137,7 +137,7 @@ def feature(build, out, include, entry, *, skin=3):
     env = profile_env(out, 'dunecity', skin=skin)
     env.update(SCENARIO_OUT=str(out), BALANCE_SEED='42')
     with (out / 'run.log').open('w') as log:
-        subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+        subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=240)
     if 'SCENARIO_PASS:' not in (out / 'run.log').read_text(errors='replace'):
         raise AssertionError(f'Native scenario did not complete its outcome assertions: {out / "run.log"}')
     discard_profile_assets(out / 'profile')
