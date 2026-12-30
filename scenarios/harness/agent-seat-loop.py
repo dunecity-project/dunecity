@@ -269,17 +269,29 @@ def planning_view(state, args):
     total_rounds = getattr(args, 'total_rounds', None)
     round_num = getattr(args, 'round', None)
     if total_rounds and total_rounds > 1:
-        objective = (
-            f'Round {round_num} of {total_rounds} on this scenario ({args.minutes}-minute draw limit). '
-            'Eliminate every opposing house to win — winning on an earlier round achieves a better benchmark score. '
-            f'A {args.minutes}-minute time_limit without elimination is a draw; if you cannot win yet, survive as long as possible. '
-            f'QuantBot {args.partner_difficulty} commands your army; you alone choose this house\'s builds.'
-        )
+        if getattr(args, 'multi_map', False):
+            objective = (
+                f'Game {round_num} of {total_rounds} in a multi-map learning series ({args.minutes}-minute draw limit). '
+                'Eliminate every opposing house to win — every game counts toward your final win rate. '
+                f'A {args.minutes}-minute time_limit without elimination is a draw. '
+                f"QuantBot {args.partner_difficulty} commands your army; you alone choose this house's builds."
+            )
+        else:
+            objective = (
+                f'Round {round_num} of {total_rounds} on this scenario ({args.minutes}-minute draw limit). '
+                'Eliminate every opposing house to win — winning on an earlier round achieves a better benchmark score. '
+                f'A {args.minutes}-minute time_limit without elimination is a draw; if you cannot win yet, survive as long as possible. '
+                f"QuantBot {args.partner_difficulty} commands your army; you alone choose this house's builds."
+            )
         if roster:
             objective += ' match.opponents lists the enemy houses and their AI.'
         if round_num and round_num > 1:
-            objective += (' Your own post-game assessment and strategy memory from earlier round(s) are in '
-                          'decision_context.play_knowledge — apply what you learned and adapt.')
+            if getattr(args, 'multi_map', False):
+                objective += (' Your own post-game assessment and strategy memory from earlier game(s) are in '
+                              'decision_context.play_knowledge — apply the transferable lessons to this map.')
+            else:
+                objective += (' Your own post-game assessment and strategy memory from earlier round(s) are in '
+                              'decision_context.play_knowledge — apply what you learned and adapt.')
     else:
         objective = ('Eliminate every opposing house: destroy their bases until the native game declares victory. '
                      f'Income, surviving army and a time_limit are NOT wins. QuantBot {args.partner_difficulty} commands '
@@ -976,6 +988,8 @@ def main():
     parser.add_argument('--total-rounds', type=int, help='Total rounds in an adaptive multi-round series')
     parser.add_argument('--prior-rounds-json', type=Path,
                         help='JSON summary of prior round outcomes in this adaptive series')
+    parser.add_argument('--multi-map', action='store_true',
+                        help='Adaptive series plays different maps across rounds (transferable cross-game learning)')
     parser.add_argument('--benchmark-dir', type=Path,
                         help='Informed seat: native control results shown each turn as the benchmark')
     parser.add_argument('--fix-rounds', type=int, default=3,

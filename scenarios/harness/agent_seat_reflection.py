@@ -55,6 +55,39 @@ Target 2,500–6,000 characters for `strategy_memory` (hard maximum 12,000 chara
 characters for `diagnosis`.
 
 """
+REFLECTION_TASK_MULTI_MAP = """You just finished a game in a multi-map DuneCity builder-seat learning series.
+Analyze ONLY your own observed game logs from the games you played (no invented facts).
+
+Your full visible game logs for every game played so far are available in your current working
+directory under `round-1/`, `round-2/`, etc.:
+- `round-N/summary.json`: map, house, difficulty, scorecard, unit build/loss/kill breakdown, own
+  buildings built & lost timestamps, enemy army peak counts, and 1-minute economy/army curve.
+- `round-N/decisions.txt`: complete turn-by-turn log of every order you issued, accepted/rejected
+  receipts, credits, income, refineries/harvesters, and your own turn notes.
+- `round-N/report.md`: full management report from every turn of that game.
+
+If you have read-only file tools (`read`, `grep`, `glob` / `Read`, `Grep`, `Glob`), you may
+inspect ONLY files inside these `round-N/` folders in the current directory to dig deeper into
+what happened across games (comparing economy, refineries, harvesters, tech tree, base defenses,
+unit mix, and why you won or lost). A structured log bundle is also included directly below.
+
+Your task:
+1. Diagnose WHY the latest game ended as it did and what changed compared to earlier game(s)
+   (such as MCV deploy timing, refinery/harvester scaling, power/tech/defense timings, factory
+   count, unit mix, spending discipline, or order rejections).
+2. Design a genuinely improved, complete, MAP-TRANSFERABLE `strategy_memory` that REPLACES your
+   previous memory for the next game — which will be on a DIFFERENT map (possibly different house,
+   difficulty, or MCV vs Construction Yard start). Keep concrete, reusable opening rules,
+   economy/harvester targets, defense/tech/factory timings, unit mix, and specific mistakes to
+   avoid. Never hardcode map-specific coordinates, transient object IDs, or rules not supported by
+   the logs.
+3. Every game in the series counts toward your final win rate; carry forward what worked and fix
+   what caused losses.
+
+Target 2,500–6,000 characters for `strategy_memory` (hard maximum 12,000 characters) and <=3,000
+characters for `diagnosis`.
+
+"""
 REFLECTION_REPLY = """Reply ONLY with a valid JSON object (no markdown fences or surrounding prose):
 {"round": COPY_ROUND_INT, "diagnosis": "concise evidence-based root-cause analysis (<=3000 chars)", "strategy_memory": "complete updated strategy plan for the next round (target 2500-6000 chars, <=12000 chars)"}
 """
@@ -365,15 +398,31 @@ def build_debrief(output_dir, round_dirs, round_num, total_rounds, deadline_seco
     return debrief, logs_root
 
 
-def format_memory_file(prior_rounds, next_round, total_rounds, deadline_seconds, strategy_memory):
-    lines = [
-        f'PRIOR ROUNDS ON THIS SCENARIO ({clock(deadline_seconds)} draw limit; win earlier = better score):'
-    ]
-    for row in prior_rounds:
-        outcome = 'draw (time_limit)' if row['outcome'] == 'time_limit' else row['outcome']
-        lines.append(f"- Round {row['round']}: {outcome} at {clock(row['simulated_seconds'])} ({row['simulated_seconds']:.0f}s)")
-    lines.append('')
-    lines.append(f'YOUR STRATEGY MEMORY FOR ROUND {next_round} OF {total_rounds}:')
+def format_memory_file(prior_rounds, next_round, total_rounds, deadline_seconds, strategy_memory, *, multi_map=False):
+    if multi_map:
+        lines = [
+            f'PRIOR GAMES IN THIS MULTI-MAP SERIES ({clock(deadline_seconds)} draw limit; every game counts toward win rate):'
+        ]
+        for row in prior_rounds:
+            outcome = 'draw (time_limit)' if row['outcome'] == 'time_limit' else row['outcome']
+            context = ''
+            if row.get('map'):
+                parts = [row['map']]
+                if row.get('house') and row.get('difficulty'):
+                    parts.append(f"{row['house']} vs {row['difficulty']}")
+                context = f" ({', '.join(parts)})"
+            lines.append(f"- Game {row['round']}{context}: {outcome} at {clock(row['simulated_seconds'])} ({row['simulated_seconds']:.0f}s)")
+        lines.append('')
+        lines.append(f'YOUR TRANSFERABLE STRATEGY MEMORY FOR GAME {next_round} OF {total_rounds}:')
+    else:
+        lines = [
+            f'PRIOR ROUNDS ON THIS SCENARIO ({clock(deadline_seconds)} draw limit; win earlier = better score):'
+        ]
+        for row in prior_rounds:
+            outcome = 'draw (time_limit)' if row['outcome'] == 'time_limit' else row['outcome']
+            lines.append(f"- Round {row['round']}: {outcome} at {clock(row['simulated_seconds'])} ({row['simulated_seconds']:.0f}s)")
+        lines.append('')
+        lines.append(f'YOUR STRATEGY MEMORY FOR ROUND {next_round} OF {total_rounds}:')
     header = '\n'.join(lines) + '\n'
     header_bytes = header.encode('utf-8')
     body = strategy_memory.strip()
@@ -491,11 +540,12 @@ def decode_reflection_reply(loop, raw, engine):
 
 
 def invoke_reflection(loop, args, debrief, output_dir, logs_root):
+    task_text = REFLECTION_TASK_MULTI_MAP if getattr(args, 'multi_map', False) else REFLECTION_TASK
     if args.informed:
         from agent_seat_informed import REFLECTION_RULES, REFLECTION_RULES_V2
-        instructions = REFLECTION_TASK + (REFLECTION_RULES_V2 if args.informed > 1 else REFLECTION_RULES) + REFLECTION_REPLY
+        instructions = task_text + (REFLECTION_RULES_V2 if args.informed > 1 else REFLECTION_RULES) + REFLECTION_REPLY
     else:
-        instructions = REFLECTION_INSTRUCTIONS
+        instructions = task_text + REFLECTION_REPLY
     prompt = json.dumps(debrief, separators=(',', ':'))
     engine = 'command' if args.command else args.engine
     minimax_client = None
@@ -643,6 +693,8 @@ def main():
     parser.add_argument('--informed', nargs='?', type=int, choices=(1, 2), const=1, default=0,
                         help='Informed series revision (1: informed-v1, 2: informed-v2): add the decision, QuantBot, '
                              'loss and benchmark pages and the memory rules')
+    parser.add_argument('--multi-map', action='store_true',
+                        help='Series plays different maps across rounds; prompt for transferable cross-map lessons')
     args = parser.parse_args()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -673,7 +725,7 @@ def main():
         )
 
     memory_text = format_memory_file(prior_rounds, args.round + 1, args.total_rounds,
-                                     args.deadline_seconds, strategy_memory)
+                                     args.deadline_seconds, strategy_memory, multi_map=args.multi_map)
     memory_path = args.output_dir / 'memory-after.txt'
     memory_path.write_text(memory_text, encoding='utf-8')
     memory_sha256 = hashlib.sha256(memory_text.encode('utf-8')).hexdigest()

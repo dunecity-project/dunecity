@@ -208,7 +208,7 @@ def native_environment(runtime):
     return environment
 
 
-def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None, benchmark_dir=None):
+def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None, benchmark_dir=None, multi_map=False):
     command = [sys.executable, str(HERE / 'harness.py'), cell['cadence'],
                '--build-dir', str(runtime['build_dir']), '--prebuilt-probe', str(runtime['probe']),
                '--build-sha', runtime['source_sha'], '--results', str(directory),
@@ -226,6 +226,8 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
             command += ['--minimax-budget', str(args.spend_ledger)]
         if 'round' in cell:
             command += ['--round', str(cell['round']), '--total-rounds', str(cell['total_rounds'])]
+            if multi_map:
+                command.append('--multi-map')
             if prior_rounds_path is not None:
                 command += ['--prior-rounds-json', str(prior_rounds_path)]
             if prior_memory is not None:
@@ -315,7 +317,7 @@ def resolved_cell(cell, attempts, control, results):
                 harness_revision=cell['cadence'] + '+reply-format-1', setup_passed=setup_passed)
 
 
-def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None):
+def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None, multi_map=False):
     if STOP.is_set():
         return None
     cell_dir = results / 'cells' / cell['id']
@@ -339,7 +341,7 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
                 atomic_json(directory / 'started.json', {'started_at': now()})
                 command = loop_command(runtime, cell, directory, 'builder', args,
                                        prior_memory=prior_memory, prior_rounds_path=prior_rounds_path,
-                                       benchmark_dir=benchmark_dir)
+                                       benchmark_dir=benchmark_dir, multi_map=multi_map)
                 launched = time.monotonic()
                 try:
                     process = subprocess_game(command, directory, environment)
@@ -382,7 +384,7 @@ def reflection_evidence(directory, results):
             if (directory / name).is_file()]
 
 
-def reflect_round(cell, row, args, results, environment, prior_memory, prior_rounds_path, prior_attempt_dirs=()):
+def reflect_round(cell, row, args, results, environment, prior_memory, prior_rounds_path, prior_attempt_dirs=(), *, multi_map=False):
     """Run (or resume) the same model's post-round self-assessment and memory update."""
     cell_dir = results / 'cells' / cell['id']
     reflection_dir = cell_dir / 'reflection'
@@ -407,6 +409,8 @@ def reflect_round(cell, row, args, results, environment, prior_memory, prior_rou
             '--billing', args.billing,
             '--agent-timeout', str(args.agent_timeout),
         ]
+        if multi_map:
+            command.append('--multi-map')
         for prior_r, prior_dir in prior_attempt_dirs:
             command += ['--prior-attempt-dir', f'{prior_r}={prior_dir}']
         if prior_memory is not None:
@@ -524,6 +528,8 @@ def harness_metadata(args, cells, tier_definition=None):
     if adaptive:
         configuration['adaptive_rounds'] = True
         configuration['reflection_sha256'] = sha256(ROOT / 'scenarios/harness/agent_seat_reflection.py')
+        if not tier_definition.get('stop_on_win'):
+            configuration['multi_map'] = True
     informed = sorted({cell['cadence'] for cell in cells} & INFORMED.keys())
     if informed:
         revision = INFORMED[informed[-1]][0]
@@ -718,6 +724,7 @@ def main():
             prior_rounds = {}
             prior_attempts = {}
             stop_on_win = bool(tier_definition.get('stop_on_win'))
+            multi_map = not stop_on_win
             for cell in cells:
                 series_id = cell['series_id']
                 if stop_on_win and series_id in won_in:
@@ -736,7 +743,8 @@ def main():
                 atomic_json(prior_rounds_path, history)
                 row = play_cell(cell, runtime, args, args.results, environment,
                                 prior_memory=prior_memory.get(series_id),
-                                prior_rounds_path=prior_rounds_path)
+                                prior_rounds_path=prior_rounds_path,
+                                multi_map=multi_map)
                 if row is None:
                     STOP.set()
                     save()
@@ -744,8 +752,11 @@ def main():
                 completed[cell['id']] = row
                 resolved_attempt = first_resolved(load(cell_dir / 'attempts.json'))
                 resolved_dir = (args.results / resolved_attempt['score_path']).parent
-                history.append(dict(round=cell['round'], outcome=row['outcome'],
-                                    simulated_seconds=0.0 if row['outcome'] == 'reply_failure' else row['simulated_seconds']))
+                hist_entry = dict(round=cell['round'], outcome=row['outcome'],
+                                  simulated_seconds=0.0 if row['outcome'] == 'reply_failure' else row['simulated_seconds'])
+                if multi_map:
+                    hist_entry.update(map=cell['map']['name'], house=cell['house'], difficulty=cell['difficulty'])
+                history.append(hist_entry)
                 print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
                 save()
                 if stop_on_win and row['outcome'] == 'won':
@@ -757,7 +768,8 @@ def main():
                     reflection_block, memory_path = reflect_round(
                         cell, row, args, args.results, environment,
                         prior_memory.get(series_id), after_rounds_path,
-                        prior_attempt_dirs=list(attempt_history))
+                        prior_attempt_dirs=list(attempt_history),
+                        multi_map=multi_map)
                     if reflection_block is None:
                         STOP.set()
                         save()
