@@ -919,6 +919,21 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
 
     int houseID = owner->getHouseID();
 
+    if(currentGame->usesRazorUnitRules() && !airAttack
+       && (bulletID == Bullet_ShellSmall || bulletID == Bullet_ShellMedium
+           || bulletID == Bullet_ShellLarge || bulletID == Bullet_ShellTurret
+           || bulletID == Bullet_Rocket || bulletID == Bullet_TurretRocket
+           || bulletID == Bullet_SmallRocket || bulletID == Bullet_LargeRocket)) {
+        const Coord tilePos(position.x / TILESIZE, position.y / TILESIZE);
+        if(currentGameMap->tileExists(tilePos)) {
+            Tile* tile = currentGameMap->getTile(tilePos);
+            if(tile->isSpice()) {
+                // One density step: thick spice becomes thin, thin spice becomes sand.
+                tile->setSpice(tile->isThickSpice() ? RANDOMTHICKSPICEMIN * 6 - 1 : 0);
+            }
+        }
+    }
+
     // Sounds are placed by tile. A mod that has its own sound for this projectile replaces the usual one.
     const bool modImpact = soundPlayer->playModImpactSoundAt(bulletID, provenance.sourceItemID, position/TILESIZE);
     const auto impactSound = [&](Sound_enum sound) {

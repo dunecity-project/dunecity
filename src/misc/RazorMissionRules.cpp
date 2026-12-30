@@ -92,7 +92,8 @@ Uint32 winBits(const Game& game) { return static_cast<Uint32>(game.winFlags) >> 
 Uint32 loseBits(const Game& game) { return static_cast<Uint32>(game.loseFlags) >> kFlagShift; }
 
 int buildings(const House& house) {
-    return house.getNumStructures() - house.getNumItems(Structure_Wall);
+    return house.getNumStructures() - house.getNumItems(Structure_Wall)
+        - house.getNumItems(Structure_GunTurret) - house.getNumItems(Structure_RocketTurret);
 }
 
 /// A few houses start with an MCV and build their base during the mission. Such a house still

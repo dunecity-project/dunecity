@@ -14163,3 +14163,18 @@ msgstr "휴대용 모드는 다음에 게임을 열 때 끝납니다.\n\n그때 
 
 msgid "Portable mode was not changed because your files could not be copied:"
 msgstr "파일을 복사할 수 없어 휴대용 모드를 변경하지 않았습니다:"
+
+msgid "Easy"
+msgstr "쉬움"
+
+msgid "Hard"
+msgstr "어려움"
+
+msgid "Brutal"
+msgstr "극악"
+
+msgid "Easiest"
+msgstr "매우 쉬움"
+
+msgid "Sell: returns half the building's price, proportional to its remaining health."
+msgstr "판매: 남은 체력에 비례하여 건물 가격의 절반을 돌려받습니다."

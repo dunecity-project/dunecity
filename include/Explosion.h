@@ -29,6 +29,7 @@ class Explosion
 public:
     Explosion();
     Explosion(Uint32 explosionID, const Coord& position, int house = HOUSE_HARKONNEN);
+    Explosion(Uint32 explosionID, const Coord& position, int house, Uint32 dyingUnit);
     Explosion(Uint32 explosionID, const Coord& position, int house, Uint32 damagerID, int persistentDamage, int damageRadius,
               const DeviationReward::Provenance& provenance = DeviationReward::Provenance());
     explicit Explosion(InputStream& stream);

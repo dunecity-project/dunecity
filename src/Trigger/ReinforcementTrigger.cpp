@@ -31,6 +31,7 @@
 #include <units/UnitBase.h>
 #include <units/Carryall.h>
 #include <units/SandWorm.h>
+#include <limits>
 
 
 ReinforcementTrigger::ReinforcementTrigger(int houseID, Uint32 itemID, DropLocation location, bool bRepeat, Uint32 triggerCycleNumber)
@@ -81,6 +82,8 @@ void ReinforcementTrigger::trigger()
         return unit;
     };
 
+    const bool megaDrive = currentGame->usesRazorUnitRules();
+    std::vector<Uint32> remaining = droppedUnits;
     const bool fixedTile = dropLocation >= Drop_FirstCell;
     switch(fixedTile ? Drop_FirstCell : dropLocation) {
         case Drop_North:
@@ -117,14 +120,17 @@ void ReinforcementTrigger::trigger()
                 break;
             }
 
-            std::vector<Uint32> units2Drop = droppedUnits;
-
-            // try 30 times
+            auto& units2Drop = remaining;
+            const bool horizontal = dropLocation == Drop_North || dropLocation == Drop_South;
+            const int edgeLength = horizontal ? currentGameMap->getSizeX() : currentGameMap->getSizeY();
             int r = 1;
-            while(units2Drop.empty() == false && ++r < 64) {
+            while(!units2Drop.empty() && ++r < (megaDrive ? edgeLength + 2 : 64)) {
 
                 Coord newCoord = placeCoord;
-                if(dropLocation == Drop_North || dropLocation == Drop_South) {
+                if(megaDrive) {
+                    if(horizontal) newCoord.x = (placeCoord.x + r - 2) % edgeLength;
+                    else newCoord.y = (placeCoord.y + r - 2) % edgeLength;
+                } else if(horizontal) {
                     newCoord += Coord(currentGame->randomGen.rand(-r,r), 0);
                 } else {
                     newCoord += Coord(0, currentGame->randomGen.rand(-r,r));
@@ -132,14 +138,21 @@ void ReinforcementTrigger::trigger()
 
                 if(currentGameMap->tileExists(newCoord)
                     && (currentGameMap->getTile(newCoord)->hasAGroundObject() == false)
+                    && (!megaDrive || !currentGameMap->getTile(newCoord)->isMountain())
                     && ((units2Drop.front() != Unit_Sandworm) || (currentGameMap->getTile(newCoord)->isSand()))) {
-                    UnitBase* pUnit2Drop = createDropUnit(units2Drop.front());
+                    const Uint32 droppedItem = units2Drop.front();
+                    UnitBase* pUnit2Drop = createDropUnit(droppedItem);
                     units2Drop.erase(units2Drop.begin());
 
                     const Coord entryCoord = newCoord;
                     if(pUnit2Drop->isAGroundUnit() && !isSandwormUnit(pUnit2Drop->getItemID())
                        && currentGameMap->getTile(newCoord)->isSpiceBloom()) {
                         newCoord = currentGameMap->findDeploySpot(pUnit2Drop, newCoord, currentGame->randomGen);
+                    }
+                    if(newCoord.isInvalid()) {
+                        pUnit2Drop->cancelDeployment();
+                        units2Drop.insert(units2Drop.begin(), droppedItem);
+                        continue;
                     }
                     pUnit2Drop->deploy(newCoord);
                     registerAssault(pUnit2Drop);
@@ -240,18 +253,34 @@ void ReinforcementTrigger::trigger()
                 break;
             }
 
-            // try 32 times
             const Coord aim = dropCoord;
-            for(int i=0;i<32;i++) {
+            // A crowded landing area must not silently delete a scheduled wave.
+            if(megaDrive) {
+                Coord best = Coord::Invalid();
+                int bestDistance = std::numeric_limits<int>::max();
+                for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+                    for(int x = 0; x < currentGameMap->getSizeX(); ++x) {
+                        const auto* tile = currentGameMap->getTile(x, y);
+                        if(tile->hasAGroundObject() || tile->isMountain() || tile->isSpiceBloom()) continue;
+                        const int distance = std::abs(x - aim.x) + std::abs(y - aim.y);
+                        if(distance < bestDistance) {
+                            best = Coord(x, y);
+                            bestDistance = distance;
+                        }
+                    }
+                dropCoord = best;
+                if(dropCoord.isInvalid()) break;
+            }
+            for(int i=0;i<(megaDrive ? 1 : 32);i++) {
                 int r = currentGame->randomGen.rand(0,7);
                 FixPoint angle = 2*FixPt_PI*currentGame->randomGen.randFixPoint();
 
                 // A fixed tile is taken as given, and a blocked one is searched around instead of walked away from.
-                if(fixedTile) {
+                if(fixedTile && !megaDrive) {
                     r = std::min(r, (i + 3) / 4);
                     dropCoord = aim;
                 }
-                dropCoord += Coord( lround(r*FixPoint::sin(angle)), lround(-r*FixPoint::cos(angle)));
+                if(!megaDrive) dropCoord += Coord( lround(r*FixPoint::sin(angle)), lround(-r*FixPoint::cos(angle)));
 
                 if(currentGameMap->tileExists(dropCoord) && currentGameMap->getTile(dropCoord)->hasAGroundObject() == false) {
                     // found the an empty drop location => drop here
@@ -280,6 +309,7 @@ void ReinforcementTrigger::trigger()
                         carryall->setAngle(UP);
 
                     carryall->setDestination(dropCoord);
+                    remaining.clear();
 
                     break;
                 }
@@ -293,6 +323,13 @@ void ReinforcementTrigger::trigger()
         } break;
     }
 
+    if(megaDrive && !remaining.empty()) {
+        auto retry = std::make_unique<ReinforcementTrigger>(*this);
+        retry->droppedUnits = std::move(remaining);
+        retry->repeatCycle = 0;
+        retry->cycleNumber = currentGame->getGameCycleCount() + MILLI2CYCLES(1000);
+        currentGame->getTriggerManager().addTrigger(std::move(retry));
+    }
     if(isRepeat()) {
         auto pReinforcementTrigger =  std::make_unique<ReinforcementTrigger>(*this);
         pReinforcementTrigger->cycleNumber += repeatCycle;

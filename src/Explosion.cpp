@@ -56,6 +56,31 @@ Explosion::Explosion(Uint32 explosionID, const Coord& position, int house)
         : 0;
 }
 
+Explosion::Explosion(Uint32 explosionID, const Coord& position, int house, Uint32 dyingUnit)
+ : Explosion(explosionID, position, house)
+{
+    if(!GFXManager::usesMegaDriveSprites() || !ModManager::instance().isMegaDriveContentActive()) return;
+    switch(dyingUnit) {
+        case Unit_Launcher:
+        case Unit_Deviator:
+        case Unit_Tank:
+        case Unit_SonicTank:
+        case Unit_SonicTrike:
+            this->explosionID = Explosion_MegaDriveMediumUnit;
+            break;
+        case Unit_EliteSiegeTank:
+        case Unit_SiegeTank:
+        case Unit_Devastator:
+        case Unit_FlameTank:
+        case Unit_EliteLauncher:
+        case Unit_ChemicalSiegeTank:
+            this->explosionID = Explosion_MegaDriveHeavyUnit;
+            break;
+        default:
+            return;
+    }
+    init();
+}
 Explosion::Explosion(Uint32 explosionID, const Coord& position, int house, Uint32 damagerID, int persistentDamage, int damageRadius,
                      const DeviationReward::Provenance& provenance)
  : Explosion(explosionID, position, house)
@@ -164,6 +189,13 @@ void Explosion::init()
             numFrames = 1;
         } break;
 
+        case Explosion_MegaDriveMediumUnit:
+        case Explosion_MegaDriveHeavyUnit: {
+            graphic = pGFXManager->getObjPic(
+                explosionID == Explosion_MegaDriveMediumUnit
+                    ? ObjPic_MegaDriveMediumUnitDeath : ObjPic_MegaDriveHeavyUnitDeath, house);
+            numFrames = 6;
+        } break;
         case Explosion_SmallUnit: {
             graphic = pGFXManager->getObjPic(ObjPic_ExplosionSmallUnit);
             numFrames = 2;
@@ -295,6 +327,8 @@ void Explosion::update()
     if(frameTimer < 0) {
         frameTimer = CYCLES_PER_FRAME;
         currentFrame++;
+        if((explosionID == Explosion_MegaDriveMediumUnit || explosionID == Explosion_MegaDriveHeavyUnit)
+           && currentFrame == numFrames - 1) frameTimer = MILLI2CYCLES(3000);
         if(ModManager::instance().isTornieFamilyContentActive() && explosionID == Explosion_FlameImpact
            && currentFrame == FLAME_IMPACT_FADE_FIRST_FRAME && extraFireCycles > 0) {
             extendingFire = true;

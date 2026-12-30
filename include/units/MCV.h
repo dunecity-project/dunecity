@@ -38,6 +38,11 @@ public:
         \return true, if deploying was successful, false otherwise.
     */
     bool doDeploy();
+    void save(OutputStream& stream) const override;
+    bool update() override;
+    void drawSelectionBox() override;
+    void cancelPendingDeployment() override { deploymentTimer = 0; }
+    Uint32 getDeploymentTimer() const { return deploymentTimer; }
 
     bool canAttack(const ObjectBase* object) const override;
 
@@ -49,6 +54,8 @@ public:
 
 private:
     bool canDeploy(int x, int y) const;
+    bool finishDeployment();
+    Uint32 deploymentTimer = 0;
 };
 
 #endif // MCV_H

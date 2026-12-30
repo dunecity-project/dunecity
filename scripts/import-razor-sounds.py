@@ -70,7 +70,7 @@ PROJECTILES = {                   # engine projectile: (ROM projectile, fired by
 SOUNDS = {
     "PlaceStructure": 70, "ButtonClick": 40, "InvalidAction": 26, "CreditsTick": 27, "CreditsDown": 21, "Tick": 28,
     "RadarNoise": 75, "ExplosionGas": 35, "ExplosionTiny": 39, "ExplosionSmall": 71, "ExplosionMedium": 56,
-    "ExplosionLarge": 56, "ExplosionStructure": 56, "WormAttack": 32, "Gun": 20, "MachineGun": 73, "Rocket": 33,
+    "ExplosionLarge": 56, "ExplosionStructure": 81, "WormAttack": 32, "Gun": 20, "MachineGun": 73, "Rocket": 33,
     "RocketSmall": 74, "Sonic": 34, "Bloom": 69, "Scream1": 76, "Scream2": 76, "Scream3": 76, "Scream4": 76,
     "Scream5": 76, "Trumpet": 76, "Drop": 19, "Squashed": 78,
 }

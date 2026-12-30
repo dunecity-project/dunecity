@@ -22,6 +22,7 @@
 
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/FontManager.h>
+#include <FileClasses/TextManager.h>
 #include <House.h>
 #include <Command.h>
 #include <players/Player.h>
@@ -79,6 +80,19 @@ constexpr int kSidebarTop = 146;    // below the radar and the credits
 /// Short captions: the full names ("Heavy Vehicle Factory") only fit a tile at an unreadable
 /// font size. The tooltip keeps the full name.
 std::string builderShortcutLabel(int itemID) {
+    if(ModManager::instance().isMegaDriveContentActive()) {
+        const char* name = megaDriveHackItemName(ModManager::instance().getMegaDriveHack(), itemID);
+        if(!name) {
+            switch(itemID) {
+                case Structure_ConstructionYard: name = "Construction Yard"; break;
+                case Structure_Barracks: name = "Barracks"; break;
+                case Structure_WOR: name = "WOR"; break;
+                case Structure_StarPort: name = "Starport"; break;
+                default: return resolveItemName(itemID);
+            }
+        }
+        return pTextManager->getModLocalized(name);
+    }
     switch(itemID) {
         case Structure_ConstructionYard:  return _("Con. Yard");
         case Structure_LightFactory:      return _("Light");
@@ -254,8 +268,18 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         windowWidget.addWidget(&button, Point(getRendererWidth() - sideBar.getSize().x + 24, kSidebarTop),
                                Point(SidebarGrid::columnWidth(2), SidebarGrid::kIconRow));
     };
-    addTile(bulldozeButton, Icon::Bulldoze, _("Bulldoze"),
-            _("Bulldoze: drag over your own buildings, zones and roads to demolish them. Right click or Esc stops."),
+    const bool megaDrive = ModManager::instance().isMegaDriveContentActive();
+    upgradesAvailable = !megaDrive;
+    if(megaDrive) {
+        for(int item = ItemID_FirstID; item <= ItemID_LastID && !upgradesAvailable; ++item)
+            for(int house = 0; house < NUM_HOUSES && !upgradesAvailable; ++house) {
+                const auto& data = currentGame->objectData.data[item][house];
+                upgradesAvailable = data.enabled && data.upgradeLevel > 0;
+            }
+    }
+    addTile(bulldozeButton, Icon::Bulldoze, megaDrive ? _("Sell") : _("Bulldoze"),
+            megaDrive ? _("Sell: returns half the building's price, proportional to its remaining health.")
+                      : _("Bulldoze: drag over your own buildings, zones and roads to demolish them. Right click or Esc stops."),
             true, []() { currentGame->toggleBulldozeTool(); });
     // The house's two switches; updateSidebar puts their state in the caption.
     const auto switchHouse = [](CMDTYPE command, bool enable) {
@@ -462,7 +486,7 @@ void GameInterface::updateSidebar() {
     const QuantBot* partner = localAiPartner();
     bulldozeButton.setVisible(nothingSelected && currentGame->mayUseBulldozeTool());
     autoRepairButton.setVisible(commands);
-    autoUpgradeButton.setVisible(commands);
+    autoUpgradeButton.setVisible(commands && upgradesAvailable);
     aiRoleButton.setVisible(nothingSelected && partner);
     skipMissionButton.setVisible(nothingSelected && currentGame->canSkipMission());
     // Views only change what this machine draws.

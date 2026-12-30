@@ -30,6 +30,7 @@
 #include <units/DynastyMovement.h>
 #include <units/RazorMovement.h>
 #include <misc/MegaDriveGraphics.h>
+#include <misc/RazorMissionRules.h>
 #include <FormationOrders.h>
 
 #include <globals.h>
@@ -517,7 +518,8 @@ bool UnitBase::attack() {
 
                 // shorten deviation time
                 if(deviationTimer > 0) {
-                    deviationTimer = std::max(0,deviationTimer - MILLI2CYCLES(20*1000));
+                    deviationTimer = std::max(0, deviationTimer
+                        - MILLI2CYCLES(currentGame->usesRazorUnitRules() ? 1000 : 20*1000));
                 }
             }
 
@@ -553,7 +555,8 @@ bool UnitBase::attack() {
 
                 // shorten deviation time
                 if(deviationTimer > 0) {
-                    deviationTimer = std::max(0,deviationTimer - MILLI2CYCLES(20*1000));
+                    deviationTimer = std::max(0, deviationTimer
+                        - MILLI2CYCLES(currentGame->usesRazorUnitRules() ? 1000 : 20*1000));
                 }
             }
 
@@ -681,13 +684,16 @@ void UnitBase::blitCarried(FixPoint x, FixPoint y, int angle) {
     // borrowed position. Drawing runs between simulation steps; both are put back before return.
     const FixPoint ownX = realX, ownY = realY;
     const auto ownAngle = drawnAngle;
+    const auto ownRotation = this->angle;
     realX = x;
     realY = y;
     drawnAngle = angle;
+    this->angle = angle;
     blitToScreen();
     realX = ownX;
     realY = ownY;
     drawnAngle = ownAngle;
+    this->angle = ownRotation;
 }
 
 ObjectInterface* UnitBase::getInterfaceContainer() {
@@ -838,6 +844,8 @@ void UnitBase::destroy() {
 
 void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID,
                        const QuantBotMissionAuthority::Origin& captureOrigin) {
+    if(currentGame->usesRazorUnitRules() && newOwner->getHouseID() != originalHouseID
+       && !RazorMissionRules::gasCanConvert(*this)) return;
     const bool ownershipChanged = owner != newOwner;
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     revalidateMissionTarget();
@@ -980,6 +988,8 @@ void UnitBase::syncCaptureClaim() {
 
 void UnitBase::engageTarget() {
     revalidateMissionTarget();
+    if(currentGame->usesRazorUnitRules() && target && isCarryallUnit(target.getObjPointer()->getItemID()) && !forced)
+        releaseTarget();
     // Permission and occupancy are live: saved/dispatched Capture cannot outlive either.
     // Resolve the zone once; rejected Capture is cancelled, never converted into Attack.
     const auto* captureZone = attackMode == CAPTURE
@@ -1111,7 +1121,7 @@ void UnitBase::engageTarget() {
             // => we do not need to change the destination
             targetAngle = INVALID;
         } else if(attackMode == CAPTURE
-                  || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+                  || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE)) {
             // we want to capture the target building
             setDestination(targetLocation);
             targetAngle = INVALID;
@@ -1462,9 +1472,15 @@ constexpr int kPathValidationProbeCount = 6;
 
 void UnitBase::bumpyMovementOnRock(FixPoint fromDistanceX, FixPoint fromDistanceY, FixPoint toDistanceX, FixPoint toDistanceY) {
 
-    if(hasBumpyMovementOnRock() && ((currentGameMap->getTile(location)->getType() == Terrain_Rock)
-                                    || (currentGameMap->getTile(location)->getType() == Terrain_Mountain)
-                                    || (currentGameMap->getTile(location)->isThickSpice()))) {
+    const Tile* tile = currentGameMap->getTile(location);
+    const bool segaVehicle = currentGame->usesRazorUnitRules() && isAGroundUnit()
+        && !isInfantry() && !isSandwormUnit(itemID);
+    const bool segaRough = segaVehicle && (tile->isDunes() || tile->hasLargeCrater()
+        || tile->getDestroyedStructureTile() != DestroyedStructure_None);
+    if(segaRough || ((hasBumpyMovementOnRock()
+                         || (segaVehicle && itemID == Unit_RocketTrike))
+                    && (tile->getType() == Terrain_Rock
+                        || tile->getType() == Terrain_Mountain || tile->isThickSpice()))) {
         // bumping effect
 
         const FixPoint epsilon = 0.005_fix;
@@ -1761,10 +1777,13 @@ void UnitBase::handleRequestCarryallDropClick(int xPos, int yPos) {
 
 
 void UnitBase::doMove2Pos(int xPos, int yPos, bool bForced) {
+    cancelPendingDeployment();
     const bool validOrder = currentGameMap->tileExists(xPos, yPos);
+    if(validOrder && currentGame->usesRazorUnitRules() && wasDeviated())
+        deviationTimer = std::max(0, deviationTimer - MILLI2CYCLES(1000));
     huntTowardGoal.invalidate();
     if(attackMode == CAPTURE || attackMode == HUNT
-       || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+       || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE)) {
         QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
@@ -2120,14 +2139,17 @@ void UnitBase::updateOrderQueue() {
 }
 
 void UnitBase::doMove2Object(const ObjectBase* pTargetObject) {
+    cancelPendingDeployment();
     if(pTargetObject == nullptr || pTargetObject->getObjectID() == getObjectID()
        || !allowsMissionTarget(*pTargetObject)) {
         return;
     }
     huntTowardGoal.invalidate();
+    if(currentGame->usesRazorUnitRules() && wasDeviated())
+        deviationTimer = std::max(0, deviationTimer - MILLI2CYCLES(1000));
 
     if(attackMode == CAPTURE || attackMode == HUNT
-       || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+       || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE)) {
         QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
@@ -2154,12 +2176,13 @@ void UnitBase::doMove2Object(Uint32 targetObjectID) {
 }
 
 void UnitBase::doAttackPos(int xPos, int yPos, bool bForced) {
+    cancelPendingDeployment();
     if(!currentGameMap->tileExists(xPos, yPos)) {
         return;
     }
     huntTowardGoal.invalidate();
 
-    if(attackMode == CAPTURE || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+    if(attackMode == CAPTURE || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE)) {
         QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
@@ -2176,13 +2199,15 @@ void UnitBase::doAttackPos(int xPos, int yPos, bool bForced) {
 }
 
 void UnitBase::doAttackObject(const ObjectBase* pTargetObject, bool bForced) {
+    cancelPendingDeployment();
     if(pTargetObject == nullptr || pTargetObject->getObjectID() == getObjectID()
+       || (currentGame->usesRazorUnitRules() && owner->isAI() && isCarryallUnit(pTargetObject->getItemID()))
        || (!canAttack() && !isHarvesterLikeUnit(getItemID())) || !allowsMissionTarget(*pTargetObject)) {
         return;
     }
     huntTowardGoal.invalidate();
 
-    if(attackMode == CAPTURE || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+    if(attackMode == CAPTURE || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE)) {
         QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
@@ -2215,6 +2240,7 @@ void UnitBase::doAttackObject(Uint32 TargetObjectID, bool bForced) {
 }
 
 void UnitBase::doAutoAttackObject(const ObjectBase* object, bool bForced) {
+    if(currentGame->usesRazorUnitRules() && object && isCarryallUnit(object->getItemID())) return;
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     doAttackObject(object, bForced);
     if(!canCaptureStructures()) return;
@@ -2268,9 +2294,10 @@ bool UnitBase::tryCaptureZoneTarget() {
 }
 
 void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
+    cancelPendingDeployment();
     if(newAttackMode < 0 || newAttackMode >= ATTACKMODE_MAX) return;
     garrisonRelocationTarget_ = NONE_ID;
-    if(ModManager::instance().isTornieFamilyContentActive()) {
+    if(ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) {
         if(newAttackMode == SABOTAGE && !canCaptureStructures()) return;
         if(newAttackMode == SABOTAGE || (attackMode == SABOTAGE && newAttackMode != SABOTAGE)) {
             setTarget(nullptr);
@@ -2305,7 +2332,7 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
     }
     
     // When setting HUNT mode, immediately trigger target search
-    if((attackMode == HUNT || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE))
+    if((attackMode == HUNT || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE))
        && !target && pendingTargetRequest == TargetRequestKind::None) {
         enqueueTargetRequest(TargetRequestKind::Acquire);
     }
@@ -2320,7 +2347,9 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
     revalidateMissionTarget();
     // shorten deviation time
     if(deviationTimer > 0) {
-        deviationTimer = std::max(0,deviationTimer - MILLI2CYCLES(damage*20*1000));
+        // ROM 0x1CC1A/0x25DCE: one hit wears off 50 seconds, independent of its damage.
+        deviationTimer = std::max(0, deviationTimer - MILLI2CYCLES(
+            currentGame->usesRazorUnitRules() ? (damage > 0 ? 50000 : 0) : damage*20*1000));
     }
 
     ObjectBase::handleDamage(damage, damagerID, damagerOwner, provenance);
@@ -3178,7 +3207,8 @@ void UnitBase::resolvePendingTargetRequest() {
         return;
     }
 
-    if(ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE && canCaptureStructures()) {
+    if((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules())
+       && attackMode == SABOTAGE && canCaptureStructures()) {
         if(!target) {
             if(const auto* building = findTarget()) {
                 setTarget(building);

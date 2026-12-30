@@ -54,7 +54,9 @@ typedef enum {
     Explosion_SpiceBloom = 11,
     Explosion_FlameImpact = 12,       ///< Tornie: damaging ground fire without the destroyed-vehicle opening frames
     Explosion_FlameImpactVisual = 13, ///< Tornie: visual-only companion flames around the damaging impact
-    Explosion_Bomb = 14               ///< DuneCity: the city airplane's heavy bomb, a large explosion drawn four tiles wide (save 9891)
+    Explosion_Bomb = 14,              ///< DuneCity: the city airplane's heavy bomb, a large explosion drawn four tiles wide (save 9891)
+    Explosion_MegaDriveMediumUnit = 15,
+    Explosion_MegaDriveHeavyUnit = 16
 } ExplosionID_enum;
 
 typedef enum {

@@ -129,7 +129,14 @@ void Carryall::blitToScreen()
 
     // 2. The unit itself, hanging below the hull
     const int cargoHang = GFXManager::usesMegaDriveSprites() ? 8 : CARGO_HANG;
-    cargo->blitCarried(realX, realY + cargoHang, drawnAngle);
+    Coord cargoOffset(0, 0);
+    if(GFXManager::usesMegaDriveSprites() && isHarvesterLikeUnit(cargo->getItemID())) {
+        // Opaque frame centres, in world pixels. The ROM's diagonal harvester pivots differ from its carrier.
+        static const Coord razorOffsets[8] = {{1,0}, {-3,-1}, {0,-1}, {3,-1}, {-1,0}, {3,1}, {0,1}, {-3,1}};
+        static const Coord originalOffsets[8] = {{1,0}, {3,-1}, {0,-1}, {-3,-1}, {-1,0}, {-3,1}, {0,1}, {3,1}};
+        cargoOffset = GFXManager::usesRazorSheets() ? razorOffsets[drawAngleIdx] : originalOffsets[drawAngleIdx];
+    }
+    cargo->blitCarried(realX + cargoOffset.x, realY + cargoHang + cargoOffset.y, drawnAngle);
 
     // 3. The Carryall over it
     const int x = screenborder->world2screenX(realX);
@@ -323,6 +330,12 @@ void Carryall::deployUnit(Uint32 unitID)
         if(pUnit != nullptr) {
             pUnit->setAngle(drawnAngle);
             Coord deployPos = currentGameMap->findDeploySpot(pUnit, location, currentGame->randomGen);
+            if(!deployPos.isValid()) {
+                // A temporarily full landing area is not a failed delivery: retain the passenger
+                // so checkPos can move to another drop and try again, including scripted waves.
+                pickedUpUnitList.push_front(unitID);
+                return;
+            }
             pUnit->setForced(false); // Stop units being forced if they are deployed
             pUnit->deploy(deployPos);
             // A player's unit keeps its own mode (Guard after a lift); bots still get Area Guard.
@@ -448,7 +461,12 @@ void Carryall::engageTarget()
         return;
     }
 
-    if(pTarget->getOwner()->getTeamID() != owner->getTeamID()) {
+    const bool hostileCargo = currentGame->usesRazorUnitRules() && hasCargo()
+        && std::any_of(pickedUpUnitList.begin(), pickedUpUnitList.end(), [&](Uint32 id) {
+            const auto* cargo = currentGame->getObjectManager().getObject(id);
+            return cargo && cargo->getOwner()->getTeamID() != pTarget->getOwner()->getTeamID();
+        });
+    if(pTarget->getOwner()->getTeamID() != owner->getTeamID() || hostileCargo) {
         // the target changed its owner (e.g. was deviated)
         releaseTarget();
         return;
@@ -456,7 +474,8 @@ void Carryall::engageTarget()
 
     Coord targetLocation;
     if(getHarvesterDropoff(pTarget) != nullptr) {
-        targetLocation = pTarget->getLocation() + Coord(getHarvesterDropoff(pTarget)->getStructureSizeX() - 1, 0);
+        targetLocation = pTarget->getLocation() + Coord(getHarvesterDropoff(pTarget)->getStructureSizeX() - 1,
+            currentGame->usesRazorUnitRules() ? getHarvesterDropoff(pTarget)->getStructureSizeY() - 1 : 0);
     } else if(pTarget->isAUnit()) {
         // For units (like harvesters), use their exact location, not getClosestPoint
         // getClosestPoint recalculates every frame causing circular flight patterns
@@ -624,7 +643,8 @@ void Carryall::pickupTarget()
                 setTarget(newTarget);
                 ObjectBase* pNewTarget = target.getObjPointer();
                 if(pNewTarget != nullptr) {
-                    setDestination(pNewTarget->getLocation() + Coord(getHarvesterDropoff(pNewTarget)->getStructureSizeX() - 1, 0));
+                    setDestination(pNewTarget->getLocation() + Coord(getHarvesterDropoff(pNewTarget)->getStructureSizeX() - 1,
+                        currentGame->usesRazorUnitRules() ? getHarvesterDropoff(pNewTarget)->getStructureSizeY() - 1 : 0));
                 } else {
                     releaseTarget();
                 }

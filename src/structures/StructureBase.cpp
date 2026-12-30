@@ -741,14 +741,16 @@ bool StructureBase::isCaptured() const {
 
 bool StructureBase::mayBeRemovedBy(const House* house) const {
     return house != nullptr && owner != nullptr
-        && CommandAuthorization::mayRemoveStructure(house->getHouseID(), owner->getHouseID(), originalHouseID);
+        && (ModManager::instance().isMegaDriveContentActive()
+            ? house->getHouseID() == owner->getHouseID()
+            : CommandAuthorization::mayRemoveStructure(house->getHouseID(), owner->getHouseID(), originalHouseID));
 }
 
 bool StructureBase::canSell() const {
-    // Nobody sells a captured structure (CommandAuthorization::mayRemoveStructure).
-    if(!currentGame || !owner || getHealth() <= 0 || isCaptured()
-       || !ModManager::instance().isTornieFamilyContentActive()
-       || !currentGame->getGameInitSettings().getGameOptions().sellingBuildings
+    const bool megaDrive = ModManager::instance().isMegaDriveContentActive();
+    if(!currentGame || !owner || getHealth() <= 0 || (isCaptured() && !megaDrive)
+       || (!megaDrive && (!ModManager::instance().isTornieFamilyContentActive()
+           || !currentGame->getGameInitSettings().getGameOptions().sellingBuildings))
        || itemID == Structure_Slab1 || itemID == Structure_Slab4) {
         return false;
     }
@@ -758,6 +760,10 @@ bool StructureBase::canSell() const {
 }
 
 int StructureBase::getSaleRefund() const {
+    if(ModManager::instance().isMegaDriveContentActive()) {
+        const int price = currentGame->objectData.data[itemID][getProductionHouseID()].price;
+        return (FixPoint(price) * getHealth() / getMaxHealth() / 2).lround();
+    }
     const auto& init = currentGame->getGameInitSettings();
     const auto& data = currentGame->objectData.data;
     const bool convertedPost = itemID == Structure_Flamepost || itemID == Structure_Chemipost

@@ -567,7 +567,10 @@ bool House::hasRefinery() const {
 
 bool House::isAlive() const {
     // Walls and parks alone do not keep a house in the game.
-    if(teamID == 0 || isNatives() || numStructures - numItem[Structure_Wall] - numItem[Structure_Park] > 0) return true;
+    const int defenses = ModManager::instance().isMegaDriveContentActive()
+        ? numItem[Structure_GunTurret] + numItem[Structure_RocketTurret] : 0;
+    if(teamID == 0 || isNatives()
+       || numStructures - numItem[Structure_Wall] - numItem[Structure_Park] - defenses > 0) return true;
     // Tournament Edition: a player whose last building falls has lost, whatever units are left. One that has yet to
     // deploy its MCV plays on.
     if(ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition

@@ -90,7 +90,7 @@ const ObjectBase* InfantryBase::findTarget() const {
 }
 
 const ObjectBase* InfantryBase::findTargetForTeam(int team) const {
-    if(!ModManager::instance().isTornieFamilyContentActive()
+    if((!ModManager::instance().isTornieFamilyContentActive() && !currentGame->usesRazorUnitRules())
        || attackMode != SABOTAGE || !canCaptureStructures()) return GroundUnit::findTargetForTeam(team);
     const StructureBase* closest = nullptr;
     FixPoint distance = FixPt_MAX;
@@ -140,7 +140,7 @@ void InfantryBase::targeting() {
             }
         }
     }
-    if(!ModManager::instance().isTornieFamilyContentActive()
+    if((!ModManager::instance().isTornieFamilyContentActive() && !currentGame->usesRazorUnitRules())
        || attackMode != SABOTAGE || !canCaptureStructures()) {
         GroundUnit::targeting();
         return;
@@ -440,7 +440,9 @@ bool InfantryBase::canPass(int xPos, int yPos) const {
 
             if((object != nullptr) && (object->getObjectID() == target.getObjectID())
                 && object->isAStructure()
-                && (object->getOwner()->getTeamID() != owner->getTeamID())
+                && (object->getOwner()->getTeamID() != owner->getTeamID()
+                    || (currentGame->usesRazorUnitRules() && goingToRepairYard
+                        && object->getItemID() == Structure_RepairYard && object->getOwner() == owner))
                 && object->isVisible(getOwner()->getTeamID())
                 && !(canCaptureStructures() && ZoneStructure::garrisonsEnabled()
                      && dynamic_cast<const ZoneStructure*>(object))) {
@@ -457,6 +459,10 @@ bool InfantryBase::canPass(int xPos, int yPos) const {
 
 void InfantryBase::checkPos() {
     revalidateMissionTarget();
+    if(currentGame->usesRazorUnitRules() && goingToRepairYard) {
+        GroundUnit::checkPos();
+        if(!isActive()) return;
+    }
     if(garrisonRelocationTarget_ != NONE_ID) {
         const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
         if(zone == nullptr || zone->getObjectID() != garrisonRelocationTarget_
@@ -535,7 +541,8 @@ void InfantryBase::checkPos() {
 
             if(blockDistance(location, closestPoint) <= 0.5_fix) {
                 StructureBase* pCapturedStructure = target.getStructurePointer();
-                if(pCapturedStructure->getHealthColor() == COLOR_RED) {
+                if(pCapturedStructure->getHealthColor() == COLOR_RED
+                   || (currentGame->usesRazorUnitRules() && itemID == Unit_GasInfantry)) {
                     House* pOwner = pCapturedStructure->getOwner();
                     int targetID = pCapturedStructure->getItemID();
                     int posX = pCapturedStructure->getX();
@@ -715,6 +722,7 @@ void InfantryBase::checkPos() {
                     AchievementEvents::lost(this);
                     setTarget(nullptr);
                     setHealth(0);
+                    if(currentGame->usesRazorUnitRules()) setVisible(VIS_ALL, false);
                 } else {
                     // Immortal engineer survives the capture attempt
                     setTarget(nullptr);
@@ -745,6 +753,7 @@ void InfantryBase::checkPos() {
                     // destroy unit indirectly (saboteur blows up structure)
                     setTarget(nullptr);
                     setHealth(0);
+                    if(currentGame->usesRazorUnitRules()) setVisible(VIS_ALL, false);
                 } else {
                     // Immortal saboteur survives the attack
                     setTarget(nullptr);
@@ -790,9 +799,15 @@ void InfantryBase::destroy() {
         if(pTile->hasANonInfantryGroundObject() == true) {
             if(pTile->getNonInfantryGroundObject()->isAUnit()) {
                 // squashed
-                pTile->assignDeadUnit( currentGame->randomGen.randBool() ? DeadUnit_Infantry_Squashed1 : DeadUnit_Infantry_Squashed2,
-                                            owner->getHouseID(),
-                                            Coord(lround(realX), lround(realY)) );
+                const int bodies = currentGame->usesRazorUnitRules()
+                    && (itemID == Unit_Infantry || itemID == Unit_Troopers || itemID == Unit_GasInfantry) ? 3 : 1;
+                for(int body = 0; body < bodies; ++body) {
+                    const Coord offset = bodies == 1 ? Coord(0, 0)
+                        : (body == 0 ? Coord(-5, 3) : body == 1 ? Coord(5, 3) : Coord(0, -5));
+                    pTile->assignDeadUnit(currentGame->randomGen.randBool()
+                        ? DeadUnit_Infantry_Squashed1 : DeadUnit_Infantry_Squashed2,
+                        owner->getHouseID(), Coord(lround(realX), lround(realY)) + offset);
+                }
 
                 if(isVisible(getOwner()->getTeamID())) {
                     soundPlayer->playSoundAt(Sound_Squashed,location);
@@ -803,12 +818,16 @@ void InfantryBase::destroy() {
 
         } else if(fallsWhenDestroyed()) {
             // "normal" dead
-            pTile->assignDeadUnit( DeadUnit_Infantry,
-                                        owner->getHouseID(),
-                                        Coord(lround(realX), lround(realY)),
-                                        pGFXManager->recordEnhancedInfantryFall(
-                                            getItemID(), owner->getHouseID(), drawnAngle,
-                                            currentGame->getGameTime()));
+            const int bodies = currentGame->usesRazorUnitRules()
+                && (itemID == Unit_Infantry || itemID == Unit_Troopers || itemID == Unit_GasInfantry) ? 3 : 1;
+            for(int body = 0; body < bodies; ++body) {
+                const Coord offset = bodies == 1 ? Coord(0, 0)
+                    : (body == 0 ? Coord(-5, 3) : body == 1 ? Coord(5, 3) : Coord(0, -5));
+                pTile->assignDeadUnit(DeadUnit_Infantry, owner->getHouseID(),
+                    Coord(lround(realX), lround(realY)) + offset,
+                    pGFXManager->recordEnhancedInfantryFall(
+                        getItemID(), owner->getHouseID(), drawnAngle, currentGame->getGameTime()));
+            }
 
             if(isVisible(getOwner()->getTeamID())) {
                 soundPlayer->playSoundAt(getRandomOf({Sound_Scream1,Sound_Scream2,Sound_Scream3,Sound_Scream4,Sound_Scream5,Sound_Trumpet}),location);

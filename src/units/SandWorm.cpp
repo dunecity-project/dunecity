@@ -322,6 +322,7 @@ void Sandworm::assignToMap(const Coord& pos) {
 
 bool Sandworm::attack() {
     revalidateMissionTarget();
+    if(currentGame->usesRazorUnitRules() && isEating()) return false;
     if(primaryWeaponTimer == 0) {
         if(target) {
             // Check if target is an immortal human-controlled unit
@@ -617,6 +618,10 @@ void Sandworm::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
                                const DeviationReward::Provenance& provenance) {
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     revalidateMissionTarget();
+    if(ModManager::instance().isMegaDriveContentActive() && owner && !owner->isAI()) {
+        ObjectBase::handleDamage(damage, damagerID, damagerOwner, provenance);
+        return;
+    }
     if(palaceWorm) {
         // Its owner's orders stand (no switch to Hunt, no forced chase); a worm in Guard or Hunt
         // that is not on its way to burst turns on an enemy that shot it from the sand.
@@ -838,7 +843,8 @@ const ObjectBase* Sandworm::findTarget() const {
 }
 
 const ObjectBase* Sandworm::findTargetForTeam(int team) const {
-    if(isEating() || bloomTarget.isValid()) {
+    if((ModManager::instance().isMegaDriveContentActive() && owner && !owner->isAI())
+       || isEating() || bloomTarget.isValid()) {
         return nullptr;
     }
 

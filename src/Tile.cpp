@@ -1588,10 +1588,12 @@ void Tile::setType(int newType) {
     destroyedStructureTile = DestroyedStructure_None;
 
     if (isThinSpiceTerrain(type)) {
-        spice = currentGame->randomGen.rand(RANDOMSPICEMIN, RANDOMSPICEMAX);
+        spice = currentGame->randomGen.rand(RANDOMSPICEMIN, RANDOMSPICEMAX)
+            * (currentGame->usesRazorUnitRules() ? 6 : 1);
     }
     else if (isThickSpiceTerrain(type)) {
-        spice = currentGame->randomGen.rand(RANDOMTHICKSPICEMIN, RANDOMTHICKSPICEMAX);
+        spice = currentGame->randomGen.rand(RANDOMTHICKSPICEMIN, RANDOMTHICKSPICEMAX)
+            * (currentGame->usesRazorUnitRules() ? 6 : 1);
     }
     else if (type == Terrain_Dunes) {
     }
@@ -1675,8 +1677,10 @@ FixPoint Tile::harvestSpice(FixPoint amount) {
     }
     Map::noteSpiceChanged(*this);
 
-    if (oldSpice >= RANDOMTHICKSPICEMIN && spice < RANDOMTHICKSPICEMIN) {
-        setType(getThinSpiceTerrain(type));
+    const FixPoint thickThreshold = RANDOMTHICKSPICEMIN * (currentGame->usesRazorUnitRules() ? 6 : 1);
+    if (oldSpice >= thickThreshold && spice < thickThreshold) {
+        if(currentGame->usesRazorUnitRules()) setSpice(spice);
+        else setType(getThinSpiceTerrain(type));
     }
 
     if (oldSpice > 0 && spice == 0) {
@@ -1688,10 +1692,11 @@ FixPoint Tile::harvestSpice(FixPoint amount) {
 
 
 void Tile::setSpice(FixPoint newSpice) {
+    const int previousType = type;
     if (newSpice <= 0) {
         type = Terrain_Sand;
     }
-    else if (newSpice >= RANDOMTHICKSPICEMIN) {
+    else if (newSpice >= RANDOMTHICKSPICEMIN * (currentGame->usesRazorUnitRules() ? 6 : 1)) {
         type = getThickSpiceTerrain(type);
     }
     else {
@@ -1699,6 +1704,9 @@ void Tile::setSpice(FixPoint newSpice) {
     }
     spice = newSpice;
     Map::noteSpiceChanged(*this);
+    if(currentGame->usesRazorUnitRules() && previousType != type)
+        currentGameMap->for_each(location.x, location.y, location.x + 4, location.y + 4,
+                                [](Tile& tile) { tile.clearTerrain(); });
 }
 
 

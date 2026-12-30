@@ -117,7 +117,7 @@ STRUCTURES = (
     "Rocket-Turret", "Spice Silo", "Radar",
 )
 MAP_NAMES = {"Slab1": "Concrete", "Construction Yard": "Const Yard", "Radar": "Outpost"}
-MODES = {3: "Guard", 4: "Area Guard", 5: "Harvest", 7: "Stop", 8: "Ambush", 9: "Hunt", 11: "Hunt"}
+MODES = {3: "Guard", 4: "Area Guard", 5: "Harvest", 7: "Stop", 8: "Ambush", 9: "Sabotage", 11: "Hunt"}
 TEAM_MODES = {78: "Normal", 75: "Kamikaze", 71: "Guard", 83: "Staging", 70: "Flee"}
 TEAM_TYPES = {70: "Foot", 87: "Wheeled", 84: "Tracked"}
 LAYOUTS = {0: (1, 1), 3: (2, 2), 5: (3, 2), 6: (3, 3)}
@@ -385,8 +385,8 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
 
     units = rom.hack.units
     side = {house} | ({1, 3} if house in (1, 3) else set())      # the hack allies Atreides and Fremen with each other
-    # A house that only owns a worm has no section in the ROM; DuneCity needs one to know its side.
-    extras = {h for h, *_ in d["units"]} - set(d["houses"])
+    # The ROM can name a house only in a future wave. It still needs an owner and side before that wave arrives.
+    extras = ({h for h, *_ in d["units"]} | {h for h, *_ in d["reinforcements"]}) - set(d["houses"])
     if not razor:                                # Full Version gives such houses whole bases, but still no commander
         extras |= {h for _, h, *_ in (s for s in d["structures"] if s[0] is not None)} - set(d["houses"])
 
@@ -412,7 +412,8 @@ def mission_ini(rom: Rom, campaigns: Campaigns, texts: list[str], changes: list[
                    key=lambda c: ((c % wide - at % wide) ** 2 + (c // wide - at // wide) ** 2, c))
 
     unit_tiles = {start(units[unit], pos) for _, unit, _, pos, _, _ in d["units"]}
-    out += ["", "[UNITS]", *(f"ID{i:03}={HOUSES[h]},{units[unit]},{health or 1},{start(units[unit], pos)},{angle & 255},{MODES[mode]}"
+    # Action 9 is Sabotage, not Hunt (action table 0x20B7A). The engine's Saboteur has its own building assault.
+    out += ["", "[UNITS]", *(f"ID{i:03}={HOUSES[h]},{units[unit]},{health or 1},{start(units[unit], pos)},{angle & 255},{MODES[mode] if mode != 9 or units[unit] in ('Infantry', 'Troopers', 'Gas Infantry', 'Soldier', 'Trooper') else 'Hunt'}"
                              for i, (h, unit, health, pos, angle, mode) in enumerate(d["units"], 1))]
     out += ["", "[STRUCTURES]"]
 
@@ -606,6 +607,13 @@ def object_data(rom: Rom) -> str:
             del entry["TechLevel"]                # it is never built, only unpacked from an MCV
         else:
             entry |= barred(a) | ({} if razor else house_requires(rom.u32(a + 0x1C)))
+        if razor:
+            if name == "Slab1":
+                entry["Enabled"] = "false"
+            elif name == "WOR":
+                entry |= {"Enabled": "false", "Enabled(H)": "true", "Enabled(S)": "true"}
+            elif name == "Barracks":
+                entry |= {"Enabled(H)": "false", "Enabled(S)": "false"}
         if name.startswith("Slab"):
             entry = {k: v for k, v in entry.items() if k not in ("HitPoints", "Capacity", "InfSpawnProp")}
         if name == "Gun-Turret":
@@ -626,7 +634,8 @@ def object_data(rom: Rom) -> str:
             "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": reload_cycles(rom.u16(a + 0x50)),
             # Ground units: the speed on rock (RazorMovement.h does the rest); 61.44 = 64 units per tile, 16 ms per
             # cycle, 60 frames a second. Aircraft: their mean way over all directions on a running ROM.
-            "MaxSpeed": round(61.44 / tile_frames(rom, i, 5) if ground else 61.44 * air_tiles_per_frame(rom, i, name), 4),
+            "MaxSpeed": round(61.44 / tile_frames(rom, i, 5) if ground else 61.44 * air_tiles_per_frame(rom, i, name)
+                              * (1.5 if rom.hack is RAZOR and name in ("Ornithopter", "Elite Ornithopter") else 1), 4),
             # Every second frame a unit turns by its turn speed * 4 of 256; on foot and on tracks it also
             # turns with each movement tick, every third frame.
             "TurnSpeed": round((0.1 if ground and rom.u16(a + 0x3E) < 2 else 0.06) * rom.u16(a + 0x44), 2),
@@ -669,6 +678,22 @@ def object_data(rom: Rom) -> str:
         vals = [rom.u16(rom.at(DAMAGE_MULTIPLIERS) + row * 12 + 2 * col) for col in range(6)]
         out.append(f"{key} = {', '.join(str(v) for v in vals)}")
     out.append("")
+    if razor:
+        build_order = (
+            "Slab4", "Wall", "Refinery", "Spice Silo", "Windtrap", "Barracks", "WOR",
+            "Light Factory", "Heavy Factory", "Radar", "Hightech Factory", "House IX", "Starport",
+            "Palace", "Gun-Turret", "Rocket-Turret", "Repair Yard",
+            "MCV", "Harvester", "Tank", "Flame Tank", "Siege Tank", "Launcher",
+            "Sonic Tank", "Devastator", "Deviator", "Sonic Trike", "Elite Siege Tank",
+            "Trike", "Quad", "Rocket Trike",
+        )
+        blocks = "\n".join(out).split("\n[")
+        header, sections = blocks[0], blocks[1:]
+        rank = {name: i for i, name in enumerate(build_order)}
+        for name in ("Map Settings", "default structure", "default unit"):
+            rank[name] = -1
+        sections.sort(key=lambda section: rank.get(section.split("]", 1)[0], len(rank)))
+        return header + "\n[" + "\n[".join(sections)
     return "\n".join(out)
 
 
@@ -973,7 +998,7 @@ def export_world_art(rom: Rom, out: Path, art: Art, palette: list[int] | None = 
     strip("wall", [33 + frame for frame in base.wall_frame_indices()], 25, False)
     strip("rock_damage", range(1, 7), 6, True)
     strip("sand_damage", range(7, 10), 3, True)
-    strip("destroyed_structure", (357, 357, 354, 339, 345, 340, 342, 343, 344, 345, 346, 354, 345, 356), 14, True)
+    strip("destroyed_structure", (357, 357, 354, 354, 340, 340, 342, 343, 344, 340, 356, 354, 340, 356), 14, True)
     strip("rocket_turret", (337, 337, *range(284, 292)), 10, False)
     strip("gun_turret", (337, 337, *range(276, 284)), 10, False)
     for name, first, count, cell in (("smoke", 180, 3, 32), ("explosion_small", 183, 5, 32),
@@ -1436,9 +1461,12 @@ def write_missions(rom: Rom, campaigns: Campaigns, changes: list[str], english: 
                 [english.text(5 + (TEXT_ORDER[house] * 9 + number - 1) * 4 + k) for k in range(4)]
             path = ROOT / "data/maps/singleplayer" / f"{campaigns.prefix}_{letter}{number:02}.INI"
             localized = russian if russian is not None else rom if rom.russian else None
-            path.write_text(mission_ini(rom, campaigns, texts, changes, house, number)
-                            + (localized_briefing(localized, house, number) if localized is not None else ""),
-                            encoding="utf-8")
+            text = (mission_ini(rom, campaigns, texts, changes, house, number)
+                    + (localized_briefing(localized, house, number) if localized is not None else ""))
+            if path.exists():       # the ROM's Russian is upper case; the committed maps have it in sentence case
+                edited = {line.upper(): line for line in path.read_text(encoding="utf-8").splitlines()}
+                text = "\n".join(edited.get(line.upper(), line) for line in text.split("\n"))
+            path.write_text(text, encoding="utf-8")
 
 
 def main() -> None:

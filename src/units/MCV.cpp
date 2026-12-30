@@ -26,6 +26,8 @@
 #include <Game.h>
 #include <SoundPlayer.h>
 #include <Map.h>
+#include <ScreenBorder.h>
+#include <misc/draw_util.h>
 #include <sand.h>
 
 #include <players/HumanPlayer.h>
@@ -49,6 +51,8 @@ MCV::MCV(House* newOwner) : GroundUnit(newOwner)
 MCV::MCV(InputStream& stream) : GroundUnit(stream)
 {
     MCV::init();
+    if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_RAZOR_TIMERS)
+        deploymentTimer = stream.readUint32();
 }
 
 void MCV::init() {
@@ -70,7 +74,44 @@ void MCV::handleDeployClick() {
     currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_MCV_DEPLOY,objectID));
 }
 
+void MCV::save(OutputStream& stream) const {
+    GroundUnit::save(stream);
+    stream.writeUint32(deploymentTimer);
+}
+
+bool MCV::update() {
+    if(!GroundUnit::update()) return false;
+    if(deploymentTimer > 0) {
+        if(!isActive() || isPickedUp() || !canDeploy()) {
+            cancelPendingDeployment();
+        } else if(--deploymentTimer == 0 && finishDeployment()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void MCV::drawSelectionBox() {
+    GroundUnit::drawSelectionBox();
+    if(deploymentTimer == 0) return;
+    const int x = screenborder->world2screenX(realX);
+    const int y = screenborder->world2screenY(realY) + 12 * (currentZoomlevel + 1);
+    const int width = 24 * (currentZoomlevel + 1);
+    const int progress = width * (MILLI2CYCLES(5000) - deploymentTimer) / MILLI2CYCLES(5000);
+    renderDrawHLine(renderer, x - width / 2, y, x - width / 2 + progress, COLOR_ORANGE);
+}
+
 bool MCV::doDeploy() {
+    if(deploymentTimer != 0) return true;
+    if(currentGame->usesRazorUnitRules() && canDeploy() && isActive() && !isPickedUp()) {
+        doSetAttackMode(STOP);
+        deploymentTimer = MILLI2CYCLES(5000);
+        return true;
+    }
+    return finishDeployment();
+}
+
+bool MCV::finishDeployment() {
     // check if there is enough room for construction yard
     if(canDeploy()) {
         // save needed values

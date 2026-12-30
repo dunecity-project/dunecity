@@ -16,6 +16,7 @@
  */
 
 #include <units/Harvester.h>
+#include <units/Carryall.h>
 #include <units/RazorMovement.h>
 #include <units/UnitMovementPolicy.h>
 #include <Achievements/AchievementEvents.h>
@@ -224,7 +225,8 @@ void Harvester::checkPos()
 
     if(active)  {
         if (returningToRefinery) {
-            if (target && getHarvesterDropoff(target.getObjPointer()) != nullptr) {
+            if (target && getHarvesterDropoff(target.getObjPointer()) != nullptr
+                && (!currentGame->usesRazorUnitRules() || target.getObjPointer()->getOwner() == owner)) {
                 StructureBase* pRefinery = getHarvesterDropoff(target.getObjPointer());
                 Tile* pTile = currentGameMap->getTile(location);
                 ObjectBase *pObject = pTile->getGroundObject();
@@ -259,10 +261,19 @@ void Harvester::checkPos()
                     // Not moving, no path, but has a destination - path is likely blocked
                     returnPathFailCounter++;
                     if(returnPathFailCounter >= 3) {
-                        if(pRefinery->isHarvesterDropoffFree() && owner->hasCarryalls()) {
+                        if(pRefinery->isHarvesterDropoffFree() && (owner->hasCarryalls() || currentGame->usesRazorUnitRules())) {
                             // Refinery is free but path is blocked - request carryall
                             SDL_Log("HARVESTER %d: Path to refinery blocked, requesting carryall pickup", getObjectID());
-                            requestCarryall();
+                            if(!owner->hasCarryalls() && currentGame->usesRazorUnitRules() && !hasBookedCarrier()) {
+                                auto* carrier = static_cast<Carryall*>(owner->createUnit(Unit_Carryall, false));
+                                carrier->setOwned(false);
+                                carrier->setDropOfferer(true);
+                                carrier->deploy(currentGameMap->findClosestEdgePoint(location, Coord(1, 1)));
+                                carrier->setTarget(this);
+                                bookCarrier(carrier);
+                            } else {
+                                requestCarryall();
+                            }
                             returnPathFailCounter = 0;
                         } else if(!pRefinery->isHarvesterDropoffFree()) {
                             // Refinery is occupied - try to find another free refinery
@@ -496,6 +507,15 @@ void Harvester::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
 
     ObjectBase* damager = currentGame->getObjectManager().getObject(damagerID);
 
+    if(currentGame->usesRazorUnitRules() && owner->isAI() && damage > 0 && isActive()) {
+        if(isBadlyDamaged() && owner->getNumItems(Structure_RepairYard) > 0) {
+            doRepair();
+        } else {
+            doReturn();
+        }
+        return;
+    }
+
     if(!target && !forced && damager && canAttack(damager) && (attackMode != STOP)) {
         setTarget(damager);
     }
@@ -662,7 +682,7 @@ void Harvester::move()
 }
 
 bool Harvester::isHarvesting() const {
-    return  harvestingMode
+    return  active && harvestingMode
             && (spice < getSpiceCapacity())
             && (blockDistance(location, destination) <= FixPt_SQRT2)
             && currentGameMap->tileExists(location) && currentGameMap->getTile(location)->hasSpice()

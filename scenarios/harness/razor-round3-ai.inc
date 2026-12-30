@@ -1,0 +1,224 @@
+#include <Trigger/ReinforcementTrigger.h>
+#include <units/Saboteur.h>
+#include <units/Carryall.h>
+#include <structures/TurretBase.h>
+#include <set>
+
+namespace RazorRound3AIProbe {
+using RazorCombatProbe::require;
+
+inline RazorAIPlayer* controller(House* house) {
+    for(const auto& player : house->getPlayerList())
+        if(auto* ai = dynamic_cast<RazorAIPlayer*>(player.get())) return ai;
+    return nullptr;
+}
+
+inline std::unique_ptr<Game> field() {
+    std::string map = "[BASIC]\nVersion=2\nWinFlags=0\nLoseFlags=0\nTechLevel=9\n[MAP]\nSizeX=64\nSizeY=64\n";
+    for(int y = 0; y < 64; ++y) map += fmt::sprintf("%03d=", y) + std::string(64, '%') + "\n";
+    map += "[Fremen]\nCredits=5000\nMaxUnit=1\n[Atreides]\nCredits=0\nMaxUnit=1\n[Harkonnen]\nCredits=0\nMaxUnit=1\n[Ordos]\nCredits=0\nMaxUnit=1\n"
+           "[UNITS]\nID001=Fremen,MCV,256,2080,64,Stop\nID002=Atreides,Tank,256,65,64,Stop\n"
+           "ID003=Harkonnen,Tank,256,126,64,Stop\nID004=Ordos,Tank,256,4033,64,Stop\n";
+    auto opts = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    opts.fogOfWar = false;
+    opts.startWithExploredMap = true;
+    opts.concreteRequired = false;
+    GameInitSettings init("razor-round3-ai.ini", map, "Razor AI", true, opts);
+    init.randomSeed = 419;
+    for(const auto house : {HOUSE_FREMEN, HOUSE_ATREIDES, HOUSE_HARKONNEN, HOUSE_ORDOS}) {
+        GameInitSettings::HouseInfo info(house, house == HOUSE_FREMEN ? 1 : 2);
+        info.addPlayerInfo({house == HOUSE_FREMEN ? settings.general.playerName : getHouseNameByNumber(house),
+                            house == HOUSE_FREMEN ? HUMANPLAYERCLASS : "razorHard"});
+        init.addHouseInfo(info);
+    }
+    auto game = std::make_unique<Game>();
+    currentGame = game.get();
+    game->bReplay = true;
+    game->initGame(init);
+    game->bReplay = false;
+    game->initializeGameLoop();
+    return game;
+}
+
+inline std::unique_ptr<Game> campaign(HOUSETYPE chosen, int mission, int set = 0) {
+    auto opts = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    opts.fogOfWar = false;
+    auto init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, opts, set);
+    init.randomSeed = 777;
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
+        GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), h == chosen ? 1 : 2);
+        info.addPlayerInfo({h == chosen ? settings.general.playerName : getHouseNameByNumber(static_cast<HOUSETYPE>(h)),
+                            h == chosen ? HUMANPLAYERCLASS : "razorHard"});
+        init.addHouseInfo(info);
+    }
+    auto game = std::make_unique<Game>();
+    currentGame = game.get();
+    game->bReplay = true;
+    game->initGame(init);
+    game->bReplay = false;
+    game->initializeGameLoop();
+    return game;
+}
+
+inline void check() {
+    require(ModManager::instance().setActiveMod("Razor"), "Razor AI mod unavailable");
+    {
+        // A1-A3: an authored allied base, real cash, real spice and both of its factories.
+        auto game = campaign(HOUSE_FREMEN, 3);
+        House* house = game->getHouse(HOUSE_ATREIDES);
+        require(house && controller(house), "RAZOR_F03 missing Atreides AI");
+        INIFile mission(pFileManager->openCampaignFile("RAZOR_F03.INI").get());
+        const int authoredCash = mission.getIntValue("Atreides", "Credits", 0);
+        require(house->getStartingCredits() == authoredCash, "AI starting credits were clamped or lost");
+        std::set<Uint32> initial, produced;
+        std::vector<UnitBase*> harvesters;
+        for(UnitBase* unit : unitList) {
+            initial.insert(unit->getObjectID());
+            if(unit->getOwner() == house && unit->getItemID() == Unit_Harvester) harvesters.push_back(unit);
+        }
+        require(harvesters.size() >= 2, "Authored base lacks its initial refinery Harvesters");
+        for(size_t i = 1; i < harvesters.size(); ++i) harvesters[i]->destroy();
+        house->activateAI();
+        int factories = 0;
+        for(const StructureBase* structure : structureList) {
+            if(structure->getOwner() != house || !structure->isABuilder() || structure->getItemID() == Structure_ConstructionYard) continue;
+            const auto* builder = static_cast<const BuilderBase*>(structure);
+            ++factories;
+            SDL_Log("RAZOR_AI_FACTORY: mission=F03 item=%d hp=%.0f upgrade=%d harvester=%d", structure->getItemID(),
+                    structure->getHealth().toDouble(), builder->getCurrentUpgradeLevel(), builder->isAvailableToBuild(Unit_Harvester));
+        }
+        const int tankTime = game->objectData.data[Unit_Tank][HOUSE_ATREIDES].buildtime;
+        require(game->productionCycles(tankTime) == tankTime * 125 / 4, "Mega Drive build timing differs from ROM half-seconds");
+        SDL_Log("RAZOR_AI_START: authored=%d capacity=%d refineries=%d factories=%d units=%d max=%d power=%d/%d planned=%zu tank_raw=%d tank_cycles=%d",
+                authoredCash, house->getCapacity(), house->getNumItems(Structure_Refinery), factories, house->getNumUnits(), house->getMaxUnits(),
+                house->getProducedPower(), house->getPowerRequirement(), controller(house)->getRebuildQueueSize(), tankTime, game->productionCycles(tankTime));
+        bool restored = false;
+        for(int cycle = 0; cycle < 12000; ++cycle) {
+            game->updateGameState();
+            if(cycle % 30 != 0) continue;
+            restored |= house->getNumItems(Unit_Harvester) >= 2;
+            for(UnitBase* unit : unitList) {
+                if(unit->getOwner() != house || initial.count(unit->getObjectID()) || unit->isByScenario()) continue;
+                const int item = unit->getItemID();
+                if(item != Unit_Harvester && item != Unit_Carryall && item != Unit_MCV && item != Unit_Frigate)
+                    produced.insert(unit->getObjectID());
+            }
+        }
+        SDL_Log("RAZOR_AI_ECONOMY: cycles=12000 harvesters=%d restored=%d combat_produced=%zu cash=%.0f starting_left=%.0f",
+                house->getNumItems(Unit_Harvester), restored, produced.size(), static_cast<double>(house->getCredits()), house->getStartingCredits().toDouble());
+        require(restored, "AI stayed at one Harvester despite refinery income and an available factory");
+        require(house->getStartingCredits() < authoredCash, "AI did not spend its authored starting cash");
+        require(produced.size() >= 6, "Two authored factories produced fewer than six combat units in 192 seconds");
+        game.reset(); currentGame = nullptr;
+    }
+    {
+        // A4: acquisition, retaliation and explicit human force-attack are different paths.
+        auto game = field();
+        auto* carryall = dynamic_cast<Carryall*>(game->getHouse(HOUSE_HARKONNEN)->createUnit(Unit_Carryall, true));
+        require(carryall, "No Carryall for target check");
+        carryall->deploy(Coord(30, 30));
+        auto* rocket = RazorCombatProbe::place(*game, HOUSE_FREMEN, Unit_Trooper, Coord(29, 30));
+        rocket->doSetAttackMode(HUNT);
+        require(rocket->findTargetForTeam(-1) != carryall, "Hunt automatically selected a Carryall");
+        rocket->doAutoAttackObject(carryall, false);
+        require(rocket->getTarget() != carryall, "Retaliation automatically selected a Carryall");
+        auto* turret = dynamic_cast<TurretBase*>(game->getHouse(HOUSE_FREMEN)->placeStructure(NONE_ID, Structure_RocketTurret, 27, 30, true, true));
+        require(turret && turret->findTargetForTeam(-1) != carryall, "Turret automatically selected a Carryall");
+        rocket->doAttackObject(carryall, true);
+        require(rocket->getTarget() == carryall, "Human force-attack of Carryall was forbidden");
+        auto* aiRocket = RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Trooper, Coord(29, 31));
+        aiRocket->doAttackObject(carryall, true);
+        require(aiRocket->getTarget() != carryall, "AI force flag bypassed Carryall protection");
+        // A7: a light rocket chooses armour over a similarly close, resistant infantryman.
+        auto* armour = RazorCombatProbe::place(*game, HOUSE_HARKONNEN, Unit_Tank, Coord(29, 25));
+        RazorCombatProbe::place(*game, HOUSE_HARKONNEN, Unit_Soldier, Coord(32, 30));
+        require(rocket->findTargetForTeam(-1) == armour, "Rocket infantry ignored its damage multiplier against armour");
+        int saboteurs = 0, fighters = 0;
+        for(int i = 0; i < 24; ++i) {
+            auto* raider = RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Infantry, Coord(4 + i * 2, 20));
+            controller(game->getHouse(HOUSE_ATREIDES))->onObjectWasBuilt(raider);
+            saboteurs += raider->getAttackMode() == SABOTAGE;
+            fighters += raider->getAttackMode() != SABOTAGE;
+        }
+        require(saboteurs > 0 && fighters > 0, "Produced Raiders never receive mixed sabotage/combat orders");
+        game.reset(); currentGame = nullptr;
+    }
+    {
+        auto imported = campaign(HOUSE_HARKONNEN, 4, 3);
+        House* reinforcementOnly = imported->getHouse(HOUSE_SARDAUKAR);
+        require(reinforcementOnly, "RAZORD_H04 reinforcement-only Sardaukar house was omitted by the importer");
+        const int tanksBefore = reinforcementOnly->getNumItems(Unit_Tank);
+        ReinforcementTrigger authoredWave(HOUSE_SARDAUKAR, Unit_Tank, Drop_Enemybase, false, imported->getGameCycleCount());
+        authoredWave.trigger();
+        require(reinforcementOnly->getNumItems(Unit_Tank) == tanksBefore + 1, "Reinforcement-only owner's authored wave was discarded");
+        imported.reset(); currentGame = nullptr;
+        // A8: a blocked requested tile and even a completely blocked map cannot consume the wave.
+        auto game = field();
+        for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Mountain);
+        House* house = game->getHouse(HOUSE_ATREIDES);
+        const int before = house->getNumItems(Unit_Tank);
+        std::set<Uint32> existing;
+        for(const UnitBase* unit : unitList) existing.insert(unit->getObjectID());
+        ReinforcementTrigger wave(HOUSE_ATREIDES, Unit_Tank, static_cast<DropLocation>(Drop_FirstCell + 32 * 64 + 32), false, game->getGameCycleCount());
+        wave.trigger();
+        require(house->getNumItems(Unit_Tank) == before, "Blocked wave created a stranded unit");
+        currentGameMap->getTile(60, 60)->setType(Terrain_Rock);
+        bool delivered = false;
+        for(int cycle = 0; cycle < 4000; ++cycle) {
+            game->updateGameState();
+            for(const UnitBase* unit : unitList)
+                if(unit->getOwner() == house && unit->getItemID() == Unit_Tank && !existing.count(unit->getObjectID())
+                   && unit->isActive() && unit->getLocation() == Coord(60, 60)) delivered = true;
+        }
+        require(delivered && house->getNumItems(Unit_Tank) == before + 1, "Retried reinforcement was lost, duplicated or blocked by the unit limit");
+        SDL_Log("RAZOR_AI_REINFORCEMENT: delivered=%d units=%d max=%d", delivered, house->getNumUnits(), house->getMaxUnits());
+        game.reset(); currentGame = nullptr;
+    }
+    {
+        // A9/A10: all three AI Palaces charge and fire independently, even at the unit cap.
+        auto game = field();
+        std::array<Palace*, 3> palaces{};
+        const std::array<HOUSETYPE, 3> houses{HOUSE_ATREIDES, HOUSE_HARKONNEN, HOUSE_ORDOS};
+        const std::array<Coord, 3> sites{Coord(5, 5), Coord(50, 5), Coord(5, 50)};
+        int deadline = 0;
+        for(size_t i = 0; i < houses.size(); ++i) {
+            House* house = game->getHouse(houses[i]);
+            palaces[i] = dynamic_cast<Palace*>(house->placeStructure(NONE_ID, Structure_Palace, sites[i].x, sites[i].y, true, true));
+            require(palaces[i] && controller(house), "Missing AI Palace/controller");
+            deadline = std::max(deadline, palaces[i]->getSpecialWeaponTimer());
+            require(house->isUnitLimitReached(Unit_Saboteur), "Palace fixture did not reach its unit limit");
+        }
+        std::array<bool, 3> fired{};
+        for(int cycle = 0; cycle < deadline + 180 && !(fired[0] && fired[1] && fired[2]); ++cycle) {
+            // Keep several separated mobile enemies, so one missile cannot end the fixture.
+            for(const Coord at : {Coord(20, 20), Coord(44, 20), Coord(20, 44), Coord(44, 44)}) {
+                if(game->getHouse(HOUSE_FREMEN)->getNumUnits() >= 4) break;
+                if(!currentGameMap->getTile(at)->hasAGroundObject())
+                    RazorCombatProbe::place(*game, HOUSE_FREMEN, Unit_MCV, at);
+            }
+            std::array<int, 3> timers{};
+            for(size_t i = 0; i < palaces.size(); ++i) timers[i] = palaces[i]->getSpecialWeaponTimer();
+            game->updateGameState();
+            for(size_t i = 0; i < palaces.size(); ++i) fired[i] |= palaces[i]->getSpecialWeaponTimer() > timers[i];
+        }
+        for(size_t i = 0; i < houses.size(); ++i) {
+            SDL_Log("RAZOR_AI_PALACE: house=%d fired=%d timer=%d", houses[i], fired[i], palaces[i]->getSpecialWeaponTimer());
+            require(fired[i], "One AI house's Palace failed to fire/release independently");
+        }
+        auto* building = game->getHouse(HOUSE_FREMEN)->placeStructure(NONE_ID, Structure_WindTrap, 36, 36, true, true);
+        auto* saboteur = dynamic_cast<Saboteur*>(game->getHouse(HOUSE_ORDOS)->createUnit(Unit_Saboteur, false));
+        require(building && saboteur, "No Saboteur target fixture");
+        saboteur->deploy(Coord(45, 45));
+        saboteur->doSetAttackMode(HUNT);
+        RazorCombatProbe::place(*game, HOUSE_FREMEN, Unit_Tank, Coord(44, 45));
+        const auto* target = saboteur->findTargetForTeam(-1);
+        require(target && target->isAStructure(), "AI Saboteur prefers shooting the nearby tank over sabotaging a building");
+        for(int cycle = 0; cycle < 90; ++cycle) game->updateGameState();
+        require(saboteur->getTarget() && saboteur->getTarget()->isAStructure(), "AI orders replaced the Saboteur's building target with gunfighting");
+        game.reset(); currentGame = nullptr;
+    }
+    pLocalHouse = nullptr; pLocalPlayer = nullptr;
+    SDL_Log("RAZOR_ROUND3_AI: passed");
+}
+}

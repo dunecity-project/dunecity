@@ -417,7 +417,9 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
             if(dynastyBlast || bulletID == Bullet_DRocket || bulletID == Bullet_Rocket || bulletID == Bullet_TurretRocket || bulletID == Bullet_SmallRocket) {
                 for(auto objectID : affectedAirUnits) {
                     auto pAirUnit = dynamic_cast<AirUnit*>(currentGame->getObjectManager().getObject(objectID));
-                    if(pAirUnit == nullptr || (dynastyBlast && pAirUnit->getItemID() == Unit_Frigate))
+                    if(pAirUnit == nullptr || (dynastyBlast && pAirUnit->getItemID() == Unit_Frigate)
+                       || (air && currentGame->usesRazorUnitRules() && damagerOwner
+                           && pAirUnit->getOwner()->getTeamID() == damagerOwner->getTeamID()))
                         continue;
 
                     const auto centerPoint = pAirUnit->getCenterPoint();
@@ -463,8 +465,8 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                 }
             }
         }
-        if(!air || dynastyBlast) {
-            // Dynasty explosions affect nearby units irrespective of the aimed layer.
+        if(!air || (dynastyBlast && !currentGame->usesRazorUnitRules())) {
+            // Mega Drive anti-air shots cannot spill into the ground layer.
             for(auto objectID : affectedGroundAndUndergroundUnits) {
                 const auto pObject = currentGame->getObjectManager().getObject(objectID);
 

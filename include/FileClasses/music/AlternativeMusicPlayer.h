@@ -2,6 +2,7 @@
 #define ALTERNATIVEMUSICPLAYER_H
 
 #include <FileClasses/music/SoundtrackPack.h>
+#include <FileClasses/music/TrackShuffleBag.h>
 
 #include <memory>
 #include <string>
@@ -44,6 +45,7 @@ private:
     bool usingCurrentPlayer = false;
     MUSICTYPE lastPackSlot = MUSIC_RANDOM;
     int lastPackIndex = -1;
+    TrackShuffleBag ambientTracks;
     bool waitingForAmbientAfterAttack = false;
     bool ambientCooldownTrackActive = false;
 };

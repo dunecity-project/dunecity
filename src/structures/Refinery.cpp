@@ -308,6 +308,14 @@ void Refinery::stopAnimate() {
 }
 
 void Refinery::updateStructureSpecificStuff() {
+    if(currentGame->usesRazorUnitRules() && isCaptured() && owner->getNumItems(Unit_Harvester) == 0) {
+        bool hasOwnBuilt = false;
+        for(const auto* structure : structureList)
+            if(structure->getOwner() == owner && structure->getItemID() == Structure_Refinery
+               && !structure->isCaptured()) hasOwnBuilt = true;
+        // createUnit counts the incoming worker immediately, so another refinery cannot duplicate this delivery.
+        if(!hasOwnBuilt) owner->freeHarvester(location.x, location.y);
+    }
     const bool familyActive = ModManager::instance().isTornieFamilyContentActive();
     if(familyActive) refreshAnimation();
     const int numBays = getNumBays();

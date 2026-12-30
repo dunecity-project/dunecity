@@ -182,6 +182,8 @@ void Devastator::destroy()
 {
     if(currentGameMap->tileExists(location) && isVisible() && RazorMissionRules::wreckBlows(itemID)) {
         RazorMissionRules::blowUpWreck(*this, armed ? armedProvenance : DeviationReward::liveProvenance(this, getOwner()));
+        currentGame->getExplosionList().push_back(new Explosion(Explosion_Large1,
+            Coord(lround(realX), lround(realY)), owner->getHouseID(), itemID));
     } else if(currentGameMap->tileExists(location) && isVisible()) {
         for(int i = 0; i < 3; i++) {
             for(int j = 0; j < 3; j++) {

@@ -80,7 +80,7 @@ void ChemicalSiegeTank::destroy() {
     if(currentGameMap->tileExists(location) && isVisible()) {
         const Coord realPos(lround(realX), lround(realY));
         const Uint32 explosionID = currentGame->randomGen.getRandOf({Explosion_Medium1, Explosion_Medium2});
-        currentGame->getExplosionList().push_back(new Explosion(explosionID, realPos, owner->getHouseID()));
+        currentGame->getExplosionList().push_back(new Explosion(explosionID, realPos, owner->getHouseID(), itemID));
         if(isVisible(getOwner()->getTeamID())) {
             screenborder->shakeScreen(18);
             soundPlayer->playSoundAt(Sound_ExplosionLarge, location);

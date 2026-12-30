@@ -1,0 +1,116 @@
+#include <units/InfantryBase.h>
+#include <structures/RepairYard.h>
+
+namespace RazorRound3CombatProbe {
+inline void check() {
+    using RazorCombatProbe::require;
+    using RazorCombatProbe::place;
+    auto game = RazorCombatProbe::field();
+    const auto step = [&](int cycles) { for(int i = 0; i < cycles; ++i) game->updateGameState(); };
+    require(game->usesRazorUnitRules(), "Round3 combat must run under Mega Drive rules");
+    for(int y = 1; y < 63; ++y) for(int x = 1; x < 63; ++x)
+        currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+
+    // C1/C2: a human worm waits even with nearby food and after taking damage;
+    // its explicit meal completes one nine-frame animation, with no second meal.
+    auto* worm = dynamic_cast<Sandworm*>(place(*game, HOUSE_ATREIDES, Unit_Sandworm, {12, 12}));
+    auto* prey = place(*game, HOUSE_HARKONNEN, Unit_Quad, {13, 12});
+    place(*game, HOUSE_ATREIDES, Unit_Quad, {12, 13});
+    worm->doSetAttackMode(GUARD);
+    require(worm->findTargetForTeam(worm->getOwner()->getTeamID()) == nullptr,
+            "Human worm acquired food without an order");
+    worm->handleDamage(1, prey->getObjectID(), prey->getOwner());
+    step(90);
+    require(!worm->isEating() && worm->getKills() == 0, "Human worm retaliated autonomously");
+    worm->doAttackObject(prey, true);
+    for(int i = 0; i < 500 && !worm->isEating(); ++i) step(1);
+    require(worm->isEating(), "Ordered worm did not begin its meal");
+    step(100);
+    require(!worm->isEating() && worm->getKills() == 1, "Worm repeated or failed its eating animation");
+    step(100);
+    require(!worm->isEating() && worm->getKills() == 1, "Worm started a second meal without an order");
+
+    // C6: actual shell and rocket impacts remove one spice density step.
+    auto* gunner = place(*game, HOUSE_ATREIDES, Unit_Tank, {18, 18});
+    Coord impact(20*TILESIZE + TILESIZE/2, 18*TILESIZE + TILESIZE/2);
+    auto* spice = currentGameMap->getTile(20, 18);
+    for(int projectile : {Bullet_ShellMedium, Bullet_Rocket}) {
+        spice->setSpice(RANDOMTHICKSPICEMIN * 6);
+        (new Bullet(gunner->getObjectID(), &impact, &impact, projectile, 20, false, nullptr))->destroy();
+        require(spice->isSpice() && !spice->isThickSpice(), "Impact did not thin thick spice");
+        (new Bullet(gunner->getObjectID(), &impact, &impact, projectile, 20, false, nullptr))->destroy();
+        require(!spice->isSpice(), "Impact did not remove thin spice");
+    }
+
+    // C7: corpses are actual map records, one for each member of a squad.
+    for(int item : {Unit_Soldier, Unit_Infantry, Unit_Troopers, Unit_GasInfantry}) {
+        auto* infantry = place(*game, HOUSE_ATREIDES, item, {24, 24});
+        auto* tile = currentGameMap->getTile(24, 24);
+        const auto before = tile->getDeadUnits().size();
+        infantry->destroy();
+        require(tile->getDeadUnits().size() == before + (item == Unit_Soldier ? 1 : 3),
+                "Infantry corpse count differs from squad membership");
+    }
+
+    // C8: Fedaykin capture a fully healthy building and leave no standing unit.
+    game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 30, 30, true, true);
+    auto* building = currentGameMap->getTile(30, 30)->getGroundObject();
+    require(building && building->getHealth() == building->getMaxHealth(), "Capture fixture is not full health");
+    auto* fedaykin = place(*game, HOUSE_ATREIDES, Unit_GasInfantry, {29, 30});
+    const auto fedaykinID = fedaykin->getObjectID();
+    fedaykin->doMove2Object(building);
+    for(int i = 0; i < 1500 && game->getObjectManager().getObject(fedaykinID); ++i) step(1);
+    building = currentGameMap->getTile(30, 30)->getGroundObject();
+    require(building && building->getOwner() == game->getHouse(HOUSE_ATREIDES), "Fedaykin failed full-health capture");
+    require(!game->getObjectManager().getObject(fedaykinID), "Capturing Fedaykin remained standing");
+
+    // C12/C13: all direct conversion paths honor ROM immunity; ordinary victims
+    // retain Sega's 120 seconds, one-second movement cost and 50-second damage cost.
+    for(int item : {Unit_Sandworm, Unit_Deviator, Unit_ChemicalSiegeTank}) {
+        auto* immune = place(*game, HOUSE_ATREIDES, item, {36, 36});
+        immune->deviate(game->getHouse(HOUSE_HARKONNEN));
+        require(immune->getOwner() == game->getHouse(HOUSE_ATREIDES), "ROM gas-immune unit converted");
+        immune->setVisible(VIS_ALL, false);
+        immune->destroy();
+    }
+    auto* victim = place(*game, HOUSE_ATREIDES, Unit_Tank, {38, 38});
+    require(RazorMissionRules::gasChance(*victim)
+            == FixPoint(game->megaDriveRules().gasOnHuman[HOUSE_ATREIDES])/256,
+            "Human gas probability did not use the ROM table");
+    victim->deviate(game->getHouse(HOUSE_HARKONNEN));
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(120000), "Sega deviation duration is not 120 seconds");
+    victim->doMove2Pos(39, 38, true);
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(119000), "Move did not wear deviation off by one second");
+    victim->handleDamage(1, gunner->getObjectID(), gunner->getOwner());
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(69000), "Damage did not wear deviation off by 50 seconds");
+    step(10);
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(69000) - 10, "Natural deviation wear-off is not real time");
+    victim->quitDeviation();
+
+    // C14: the human Repair command actually enters a yard and heals infantry.
+    game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_RepairYard, 45, 45, true, true);
+    auto* patient = place(*game, HOUSE_ATREIDES, Unit_Soldier, {44, 45});
+    const auto patientID = patient->getObjectID();
+    patient->setHealth(patient->getMaxHealth()/3);
+    const auto hurt = patient->getHealth();
+    patient->doRepair();
+    for(int i = 0; i < 2000; ++i) {
+        step(1);
+        auto* healed = dynamic_cast<UnitBase*>(game->getObjectManager().getObject(patientID));
+        require(healed != nullptr, "Infantry repair destroyed its patient");
+        if(healed->getHealth() > hurt) break;
+    }
+    require(patient->getHealth() > hurt, "Repair Yard did not heal an infantryman");
+
+    // C3: defenses alone are not a surviving base under either objective path.
+    const std::vector<UnitBase*> units(unitList.begin(), unitList.end());
+    for(auto* unit : units) if(unit->getOwner() == game->getHouse(HOUSE_HARKONNEN)) {
+        unit->setVisible(VIS_ALL, false);
+        unit->destroy();
+    }
+    game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_GunTurret, 52, 52, true, true);
+    game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_RocketTurret, 54, 52, true, true);
+    require(!game->getHouse(HOUSE_HARKONNEN)->isAlive(), "Turrets counted as surviving buildings");
+    SDL_Log("RAZOR_ROUND3_COMBAT_PASS");
+}
+}

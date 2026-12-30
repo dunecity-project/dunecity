@@ -130,8 +130,7 @@ bool mayActOnObject(Uint8 playerID, CMDTYPE commandID, Uint32 objectID, const Ob
     return false;
 }
 
-/// Removal (Destroy, Sell, zone demolition) needs the issuer's house to hold the structure and to
-/// have built it (CommandAuthorization::mayRemoveStructure); a captured structure is nobody's to remove.
+/// StructureBase applies the mod's removal rules equally to local and remote issuers.
 bool mayRemoveStructure(Uint8 playerID, const StructureBase* structure) {
     const Player* issuer = currentGame->getPlayerByID(playerID);
     return issuer != nullptr && structure != nullptr && structure->mayBeRemovedBy(issuer->getHouse());

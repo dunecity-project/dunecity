@@ -668,6 +668,7 @@ public:
     /// Releases an outstanding carryall pickup. Only ground units can be carried, so the base
     /// implementation does nothing; GroundUnit cancels its booking.
     virtual void cancelCarryallPickup() {}
+    virtual void cancelPendingDeployment() {}
 
     /**
         Render only (Game::drawScreen; docs/unit-route-comparison.md, "Chained steps"): under the

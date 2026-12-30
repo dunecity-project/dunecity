@@ -352,6 +352,9 @@ const ObjectBase* Saboteur::findTarget() const {
 }
 
 const ObjectBase* Saboteur::findTargetForTeam(int team) const {
+    if(currentGame->usesRazorUnitRules() && getOwner()->isAI()
+       && ModManager::instance().getMegaDriveHack() != MegaDriveHack::FullVersion)
+        return findClosestTargetStructureForTeam(team);
     // Buildings and vehicles alike, whichever is nearest (walls and parks last): the general
     // search over what canAttack() accepts, without the zones nobody garrisons (searchOwn). The
     // pick is remembered so that only it, never a target the owner ordered, is replaced on the

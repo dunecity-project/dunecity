@@ -2,6 +2,7 @@
 
 #include <Game.h>
 #include <House.h>
+#include <mod/ModManager.h>
 #include <globals.h>
 
 #include <FileClasses/TextManager.h>
@@ -129,17 +130,19 @@ void Choam::update() {
         }
     }
 
-    if((currentGame->getGameCycleCount() % CHOAM_CHANGE_PRICETIME) == 0) {
+    const bool megaDrive = ModManager::instance().isMegaDriveContentActive();
+    const auto pricePeriod = megaDrive ? MILLI2CYCLES(5 * 60 * 1000) : CHOAM_CHANGE_PRICETIME;
+    if((currentGame->getGameCycleCount() % pricePeriod) == 0) {
         for(BuildItem& buildItem : availableItems) {
             int price = currentGame->objectData.data[buildItem.itemID][house->getHouseID()].price;
 
-            const int min_mod = 2;
-            const int max_mod = 8;
-
-            int rand1 = currentGame->randomGen.rand(min_mod, max_mod);
-            int rand2 = currentGame->randomGen.rand(min_mod, max_mod);
-
-            price = std::min((rand1+rand2)*(price/10), 999);
+            if(megaDrive) {
+                price = price * currentGame->randomGen.rand(20, 200) / 100;
+            } else {
+                const int rand1 = currentGame->randomGen.rand(2, 8);
+                const int rand2 = currentGame->randomGen.rand(2, 8);
+                price = std::min((rand1 + rand2) * (price / 10), 999);
+            }
 
             buildItem.price = price;
         }

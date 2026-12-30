@@ -24,17 +24,17 @@ namespace BulldozeTool {
 
 namespace {
 
-/// Where buildings are sold (Tornie family with Selling Buildings on) the panels offer Sell
-/// instead of Destroy, so a sweep sells too.
+/// A sweep uses the same sale rules as the building panel.
 bool buildingsAreSold() {
-    return ModManager::instance().isTornieFamilyContentActive()
-        && currentGame->getGameInitSettings().getGameOptions().sellingBuildings;
+    return ModManager::instance().isMegaDriveContentActive()
+        || (ModManager::instance().isTornieFamilyContentActive()
+            && currentGame->getGameInitSettings().getGameOptions().sellingBuildings);
 }
 
 /// How an own structure comes down, or false when the sweep leaves it standing.
 bool removalOf(const StructureBase& structure, bool sold, Target::Kind& kind) {
-    // Captured: held but not built by this house, so not its to remove (CommandAuthorization::mayRemoveStructure).
-    if(structure.getHealth() <= 0 || structure.isCaptured()) return false;
+    if(structure.getHealth() <= 0
+       || (structure.isCaptured() && !ModManager::instance().isMegaDriveContentActive())) return false;
     if(const auto* zone = dynamic_cast<const ZoneStructure*>(&structure)) {
         // A zone held only by its garrison is still the other house's: the occupants leaving
         // would hand it back, and demolishing it with them inside would hurt them.

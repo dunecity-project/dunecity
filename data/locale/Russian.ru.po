@@ -4298,18 +4298,12 @@ msgid ""
 "r57shell and Slava - Tournament Edition for the Mega Drive: units, rules and duel maps, with Force, Leon, MCQ and Dimaregg\n"
 "Razor - Razor Missions CD soundtrack"
 msgstr ""
-"Команда Dune Legacy — базовый движок и постоянный вклад
-"
-"Команды SimHacker и Micropolis — основа городской симуляции
-"
-"Tornie — контент и дизайн мода Tornie
-"
-"Razor и Ti_ — Razor Missions для Mega Drive: юниты, кампании, ИИ и звуки
-"
-"M3tro — Full Version для Mega Drive: юниты, кампании и ИИ (при участии Ti_, EmperorDune, Dimidrol, Docm@n, Razor, SeregaZ, MilkMax, Lipetsk, Ed Havrovsky, emperor175 и 2ddarkknight)
-"
-"r57shell и Slava — Tournament Edition для Mega Drive: юниты, правила и дуэльные карты (при участии Force, Leon, MCQ и Dimaregg)
-"
+"Команда Dune Legacy — базовый движок и постоянный вклад\n"
+"Команды SimHacker и Micropolis — основа городской симуляции\n"
+"Tornie — контент и дизайн мода Tornie\n"
+"Razor и Ti_ — Razor Missions для Mega Drive: юниты, кампании, ИИ и звуки\n"
+"M3tro — Full Version для Mega Drive: юниты, кампании и ИИ (при участии Ti_, EmperorDune, Dimidrol, Docm@n, Razor, SeregaZ, MilkMax, Lipetsk, Ed Havrovsky, emperor175 и 2ddarkknight)\n"
+"r57shell и Slava — Tournament Edition для Mega Drive: юниты, правила и дуэльные карты (при участии Force, Leon, MCQ и Dimaregg)\n"
 "Razor — CD-саундтрек Razor Missions"
 
 #: src/Menu/AboutMenu.cpp:75
@@ -14178,3 +14172,18 @@ msgstr "Портативный режим выключится при следу
 
 msgid "Portable mode was not changed because your files could not be copied:"
 msgstr "Портативный режим не изменён: не удалось скопировать файлы:"
+
+msgid "Easy"
+msgstr "Лёгкий"
+
+msgid "Hard"
+msgstr "Тяжёлый"
+
+msgid "Brutal"
+msgstr "Жестокий"
+
+msgid "Easiest"
+msgstr "Простейший"
+
+msgid "Sell: returns half the building's price, proportional to its remaining health."
+msgstr "Продажа: возвращает половину цены здания пропорционально оставшемуся здоровью."

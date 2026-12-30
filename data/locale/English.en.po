@@ -33,3 +33,24 @@ msgstr "Override player unit limit"
 msgid "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
 msgstr "Sega campaigns: overrides only the human player's unit limit. 0 = unlimited; unchecked uses the mission limit."
 
+msgid "Easy"
+msgstr "Easy"
+
+msgid "Medium"
+msgstr "Medium"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Hard"
+msgstr "Hard"
+
+msgid "Brutal"
+msgstr "Brutal"
+
+msgid "Easiest"
+msgstr "Easiest"
+
+msgid "Sell: returns half the building's price, proportional to its remaining health."
+msgstr "Sell: returns half the building's price, proportional to its remaining health."
+

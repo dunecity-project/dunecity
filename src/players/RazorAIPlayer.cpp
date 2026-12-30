@@ -9,6 +9,7 @@
 #include <Tile.h>
 #include <misc/Random.h>
 #include <misc/RazorMissionsCampaign.h>
+#include <misc/RazorMissionRules.h>
 #include <mod/ModManager.h>
 #include <sand.h>
 #include <structures/BuilderBase.h>
@@ -304,6 +305,9 @@ bool RazorAIPlayer::isCombatUnit(const UnitBase* pUnit) const {
 bool RazorAIPlayer::needsCoreBaseFunds() const {
     const House* house = getHouse();
     if(house->getNumItems(Structure_ConstructionYard) <= 0) return false;
+    // Authored campaign bases must not reserve income for buildings they cannot add.
+    if(isCampaignGameType(getGameInitSettings().getGameType())
+       || RazorMissionsCampaign::isCampaignFilename(getGameInitSettings().getFilename())) return false;
     // Save for Refinery #1, Windtrap #1, Light Factory, Refinery #2, or Heavy Factory when missing.
     if(house->getNumItems(Structure_Refinery) < 1) return true;
     const auto due = [&](int structure, int razorLevel) {
@@ -339,6 +343,13 @@ void RazorAIPlayer::onObjectWasBuilt(const ObjectBase* pObject) {
     const auto* pUnit = static_cast<const UnitBase*>(pObject);
     if(pUnit->getItemID() == Unit_Saboteur && hackNow() == MegaDriveHack::FullVersion) {
         doSetAttackMode(pUnit, HUNT);       // a Commando goes on its own
+        return;
+    }
+    // ROM UNIT_INFO[2]+0x4A always gives Raiders action 9 (Sabotage), at 0x1CB34.
+    // The author's mixed-order request splits produced Raiders evenly with the combat teams.
+    if((pUnit->getItemID() == Unit_Infantry || pUnit->getItemID() == Unit_Soldier)
+       && hackNow() != MegaDriveHack::FullVersion && getRandomGen().rand(0, 1) != 0) {
+        doSetAttackMode(pUnit, SABOTAGE);
         return;
     }
     if(!isCombatUnit(pUnit)) return;
@@ -402,7 +413,7 @@ void RazorAIPlayer::scrambleUnitsAndDefend(const ObjectBase* pIntruder) {
         if(pUnit->getOwner() != getHouse() || !isCombatUnit(pUnit)) continue;
         const ATTACKMODE mode = pUnit->getAttackMode();
         if((mode == GUARD || mode == AREAGUARD || mode == AMBUSH) && !pUnit->hasATarget()) {
-            doAttackObject(pUnit, pIntruder, true);
+            if(pIntruder->getItemID() != Unit_Carryall) doAttackObject(pUnit, pIntruder, false);
         }
     }
 }
@@ -438,6 +449,20 @@ void RazorAIPlayer::updateStructures() {
                     if(!pool.empty()) {
                         const StructureBase* chosen = pool[getRandomGen().rand(0, static_cast<int>(pool.size()) - 1)];
                         doLaunchDeathhand(pPalace, chosen->getLocation().x, chosen->getLocation().y);
+                    } else {
+                        // A mobile enemy without a base must not disable targeted Palaces.
+                        const UnitBase* closest = nullptr;
+                        int distance = std::numeric_limits<int>::max();
+                        for(const UnitBase* unit : getUnitList()) {
+                            if(!unit->isActive() || !isEnemyHouse(house, unit->getOwner())
+                               || isCarryallUnit(unit->getItemID())) continue;
+                            const int candidateDistance = octileDistance(pPalace->getLocation(), unit->getLocation());
+                            if(candidateDistance < distance) {
+                                closest = unit;
+                                distance = candidateDistance;
+                            }
+                        }
+                        if(closest) doLaunchDeathhand(pPalace, closest->getX(), closest->getY());
                     }
                 }
             }
@@ -611,7 +636,8 @@ void RazorAIPlayer::updateConstructionYard(const ConstructionYard* pConstYard) {
         chosenStruct = static_cast<Uint32>(rebuildQueue[bestRebuildIdx].itemID);
         chosenLoc = rebuildQueue[bestRebuildIdx].location;
         chosenRebuildIdx = bestRebuildIdx;
-    } else if(!getGameInitSettings().isRazorMissionsCampaign()) {
+    } else if(!isCampaignGameType(getGameInitSettings().getGameType())
+              && !RazorMissionsCampaign::isCampaignFilename(getGameInitSettings().getFilename())) {
         // 3. Base-building fallback for skirmish/custom games only. Campaign AI builds strictly
         //    from its mission-file [PLANNED_STRUCTURES] and destroyed-building rebuildQueue.
         chosenStruct = pickNextBaseStructure(pConstYard);
@@ -853,42 +879,26 @@ void RazorAIPlayer::updateFactory(const BuilderBase* pBuilder) {
     if(!house->isAIActivated()) return;
     if(pBuilder->getProductionQueueSize() >= 1 || pBuilder->isUpgrading()) return;
 
-    // Upgrade factory when available and we aren't starving core base buildings.
-    if(pBuilder->getCurrentUpgradeLevel() < pBuilder->getMaxUpgradeLevel()
-       && !pBuilder->isRepairing()
-       && !needsCoreBaseFunds()
-       && house->getCredits() >= pBuilder->getUpgradeCost() + 300) {
-        if(doUpgrade(pBuilder)) return;
-    }
-
     const int credits = house->getCredits();
     const bool hasRefinery = house->getNumItems(Structure_Refinery) > 0;
 
-    // ROM 0x076A6 + 0x0776A: factories need >= 330 credits and (hasRefinery || credits >= 600).
+    // ROM 0x076A6 + 0x0776A: gates are per factory, not multiplied by the number of factories.
     if(credits < RazorAIRomData::kProduceCreditsMin) return;
     if(!hasRefinery && credits < RazorAIRomData::kNoRefineryReserveCredits) return;
-
-    // Count already-active unit factories so a low-credit house (e.g. starting with 0 credits and
-    // 1 harvester across 5 pre-built factories) focuses income into finishing units/harvesters
-    // instead of starving 5 simultaneous queues at 0 credits.
-    int activeFactories = 0;
-    for(const StructureBase* s : getStructureList()) {
-        if(s->getOwner() != house || !s->isABuilder()) continue;
-        const Uint32 sid = s->getItemID();
-        if(sid == Structure_ConstructionYard || sid == Structure_StarPort) continue;
-        if(static_cast<const BuilderBase*>(s)->getProductionQueueSize() > 0) ++activeFactories;
-    }
-
-    // ROM 0x076B4: 7/8 roll per tick to start production.
-    if(getRandomGen().rand(0, 7) == 0) return;
+    if(getRandomGen().rand(0, 7) == 0) return; // ROM 0x076B4: 7/8 start roll.
 
     const Uint32 itemID = pickNextUnitToBuild(pBuilder);
-    if(itemID == ItemID_Invalid) return;
-
-    if(activeFactories > 0 && itemID != Unit_Harvester
-       && credits < RazorAIRomData::kProduceCreditsMin + activeFactories * 450) {
+    // Keep the ROM's single 75% Harvester roll, but restore income before optional upgrades.
+    if(itemID == Unit_Harvester) {
+        doProduceItem(pBuilder, itemID);
         return;
     }
+    if(pBuilder->getCurrentUpgradeLevel() < pBuilder->getMaxUpgradeLevel()
+       && !pBuilder->isRepairing() && !needsCoreBaseFunds()
+       && credits >= pBuilder->getUpgradeCost() + 300) {
+        if(doUpgrade(pBuilder)) return;
+    }
+    if(itemID == ItemID_Invalid) return;
 
     // While still missing Refinery #1 / Windtrap #1 / Heavy Factory #1, only allow Harvesters
     // (or infantry at tech < 3) if credits are tight so the CY never stalls on Heavy Factory.
@@ -979,6 +989,8 @@ int RazorAIPlayer::scoreTarget(const UnitBase* pUnit, const ObjectBase* pTarget)
     if(!pUnit->canAttack(pTarget)) return 0;
 
     int prio = 0;
+    if(pTarget->getItemID() == Unit_Carryall) return 0;
+    if(pUnit->getItemID() == Unit_Saboteur && hackNow() != MegaDriveHack::FullVersion && !pTarget->isAStructure()) return 0;
     if(pTarget->isAUnit()) {
         const int romId = romUnitIdForItem(pTarget->getItemID());
         if(romId >= 0 && romId < RazorAIRomData::kNumRomUnits) {
@@ -994,7 +1006,13 @@ int RazorAIPlayer::scoreTarget(const UnitBase* pUnit, const ObjectBase* pTarget)
 
     // ROM 0x0A8DE: score = targetPriority / max(1, octileDistance).
     const int dist = std::max(1, octileDistance(pUnit->getLocation(), pTarget->getLocation()));
-    return std::min(32000, (prio * 16) / dist);
+    int effectiveness = 256;
+    if(const auto* victim = dynamic_cast<const UnitBase*>(pTarget)) {
+        effectiveness = RazorMissionRules::scaleUnitDamage(256, pUnit->getBulletType(), pUnit->getItemID(), *victim, false);
+        if(const auto* attacked = victim->getTarget(); attacked && attacked->getOwner()->getTeamID() == getHouse()->getTeamID())
+            effectiveness = std::max(256, effectiveness);
+    }
+    return std::clamp((prio * 16 * std::clamp(effectiveness, 16, 1024)) / (dist * 256), 1, 32000);
 }
 
 const ObjectBase* RazorAIPlayer::findBestTarget(const UnitBase* pUnit) const {
@@ -1108,7 +1126,7 @@ Coord RazorAIPlayer::findMcvDeployLocation(const MCV* pMCV) const {
 }
 
 void RazorAIPlayer::updateMCV(const MCV* pMCV) {
-    if(pMCV == nullptr || !pMCV->isRespondable()) return;
+    if(pMCV == nullptr || !pMCV->isRespondable() || pMCV->getDeploymentTimer() > 0) return;
     if(getHouse()->getNumItems(Structure_ConstructionYard) > 0) return;
 
     const Coord loc = pMCV->getLocation();
@@ -1261,7 +1279,7 @@ void RazorAIPlayer::updateCombatTeams(bool hasRepairYard, int credits) {
                 const auto* pUnit = static_cast<const UnitBase*>(getObject(id));
                 if(pUnit == nullptr) continue;
                 const bool sentToRepair = hasRepairYard && credits > 200
-                    && pUnit->isAGroundUnit() && !pUnit->isInfantry()
+                    && pUnit->isAGroundUnit()
                     && pUnit->isEligibleForRepair()
                     && pUnit->getHealth() < pUnit->getMaxHealth();
                 if(sentToRepair) {
@@ -1306,11 +1324,9 @@ void RazorAIPlayer::updateCombatTeams(bool hasRepairYard, int credits) {
             if(house->isAIActivated() && static_cast<int>(ready.size()) >= team.targetSize) {
                 team.attacking = true;
                 attackWaveCounter = 0;
-                const ObjectBase* sharedTarget = findBestTarget(ready.front());
                 for(const UnitBase* pUnit : ready) {
                     doSetAttackMode(pUnit, HUNT);
-                    const ObjectBase* target = (sharedTarget != nullptr && pUnit->canAttack(sharedTarget))
-                        ? sharedTarget : findBestTarget(pUnit);
+                    const ObjectBase* target = findBestTarget(pUnit);
                     if(target != nullptr) {
                         doAttackObject(pUnit, target, false);
                     }
@@ -1379,10 +1395,18 @@ void RazorAIPlayer::updateUnits() {
             continue;
         }
 
+        if(id == Unit_Saboteur && hackNow() != MegaDriveHack::FullVersion) {
+            if(pUnit->getAttackMode() != HUNT) doSetAttackMode(pUnit, HUNT);
+            if(!pUnit->hasATarget() || !pUnit->getTarget()->isAStructure()) {
+                if(const ObjectBase* target = findBestTarget(pUnit)) doAttackObject(pUnit, target, true);
+            }
+            continue;
+        }
+        if(pUnit->getAttackMode() == SABOTAGE) continue;
         if(!isCombatUnit(pUnit)) continue;
 
         // Send badly damaged non-hunting ground vehicles to Repair Yard if one exists.
-        if(hasRepairYard && credits > 200 && pUnit->isAGroundUnit() && !pUnit->isInfantry()
+        if(hasRepairYard && credits > 200 && pUnit->isAGroundUnit()
            && pUnit->isEligibleForRepair()
            && pUnit->getHealth() < pUnit->getMaxHealth() / 2
            && pUnit->getAttackMode() != HUNT) {

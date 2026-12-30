@@ -1,0 +1,158 @@
+#include <BulldozeTool.h>
+#include <Choam.h>
+#include <Menu/CampaignStatsMenu.h>
+#include <structures/HeavyFactory.h>
+#include <structures/LightFactory.h>
+
+namespace RazorRound3UIProbe {
+using RazorCombatProbe::require;
+
+inline void check() {
+    auto game = RazorCombatProbe::field();
+    auto* house = game->getHouse(HOUSE_ATREIDES);
+    house->addUnstoredCredits(100000);
+    const auto build = [&](int item, int x, int y) {
+        auto* structure = house->placeStructure(NONE_ID, item, x, y, true, true);
+        require(structure != nullptr, "UI probe could not place " + resolveItemName(item));
+        return structure;
+    };
+    auto* yard = dynamic_cast<BuilderBase*>(build(Structure_ConstructionYard, 8, 8));
+    int x = 4;
+    for(const int item : {Structure_Refinery, Structure_Silo, Structure_WindTrap, Structure_Barracks,
+                         Structure_WOR, Structure_Radar, Structure_HighTechFactory, Structure_IX,
+                         Structure_StarPort, Structure_Palace, Structure_RepairYard}) {
+        build(item, x, 16 + (x / 48) * 6);
+        x += 4;
+    }
+    auto* light = dynamic_cast<BuilderBase*>(build(Structure_LightFactory, 8, 28));
+    auto* heavy = dynamic_cast<BuilderBase*>(build(Structure_HeavyFactory, 16, 28));
+    auto* second = dynamic_cast<BuilderBase*>(build(Structure_HeavyFactory, 24, 28));
+    require(yard && light && heavy && second, "UI probe builders missing");
+    for(auto* builder : {yard, light, heavy, second}) builder->updateBuildList();
+
+    // The actual lists consumed by the two-column HUD and the agent seat.
+    const auto ordered = [&](BuilderBase* builder, std::initializer_list<int> expected) {
+        int previous = -1;
+        for(const auto& item : builder->getBuildList()) {
+            const auto found = std::find(expected.begin(), expected.end(), item.itemID);
+            require(found != expected.end(), "Unexpected build menu item " + resolveItemName(item.itemID));
+            const int rank = static_cast<int>(found - expected.begin());
+            require(rank > previous, "Build menu is not row-major: " + resolveItemName(item.itemID));
+            previous = rank;
+        }
+        require(previous >= 0, "Build menu is empty");
+    };
+    ordered(yard, {Structure_Slab4, Structure_Wall, Structure_Refinery, Structure_Silo,
+        Structure_WindTrap, Structure_Barracks, Structure_WOR, Structure_LightFactory, Structure_HeavyFactory,
+        Structure_Radar, Structure_HighTechFactory, Structure_IX, Structure_StarPort, Structure_Palace,
+        Structure_GunTurret, Structure_RocketTurret, Structure_RepairYard});
+    require(light->isAvailableToBuild(Unit_MCV) && light->isAvailableToBuild(Unit_Harvester)
+            && heavy->isAvailableToBuild(Unit_MCV) && heavy->isAvailableToBuild(Unit_Tank),
+            "Late-tech vehicle factories lost their first row");
+    ordered(light, {Unit_MCV, Unit_Harvester, Unit_Trike, Unit_Quad, Unit_RocketTrike});
+    ordered(heavy, {Unit_MCV, Unit_Tank, Unit_FlameTank, Unit_SiegeTank, Unit_Launcher, Unit_SonicTank,
+        Unit_Devastator, Unit_Deviator, Unit_SonicTrike, Unit_EliteSiegeTank});
+
+    auto* sold = build(Structure_WindTrap, 36, 28);
+    const int price = game->objectData.data[Structure_WindTrap][sold->getProductionHouseID()].price;
+    require(sold->canSell() && sold->getSaleRefund() == price / 2, "Full-health sale is not half price");
+    sold->setHealth(FixPoint(sold->getMaxHealth()) / 2);
+    require(sold->getSaleRefund() == price / 4, "Half-health sale is not quarter price");
+    const auto before = house->getCredits();
+    sold->doSell();
+    require(house->getCredits() == before + price / 4, "Sell did not return the health-scaled price");
+    auto* captured = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 40, 28, true, true);
+    require(captured != nullptr, "Cannot create captured sale target");
+    captured->setOwner(house);
+    require(captured->isCaptured() && captured->mayBeRemovedBy(house) && captured->canSell()
+            && !captured->mayBeRemovedBy(game->getHouse(HOUSE_HARKONNEN)),
+            "Captured sale does not belong exclusively to its current house");
+    BulldozeTool::Plan sweep;
+    BulldozeTool::plan(*house, 40, 28, 41, 29, sweep);
+    require(sweep.targets.size() == 1 && sweep.targets.front().kind == BulldozeTool::Target::Kind::Sell,
+            "Sell sweep refuses a captured building");
+    const auto capturedID = captured->getObjectID();
+    Command(pLocalPlayer->getPlayerID(), CMD_STRUCTURE_SELL, capturedID).executeCommand();
+    require(game->getObjectManager().getObject(capturedID) == nullptr, "Authorized captured sale was refused");
+
+    // The idle factory must not steal waiting orders, even with shared queues enabled.
+    game->gameInitSettings.gameOptions.sharedFactoryQueue = true;
+    heavy->doProduceItem(Unit_Tank, true);
+    const int queued = heavy->getProductionQueueSize();
+    require(queued > 1, "Could not queue several Predators");
+    for(int tick = 0; tick < 80; ++tick) game->updateGameState();
+    require(heavy->getProductionQueueSize() == queued && second->getProductionQueueSize() == 0,
+            "Orders moved to another War Factory");
+
+    auto& choam = house->getChoam();
+    if(choam.getNumAvailable(Unit_MCV) == INVALID) choam.addItem(Unit_MCV, 10);
+    else choam.setNumAvailable(Unit_MCV, 10);
+    auto* port = dynamic_cast<StarPort*>(build(Structure_StarPort, 40, 36));
+    require(port != nullptr, "No market port");
+    game->gameCycleCount = 0;
+    choam.update();
+    port->updateBuildList();
+    const int initial = choam.getPrice(Unit_MCV, false);
+    port->doProduceItem(Unit_MCV);
+    require(!port->getProductionQueue().empty(), "Could not order an MCV");
+    const auto locked = port->getProductionQueue().front().price;
+    game->gameCycleCount = MILLI2CYCLES(60 * 1000);
+    choam.update();
+    require(choam.getPrice(Unit_MCV, false) == initial, "Market repriced before five game minutes");
+    bool changed = false, fourDigits = false;
+    const int base = game->objectData.data[Unit_MCV][HOUSE_ATREIDES].price;
+    for(int period = 1; period <= 12; ++period) {
+        game->gameCycleCount = period * MILLI2CYCLES(5 * 60 * 1000);
+        choam.update();
+        port->updateBuildList();
+        const int now = choam.getPrice(Unit_MCV, false);
+        require(now >= base * 20 / 100 && now <= base * 2, "Market price outside 20%-200%");
+        changed |= now != initial;
+        fourDigits |= now > 999;
+        require(port->getProductionQueue().front().price == locked, "Market changed a paid order's price");
+    }
+    require(changed && fourDigits, "Market prices never changed or were capped at three digits");
+    const int oldStyle = settings.video.graphicsStyle;
+    for(const int style : {GRAPHICS_STYLE_MEGADRIVE, GRAPHICS_STYLE_SEGA_HIGHRES}) {
+        settings.video.graphicsStyle = style;
+        CampaignStatsMenu results(1);
+        RazorStatsProbe::capture(results, style == GRAPHICS_STYLE_MEGADRIVE
+            ? "razor-round3-results" : "razor-round3-results-highres");
+    }
+    settings.video.graphicsStyle = oldStyle;
+
+    // Real playback, including combat interruptions: a whole ambient bag before any repeat.
+    const auto oldSoundtrack = settings.audio.soundtrack;
+    const bool oldMusic = settings.audio.playMusic;
+    settings.audio.soundtrack = "sega";
+    settings.audio.playMusic = true;
+    updateMusicPlayerForActiveMod();
+    auto* player = dynamic_cast<AlternativeMusicPlayer*>(musicPlayer.get());
+    require(player != nullptr, "No pack music player");
+    player->ambientTracks = TrackShuffleBag{};
+    const auto count = player->pack.trackCount(MUSIC_PEACE);
+    require(count > 1, "No ambient playlist");
+    std::set<int> played;
+    int last = -1;
+    for(std::size_t i = 0; i < count * 2; ++i) {
+        player->stop();
+        player->changeMusic(MUSIC_ATTACK);
+        player->stop();
+        player->changeMusic(MUSIC_PEACE);
+        require(player->isMusicPlaying() && player->thisMusicID != last, "Ambient repeated after combat");
+        if(i % count == 0) played.clear();
+        require(played.insert(player->thisMusicID).second, "Ambient repeated before its bag was exhausted");
+        last = player->thisMusicID;
+    }
+    settings.audio.soundtrack = oldSoundtrack;
+    settings.audio.playMusic = oldMusic;
+    updateMusicPlayerForActiveMod();
+    musicPlayer->setMusic(oldMusic, MUSIC_MENU);
+    SDL_Log("RAZOR_ROUND3_UI: passed");
+    game.reset();
+    currentGame = nullptr;
+    pLocalHouse = nullptr;
+    pLocalPlayer = nullptr;
+    resetHouseVisualHouseMapping();
+}
+} // namespace RazorRound3UIProbe

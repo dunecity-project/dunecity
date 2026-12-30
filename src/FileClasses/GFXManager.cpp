@@ -299,6 +299,9 @@ static const Coord objPicTiles[] {
     { 4, 1 },   // ObjPic_CityFlag (one cycle of the waving cloth)
     { DuneCity::CityTrafficView::headings, DuneCity::CityTrafficView::colours }, // ObjPic_CityCar
     { 8, 1 },   // ObjPic_MegaDriveHouseLamp
+    { 8, 3 },   // ObjPic_EliteOrnithopterShadow
+    { 6, 1 },   // ObjPic_MegaDriveMediumUnitDeath
+    { 6, 1 },   // ObjPic_MegaDriveHeavyUnitDeath
 };
 static_assert(sizeof(objPicTiles) / sizeof(objPicTiles[0]) == NUM_OBJPICS,
               "objPicTiles must have one entry per ObjPic enum value");
@@ -6588,6 +6591,7 @@ bool segaHighResUseSurfaceDetail(unsigned int id) noexcept {
         case ObjPic_CarryallShadow:
         case ObjPic_FrigateShadow:
         case ObjPic_OrnithopterShadow:
+        case ObjPic_EliteOrnithopterShadow:
         case ObjPic_MegaDriveHouseLamp:
         case ObjPic_Harvester_Sand:
             return false;
@@ -8008,6 +8012,10 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_Hit_ShellMedium,      "hit_shell_medium.png",     true,  false },
         { ObjPic_Hit_ShellLarge,       "hit_shell_large.png",      true,  false },
         { ObjPic_ExplosionSmall,       "explosion_small.png",      true,  false },
+        { ObjPic_ExplosionSmallUnit,   "explosion_small_unit.png", true,  false },
+        { ObjPic_MegaDriveMediumUnitDeath, "explosion_medium_unit.png", true, true },
+        { ObjPic_MegaDriveHeavyUnitDeath, "explosion_heavy_unit.png", true, true },
+        { ObjPic_Terrain_Tracks,       "terrain_tracks.png",       true,  false },
         { ObjPic_ExplosionMedium1,     "explosion_medium1.png",    true,  false },
         { ObjPic_ExplosionMedium2,     "explosion_medium2.png",    true,  false },
         { ObjPic_ExplosionLarge1,      "explosion_large1.png",     true,  false },
@@ -8147,10 +8155,11 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
     }
 
     // Regenerate truecolor shadows for Mega Drive aircraft.
-    for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 3>{{
+    for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 4>{{
             { ObjPic_Carryall,    ObjPic_CarryallShadow    },
             { ObjPic_Frigate,     ObjPic_FrigateShadow     },
-            { ObjPic_Ornithopter, ObjPic_OrnithopterShadow }}}) {
+            { ObjPic_Ornithopter, ObjPic_OrnithopterShadow },
+            { ObjPic_EliteOrnithopter, ObjPic_EliteOrnithopterShadow }}}) {
         for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
             if(megaDriveObjPic[srcId][HOUSE_HARKONNEN][z]) {
                 megaDriveObjPic[shadowId][HOUSE_HARKONNEN][z] = makeRGBAShadow(megaDriveObjPic[srcId][HOUSE_HARKONNEN][z].get());
@@ -8810,10 +8819,11 @@ void GFXManager::loadHighResSpriteOverrides() {
         && highResBaseSurface[ObjPic_Terrain]->w >= NUM_TERRAIN_TILES_X * 96;
 
     // Build soft truecolor shadows for High Res aircraft.
-    for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 3>{{
+    for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 4>{{
             { ObjPic_Carryall,    ObjPic_CarryallShadow    },
             { ObjPic_Frigate,     ObjPic_FrigateShadow     },
-            { ObjPic_Ornithopter, ObjPic_OrnithopterShadow }}}) {
+            { ObjPic_Ornithopter, ObjPic_OrnithopterShadow },
+            { ObjPic_EliteOrnithopter, ObjPic_EliteOrnithopterShadow }}}) {
         if(highResBaseSurface[srcId]) {
             highResBaseSurface[shadowId] = makeHighResAircraftShadow(highResBaseSurface[srcId].get());
             highResHasHouseMask[shadowId] = false;

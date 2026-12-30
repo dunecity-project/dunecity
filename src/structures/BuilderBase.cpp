@@ -484,8 +484,8 @@ bool BuilderBase::isUnitLimitReached(Uint32 itemID) const {
 
 
 int BuilderBase::getCurrentProductionPrice() const {
-    if(ModManager::instance().isTornieFamilyContentActive() && !currentProductionQueue.empty()
-       && currentProductionQueue.front().itemID == currentProducedItem)
+    if((ModManager::instance().isTornieFamilyContentActive() || itemID == Structure_StarPort)
+       && !currentProductionQueue.empty() && currentProductionQueue.front().itemID == currentProducedItem)
         return currentProductionQueue.front().price;
     const auto* item = getBuildItem(currentProducedItem);
     return item ? item->price : 0;
@@ -698,6 +698,15 @@ void BuilderBase::updateBuildList()
         for(int i = 0; itemOrder[i] != ItemID_Invalid; i++) {
             effectiveOrder.push_back(itemOrder[i]);
         }
+    }
+
+    if(useConfigOrder) {
+        const auto before = [&](const BuildItem& a, const BuildItem& b) {
+            return std::find(effectiveOrder.begin(), effectiveOrder.end(), a.itemID)
+                < std::find(effectiveOrder.begin(), effectiveOrder.end(), b.itemID);
+        };
+        if(!std::is_sorted(buildList.begin(), buildList.end(), before)) buildList.sort(before);
+        iter = buildList.begin();
     }
 
     for(const int itemID2Add : effectiveOrder) {
@@ -941,6 +950,7 @@ bool BuilderBase::isUpgradePaused() const {
 
 
 void BuilderBase::takeSharedFactoryQueueWork() {
+    if(ModManager::instance().isMegaDriveContentActive()) return;
     if(!FactoryQueue::builderSharesQueue(itemID)
        || !currentGame->getGameInitSettings().getGameOptions().sharedFactoryQueue
        || !currentProductionQueue.empty() || isUpgrading() || isOnHold()

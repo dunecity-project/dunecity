@@ -4035,6 +4035,8 @@ void Game::drawBulldozeHint()
             ? fmt::sprintf(_("Bulldoze - Buildings: %d · Zones: %d · Roads: %d"),
                            bulldozePreview.buildings, bulldozePreview.zones, bulldozePreview.roads)
             : _("Bulldoze: drag over your own buildings, zones and roads");
+        if(ModManager::instance().isMegaDriveContentActive())
+            hint = _("Sell: returns half the building's price, proportional to its remaining health.");
         if(bulldozeDragging && bulldozePreview.truncated) {
             hint += "\n" + _("The rest of this area takes another sweep");
         }

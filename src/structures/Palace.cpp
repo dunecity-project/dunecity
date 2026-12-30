@@ -552,7 +552,8 @@ bool Palace::callRazorSquads(const Coord& aim) {
     const int here = called->getNumItems(Unit_Trooper) + called->getNumItems(Unit_Troopers);
     const int squads = rules.palaceSquads[std::min<size_t>(here, rules.palaceSquads.size() - 1)];
     int spawned = 0;
-    for(int i = 0; i < squads && spot.isValid() && (fremen != nullptr || !getOwner()->isUnitLimitReached(Unit_Trooper)); ++i) {
+    // ROM 0x12AA0 brackets Palace creation with the unit-limit exemption at $C1AE.
+    for(int i = 0; i < squads && spot.isValid(); ++i) {
         // Where a squad is a unit of its own, one call in four brings a single man (0x252F6).
         int item = Unit_Trooper;
         if(currentGame->fieldsSquads()) {
@@ -696,7 +697,7 @@ bool Palace::summonPalaceWorm() {
 }
 
 bool Palace::spawnSaboteur() {
-    if(getOwner()->isUnitLimitReached(Unit_Saboteur)) {
+    if(!currentGame->usesRazorUnitRules() && getOwner()->isUnitLimitReached(Unit_Saboteur)) {
         if(getOwner() == pLocalHouse) {
             currentGame->addToNewsTicker(_("Unit limit reached"));
         }

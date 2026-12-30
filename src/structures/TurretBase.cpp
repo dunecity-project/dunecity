@@ -83,7 +83,8 @@ void TurretBase::updateStructureSpecificStuff() {
     if(target && (target.getObjPointer() != nullptr)) {
         // A building our side starts capturing is dropped unless a player ordered the attack.
         if(!canAttack(target.getObjPointer()) || !targetInWeaponRange()
-           || (!wasForced() && owner->spareForCapture(target.getObjPointer()))) {
+           || (!wasForced() && (owner->spareForCapture(target.getObjPointer())
+               || (currentGame->usesRazorUnitRules() && isCarryallUnit(target.getObjPointer()->getItemID()))))) {
             // MULTIPLAYER-SAFE: Track when turret loses ornithopter target
             if(getItemID() == Structure_RocketTurret && isOrnithopterUnit(target.getObjPointer()->getItemID())) {
                 currentGame->combatStats.rocketTurretLosesOrniTarget++;
@@ -203,7 +204,8 @@ void TurretBase::doAttackObject(Uint32 targetObjectID) {
 }
 
 void TurretBase::doAttackObject(const ObjectBase* pObject) {
-    if(pObject == nullptr || !allowsMissionTarget(*pObject)) {
+    if(pObject == nullptr || !allowsMissionTarget(*pObject)
+       || (currentGame->usesRazorUnitRules() && owner->isAI() && isCarryallUnit(pObject->getItemID()))) {
         return;
     }
 

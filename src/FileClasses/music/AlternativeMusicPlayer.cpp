@@ -101,7 +101,11 @@ void AlternativeMusicPlayer::changeMusic(MUSICTYPE musicType) {
 
     const auto count = pack.trackCount(musicType);
     std::size_t selection = 0;
-    if(count > 0) {
+    if(musicType == MUSIC_PEACE && count > 0) {
+        selection = ambientTracks.next(count, [](std::size_t limit) {
+            return static_cast<std::size_t>(getRandomInt(0, static_cast<int>(limit) - 1));
+        });
+    } else if(count > 0) {
         selection = static_cast<std::size_t>(getRandomInt(0, static_cast<int>(count) - 1));
         if(count > 1 && lastPackSlot == musicType && static_cast<int>(selection) == lastPackIndex) {
             selection = (selection + 1) % count;
@@ -133,9 +137,13 @@ void AlternativeMusicPlayer::nextTrack() {
         return;
     }
 
-    const std::size_t nextIndex = (lastPackSlot == target && lastPackIndex >= 0 && count > 1)
-        ? (static_cast<std::size_t>(lastPackIndex) + 1) % count
-        : static_cast<std::size_t>(getRandomInt(0, static_cast<int>(count) - 1));
+    const std::size_t nextIndex = target == MUSIC_PEACE
+        ? ambientTracks.next(count, [](std::size_t limit) {
+            return static_cast<std::size_t>(getRandomInt(0, static_cast<int>(limit) - 1));
+        })
+        : (lastPackSlot == target && lastPackIndex >= 0 && count > 1)
+            ? (static_cast<std::size_t>(lastPackIndex) + 1) % count
+            : static_cast<std::size_t>(getRandomInt(0, static_cast<int>(count) - 1));
     playPackTrack(target, nextIndex);
 }
 

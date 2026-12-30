@@ -252,6 +252,47 @@ def stamp_refinery_harvester(refinery_path: Path, harvester_path: Path) -> None:
     ref.save(refinery_path, optimize=True)
 
 
+def export_feedback_art(source: Path, out: Path) -> None:
+    """Razor's replacement sheets; palette slots 64..66 are the three house shades."""
+    out.mkdir(parents=True, exist_ok=True)
+    house = {(0, 145, 255): 64, (0, 72, 219): 65, (0, 0, 72): 66}
+
+    def indexed(image: Image.Image, colored: bool) -> Image.Image:
+        image = image.convert("RGBA")
+        colors = sorted({p[:3] for p in image.getdata()
+                         if p[3] and p[:3] != (255, 0, 255)
+                         and (not colored or p[:3] not in house)})
+        slots = [i for i in range(1, 256) if i not in (64, 65, 66)]
+        if len(colors) > len(slots):
+            raise ValueError("Feedback art exceeds the indexed palette")
+        mapping = dict(zip(colors, slots))
+        if colored:
+            mapping.update(house)
+        palette = [0] * 768
+        for color, slot in mapping.items():
+            palette[slot * 3:slot * 3 + 3] = color
+        result = Image.new("P", image.size, 0)
+        result.putpalette(palette)
+        result.putdata([0 if not p[3] or p[:3] == (255, 0, 255) else mapping[p[:3]]
+                        for p in image.getdata()])
+        result.info["transparency"] = 0
+        return result
+
+    for name, colored in (("explosion_small_unit", False), ("terrain_tracks", False),
+                          ("explosion_medium_unit", True), ("explosion_heavy_unit", True)):
+        indexed(Image.open(source / f"{name}.png"), colored).save(out / f"{name}.png", optimize=True)
+    air = Image.new("RGBA", (192, 32), (255, 0, 255, 255))
+    for i, name in enumerate(("Dead Thopter.png", "Carryall Dead.png")):
+        sprite = Image.open(source / name).convert("RGBA")
+        for frame in range(3):
+            air.paste(sprite, ((i * 3 + frame) * 32, 0))
+    indexed(air, True).save(out / "dead_air_unit.png", optimize=True)
+    elite = Image.new("RGBA", (96, 32), (255, 0, 255, 255))
+    for frame in range(3):
+        elite.paste(Image.open(source / "Dead Orka.png"), (frame * 32, 0))
+    indexed(elite, True).save(out / "dead_orka.png", optimize=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", type=Path, help="Path to 1 MiB Dune - The Battle for Arrakis Mega Drive ROM")
@@ -807,7 +848,7 @@ def main() -> None:
     save_indexed(corpses, "dead_infantry.png")
     # Every slot uses a self-contained ROM rubble tile (no craters sliced across 1x1/3x2/2x2 seams).
     rubble = new_indexed(14 * 32, 32)
-    for col, mid in enumerate((357, 357, 354, 339, 345, 340, 342, 343, 344, 345, 346, 354, 345, 356)):
+    for col, mid in enumerate((357, 357, 354, 354, 340, 340, 342, 343, 344, 340, 356, 354, 340, 356)):
         blit_metatile(rubble, mid, col * 32, 0, transparent0=True)
     save_indexed(rubble, "destroyed_structure.png")
 

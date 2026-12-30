@@ -304,7 +304,10 @@
 //       An older save loads it off.
 // 9928: Razor mod only: a Devastator writes its turret, as every TankBase does (after TrackedUnit's fields),
 //       and the unit speeds are the hack's. An older Razor save takes both from the mod as it is now.
-#define SAVEGAMEVERSION     9928
+// 9929: Mega Drive hacks only: see each reader of SAVEGAMEVERSION_RAZOR_TIMERS. Older saves start those fields unset.
+#define SAVEGAMEVERSION     9929
+/// First save with the Mega Drive hacks' timers and flags of 9929.
+#define SAVEGAMEVERSION_RAZOR_TIMERS 9929
 /// First save with the Razor mod's turreted Devastator and the hack's ground speeds.
 #define SAVEGAMEVERSION_RAZOR_MOVEMENT 9928
 /// First save with the Auto upgrade switch.

@@ -1431,8 +1431,7 @@ msgid ""
 "Five campaigns by M3tro, with new units\n"
 "such as the Annihilator and the SU-33."
 msgstr ""
-"Fünf Kampagnen von M3tro mit neuen Einheiten
-"
+"Fünf Kampagnen von M3tro mit neuen Einheiten\n"
 "wie dem Annihilator und der SU-33."
 
 #: include/misc/RazorMissionsCampaign.h:40
@@ -12416,3 +12415,18 @@ msgstr "Der portable Modus endet beim nächsten Start des Spiels.\n\nEinstellung
 
 msgid "Portable mode was not changed because your files could not be copied:"
 msgstr "Der portable Modus wurde nicht geändert, weil deine Dateien nicht kopiert werden konnten:"
+
+msgid "Easy"
+msgstr "Leicht"
+
+msgid "Hard"
+msgstr "Schwer"
+
+msgid "Brutal"
+msgstr "Brutal"
+
+msgid "Easiest"
+msgstr "Sehr leicht"
+
+msgid "Sell: returns half the building's price, proportional to its remaining health."
+msgstr "Verkaufen: erstattet den halben Gebäudepreis, anteilig nach den verbleibenden Trefferpunkten."

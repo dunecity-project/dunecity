@@ -165,6 +165,7 @@ private:
     // On rows of their own: their captions need the width.
     SidebarButton       autoRepairButton;       ///< The house's automatic repair, on or off
     SidebarButton       autoUpgradeButton;      ///< The house's automatic upgrades, on or off
+    bool                upgradesAvailable = true;
     SidebarButton       skipMissionButton;
     // Map views.
     SidebarButton       movementPathsButton;

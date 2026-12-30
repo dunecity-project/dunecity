@@ -181,6 +181,9 @@ typedef enum {
     ObjPic_CityFlag,       ///< Owner's flag on city buildings (Classic and High Res)
     ObjPic_CityCar,        ///< Cars on the city roads (dunecity/CityTrafficView.h)
     ObjPic_MegaDriveHouseLamp, ///< ROM's eight-frame house lamp, drawn over completed Mega Drive buildings
+    ObjPic_EliteOrnithopterShadow,
+    ObjPic_MegaDriveMediumUnitDeath,
+    ObjPic_MegaDriveHeavyUnitDeath,
     NUM_OBJPICS
 } ObjPic_enum;
 
@@ -202,7 +205,7 @@ static const std::array<std::string, NUM_OBJPICS> ObjPicNames =  { { "Tank_Base"
     "CityHelicopter", "CityAirplane", "Doublefinery", "FlameQuad", "GasInfantry",
     "EliteOrnithopter", "RaiderQuad", "RangedTankBase", "RangedTankTurret", "SlowTankBase",
     "SlowTankTurret", "Slowpost", "CapacityHarvester", "FastHarvester", "TameSandworm",
-    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase", "CityFlag", "CityCar", "MegaDriveHouseLamp" } };
+    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase", "CityFlag", "CityCar", "MegaDriveHouseLamp", "EliteOrnithopterShadow", "MegaDriveMediumUnitDeath", "MegaDriveHeavyUnitDeath" } };
 
 #define GROUNDUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+3)|TILE_FLIPV, (i+4)|TILE_NORMAL,(i+3)|TILE_NORMAL
 #define AIRUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+1)|TILE_ROTATE, i|TILE_FLIPH,(i+1)|TILE_FLIPH

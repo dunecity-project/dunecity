@@ -1303,6 +1303,7 @@ bool QuantBot::clearMcvFootprint(const MCV* pMCV) {
 }
 
 void QuantBot::manageMcv(const MCV* pMCV) {
+    if(pMCV->getDeploymentTimer() > 0) return;
     if(planningBuilder!=NONE_ID) {
         planningBuilder=NONE_ID;
         clearPlacementCache();

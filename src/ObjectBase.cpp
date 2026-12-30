@@ -42,6 +42,7 @@
 #include <mod/ModManager.h>
 #include <mod/RadarResearch.h>
 #include <mod/HealingBalance.h>
+#include <misc/RazorMissionRules.h>
 
 //structures
 #include <structures/Barracks.h>
@@ -665,6 +666,7 @@ const QuantBot* managedAutonomousAircraft(const ObjectBase& seeker) {
 
 bool isAutonomousTargetVetoed(const ObjectBase& seeker, const ObjectBase& candidate,
                               const QuantBot* autonomousAircraft) {
+    if(currentGame->usesRazorUnitRules() && isCarryallUnit(candidate.getItemID())) return true;
     // A turret leaves a building its own house or an ally is capturing to the capturer.
     if(seeker.isAStructure()) return seeker.getOwner()->spareForCapture(&candidate);
     if(seeker.getItemID() != Unit_Ornithopter) {
@@ -1042,7 +1044,8 @@ const UnitBase* ObjectBase::findClosestTargetUnitForTeam(int team) const {
     const UnitBase *pClosestUnit = nullptr;
     auto closestDistance = FixPt_MAX;
     for(const UnitBase* pUnit : unitList) {
-        if(allowsMissionTarget(*pUnit, team) && canAttack(pUnit)) {
+        if(allowsMissionTarget(*pUnit, team) && canAttack(pUnit)
+           && !(currentGame->usesRazorUnitRules() && isCarryallUnit(pUnit->getItemID()))) {
             const auto closestPoint = pUnit->getClosestPoint(getLocation());
             const auto unitDistance = blockDistance(getLocation(), closestPoint);
 
@@ -1113,19 +1116,56 @@ const ObjectBase* ObjectBase::findTargetForTeam(int team) const {
     }
 
     QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
+    const auto preferEffectiveWeapon = [&](const ObjectBase* initial) -> const ObjectBase* {
+        if(!currentGame->usesRazorUnitRules() || initial == nullptr || getItemID() == Unit_Saboteur) return initial;
+        const auto* shooter = dynamic_cast<const UnitBase*>(this);
+        const int projectile = shooter ? shooter->getBulletType()
+            : getItemID() == Structure_RocketTurret ? Bullet_TurretRocket : Bullet_ShellTurret;
+        const auto tier = [&](const ObjectBase* candidate) {
+            const auto* unit = dynamic_cast<const UnitBase*>(candidate);
+            if(!unit) return 1;
+            int bullet = projectile;
+            if((getItemID() == Unit_Trooper || getItemID() == Unit_Troopers || getItemID() == Unit_RocketTrike
+                || getItemID() == Unit_EliteSiegeTank) && getWeaponDistanceTo(*candidate) <= 2)
+                bullet = getItemID() == Unit_EliteSiegeTank ? Bullet_ShellLarge : Bullet_ShellSmall;
+            const int multiplier = RazorMissionRules::scaleUnitDamage(256, bullet, getItemID(), *unit, false);
+            if(const auto* victim = candidate->getTarget(); victim && victim->getOwner()->getTeamID() == owner->getTeamID())
+                return 2;
+            return multiplier < 256 ? 0 : multiplier > 256 ? 2 : 1;
+        };
+        const ObjectBase* best = initial;
+        int bestTier = tier(initial);
+        if(bestTier == 2) return initial;
+        FixPoint bestDistance = getWeaponDistanceTo(*initial);
+        const auto* aircraft = managedAutonomousAircraft(*this);
+        for(const UnitBase* candidate : unitList) {
+            if(candidate == this || !allowsMissionTarget(*candidate, team) || !canAttack(candidate)
+               || isAutonomousTargetVetoed(*this, *candidate, aircraft)) continue;
+            const FixPoint distance = getWeaponDistanceTo(*candidate);
+            if(distance > (huntMode ? getWeaponRangeAgainst(candidate) : std::max(checkRange, getWeaponRangeAgainst(candidate)))) continue;
+            if(!candidate->isVisible(owner->getTeamID()) || !currentGameMap->terrainAttackReachable(*this, *candidate)) continue;
+            const int candidateTier = tier(candidate);
+            if(candidateTier > bestTier || (candidateTier == bestTier && distance < bestDistance)) {
+                best = candidate;
+                bestTier = candidateTier;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    };
     // Special handling for Ornithopter: check if this is an Ornithopter and if so,
     // skip the spatial grid to let Ornithopter::findTarget() handle QuantBot-style scoring
     if(!isOrnithopterUnit(getItemID())) {
         if(const SpatialGrid* grid = currentGame->getSpatialGrid()) {
             bool terrainRejected=false;
             if(const ObjectBase* target = findTargetViaGrid(*this, *grid, checkRange, huntMode, team, &terrainRejected)) {
-                return target;
+                return preferEffectiveWeapon(target);
             }
             if(terrainRejected) return nullptr;
         }
     }
 
-    return huntMode ? findClosestTargetLegacy(*this, team) : findTargetLegacy(*this, checkRange, team);
+    return preferEffectiveWeapon(huntMode ? findClosestTargetLegacy(*this, team) : findTargetLegacy(*this, checkRange, team));
 }
 
 int ObjectBase::getViewRange() const {

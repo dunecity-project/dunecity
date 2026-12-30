@@ -528,6 +528,9 @@ sdl2::surface_ptr PictureFactory::createGameStatsBackground(int House, SDL_Surfa
         SDL_Rect source{1, 13, 80, 64};
         SDL_Rect left{pSurface->w / 2 - 320 + 15, pSurface->h / 2 - 200 + 38, 80, 64};
         SDL_Rect right{pSurface->w / 2 + 224, left.y, 80, 64};
+        const Uint32 black = SDL_MapRGB(pSurface->format, 0, 0, 0);
+        SDL_FillRect(pSurface.get(), &left, black);
+        SDL_FillRect(pSurface.get(), &right, black);
         SDL_BlitSurface(herald, &source, pSurface.get(), &left);
         SDL_BlitSurface(herald, &source, pSurface.get(), &right);
         return pSurface;

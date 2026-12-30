@@ -544,6 +544,12 @@ public:
     int getHideTile(int teamID) const;
     int getFogTile(int teamID) const;
     int getDestroyedStructureTile() const noexcept { return  destroyedStructureTile; };
+    bool hasLargeCrater() const noexcept {
+        return std::any_of(damage.begin(), damage.end(), [](const DAMAGETYPE& mark) {
+            return (mark.damageType == Terrain_SandDamage && mark.tile >= SandDamage3)
+                || (mark.damageType == Terrain_RockDamage && mark.tile >= RockDamage2);
+        });
+    }
 
     bool isBlocked() const noexcept {
         return (isMountain() || hasAGroundObject());

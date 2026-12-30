@@ -75,7 +75,8 @@ void Ornithopter::init(int unitType) {
 
     graphicID = itemID == Unit_EliteOrnithopter ? ObjPic_EliteOrnithopter : ObjPic_Ornithopter;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
-    shadowGraphicID = ObjPic_OrnithopterShadow;
+    shadowGraphicID = GFXManager::usesRazorSheets() && itemID == Unit_EliteOrnithopter
+        ? ObjPic_EliteOrnithopterShadow : ObjPic_OrnithopterShadow;
     shadowGraphic = pGFXManager->getObjPic(shadowGraphicID,getOwner()->getHouseID());
 
     numImagesX = NUM_ANGLES;
@@ -147,7 +148,12 @@ void Ornithopter::checkPos() {
         }
     }
 
-    drawnFrame = ((currentGame->getGameCycleCount() + getObjectID())/ORNITHOPTER_FRAMETIME) % numImagesY;
+    if(currentGame->usesRazorUnitRules()) {
+        static constexpr int wings[] = {0, 1, 2, 1};
+        drawnFrame = wings[((currentGame->getGameCycleCount() + getObjectID()) / 5) % 4];
+    } else {
+        drawnFrame = ((currentGame->getGameCycleCount() + getObjectID())/ORNITHOPTER_FRAMETIME) % numImagesY;
+    }
 }
 
 bool Ornithopter::canAttack(const ObjectBase* object) const {
@@ -236,6 +242,32 @@ const ObjectBase* Ornithopter::findTarget() const {
 }
 
 const ObjectBase* Ornithopter::findTargetForTeam(int team) const {
+    if(currentGame->usesRazorUnitRules()) {
+        int range = 0;
+        switch(getAttackMode()) {
+            case HUNT: break;
+            case GUARD: case HOLD: range = getWeaponRange(); break;
+            case AREAGUARD: range = 10; break;
+            case AMBUSH: range = getViewRange(); break;
+            default: return nullptr;
+        }
+        QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
+        const QuantBot* autonomous = autonomousController();
+        const ObjectBase* best = nullptr;
+        FixPoint distance = FixPt32_MAX;
+        for(const auto* building : structureList) {
+            if(!building->isActive() || !allowsMissionTarget(*building, team) || !canAttack(building)
+               || !building->isVisible(owner->getTeamID())
+               || (autonomous && !autonomous->authorizesAircraftTarget(this, building))) continue;
+            const FixPoint candidate = getWeaponDistanceTo(*building);
+            if(getAttackMode() != HUNT && candidate > std::max(range, getWeaponRangeAgainst(building))) continue;
+            if(candidate < distance) {
+                best = building;
+                distance = candidate;
+            }
+        }
+        return best;
+    }
     const ATTACKMODE mode = getAttackMode();
     if(mode != HUNT || !isHumanControlledHouse(owner)) {
         return ObjectBase::findTargetForTeam(team);

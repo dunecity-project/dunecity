@@ -46,7 +46,7 @@ SonicTrike::~SonicTrike() = default;
 void SonicTrike::destroy() {
     if(currentGameMap->tileExists(location) && isVisible()) {
         const Coord realPos(lround(realX), lround(realY));
-        currentGame->getExplosionList().push_back(new Explosion(Explosion_SmallUnit, realPos, owner->getHouseID()));
+        currentGame->getExplosionList().push_back(new Explosion(Explosion_SmallUnit, realPos, owner->getHouseID(), itemID));
 
         if(isVisible(getOwner()->getTeamID())) {
             soundPlayer->playSoundAt(Sound_ExplosionSmall, location);

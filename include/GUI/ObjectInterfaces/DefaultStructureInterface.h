@@ -111,17 +111,19 @@ protected:
     }
 
     void updateSellButton(StructureBase* structure) {
-        const bool enabled = ModManager::instance().isTornieFamilyContentActive()
-            && currentGame->getGameInitSettings().getGameOptions().sellingBuildings;
-        // As Destroy: only for the house that holds the building and built it (mayBeRemovedBy).
+        const bool megaDrive = ModManager::instance().isMegaDriveContentActive();
+        const bool enabled = megaDrive || (ModManager::instance().isTornieFamilyContentActive()
+            && currentGame->getGameInitSettings().getGameOptions().sellingBuildings);
         sellButton.setVisible(enabled && !currentGame->isObserving() && pLocalPlayer
                               && structure->mayBeRemovedBy(pLocalPlayer->getHouse()));
         sellButton.setEnabled(structure->canSell());
         if(enabled) {
             destroyButton.setVisible(false);
-            sellButton.setTooltipText(_("Sell") + ": " + std::to_string(structure->getSaleRefund())
-                + " " + _("credits") + " ("
-                + std::to_string(currentGame->getGameInitSettings().isEasyModeHouse(
+            const std::string amount = _("Sell") + ": " + std::to_string(structure->getSaleRefund())
+                + " " + _("credits");
+            sellButton.setTooltipText(megaDrive
+                ? amount + ". " + _("Sell: returns half the building's price, proportional to its remaining health.")
+                : amount + " (" + std::to_string(currentGame->getGameInitSettings().isEasyModeHouse(
                     structure->getOwner()->getHouseID()) ? 75 : 50) + "%)");
         }
     }

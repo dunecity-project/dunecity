@@ -16,6 +16,7 @@
  */
 
 #include <units/FlameTank.h>
+#include <misc/MegaDriveGraphics.h>
 
 #include <globals.h>
 
@@ -114,8 +115,11 @@ void FlameTank::destroy() {
                 flamePos.x += currentGame->randomGen.rand(-TILESIZE/3, TILESIZE/3);
                 flamePos.y += currentGame->randomGen.rand(-TILESIZE/3, TILESIZE/3);
             }
-            currentGame->getExplosionList().push_back(
-                new Explosion(Explosion_FlameImpact, flamePos, owner->getHouseID()));
+            if(i == 0 || !usesMegaDriveSpritesStyle(GFXManager::activeGraphicsStyle())
+               || !currentGame->usesRazorUnitRules()) {
+                currentGame->getExplosionList().push_back(
+                    new Explosion(Explosion_FlameImpact, flamePos, owner->getHouseID(), itemID));
+            }
         }
 
         if(isVisible(getOwner()->getTeamID())) {

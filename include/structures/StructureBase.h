@@ -117,7 +117,7 @@ public:
     bool isCaptured() const;
 
     /// Whether HOUSE may Destroy, Sell, demolish or bulldoze this structure
-    /// (CommandAuthorization::mayRemoveStructure): only the house holding it that also built it.
+    /// Mega Drive allows the current owner to sell captures; other mods also require the original owner.
     bool mayBeRemovedBy(const House* house) const;
 
     int getTechnologyHouseID() const;

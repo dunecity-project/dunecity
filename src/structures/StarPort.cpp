@@ -280,12 +280,27 @@ void StarPort::updateBuildList() {
     const bool allUnits = currentGame->isCitySimEnabled()
         && currentGame->getGameInitSettings().getGameOptions().allUnitsForAllHouses;
 
-    for(int i = 0; itemOrder[i] != ItemID_Invalid; ++i) {
+    static const std::vector<int> defaultOrder = [] {
+        std::vector<int> result;
+        for(int i = 0; itemOrder[i] != ItemID_Invalid; ++i) result.push_back(itemOrder[i]);
+        return result;
+    }();
+    const bool configOrder = ModManager::instance().isMegaDriveContentActive()
+        && !currentGame->objectData.configItemOrder.empty();
+    const auto& order = configOrder ? currentGame->objectData.configItemOrder : defaultOrder;
+    if(configOrder) {
+        const auto before = [&](const BuildItem& a, const BuildItem& b) {
+            return std::find(order.begin(), order.end(), a.itemID) < std::find(order.begin(), order.end(), b.itemID);
+        };
+        if(!std::is_sorted(buildList.begin(), buildList.end(), before)) buildList.sort(before);
+    }
+    iter = buildList.begin();
+    for(const int offeredItem : order) {
 
-        const ObjectData::ObjectDataStruct& objData = currentGame->objectData.data[itemOrder[i]][getTechnologyHouseID()];
+        const ObjectData::ObjectDataStruct& objData = currentGame->objectData.data[offeredItem][getTechnologyHouseID()];
 
         // Exclude ornithopters from starport in classic campaign games (can still build from factory)
-        bool isOrnithopterInCampaign = (itemOrder[i] == Unit_Ornithopter && isCampaignGameType(currentGame->gameType)
+        bool isOrnithopterInCampaign = (offeredItem == Unit_Ornithopter && isCampaignGameType(currentGame->gameType)
                                         && !currentGame->getGameInitSettings().isDuneCityCampaign()
                                         && !currentGame->getGameInitSettings().isRazorMissionsCampaign()
                                         && !currentGame->getGameInitSettings().isLegacyRazorCampaign());
@@ -294,7 +309,7 @@ void StarPort::updateBuildList() {
         // Maps with StrictChoam=true explicitly author their Starport catalogue.
         bool prerequisitesMet = true;
         if(allUnits && !currentGame->getGameInitSettings().hasStrictChoam()
-           && DuneCity::AllUnitsRules::builderFor(itemOrder[i]) != ItemID_Invalid) {
+           && DuneCity::AllUnitsRules::builderFor(offeredItem) != ItemID_Invalid) {
             prerequisitesMet = objData.techLevel <= owner->getTechLevel();
             for(int prerequisite = Structure_FirstID;
                 prerequisitesMet && prerequisite <= Structure_LastID; ++prerequisite) {
@@ -304,11 +319,11 @@ void StarPort::updateBuildList() {
             }
         }
 
-        if(itemOrder[i] != Unit_ChemicalCarryall && objData.enabled && prerequisitesMet
-           && (choam.getNumAvailable(itemOrder[i]) != INVALID) && !isOrnithopterInCampaign) {
-            insertItem(buildList, iter, itemOrder[i], choam.getPrice(itemOrder[i], !familyActive));
+        if(offeredItem != Unit_ChemicalCarryall && objData.enabled && prerequisitesMet
+           && (choam.getNumAvailable(offeredItem) != INVALID) && !isOrnithopterInCampaign) {
+            insertItem(buildList, iter, offeredItem, choam.getPrice(offeredItem, !familyActive));
         } else {
-            removeItem(buildList, iter, itemOrder[i]);
+            removeItem(buildList, iter, offeredItem);
         }
     }
 }
