@@ -28,6 +28,7 @@
 #include <Map.h>
 #include <ScreenBorder.h>
 #include <misc/draw_util.h>
+#include <mod/ModManager.h>
 #include <sand.h>
 
 #include <players/HumanPlayer.h>
@@ -123,7 +124,10 @@ bool MCV::finishDeployment() {
         // place construction yard (force placing to place on still existing MCV)
         if(pOwner->placeStructure(NONE_ID, Structure_ConstructionYard, newLocation.x, newLocation.y,
                                  false, true, getProductionHouseID()) != nullptr) {
-            // we hide the MVC so we don't get a soldier on destroy
+            if(pOwner == pLocalHouse && ModManager::instance().isRazorContentActive())
+                soundPlayer->playSound(Sound_PlaceStructure);
+
+            // we hide the MCV so we don't get a soldier on destroy
             setVisible(VIS_ALL, false);
 
             if (mcvLifecycleTrace()) SDL_Log("MCV_LIFECYCLE: house=%d event=deployed mcv=%u x=%d y=%d cycle=%u",

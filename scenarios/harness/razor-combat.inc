@@ -152,6 +152,22 @@ inline void check() {
     require(currentGameMap->findSpice(spice, bloom) && spice.x == 18, "Harvester search did not pass over blooms to ordinary spice");
     SDL_Log("RAZOR_TERRAIN: whole-rock placement, authored foundations, bloom routing and spice search passed");
 
+    // Both ends of a move can leave tracks. Use separate lanes so a heavy vehicle
+    // cannot hide a light vehicle's mistake (or vice versa).
+    int lane = 14;
+    for(int item : {Unit_Trike, Unit_Quad, Unit_RocketTrike, Unit_Tank}) {
+        for(int x = 5; x <= 9; ++x) currentGameMap->getTile(x, lane)->setType(Terrain_Sand);
+        auto* vehicle = place(*game, HOUSE_ATREIDES, item, Coord(5, lane));
+        vehicle->doMove2Pos(Coord(9, lane), true);
+        step(240);
+        require(vehicle->getLocation() == Coord(9, lane), "Track check did not reach the end of the lane");
+        for(int x : {5, 9})
+            require(currentGameMap->getTile(x, lane)->hasActiveTrack(game->getGameCycleCount()) == (item == Unit_Tank),
+                    resolveItemName(item) + " left the wrong tracks on sand");
+        clear();
+        lane += 2;
+    }
+
     // Every ground unit crosses rock, sand and dunes in the hack's own time.
     for(const TERRAINTYPE terrain : {Terrain_Sand, Terrain_Dunes, Terrain_Rock}) {
         // The whole field: units would drive around slow ground.
@@ -669,12 +685,16 @@ inline void check() {
             require(ally->getHealth() < ally->getMaxHealth(), "Force-attacking a friendly unit did not damage it");
             ally->destroy();
 
-            auto* forceWall = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_Wall, 22, 20, true, true);
+            auto* forceWall = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_Wall, 21, 20, true, true);
+            const auto shooterHP = shooter->getHealth();
             require(forceWall != nullptr, "Could not place force-attack wall");
             shooter->doAttackObject(forceWall, true);
             for(int cycle = 0; cycle < 400 && forceWall->getHealth() == forceWall->getMaxHealth(); ++cycle) step(1);
             require(forceWall->getHealth() < forceWall->getMaxHealth(), "Force-attacking an enemy wall did not damage it");
+            require(shooter->getHealth() == shooterHP, "A point-blank hit on a wall damaged the shooter");
             forceWall->destroy();
+            require(currentGameMap->getTile(21, 20)->getDestroyedStructureTile() == DestroyedStructure_Wall,
+                    "A destroyed Razor wall left no wall debris");
             shooter->destroy();
             step(5);
         }

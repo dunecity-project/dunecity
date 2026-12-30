@@ -626,6 +626,13 @@ def object_data(rom: Rom) -> str:
             entry |= {"WeaponDamage": guns[0], "WeaponRange": ranges[1], "WeaponReloadTime": turret_reload_cycles(guns[1]), "TurnSpeed": 0.05}
         out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
 
+    # Unit entries count from zero. Razor also uses zero for units normally
+    # gated by their factory, IX or the Palace. Keep the author's earliest
+    # missions even on maps starting with those buildings (Emu-Land #1726477).
+    razor_first_mission = {
+        "Carryall": 2, "Tank": 3, "Gas Infantry": 5, "Deviator": 5, "Devastator": 5,
+        "Sonic Tank": 5, "Tame Sandworm": 5, "Elite Launcher": 5,
+    }
     squads = {"Infantry": "Soldier", "Troopers": "Trooper"}
     for i, name in sorted(rom.hack.units.items()):
         a = rom.u32(rom.at(UNIT_INFO) + 4 * i)
@@ -649,9 +656,7 @@ def object_data(rom: Rom) -> str:
             "InfSpawnProp": (100 if name == "MCV" else 0) if razor else
                             round(rom.u8(a + 0x0F) * 100 / 256) if i in WRECKS_LEAVE_MEN else 0,
             "Builder": factory.get(i, "Invalid"),
-            # The hack counts missions from 0 for units and from 1 for buildings (0xA50C, 0xA580), as M3tro's own tables
-            # say. The Razor mod has always read both from 1.
-            "TechLevel": max(1, rom.u16(a + 0x1A) + (not razor)),
+            "TechLevel": max(rom.u16(a + 0x1A) + 1, razor_first_mission.get(name, 1) if razor else 1),
             "Prerequisite": requires(rom.u32(a + 0x1C)),
         }
         if name in ("Ornithopter", "Elite Ornithopter"):
@@ -1443,6 +1448,9 @@ def export_russian_catalogue(russian: Rom, english: Rom) -> None:
     answers = russian.string(russian.u32(russian.at(0x25942 if russian.hack is RAZOR else 0x2593E))).split()
     for key, value in zip(("Yes", "No"), answers):
         add(key, value)
+    if russian.hack is RAZOR:
+        for key in ("Construction Yard", "@DUNE.ENG|249", "MentatName.construc.wsa"):
+            add(key, "СТРОЙЦЕХ")
     # The house names in the rank table are fixed-width, not NUL-terminated.
     ru_at = russian.data.index("ХАРКОННЕН".encode("cp1251"), russian.at(0x259E8))
     for house, width in zip(HOUSES, (9, 11, 8, 8, 9)):

@@ -42,6 +42,12 @@ inline const Data::Unit* unit(int item) {
     return item >= 0 && item < Num_ItemID ? kTables[hack][item] : nullptr;
 }
 
+/// Only Razor's three small wheeled vehicles leave the sand undisturbed.
+inline bool leavesTracks(int item) {
+    return (item != Unit_Trike && item != Unit_Quad && item != Unit_RocketTrike)
+        || !ModManager::instance().isRazorContentActive();
+}
+
 /// The running hack's throttle of 256 for a landscape and column; 0 is impassable.
 inline int throttleOf(Data::Landscape landscape, int column) {
     switch(ModManager::instance().getMegaDriveHack()) {

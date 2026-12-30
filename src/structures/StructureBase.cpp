@@ -292,6 +292,34 @@ void StructureBase::refreshGraphics() {
     }
 }
 
+namespace {
+// The pad lamps are 8x8 cells on the 96-pixel-wide Razor sheets. Light their
+// four-pixel cores from the outside in, leaving the metal bezels visible.
+void drawRazorLandingLights(const SDL_Rect& dest, bool refinery, Uint32 cycle) {
+    const int phase = (cycle / 9) % 4;
+    const int scale = dest.w / 48;  // two native pixels at the current zoom
+    const auto light = [&](int column, int row, int ring) {
+        const int age = phase - (2 - ring);
+        if(age < 0 || age > 1) return;
+        const int x = dest.x + (4 * column + 1) * scale;
+        const int y = dest.y + (4 * row + 1) * scale;
+        const int size = 2 * scale;
+        const int inset = scale / 2;
+        const Uint32 color = age == 0 ? COLOR_RGB(255, 255, 109) : COLOR_RGB(255, 109, 0);
+        renderFillRect(renderer, x, y + inset, x + size - 1, y + size - inset - 1, color);
+        renderFillRect(renderer, x + inset, y, x + size - inset - 1, y + size - 1, color);
+    };
+    if(refinery) {
+        for(int column : {9, 10})
+            for(int row = 3; row <= 7; ++row) light(column, row, std::abs(row - 5));
+        for(int column : {8, 11}) light(column, 5, 2);
+    } else {
+        for(int row = 7; row <= 11; ++row) light(9, row, std::abs(row - 9));
+        for(int column : {7, 8, 10, 11}) light(column, 9, std::abs(column - 9));
+    }
+}
+}
+
 void StructureBase::blitToScreen() {
     int index = fogged ? lastVisibleFrame : curAnimFrame;
     const bool isHighRes = (GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES);
@@ -519,6 +547,13 @@ void StructureBase::blitToScreen() {
     }
 
     if(GFXManager::usesMegaDriveSprites() && owner != nullptr && index >= 2) {
+        // Frames 2..3 are idle, 2..7 waiting, 8..9 occupied. Never
+        // disclose a delivery under fog or light a pad under construction.
+        if(!fogged && lastAnimFrame == 7 && index <= 7
+           && (itemID == Structure_Refinery || itemID == Structure_StarPort)
+           && ModManager::instance().isRazorContentActive()) {
+            drawRazorLandingLights(dest, itemID == Structure_Refinery, currentGame->getGameCycleCount());
+        }
         bool lamp = false;
         switch(graphicID) {
             case ObjPic_ConstructionYard: case ObjPic_Windtrap: case ObjPic_Refinery:
@@ -1002,7 +1037,6 @@ void StructureBase::destroy() {
     }
     int*    pDestroyedStructureTiles = nullptr;
     int     DestroyedStructureTilesSizeY = 0;
-    static int DestroyedStructureTilesWall[] = { DestroyedStructure_Wall };
     static int DestroyedStructureTiles1x1[] = { Destroyed1x1Structure };
     static int DestroyedStructureTiles2x2[] = { Destroyed2x2Structure_TopLeft, Destroyed2x2Structure_TopRight,
                                                 Destroyed2x2Structure_BottomLeft, Destroyed2x2Structure_BottomRight };
@@ -1031,8 +1065,8 @@ void StructureBase::destroy() {
 
 
     if(itemID == Structure_Wall) {
-        pDestroyedStructureTiles = DestroyedStructureTilesWall;
-        DestroyedStructureTilesSizeY = 1;
+        if(ModManager::instance().isRazorContentActive())
+            currentGameMap->getTile(location)->setDestroyedStructureTile(DestroyedStructure_Wall);
     } else {
         switch(structureSize.y) {
             case 1: {
@@ -1080,9 +1114,7 @@ void StructureBase::destroy() {
                 THROW(std::runtime_error, "StructureBase::destroy(): Invalid structure size");
             } break;
         }
-    }
 
-    if(itemID != Structure_Wall) {
         for(int j = 0; j < structureSize.y; j++) {
             for(int i = 0; i < structureSize.x; i++) {
                 Tile* pTile = currentGameMap->getTile(location.x + i, location.y + j);

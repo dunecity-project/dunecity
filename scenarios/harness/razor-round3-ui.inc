@@ -1,5 +1,6 @@
 #include <BulldozeTool.h>
 #include <Choam.h>
+#include <ScreenBorder.h>
 #include <Menu/CampaignStatsMenu.h>
 #include <structures/HeavyFactory.h>
 #include <structures/LightFactory.h>
@@ -121,6 +122,52 @@ inline void check() {
             ? "razor-round3-results" : "razor-round3-results-highres");
     }
     settings.video.graphicsStyle = oldStyle;
+
+    // Capture the landing lights while a delivery and a harvester are inbound.
+    auto* pad = dynamic_cast<Refinery*>(build(Structure_Refinery, 36, 36));
+    require(pad != nullptr, "Missing landing pad");
+    pad->book();
+    port->doPlaceOrder();
+    settings.video.graphicsStyle = GRAPHICS_STYLE_MEGADRIVE;
+    screenborder->setNewScreenCenter(Coord(39, 37) * TILESIZE);
+    for(int phase = 0; phase < 3; ++phase) {
+        for(int i = 0; i < 9; ++i) game->updateGameState();
+        game->drawScreen();
+        auto image = renderReadSurface(renderer);
+        const auto file = std::string(std::getenv("SCENARIO_OUT")) + "/razor-pads-" + std::to_string(phase) + ".png";
+        require(image && SavePNG(image.get(), file.c_str()) == 0, "Landing pad capture failed");
+    }
+    settings.video.graphicsStyle = oldStyle;
+
+    // Witness the player's MCV placement on the mixer, not just the config entry.
+    auto* mcv = dynamic_cast<MCV*>(RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_MCV, Coord(30, 30)));
+    require(mcv && mcv->canDeploy(), "Cannot deploy test MCV");
+    const auto yards = house->getNumItems(Structure_ConstructionYard);
+    const bool oldSound = soundPlayer->soundOn;
+    soundPlayer->setSound(true);
+    Mix_HaltChannel(2);
+    Mix_HaltChannel(3);
+    require(mcv->doDeploy(), "MCV deployment failed");
+    for(int t = 0; t < 400 && house->getNumItems(Structure_ConstructionYard) == yards; ++t) game->updateGameState();
+    auto* placeSound = pSFXManager->getSound(Sound_PlaceStructure);
+    require(house->getNumItems(Structure_ConstructionYard) == yards + 1 && placeSound
+            && (Mix_GetChunk(2) == placeSound || Mix_GetChunk(3) == placeSound), "MCV did not play placement sound");
+    soundPlayer->setSound(oldSound);
+    SDL_Log("RAZOR_MCV: deployment completed with placement sound");
+
+    for(int mission = 1; mission <= 9; ++mission) {
+        game->techLevel = mission;
+        light->updateBuildList();
+        heavy->updateBuildList();
+        require(light->isAvailableToBuild(Unit_RocketTrike) == (mission >= 3)
+                && heavy->isAvailableToBuild(Unit_Tank) == (mission >= 3)
+                && heavy->isAvailableToBuild(Unit_Launcher) == (mission >= 4)
+                && heavy->isAvailableToBuild(Unit_SiegeTank) == (mission >= 5)
+                && heavy->isAvailableToBuild(Unit_SonicTrike) == (mission >= 6)
+                && heavy->isAvailableToBuild(Unit_EliteSiegeTank) == (mission >= 7),
+                "Wrong factory list at level " + std::to_string(mission));
+    }
+    SDL_Log("RAZOR_FACTORY: levels 1 to 9 passed");
 
     // Real playback, including combat interruptions: a whole ambient bag before any repeat.
     const auto oldSoundtrack = settings.audio.soundtrack;

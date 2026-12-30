@@ -33,6 +33,7 @@
 #include <units/Carryall.h>
 #include <units/HarvesterHelpers.h>
 #include <units/UnitMovementPolicy.h>
+#include <units/RazorMovement.h>
 
 #include <algorithm>
 
@@ -78,7 +79,7 @@ void GroundUnit::checkPos() {
     auto* pTile = currentGameMap->getTile(location);
     // Stamp tracks only when completing a move onto a tile, never while sitting still or
     // rotating in place (which stamped criss-cross tracks across every intermediate angle).
-    if(!moving && justStoppedMoving && !isInfantry()) {
+    if(!moving && justStoppedMoving && !isInfantry() && RazorMovement::leavesTracks(itemID)) {
         pTile->setTrack(drawnAngle);
     }
 

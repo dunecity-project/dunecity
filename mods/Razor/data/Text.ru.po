@@ -93,7 +93,7 @@ msgid "@DUNE.ENG|247"
 msgstr "КАЗАРМЫ"
 
 msgid "@DUNE.ENG|249"
-msgstr "СТРОЙПЛОЩ."
+msgstr "СТРОЙЦЕХ"
 
 msgid "@DUNE.ENG|251"
 msgstr "ВЕТРЯК"
@@ -168,7 +168,7 @@ msgid "Chemical Siege Tank"
 msgstr "СПАСИТЕЛЬ"
 
 msgid "Construction Yard"
-msgstr "СТРОЙПЛОЩ."
+msgstr "СТРОЙЦЕХ"
 
 msgid "Death Hand"
 msgstr "DEATH HAND"
@@ -291,7 +291,7 @@ msgid "MentatName.carryall.wsa"
 msgstr "ПЕРЕНОСЧИК"
 
 msgid "MentatName.construc.wsa"
-msgstr "СТРОЙПЛОЩ."
+msgstr "СТРОЙЦЕХ"
 
 msgid "MentatName.frigate.wsa"
 msgstr "FRIGATE"

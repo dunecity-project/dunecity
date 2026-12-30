@@ -691,6 +691,17 @@ int runDuneCityCampaignProbe() {
                                 "Sega Original (1993) names or unit/structure stats differ from the 1993 ROM");
                     }
                 } else {
+                    // Razor's factory levels apply even when the mission gives us a late building early.
+                    for(const auto& [item, first] : std::initializer_list<std::pair<int, int>>{
+                            {Unit_Carryall, 2}, {Unit_Ornithopter, 7}, {Unit_Infantry, 1}, {Unit_Troopers, 1},
+                            {Unit_GasInfantry, 5}, {Unit_EliteSiegeTank, 7}, {Unit_Launcher, 4}, {Unit_Deviator, 5},
+                            {Unit_Tank, 3}, {Unit_SiegeTank, 5}, {Unit_Devastator, 5}, {Unit_SonicTank, 5},
+                            {Unit_Trike, 1}, {Unit_FlameTank, 4}, {Unit_Quad, 1}, {Unit_Harvester, 1}, {Unit_MCV, 1},
+                            {Unit_TameSandworm, 5}, {Unit_EliteLauncher, 5}, {Unit_RocketTrike, 3},
+                            {Unit_ChemicalSiegeTank, 9}, {Unit_SonicTrike, 6}, {Unit_EliteOrnithopter, 8}}) {
+                        require(game->objectData.data[item][chosen].techLevel == first,
+                                name + " wrong unlock mission for " + resolveItemName(item));
+                    }
                     // The War Factory comes with mission 3 in Razor Missions and with mission 1 in Missions 2.
                     require(game->objectData.data[Structure_HeavyFactory][chosen].techLevel == (set == 1 ? 1 : 3)
                             && game->objectData.data[Structure_LightFactory][chosen].techLevel == (set == 0 ? 2 : 1)

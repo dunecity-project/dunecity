@@ -287,6 +287,9 @@ void StarPort::updateBuildList() {
     }();
     const bool configOrder = ModManager::instance().isMegaDriveContentActive()
         && !currentGame->objectData.configItemOrder.empty();
+    // A captured or pre-placed Starport can precede its normal unlock.
+    const bool razorCampaign = ModManager::instance().isRazorContentActive()
+        && currentGame->getGameInitSettings().isRazorMissionsCampaign();
     const auto& order = configOrder ? currentGame->objectData.configItemOrder : defaultOrder;
     if(configOrder) {
         const auto before = [&](const BuildItem& a, const BuildItem& b) {
@@ -307,7 +310,7 @@ void StarPort::updateBuildList() {
         // The expanded city catalogue is not a shortcut past a product's normal
         // technology or prerequisite structures. Starports have no factory upgrades.
         // Maps with StrictChoam=true explicitly author their Starport catalogue.
-        bool prerequisitesMet = true;
+        bool prerequisitesMet = !razorCampaign || objData.techLevel <= owner->getTechLevel();
         if(allUnits && !currentGame->getGameInitSettings().hasStrictChoam()
            && DuneCity::AllUnitsRules::builderFor(offeredItem) != ItemID_Invalid) {
             prerequisitesMet = objData.techLevel <= owner->getTechLevel();

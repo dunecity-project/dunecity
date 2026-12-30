@@ -24,6 +24,7 @@
 
 #include <FileClasses/GFXManager.h>
 #include <misc/MegaDriveGraphics.h>
+#include <misc/DrawingRectHelper.h>
 
 #include <sand.h>
 #include <Game.h>
@@ -520,6 +521,19 @@ void blitMacroCell(SDL_Texture* macroTex, const Coord& location, const SDL_Rect&
     SDL_RenderCopy(renderer, macroTex, &src, &drawLocation);
 }
 
+void drawDebris(SDL_Texture* rubble, int frame, const SDL_Rect& dest) {
+    // Razor's wall sheet starts with the broken wall (metatile 33).
+    if(frame == DestroyedStructure_Wall && GFXManager::usesMegaDriveSprites()
+       && ModManager::instance().isRazorContentActive()) {
+        auto* walls = pGFXManager->getZoomedObjPic(ObjPic_Wall, currentZoomlevel);
+        const SDL_Rect src = calcSpriteSourceRect(walls, 0, 25, 0, 3);
+        SDL_RenderCopy(renderer, walls, &src, &dest);
+    } else {
+        const SDL_Rect src = calcSpriteSourceRect(rubble, frame, 14);
+        SDL_RenderCopy(renderer, rubble, &src, &dest);
+    }
+}
+
 Uint32 trackVariantHash(int x, int y, int angle) noexcept {
     Uint32 h = static_cast<Uint32>(x) * 374761393u
              ^ static_cast<Uint32>(y) * 668265263u
@@ -793,10 +807,7 @@ void Tile::blitGround(int xPos, int yPos) {
 
     if (destroyedStructureTile != DestroyedStructure_None) {
         SDL_Texture* pDestroyedStructureTex = pGFXManager->getZoomedObjPic(ObjPic_DestroyedStructure, currentZoomlevel);
-        const int dsCellW = std::max(1, getWidth(pDestroyedStructureTex) / 14);
-        const int dsCellH = std::max(1, getHeight(pDestroyedStructureTex));
-        SDL_Rect source2 = { destroyedStructureTile * dsCellW, 0, dsCellW, dsCellH };
-        SDL_RenderCopy(renderer, pDestroyedStructureTex, &source2, &drawLocation);
+        drawDebris(pDestroyedStructureTex, destroyedStructureTile, drawLocation);
     }
 
     if ((!currentGame->isObserving() && isFoggedByTeam(pLocalHouse->getTeamID())))
@@ -1132,12 +1143,9 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.destroyedStructures.empty()) {
         SDL_Texture* pDestroyedStructureTex = pGFXManager->getZoomedObjPic(ObjPic_DestroyedStructure, currentZoomlevel);
-        const int dsCellW = std::max(1, getWidth(pDestroyedStructureTex) / 14);
-        const int dsCellH = std::max(1, getHeight(pDestroyedStructureTex));
         for(const auto& entry : lists.destroyedStructures) {
-            SDL_Rect source2 = { entry.tileIndex * dsCellW, 0, dsCellW, dsCellH };
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
-            SDL_RenderCopy(renderer, pDestroyedStructureTex, &source2, &drawLocation);
+            drawDebris(pDestroyedStructureTex, entry.tileIndex, drawLocation);
         }
     }
 

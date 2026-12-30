@@ -1629,7 +1629,7 @@ void UnitBase::navigate() {
                             moving = true;
                             nextSpotFound = false;
 
-                            if(isAGroundUnit() && !isInfantry() && !isSandwormUnit(itemID)) {
+                            if(isAGroundUnit() && !isInfantry() && !isSandwormUnit(itemID) && RazorMovement::leavesTracks(itemID)) {
                                 if(Tile* pStartTile = currentGameMap->getTile(location);
                                    pStartTile != nullptr && !pStartTile->hasActiveTrack(currentGame->getGameCycleCount())) {
                                     pStartTile->setTrack(drawnAngle);

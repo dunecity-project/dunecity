@@ -2842,6 +2842,17 @@ void Game::drawScreen()
         pTile->blitStructures(0, 0);
     }
 
+    // Mega Drive vehicle deaths include a wreck held for three seconds.
+    // Draw these alongside corpses, beneath even the sandworm's jaws.
+    const auto isWreck = [](const Explosion* effect) {
+        return effect->getExplosionID() == Explosion_MegaDriveMediumUnit
+            || effect->getExplosionID() == Explosion_MegaDriveHeavyUnit;
+    };
+    for(Tile* tile : drawLists.deadUnitTiles) tile->blitDeadUnits(0, 0);
+    for(const Explosion* effect : explosionList) {
+        if(isWreck(effect)) effect->blitToScreen();
+    }
+
     /* draw underground units (batched sandworm shimmers, then worm jaws on top) */
     if(!drawLists.undergroundTiles.empty()) {
         beginShimmerBatch();
@@ -2853,11 +2864,6 @@ void Game::drawScreen()
             worm->blitJawsToScreen();
         }
         deferredSandwormJaws.clear();
-    }
-
-    /* draw dead objects */
-    for(Tile* pTile : drawLists.deadUnitTiles) {
-        pTile->blitDeadUnits(0, 0);
     }
 
     if(highRes) {
@@ -2891,7 +2897,7 @@ void Game::drawScreen()
 
     /* draw explosions */
     for(const Explosion* pExplosion : explosionList) {
-        pExplosion->blitToScreen();
+        if(!isWreck(pExplosion)) pExplosion->blitToScreen();
     }
 
     /* draw air units */

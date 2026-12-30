@@ -374,6 +374,10 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
     const auto ordinaryDamageMode = currentGame->ordinaryDamageMode();
     const auto location = Coord(realPos.x/TILESIZE, realPos.y/TILESIZE);
     const auto* burstTile = getTile_internal(location.x, location.y);
+    // Remember the impact before applying damage: the wall can be destroyed
+    // before the shooter is visited. Other nearby units still take splash.
+    const auto* obstacle = burstTile && ModManager::instance().isRazorContentActive() ? burstTile->getGroundObject() : nullptr;
+    const bool wallHit = obstacle && obstacle->getItemID() == Structure_Wall;
     const bool openSand = burstTile != nullptr && burstTile->getType() == Terrain_Sand && !burstTile->hasAGroundObject();
 
     std::set<Uint32>    affectedAirUnits;
@@ -469,6 +473,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
         if(!air || (dynastyBlast && !currentGame->usesRazorUnitRules())) {
             // Mega Drive anti-air shots cannot spill into the ground layer.
             for(auto objectID : affectedGroundAndUndergroundUnits) {
+                if(wallHit && objectID == damagerID) continue;
                 const auto pObject = currentGame->getObjectManager().getObject(objectID);
 
                 if(pObject && pObject->isAStructure()) {
