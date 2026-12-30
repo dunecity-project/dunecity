@@ -80,8 +80,12 @@ Your task:
    economy/harvester targets, defense/tech/factory timings, unit mix, and specific mistakes to
    avoid. Never hardcode map-specific coordinates, transient object IDs, or rules not supported by
    the logs.
-3. Every game in the series counts toward your final win rate; carry forward what worked and fix
-   what caused losses.
+3. Score: wins count first. Only destroying every enemy house before the time limit is a win; a
+   draw is not. Runs with equal wins are ranked by how long you survive, so a later loss is better
+   than an early one and a draw is better than a loss. The plan must therefore both keep the base
+   alive and build an army that finishes the enemy in time: say when to have which army.
+4. Give every lesson with its evidence and number (what happened, at which time, what to do
+   instead), keep the lessons that worked in earlier games, and drop those the logs disprove.
 
 Target 2,500–6,000 characters for `strategy_memory` (hard maximum 12,000 characters) and <=3,000
 characters for `diagnosis`.
@@ -400,7 +404,7 @@ def build_debrief(output_dir, round_dirs, round_num, total_rounds, deadline_seco
 def format_memory_file(prior_rounds, next_round, total_rounds, deadline_seconds, strategy_memory, *, multi_map=False):
     if multi_map:
         lines = [
-            f'PRIOR GAMES IN THIS MULTI-MAP SERIES ({clock(deadline_seconds)} draw limit; every game counts toward win rate):'
+            f'PRIOR GAMES IN THIS MULTI-MAP SERIES ({clock(deadline_seconds)} draw limit; wins count first, then how long you survive):'
         ]
         for row in prior_rounds:
             outcome = 'draw (time_limit)' if row['outcome'] == 'time_limit' else row['outcome']

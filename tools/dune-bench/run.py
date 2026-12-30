@@ -54,7 +54,7 @@ INFORMED = {  # informed cadence: (seat revision, harness description)
         '(rules, tech tree, initial conditions, enemy, terrain), an exact per-turn intelligence section (no fog), a '
         'whole-army attack/retreat/auto order that QuantBot applies, a decision journal the model keeps and reviews, '
         'same-turn correction of rejected orders, optionally the native control game as a benchmark, and post-round '
-        'reflection memory with decision, QuantBot and loss pages. Observer route, with reply-format correctness patch1.')),
+        'reflection memory with decision, QuantBot and loss pages. Observer route, reply-format-2.')),
     'informed-v2': (2, (
         'Informed reference seat (informed-v2): the shipped prompt plus a written manual and pages generated for the game '
         '(rules, tech tree, initial conditions, enemy, terrain), an exact per-turn intelligence section (no fog) with the '
@@ -62,8 +62,8 @@ INFORMED = {  # informed cadence: (seat revision, harness description)
         'that QuantBot applies (no retreat; QuantBot still launches its own waves, and each one wakes the model), a '
         'decision journal the model keeps and reviews against waves launched and the enemy economy, same-turn correction '
         'of rejected orders, optionally the native control game as a benchmark with its waves and army traded, and '
-        'post-round reflection memory with decision, QuantBot, combat and loss pages. Observer route, with reply-format '
-        'correctness patch1.')),
+        'post-round reflection memory with decision, QuantBot, combat and loss pages. Observer route, '
+        'reply-format-2.')),
 }
 
 
@@ -396,7 +396,7 @@ def resolved_cell(cell, attempts, control, results):
                 control=control, attempts=[{key: value for key, value in row.items()
                                            if key not in ('score_path', 'reported_model_ids')} for row in attempts],
                 evidence=resolved['evidence'], reported_model_ids=resolved['reported_model_ids'],
-                harness_revision=cell['cadence'] + '+reply-format-1', setup_passed=setup_passed)
+                harness_revision=cell['cadence'] + ('+reply-format-2' if cell['cadence'] in INFORMED else '+reply-format-1'), setup_passed=setup_passed)
 
 
 def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None, multi_map=False):
@@ -559,7 +559,8 @@ def print_survival_summary(survival):
     elif best == 'lost':
         headline = f"LOST at {survival['best_simulated_seconds']/60:.2f}/{survival['deadline_seconds']/60:.0f}min (best Round {survival['best_round']})"
     elif best == 'reply_failure':
-        headline = 'REPLY FAILED'
+        headline = (f"REPLY FAILED at {survival['best_simulated_seconds']/60:.2f}/{survival['deadline_seconds']/60:.0f}min "
+                    f"(best Round {survival['best_round']})")
     else:
         headline = 'PENDING'
     print(f"Series best: {headline}")
@@ -897,7 +898,7 @@ def main():
                 resolved_attempt = first_resolved(load(cell_dir / 'attempts.json'))
                 resolved_dir = (args.results / resolved_attempt['score_path']).parent
                 hist_entry = dict(round=cell['round'], outcome=row['outcome'],
-                                  simulated_seconds=0.0 if row['outcome'] == 'reply_failure' else row['simulated_seconds'])
+                                  simulated_seconds=row['simulated_seconds'])
                 if multi_map:
                     hist_entry.update(map=cell['map']['name'], house=cell['house'], difficulty=cell['difficulty'])
                 history.append(hist_entry)

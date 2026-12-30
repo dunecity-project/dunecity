@@ -268,7 +268,7 @@ def informed_seat(build, out):
         journal = informed.DecisionJournal(out / 'decision-journal.jsonl')
         reply = dict(decisions=[dict(decision='Order the army to attack now.', why='The starting armies are equal.',
                                      assumptions=['QuantBot has a free ground wave'], expect='A wave launches.', check_at='0:30')])
-        journal.commit(journal.validate(reply, now=0, deadline=180, required=True, strict=True),
+        journal.commit(journal.validate(reply, now=0, deadline=180, required=True),
                        turn=game.turn_id, metrics=intel.metrics)
         # A rejected order is corrected on the same paused turn before time moves.
         rejected = game.send_orders([dict(op='army', command='charge')])['results'][0]
@@ -293,7 +293,7 @@ def informed_seat(build, out):
         if 'DUE FOR REVIEW' not in journal.view(intel.metrics):
             raise AssertionError('The decision did not come due for review at its check time')
         review = dict(reviews=[dict(id='D1', verdict='correct', evidence='attacks launched 1', lesson='')])
-        journal.commit(journal.validate(review, now=state['seconds'], deadline=180, required=False, strict=True),
+        journal.commit(journal.validate(review, now=state['seconds'], deadline=180, required=False),
                        turn=game.turn_id, metrics=intel.metrics)
         summary = journal.summary('Scenario game.', intel.metrics)
         if '- D1 (0:00): Order the army to attack now.' not in summary:

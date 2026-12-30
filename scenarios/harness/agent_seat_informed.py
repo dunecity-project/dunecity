@@ -21,6 +21,7 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 MANUAL = Path(__file__).with_name('agent-seat-brief.md')
+PAGES_TITLE = '# Pages generated for this game'
 SERIES_VERSION = 4
 CYCLE_SECONDS = 0.016  # one game cycle at the default game speed
 MAX_DECISIONS, MAX_REVIEWS = 6, 12
@@ -259,15 +260,124 @@ def instructions(text, revision=1):
     return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE)
 
 
-def manual_text(revision=1, manual=MANUAL):
-    """The written manual; informed-v2 removes the retreat and auto orders from it."""
-    text = Path(manual).read_text(encoding='utf-8')
-    for old, new in MANUAL_V2 if revision > 1 else ():
+ENEMY_QUANTBOT = """## 3. The enemy
+
+The enemy is QuantBot too: {enemies}. {sides}Each plays its whole house, building included, and thinks every 50 cycles.
+
+**Attack timing.** An enemy QuantBot attacks by the rules of section 2 with its own army and credits, not on a timetable: its first wave leaves once its army reaches its share of its military budget (about 40% on medium, 30% on hard, 25% on brutal). A richer enemy attacks earlier and more often. INTELLIGENCE shows each enemy's army, income and nearest groups; expect a wave from any enemy whose army is far larger than yours.
+
+**How it attacks.** A wave is its whole free army in hunt mode, launched together; it is not called back. Ornithopters fly separately, and carryalls may drop a few units on one of your buildings or harvesters.
+
+**How it defends.** Its idle units answer attacks on its buildings and harvesters, and its Rocket Turrets cover the base. Your site check refuses sites inside enemy Rocket Turret coverage.
+
+**How it builds.** By the rules under "How QuantBot builds when it holds this seat" in section 4: refineries and harvesters first, then factories, then an army that grows with its income. A house that starts with a finished base, as the initial conditions table shows, skips that opening and is dangerous at once.
+
+**Palaces.** Harkonnen and Sardaukar fire the Death Hand missile at a building; Ordos and Mercenary send a Saboteur; Atreides and Fremen call Fremen troopers who hunt.
+
+"""
+
+PALACES = {  # What the seat's own Palace does, by house; Atreides and Fremen keep the manual's text.
+    'Harkonnen': 'the Death Hand', 'Sardaukar': 'the Death Hand', 'Ordos': 'a Saboteur', 'Mercenary': 'a Saboteur'}
+
+
+def playing(catalog):
+    """The other houses that a computer player plays or that own something, without the sandworms' Natives."""
+    return [house for house in catalog['houses'] if not house['seat'] and house['name'] != 'Natives'
+            and (house.get('controllers') or house.get('structures') or house.get('units'))]
+
+
+def quantbot_enemies(catalog):
+    team = next(house['team'] for house in catalog['houses'] if house['seat'])
+    return [(house, bot) for house in playing(catalog) if house['team'] != team
+            for bot in (house.get('controllers') or ()) if bot.startswith('QuantBot')]
+
+
+def game_edits(catalog, benchmark):
+    """Edits that make the manual, written for "All against Atreides", true for a game against QuantBots."""
+    seat = next(house for house in catalog['houses'] if house['seat'])
+    house, rules = seat['name'], catalog.get('rules') or {}
+    bot = next((name for name in seat.get('controllers') or () if name.startswith('QuantBot')), 'QuantBot')
+    difficulty = bot.removeprefix('QuantBot').strip() or 'medium'
+    share = dict(medium='40%', hard='30%', brutal='25%').get(difficulty)
+    enemies = quantbot_enemies(catalog)
+    others = [row['name'] for row in playing(catalog) if row['team'] != seat['team'] and not row.get('controllers')]
+    teams = {row['team'] for row, _ in enemies}
+    if len(enemies) == 1:
+        sides = f'This is a duel: {house} against {enemies[0][0]["name"]}. '
+        split = f'You are {house}, alone against {enemies[0][0]["name"]}.'
+    elif len(teams) == len(enemies):
+        sides = ('Every house is on its own team, so the enemies also fight each other: a house weakened by another is '
+                 'the cheapest to finish, and you must outlast or destroy all of them. ')
+        split = f'You are {house}. Every other house is on its own team: an enemy of you and of each other.'
+    else:
+        sides = 'The initial conditions table shows who is allied with whom. '
+        split = f'You are {house}, on team {seat["team"]}. The initial conditions table shows every house\'s team.'
+    if others:
+        sides += f'{" and ".join(others)} {"has" if len(others) == 1 else "have"} no player: what it owns only defends itself. '
+    if not seat.get('construction_yards'):
+        split += ' You start without a Construction Yard: `deploy` your MCV in your first orders, because nothing can be built before.'
+    repair = difficulty != 'medium' or (seat.get('structures') or {}).get('Repair')
+    decay = dict(Harkonnen=3, Ordos=2).get(house, 1)
+    worms = ('Sandworms respawn' if rules.get('sandworms_respawn') else 'A killed sandworm does not come back') + (
+        ', and a killed sandworm leaves spice.' if rules.get('killed_sandworms_drop_spice') else '.')
+    edits = [
+        ('# Informed manual: the Atreides builder seat in "All against Atreides"', f'# Informed manual: the {house} builder seat'),
+        ('You are Atreides, alone on team 2. Harkonnen, Ordos, Fremen and Sardaukar are all on team 1: allied with each '
+         'other, enemies only of you.', split),
+        ('QuantBot is the native AI at difficulty brutal.', f'QuantBot is the native AI at difficulty {difficulty}.'),
+        ("Brutal's posture withdrawals are switched off", 'Posture withdrawals are switched off'),
+        ("   - brutal's share of its military budget (`partner.military_budget`);",
+         f"   - {difficulty}'s share{f' (about {share})' if share else ''} of its military budget (`partner.military_budget`);"),
+        (('## 3. The enemy', '## 4. Game concepts'), ENEMY_QUANTBOT.format(
+            enemies=', '.join(f'{row["name"]} ({name.removeprefix("QuantBot").strip()})' for row, name in enemies),
+            sides=sides) + '## 4. Game concepts'),
+        ('- You win when every house of team 1 is out.', '- You win when every enemy house is out, whoever destroyed it.'),
+        (("- For scale: in the benchmark's reference run", 'in about 1900 s.\n'),
+         '- For scale: the benchmark page at the end shows how native QuantBot did in your seat in this same game.\n'
+         if benchmark else ''),
+        ('- Sandworms respawn, and a killed sandworm leaves spice.', '- ' + worms),
+        ('1 hit point per 180 s for Atreides', f'{decay} hit point{"s" if decay > 1 else ""} per 180 s for {house}'),
+        ('- House IX: unlocks your Sonic Tank and Ornithopter.',
+         '- House IX: unlocks the units whose Requires column in the tech tree names IX.'),
+        (('- Starting units by value before House IX:', 'Ornithopter 13% each, Trike 10%, Tank 9%. It then moves'),
+         '- Units: it starts from opening shares by value for its house. It then moves')]
+    if difficulty != 'brutal':
+        edits.append((' While the army is below the value threshold it rechecks within 15 s.', ''))
+    if not repair:
+        edits += [
+            (('2. `repair_prerequisite`: you own no Repair Yard.', 'Losing your last one re-arms this gate.'),
+             f'2. `repair_prerequisite`: does not hold the army at difficulty {difficulty}. A Repair Yard is still worth '
+             'having: damaged vehicles return to the fight.'),
+            ('- Repair Yard: unit repair, and the key to QuantBot\'s own waves.', '- Repair Yard: unit repair.'),
+            (('3. A big army holding on `repair_prerequisite`', 'or order `attack` deliberately.'),
+             '3. When a big army stays home, read `last_hold_reason`: it names the gate that holds it.'),
+            ('skips the threshold and Repair Yard gates', 'skips the threshold gate')]
+    if house in PALACES:
+        call = PALACES[house]
+        edits += [
+            (('- It calls Fremen: 15 rolls', 'The call stops when you reach the cap.\n'),
+             f'- It fires {call} at the enemy. The weapon recharges after each use.\n' if 'Death' in call else
+             f'- It sends {call} that hunts an enemy building or vehicle. It recharges after each use.\n'),
+            ('- Palace: the Fremen call.', f'- Palace: {call}.'),
+            ('- Palace troopers count toward your unit cap. `at_unit_cap`', '- `at_unit_cap`')]
+    return edits
+
+
+def edited(text, edits):
+    for old, new in edits:
         pattern = re.escape(old[0]) + '.*?' + re.escape(old[1]) if isinstance(old, tuple) else re.escape(old)
         text, found = re.subn(pattern, lambda _: new, text, count=1, flags=re.DOTALL)
         if not found:
-            raise RuntimeError(f'informed manual: missing anchor {str(old)[:40]!r}')
+            raise RuntimeError(f'informed manual: missing anchor {str(old)[:60]!r}')
     return text
+
+
+def manual_text(revision=1, manual=MANUAL, catalog=None, benchmark=None):
+    """The written manual; informed-v2 removes the retreat and auto orders from it, and a game against
+    QuantBots replaces what is only true of "All against Atreides"."""
+    text = edited(Path(manual).read_text(encoding='utf-8'), MANUAL_V2 if revision > 1 else ())
+    # The unit shares are in the text informed-v2 adds, so an informed-v1 game keeps the manual as written.
+    return edited(text, game_edits(catalog, benchmark)) if revision > 1 and catalog and quantbot_enemies(catalog) else text
 
 
 def last_json_object(text, key=None):
@@ -948,7 +1058,7 @@ def terrain_page(catalog):
 
 
 def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=MANUAL):
-    pages = [manual_text(revision, manual).rstrip(), '# Pages generated for this game',
+    pages = [manual_text(revision, manual, catalog, benchmark).rstrip(), PAGES_TITLE,
              rules_page(catalog), initial_page(catalog, state, deadline), tech_page(catalog, catalog['seat_house']),
              enemy_page(catalog), terrain_page(catalog)]
     if benchmark is not None:
@@ -965,7 +1075,7 @@ def hosted_brief(catalog):
     seat = next(house for house in catalog['houses'] if house['seat'])
     intro = (f"You play {catalog['seat_house']} at tech level {seat['tech_level']}: items of a higher Tech never "
              'appear. ' + city_note(catalog)).rstrip()
-    return '\n\n'.join(('# Pages generated for this game', intro, rules_page(catalog), roles_page(catalog),
+    return '\n\n'.join((PAGES_TITLE, intro, rules_page(catalog), roles_page(catalog),
                         upgrades_page(catalog), tech_page(catalog, catalog['seat_house']), enemy_page(catalog))) + '\n'
 
 
@@ -1912,8 +2022,8 @@ class DecisionJournal:
         return dict(id=ident, verdict=verdict.strip().lower(), evidence=clip(row['evidence'], 600),
                     lesson=clip(lesson, 400)), None
 
-    def validate(self, response, *, now, deadline, required, strict):
-        """Check a reply's journal; strict raises the problems so the model corrects them."""
+    def validate(self, response, *, now, deadline, required):
+        """A reply's journal: the valid entries, and what was wrong with the others."""
         problems, decisions, reviews = [], [], []
         rows = response.get('decisions')
         if rows is None:
@@ -1949,11 +2059,9 @@ class DecisionJournal:
                 problems.append(f'review {index}: {problem}')
             else:
                 reviews.append(entry)
-        if problems and strict:
-            raise ValueError('decision journal: ' + '; '.join(problems[:4]))
         return dict(decisions=decisions, reviews=reviews, problems=problems)
 
-    def commit(self, result, *, turn, metrics):
+    def commit(self, result, *, turn, metrics, fix=False):
         made = []
         for decision in result['decisions']:
             entry = dict(id=f'D{len(self.entries) + 1}', turn=turn, seconds=metrics['seconds'], **decision)
@@ -1965,9 +2073,9 @@ class DecisionJournal:
             record = dict(review, turn=turn, seconds=metrics['seconds'])
             self.write(dict(type='review', now=metrics, **record))
             self.entries[review['id']]['reviews'].append(record)
-        self.problems = result['problems']
-        if self.problems:
-            self.write(dict(type='problems', turn=turn, problems=self.problems))
+        self.problems = (self.problems if fix else []) + result['problems']
+        if result['problems']:
+            self.write(dict(type='problems', turn=turn, problems=result['problems']))
         return dict(decisions=made, reviews=[review['id'] for review in result['reviews']], problems=result['problems'])
 
     def view(self, metrics):
@@ -2008,7 +2116,7 @@ class DecisionJournal:
             lines.append('Lessons so far: ' + ' | '.join(f"{ident} {review['verdict']}: {clip(review['lesson'], 200)}"
                                                          for ident, review in lessons[-6:]))
         if self.problems:
-            lines.append('Journal problems in your last reply (those entries were dropped): ' + '; '.join(self.problems[:4]))
+            lines.append('Problems in your last reply (your valid orders were played, the parts named here were dropped): ' + '; '.join(self.problems[:4]))
         return '\n'.join(lines)
 
     def stats(self):
@@ -2265,7 +2373,7 @@ def latest_pages(folder, revision=1):
         path = folder / name
         return bounded(path.read_text(encoding='utf-8'), limit) if path.is_file() else ''
     pages = dict(decision_summary=page('decision-summary.md', 9000), quantbot=page('quantbot.md', 5000),
-                 losses=page('losses.md', 6000), manual=manual_text(revision))
+                 losses=page('losses.md', 6000), manual=page('brief.md', 10 ** 6).split(PAGES_TITLE)[0] or manual_text(revision))
     if revision > 1:
         pages['combat'] = page('combat.md', 8000)
     if (folder / 'benchmark.json').is_file():

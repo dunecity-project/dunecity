@@ -82,14 +82,14 @@ def cell_definition(cell):
 
 
 def survival_rank_key(outcome, round_num, simulated_seconds):
-    """Order survival-series rounds: earlier win > faster win > 90m draw > longer loss > reply failure."""
+    """Order survival-series rounds: earlier win > faster win > draw > longer survival.
+
+    A game that ended on unusable replies counts as a loss at the time it ended."""
     if outcome == 'won':
         return (3, -round_num, -float(simulated_seconds))
     if outcome == 'time_limit':
         return (2, 0, float(simulated_seconds))
-    if outcome == 'lost':
-        return (1, 0, float(simulated_seconds))
-    return (0, 0, 0.0)
+    return (1, 0, float(simulated_seconds))
 
 
 def survival_summary(cells, tier_cells, skipped_after_win=()):
@@ -107,7 +107,7 @@ def survival_summary(cells, tier_cells, skipped_after_win=()):
         if cid in resolved_map:
             row = resolved_map[cid]
             outcome = row['outcome']
-            secs = 0.0 if outcome == 'reply_failure' else row['simulated_seconds']
+            secs = row['simulated_seconds']
             rounds.append(dict(round=rnum, cell_id=cid, outcome=outcome, simulated_seconds=row['simulated_seconds']))
             key = survival_rank_key(outcome, rnum, secs)
             if best_key is None or key > best_key:
@@ -137,7 +137,7 @@ def survival_summary(cells, tier_cells, skipped_after_win=()):
         best_simulated_seconds=best[2] if best else None,
         won_round=won_round,
         r1_outcome=r1['outcome'] if r1 else None,
-        r1_simulated_seconds=(0.0 if r1['outcome'] == 'reply_failure' else r1['simulated_seconds']) if r1 else None,
+        r1_simulated_seconds=r1['simulated_seconds'] if r1 else None,
         control_best_outcome=control_best[0] if control_best else None,
         control_best_round=control_best[1] if control_best else None,
         control_best_simulated_seconds=control_best[2] if control_best else None,

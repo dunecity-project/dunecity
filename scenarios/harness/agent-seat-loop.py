@@ -593,6 +593,9 @@ per-game notes file, which returns next turn. Be brief: a late answer is a worse
 """
 
 
+MAX_UNUSABLE = 3  # Informed games: this many turns in a row without a usable reply end the game.
+
+
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
     informed = getattr(args, 'informed', False)
     fix = getattr(args, 'order_fix', None) if informed else None
@@ -681,7 +684,14 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     effort = getattr(args, 'effort', 'low')
     turn = state['turn_id']
     tag = f".fix{fix['batch']}" if fix else ''
-    attempts, checked = [], None
+    attempts, side, unusable = [], [], False
+
+    def side_problem(message):
+        """An informed game plays the orders of a reply with a bad side field, and names the field next turn."""
+        if journal is None:
+            raise DecisionFormatError(message, usage, actual_model)
+        side.append(message)
+
     for attempt in range(2):
         suffix = tag + ('' if attempt == 0 else '.format-retry')
         started, latency = time.monotonic(), None
@@ -720,33 +730,36 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 raise DecisionFormatError(error, usage, actual_model) from error
             next_notes = response.get('notes', notes)
             if not isinstance(next_notes, str) or len(next_notes) > 4000:
-                raise DecisionFormatError('notes must be a string of at most 4000 characters', usage, actual_model)
+                side_problem('notes must be a string of at most 4000 characters')
+                next_notes = next_notes[:4000] if isinstance(next_notes, str) else notes
             goals = response.get('goals')
             if goals is not None and (not isinstance(goals, list) or len(goals) > 10 or any(
                     not isinstance(g, dict) or g.get('metric') not in (
                         'refineries', 'harvesters', 'income_per_minute', 'army_value', 'army_value_built') or
                     type(g.get('target')) not in (int, float) or not math.isfinite(g['target']) or g['target'] < 0 for g in goals)):
-                raise DecisionFormatError('goals need supported metrics and finite nonnegative targets', usage, actual_model)
-            if journal is not None:
-                # The first reply must keep a valid journal; after the one correction bad entries are dropped.
-                try:
-                    checked = journal.validate(response, now=state['seconds'], deadline=args.minutes * 60,
-                                               required=fix is None, strict=attempt == 0)
-                except ValueError as error:
-                    raise DecisionFormatError(str(error), usage, actual_model) from error
+                side_problem('goals need supported metrics and finite nonnegative targets')
+                goals = None
             if standing is not None:
                 try:
                     standing.update(response.get('standing_plan'), state)
                 except ValueError as error:
-                    raise DecisionFormatError(str(error), usage, actual_model) from error
+                    side_problem(str(error))
+            args.unusable = 0
         except DecisionFormatError as error:
             attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
                                  error=str(error)))
+            missed = getattr(args, 'unusable', 0) + (fix is None)
+            if attempt and journal is not None and missed < MAX_UNUSABLE:
+                args.unusable, unusable = missed, True
+                response, usage, actual_model = dict(orders=[]), error.usage, error.model
+                next_notes, goals, side = notes, None, [f'no usable reply, so no orders were given: {error}']
+                break
             if attempt or getattr(args, 'realtime', None):  # Real time has no spare turn for a format retry.
                 error.attempts = attempts
                 raise
             correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + str(error) +
-                          '. Return only the required JSON object for this unchanged paused state, with ' +
+                          '. Send the whole decision again for this unchanged paused state: one JSON object with "orders" '
+                          'and the other fields, and ' +
                           json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
                           '. No explanation or Markdown.')
             if engine in API_ENGINES:
@@ -773,7 +786,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     prompt_bytes=len(system.encode()) + len(prompt.encode()),
                     report_bytes=len(report.encode()), goals=goals, notes=next_notes)
     if journal is not None:
-        metadata['journal'] = checked
+        checked = journal.validate(response, now=state['seconds'], deadline=args.minutes * 60,
+                                   required=fix is None and not unusable)
+        metadata.update(journal=dict(checked, problems=side + checked['problems']), unusable=unusable)
     return response['orders'], metadata
 
 
@@ -1220,7 +1235,7 @@ def main():
                 if standing is not None:
                     extra.pop('standing_plan')
                 record = dict(batch=len(fixes) + 1, rejected=pending, orders=fixed,
-                              journal=journal.commit(extra['journal'], turn=state['turn_id'], metrics=intel.metrics),
+                              journal=journal.commit(extra['journal'], turn=state['turn_id'], metrics=intel.metrics, fix=True),
                               latency_seconds=extra['latency_seconds'], attempts=extra['attempts'])
                 fixes.append(record)
                 metadata['attempts'] += extra['attempts']
@@ -1228,6 +1243,8 @@ def main():
                 metadata['notes'] = extra['notes']
                 if extra['goals'] is not None:
                     metadata['goals'] = extra['goals']
+                if extra['unusable']:
+                    continue  # Ask again.
                 if not fixed:
                     break
                 receipt = game.send_orders(fixed, batch=record['batch'])

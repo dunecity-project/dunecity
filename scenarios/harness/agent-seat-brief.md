@@ -185,7 +185,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 - Light Factory: light vehicles.
 - Heavy Factory: harvesters, MCVs and the main tanks.
 - High Tech Factory: carryalls and Ornithopters.
-- Barracks: your infantry; Atreides cannot build the WOR.
+- Barracks and WOR: infantry, as the tech tree lists them.
 - Repair Yard: unit repair, and the key to QuantBot's own waves.
 - Starport: CHOAM imports.
 - House IX: unlocks your Sonic Tank and Ornithopter.
