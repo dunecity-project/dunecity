@@ -47,6 +47,7 @@
 
 #include <players/HumanPlayer.h>
 #include <players/CampaignAIPlayer.h>
+#include <players/RazorAIPlayer.h>
 #include <players/OriginalCampaignPolicy.h>
 #include <players/QuantBotMissionAuthority.h>
 #include <players/QuantBotKnowledge.h>
@@ -3101,7 +3102,7 @@ void UnitBase::targeting() {
             if(target && !attackPos && !forced && 
                (attackMode == GUARD || attackMode == AREAGUARD || attackMode == AMBUSH || attackMode == HUNT)) {
                 bool scriptedTeamTarget = false;
-                if(isByScenario() && attackMode == HUNT) {
+                if(attackMode == HUNT && (isByScenario() || ModManager::instance().isSegaOriginalContentActive())) {
                     for(const auto& player : owner->getPlayerList())
                         if(const auto* campaign = dynamic_cast<const CampaignAIPlayer*>(player.get()))
                             scriptedTeamTarget |= campaign->keepsScenarioTeamTarget(this);
@@ -3789,10 +3790,15 @@ bool UnitBase::update() {
 
 namespace {
 
-bool hasOriginalCampaignAI(const House* house) {
-    for(const auto& player : house->getPlayerList())
+bool usesCampaignSight(const House* house) {
+    for(const auto& player : house->getPlayerList()) {
+        // Razor 0xE990 checks the player's unveiled tile before 0x12E38
+        // wakes a house. Deployed units have VIS_ALL even under shroud.
+        if(dynamic_cast<const RazorAIPlayer*>(player.get()) && ModManager::instance().isRazorContentActive()
+           && currentGame->getGameInitSettings().isRazorMissionsCampaign()) return true;
         if(const auto* campaign = dynamic_cast<const CampaignAIPlayer*>(player.get()))
             if(campaign->usesOriginalRules()) return true;
+    }
     return false;
 }
 
@@ -3849,15 +3855,12 @@ void UnitBase::updateVisibleUnits() {
             // ORIGINAL AI: Ground-only contact triggers mutual activation (unit.c:3111-3116)
             // Only ground units (not wingers/carryalls/ornithopters) activate AI
             if(isAGroundUnit() && !isAFlyingUnit() && (!pHouse->isAIActivated() || !getOwner()->isAIActivated())) {
-                const bool ownerOriginal = hasOriginalCampaignAI(getOwner());
-                const bool observerOriginal = hasOriginalCampaignAI(pHouse);
-                // The object visibility flag tested above is set for every deployed unit, so
-                // the pre-9886 controller (and every other one) is activated at the first
-                // update. An original-rules Campaign AI house wakes as in Dune II: only once
-                // the other side's own sight has uncovered this ground unit. Two such houses
-                // at war with nobody else present wake each other by sight (no Dune II case).
-                if((!ownerOriginal && !observerOriginal)
-                   || OriginalCampaignPolicy::sightActivates(observerOriginal && !ownerOriginal, false, false,
+                const bool ownerWaits = usesCampaignSight(getOwner());
+                const bool observerWaits = usesCampaignSight(pHouse);
+                // The player discovering a ground unit wakes its house. Preserve
+                // mutual sight for AI-only opponents and immediate skirmish starts.
+                if((!ownerWaits && !observerWaits)
+                   || OriginalCampaignPolicy::sightActivates(observerWaits && !ownerWaits, false, false,
                                                              tileSeenByTeam(*pTile, pHouse->getTeamID()))) {
                     pHouse->activateAI();        // Observing house activates
                     getOwner()->activateAI();    // Unit's house also activates (mutual)

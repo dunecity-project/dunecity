@@ -83,8 +83,41 @@ inline int harvestIncome(Game& game, HOUSETYPE houseID, Coord at) {
     return lround(income);
 }
 
+// Action 11 is an explicit opening attack, even before a base wakes.
+inline void checkHunters(int set, const char* enemy, size_t expected) {
+    auto game = campaign(HOUSE_ATREIDES, 1, set, enemy);
+    std::set<Uint32> hunters;
+    for(const auto* unit : unitList)
+        if(unit->getOwner() == game->getHouse(HOUSE_ORDOS) && unit->getAttackMode() == HUNT)
+            hunters.insert(unit->getObjectID());
+    for(int i = 0; i < MILLI2CYCLES(1000); ++i) game->updateGameState();
+    size_t attacking = 0;
+    for(const auto* unit : unitList)
+        if(hunters.count(unit->getObjectID()) && unit->hasATarget()) ++attacking;
+    SDL_Log("MD_OPEN: enemy=%s A01 hunters=%zu attacking=%zu", enemy, hunters.size(), attacking);
+    require(hunters.size() == expected && attacking == expected, "Scripted A01 hunters failed to attack");
+    game.reset(); currentGame = nullptr;
+}
+
 inline void check() {
     require(ModManager::instance().setActiveMod("Razor"), "Razor AI mod unavailable");
+    checkHunters(0, "razorNormal", 2);
+    for(const auto* difficulty : {"razorEasy", "razorNormal", "razorHard", "razorBrutal"}) {
+        auto game = campaign(HOUSE_ATREIDES, 3, 0, difficulty);
+        House* enemy = game->getHouse(HOUSE_HARKONNEN);
+        require(enemy && controller(enemy), "RAZOR_A03 missing Harkonnen AI");
+        for(int i = 0; i < MILLI2CYCLES(10000); ++i) game->updateGameState();
+        const bool early = enemy->isAIActivated();
+        for(const auto* u : unitList) {
+            if(u->getOwner() != enemy || !u->isAGroundUnit()) continue;
+            currentGameMap->viewMap(HOUSE_ATREIDES, u->getLocation(), 1);
+            break;
+        }
+        for(int i = 0; i < 90; ++i) game->updateGameState();
+        SDL_Log("MD_OPEN: RAZOR_A03 enemy=%s early=%d seen=%d", difficulty, early, enemy->isAIActivated());
+        require(!early && enemy->isAIActivated(), "Razor factories must wake on ground contact");
+        game.reset(); currentGame = nullptr;
+    }
     {
         // A1-A3: an authored allied base, real cash, real spice and both of its factories.
         auto game = campaign(HOUSE_FREMEN, 4);
@@ -282,6 +315,7 @@ inline void check() {
     {
         // The unmodified 1993 game: Dune II's computer player, with the attack teams its missions list.
         require(ModManager::instance().setActiveMod("SegaOriginal"), "Sega Original mod unavailable");
+        checkHunters(6, "CampaignAIPlayer", 3);
         auto game = campaign(HOUSE_ATREIDES, 5, 6, "CampaignAIPlayer");
         House* ordos = game->getHouse(HOUSE_ORDOS);
         CampaignAIPlayer* ai = nullptr;
@@ -289,10 +323,19 @@ inline void check() {
         require(ai && ai->originalRules, "Sega Original's enemy is not Dune II's computer player");
         ordos->activateAI();                            // the two sides have met
         size_t largest = 0;
+        bool recruitedGuard = false;
         for(int cycle = 0; cycle < MILLI2CYCLES(600000) && !game->hasFinished(); ++cycle) {
             game->updateGameState();
-            for(const auto& team : ai->scenarioTeams) largest = std::max(largest, team.members.size());
+            for(const auto& team : ai->scenarioTeams) {
+                largest = std::max(largest, team.members.size());
+                for(auto id : team.members) {
+                    const auto* member = game->getObjectManager().getObject(id);
+                    if(member && member->isByScenario()) recruitedGuard = true;
+                }
+            }
         }
+        SDL_Log("MD_OPEN: SEGA_A05 recruitedGuard=%d largest=%zu", recruitedGuard, largest);
+        require(!recruitedGuard, "Sega team recruited a mission-placed defender");
         const int human = harvestIncome(*game, HOUSE_ATREIDES, Coord(20, 20)), computer = harvestIncome(*game, HOUSE_ORDOS, Coord(30, 20));
         const int cash = ordos->getCredits(), price = game->objectData.data[Structure_WindTrap][HOUSE_ORDOS].price;
         ai->onDecrementStructures(Structure_WindTrap, Coord(20, 20));

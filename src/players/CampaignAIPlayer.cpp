@@ -806,8 +806,11 @@ void CampaignAIPlayer::updateOriginalUnits() {
     for(const auto* unit : getUnitList()) {
         if(!originalCombatUnit(unit) || unit->isByScenario() || unit->wasForced()
             || unit->isInFormation() || unit->getLocation().isInvalid()) continue;
-        // Produced units hunt independently. Scenario actions and mission-team
-        // membership are handled separately, never folded into a generic wave.
+        // A recruited Sega unit follows TEAM.EMC, including its rally and guard
+        // orders. Only free units keep their factory's default Hunt action.
+        if(std::any_of(scenarioTeams.begin(), scenarioTeams.end(), [&](const ScenarioTeam& team) {
+            return std::find(team.members.begin(), team.members.end(), unit->getObjectID()) != team.members.end();
+        })) continue;
         if(unit->getAttackMode() != HUNT) doSetAttackMode(unit, HUNT);
         if(!unit->getTarget()) {
             if(const auto* target = originalTarget(unit, false)) doAttackObject(unit, target, false);
@@ -862,12 +865,16 @@ void CampaignAIPlayer::updateScenarioTeams() {
         }
         scenarioTeamsInitialized = true;
     }
+    // Sega 0x16714 marks map units with bit 9. The recruit loop at 0x2E5DA
+    // skips that bit (BNE), the reverse of Dynasty's script/team.c. Apply
+    // the same rule to saved rosters, so old teams release their defenders.
+    const bool recruitScenarioUnits = !ModManager::instance().isSegaOriginalContentActive();
     std::set<Uint32> assigned;
     for(auto& team : scenarioTeams) {
         team.members.erase(std::remove_if(team.members.begin(), team.members.end(), [&](Uint32 id) {
             const auto* object = getObject(id);
             return !object || !object->isAUnit() || object->getOwner() != getHouse()
-                || !object->isByScenario() || !assigned.insert(id).second;
+                || object->isByScenario() != recruitScenarioUnits || !assigned.insert(id).second;
         }), team.members.end());
         const auto* target = getObject(team.targetID);
         if(!target || target->getOwner()->isNatives()
@@ -887,7 +894,7 @@ void CampaignAIPlayer::updateScenarioTeams() {
                     ScenarioTeam* donor = nullptr;
                     int bestDistance = INT_MAX;
                     const auto eligible = [&](const UnitBase* unit) {
-                        return unit && unit->getOwner() == getHouse() && unit->isByScenario()
+                        return unit && unit->getOwner() == getHouse() && unit->isByScenario() == recruitScenarioUnits
                             && unit->isRespondable() && unit->getItemID() != Unit_Saboteur
                             && !unit->wasForced() && unit->getLocation().isValid() && movementClass(unit) == team.type;
                     };
@@ -997,7 +1004,7 @@ void CampaignAIPlayer::updateScenarioTeams() {
 }
 
 bool CampaignAIPlayer::keepsScenarioTeamTarget(const UnitBase* unit) const {
-    if(!originalRules || !unit || unit->getOwner() != getHouse() || !unit->isByScenario()
+    if(!originalRules || !unit || unit->getOwner() != getHouse() || scenarioTeams.empty()
         || unit->wasForced() || unit->getAttackMode() != HUNT || !unit->getTarget()) return false;
     for(const auto& team : scenarioTeams)
         if(team.targetID == unit->getTarget()->getObjectID()
