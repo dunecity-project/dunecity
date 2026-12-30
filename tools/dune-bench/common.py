@@ -469,8 +469,12 @@ def public_reason(reason, results):
     """An attempt's reason without this computer's paths: run-relative inside the results folder, else the file name."""
     if reason is None:
         return None
-    return LOCAL_PATH.sub(lambda path: re.split(r'[\\/]', path[0].rstrip('\\/'))[-1],
-                          reason.replace(f'{results}/', ''))
+    # The folders themselves first: a user name with a space ends a match of LOCAL_PATH in its middle.
+    for folder in (results, tempfile.gettempdir(), Path.home()):
+        parts = re.split(r'[\\/]+', str(folder).rstrip('\\/'))
+        if len(parts) > 2:
+            reason = re.sub(r'[\\/]+'.join(map(re.escape, parts)) + r'(?:[\\/]+|(?=\W|$))', '', reason, flags=re.IGNORECASE)
+    return LOCAL_PATH.sub(lambda path: re.split(r'[\\/]', path[0].rstrip('\\/'))[-1], reason)
 
 
 def reject_local_paths(value, where='result'):

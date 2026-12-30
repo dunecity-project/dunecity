@@ -9,6 +9,7 @@ import contextlib
 import errno
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 
@@ -71,6 +72,15 @@ def end(process, force=False):
         os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def split(text):
+    """The words of a command line someone typed. On Windows a backslash is part of a path, not an escape."""
+    words = shlex.shlex(text, posix=True)
+    words.whitespace_split, words.commenters = True, ''
+    if WINDOWS:
+        words.escape = ''
+    return list(words)
 
 
 def command(words):

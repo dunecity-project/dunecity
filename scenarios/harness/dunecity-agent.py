@@ -50,7 +50,6 @@ import math
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import signal
 import socket
@@ -328,7 +327,7 @@ def check(settings):
         problems.append("a server needs its URL (base_url)")
     if provider is not None and provider.kind == 'command':
         try:
-            if not shlex.split(command or ''):
+            if not agent_seat_platform.split(command or ''):
                 problems.append('the command provider needs a command')
         except ValueError as error:
             problems.append(f'the command cannot be split into words: {error}')

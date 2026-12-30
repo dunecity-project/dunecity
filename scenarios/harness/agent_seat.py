@@ -718,7 +718,11 @@ class InstalledGame(AttachedGame):
         for log, name in (('profile/Dune City.log', 'run.log'), ('dunecity-crash.log', 'dunecity-crash.log')):
             if (self.directory / log).is_file():
                 shutil.copyfile(self.directory / log, kept / name)
-        shutil.rmtree(self.directory, ignore_errors=True)
+        for _ in range(20):  # Windows frees the files of a game that was ended a moment later.
+            shutil.rmtree(self.directory, ignore_errors=True)
+            if not self.directory.exists():
+                break
+            time.sleep(0.1)
 
 
 def arguments(parser):

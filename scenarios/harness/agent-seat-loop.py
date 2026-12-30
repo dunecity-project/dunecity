@@ -9,7 +9,6 @@ import math
 import os
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import sys
 import threading
@@ -541,7 +540,7 @@ def engine_command(args, system, prompt, directory, command_input):
     """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
     on stdin; a model CLI takes the prompt as its last argument; a direct-API engine has no command."""
     if args.command:
-        return [part.replace('{model}', args.model or '') for part in shlex.split(args.command)], command_input(), 'command'
+        return [part.replace('{model}', args.model or '') for part in agent_seat_platform.split(args.command)], command_input(), 'command'
     engine = args.engine
     if engine in API_ENGINES:
         return None, None, engine
@@ -669,9 +668,13 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         system = instructions + '\n\n' + args.brief  # The game's own pages (play_hosted).
 
     def command_input():
+        # A program reads fields, not the text that tells a model which producers are idle and what is in the bank.
         extra = (dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed
                  else dict(brief=args.brief) if guidance == 'hosted' else {})
-        return json.dumps(dict(extra, management_report=report, **visible_state,
+        seen = visible_state if visible_state is raw_state else dict(
+            visible_state, economy=dict(visible_state['economy'], credits=raw_state['economy']['credits']),
+            builders=[dict(row, idle=source['idle']) for row, source in zip(visible_state['builders'], raw_state['builders'])])
+        return json.dumps(dict(extra, management_report=report, **seen,
                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
 
     command, stdin, engine = engine_command(args, system, prompt, directory, command_input)
@@ -786,7 +789,7 @@ def reply_failure(error, state, results):
 
 
 def memory_hook(command, payload, directory, name, timeout):
-    raw, _ = run_command(shlex.split(command), json.dumps(payload), directory / (name + '.json'),
+    raw, _ = run_command(agent_seat_platform.split(command), json.dumps(payload), directory / (name + '.json'),
                           directory / (name + '.stderr'), timeout)
     return raw
 

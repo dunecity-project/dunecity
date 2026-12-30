@@ -7,9 +7,9 @@ def scripted_orders(state):
     for building in state['buildings']:
         counts[building['item']] = counts.get(building['item'], 0) + 1
     for builder in state['builders']:
-        if not builder['idle']:
+        if not builder.get('idle'):
             continue
-        options = [o for o in builder['options'] if not o['at_unit_cap'] and o['cost'] <= credits]
+        options = [o for o in builder['options'] if not o.get('at_unit_cap') and o['cost'] <= credits]
         if not options:
             continue
         yard = any('sites' in o for o in options)

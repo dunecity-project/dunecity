@@ -8,7 +8,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
 import subprocess
 import sys
@@ -553,7 +552,7 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
     stdin = None
 
     if engine == 'command':
-        command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
+        command = [part.replace('{model}', args.model or '') for part in agent_seat_platform.split(args.command)]
         stdin = json.dumps(dict(
             phase='post_game_review',
             round=debrief['round'],

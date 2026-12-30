@@ -260,7 +260,7 @@ def stopped_because(result, results):
     """Why the first unfinished game stopped, in the words of the model's provider or program."""
     for pending in result['pending_attempts']:
         reason = pending['attempts'][-1]['reason']
-        said = re.search(r'\bsee (cells/[^()]+\.stderr)', reason)
+        said = re.search(r'\bsee (cells[\\/][^()]+\.stderr)', reason)
         if said and (results / said[1]).is_file():
             lines = (results / said[1]).read_text(encoding='utf-8', errors='replace').split('\n')
             reason = next((line.strip() for line in reversed(lines) if line.strip()), reason)

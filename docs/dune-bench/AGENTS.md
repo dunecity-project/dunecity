@@ -27,21 +27,31 @@ dunecity-agent bench --provider claude --model haiku --name "My name"  # the ben
 
 ## Test your own program
 
-Any program can play: it reads the game state as JSON on standard input and prints its orders as JSON. [PROTOCOL.md](PROTOCOL.md) describes both. This one builds a Windtrap whenever it can:
+Any program can play: it reads the game state as JSON on standard input and prints its orders as JSON. [PROTOCOL.md](PROTOCOL.md) describes both. This one sets up its Construction Yard, builds a small base and keeps its factories busy:
 
 ```python
 import json, sys
 state = json.load(sys.stdin)
-orders = []
+orders = [dict(op='deploy', unit=mcv['id']) for mcv in state.get('mcvs', []) if mcv['can_deploy']]
+owned = [building['name'] for building in state.get('buildings', [])]
+base = ['Windtrap', 'Refinery', 'Light Fctry', 'Windtrap', 'Heavy Fctry', 'Refinery', 'Windtrap']
+missing = [name for index, name in enumerate(base) if owned.count(name) <= base[:index].count(name)]
+credits = state.get('economy', {}).get('credits', 0)
 for builder in state.get('builders', []):
-    for option in builder['options'] if builder.get('idle') else []:
-        if option['name'] == 'Windtrap' and option.get('sites'):
-            orders = [dict(op='plan', builder=builder['id'], item=option['item'], at=option['sites'][0])]
+    offers = [offer for offer in builder['options'] if builder['idle'] and offer['cost'] <= credits]
+    sites = {offer['name']: offer for offer in offers if offer.get('sites')}
+    choice = next((sites[name] for name in missing if name in sites), None)
+    if choice:
+        orders.append(dict(op='plan', builder=builder['id'], item=choice['item'], at=choice['sites'][0]))
+    elif offers and not any('sites' in offer for offer in builder['options']):
+        choice = max(offers, key=lambda offer: offer['cost'])
+        orders.append(dict(op='queue', builder=builder['id'], item=choice['item']))
+    credits -= choice['cost'] if choice else 0
 print(json.dumps(dict(game_id=state.get('game_id'), turn_id=state.get('turn_id'), orders=orders)))
 ```
 
 ```sh
-dunecity-agent add --provider command --command "python3 /path/to/player.py" --label "My player"
+dunecity-agent add --provider command --command "python3 '/path/to/player.py'" --label "My player"
 dunecity-agent bench --agent ID   # the ID that add printed
 ```
 
