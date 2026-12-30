@@ -8,7 +8,7 @@ Start with [AGENTS.md](AGENTS.md): one guide for a person or coding agent to clo
 |---|---:|---|
 | smoke | 2 | One-minute setup checks; never ranked |
 | core | 8 | Legacy ready-base cell settings, on the observer route |
-| lite | 8 | Popular community maps (2 Medium, 3 Hard, 2 Brutal + All against Atreides 1v4) with informed-v2 seat and cross-game learning between each game |
+| lite | 8 | Popular 1v1, multi-house FFA, and siege maps (2 Medium, 3 Hard, 2 Brutal + All against Atreides 1v4) with informed-v2 seat and cross-game learning between each game |
 | standard | 40 | **Default leaderboard tier**; generated/authored maps and harder starting kits |
 | full | 144 | All admitted map families/kits, Medium/Hard/Brutal |
 | all-against-atreides | 5 | 5-round informed adaptive 1v4 survival series |

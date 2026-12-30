@@ -52,7 +52,7 @@ identities. Later notes/index commits leave the native recording source unchange
 |---|---:|---|---|
 | `smoke` | 2 | None | Separate one-minute Medium setup checks, Harkonnen42 and Atreides43 |
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
-| `lite` | 8 | Ranked (win rate, learning) | Eight popular community maps from player telemetry (no random maps): 2 Medium, 3 Hard, 2 Brutal 2P games plus `All against Atreides` 1v4 vs four AI Player Hard opponents, 45-minute draw limit, balanced 4 Harkonnen / 4 Atreides, `informed-v2` seat with `loss_on_last_building`, `concrete_first`, and cross-game reflection memory between every game (1.10.0) |
+| `lite` | 8 | Ranked (win rate, learning) | Eight popular combat maps from player telemetry (no random or SimCity maps): 2 Medium (`Habbanya-Penny Revised` 1v1, `Moshpit with Garbages` 4P FFA), 3 Hard (`Ergsun-Fwiffo` 3P FFA, `Ergsun-Prometh` 4P FFA, `Alkozeltser 4` 6P FFA), 2 Brutal (`Tuono-Orac` 1v1, `Sardaukar Base` 5P FFA), plus `All against Atreides` 1v4 vs four AI Player Hard opponents, 45-minute draw limit, balanced 4 Harkonnen / 4 Atreides, `informed-v2` seat with `loss_on_last_building`, `concrete_first`, and cross-game reflection memory between every game (1.11.0) |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
 | `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win; from 1.7.0 the seat loses as soon as its last building is destroyed; from 1.8.0 its Construction Yards plan each building's concrete first (1.6.0 to 1.8.0; 1.5.0 used `informed-v1`) |
@@ -677,6 +677,15 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   balanced 4 Harkonnen / 4 Atreides, with `informed-v2`, `loss_on_last_building`, `concrete_first`,
   and cross-game reflection memory between every game. Every 1.8.0 cell stays unchanged; 8 native
   observer controls were recorded for the 1.10.0 `lite` cells. Not comparable with 1.9.0 `lite`.
+- **1.11.0:** updates the 8-game `lite` tier to mix popular 1v1 duels, multi-house FFAs, and
+  asymmetric sieges (no random or SimCity maps): `Habbanya-Penny Revised` (1v1 Medium), `Moshpit
+  with Garbages` (4P FFA Medium), `Ergsun-Fwiffo` (3P FFA Hard, tech 6), `Ergsun-Prometh` (4P FFA
+  Hard), `Alkozeltser 4` (6P FFA Hard), `Tuono-Orac` (1v1 Brutal), `Sardaukar Base` (5P FFA Brutal),
+  and `All against Atreides` (1v4 vs four AI Player Hard opponents, QuantBot Brutal fighter),
+  45-minute draw limit, balanced 4 Harkonnen / 4 Atreides, with `informed-v2`,
+  `loss_on_last_building`, `concrete_first`, and cross-game reflection memory between every game.
+  Three cells (`r1`, `r6`, `r8`) carry their 1.10.0 controls; 5 new native observer controls were
+  recorded for the multi-house cells. Not comparable with 1.9.0 or 1.10.0 `lite`.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not
