@@ -551,6 +551,7 @@ bool Palace::callRazorSquads(const Coord& aim) {
     const House* called = fremen != nullptr && !tournament ? fremen : getOwner();
     const int here = called->getNumItems(Unit_Trooper) + called->getNumItems(Unit_Troopers);
     const int squads = rules.palaceSquads[std::min<size_t>(here, rules.palaceSquads.size() - 1)];
+    if(squads == 0) return true;    // enough of them already: the call is spent all the same (1993 ROM 0x22FFC)
     int spawned = 0;
     // ROM 0x12AA0 brackets Palace creation with the unit-limit exemption at $C1AE.
     for(int i = 0; i < squads && spot.isValid(); ++i) {

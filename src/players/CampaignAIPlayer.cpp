@@ -365,6 +365,12 @@ void CampaignAIPlayer::onObjectWasBuilt(const ObjectBase* pObject) {
 void CampaignAIPlayer::onDecrementStructures(int itemID, const Coord& location) {
     if (itemID == Structure_Slowpost && ModManager::instance().isTornieFamilyContentActive()) itemID = Structure_Scoutpost;
     if(originalRules && (itemID == Structure_Wall || itemID == Structure_Slab1 || itemID == Structure_Slab4)) return;
+    // The 1993 Mega Drive game (ROM 0xF6BA) pays a computer house for each building it loses, half as much again in mission 9.
+    if(originalRules && ModManager::instance().isSegaOriginalContentActive()) {
+        const int price = currentGame->objectData.data[itemID][getHouse()->getHouseID()].price;
+        const int refund = getTechLevel() > 8 ? price + price / 2 : price;
+        const_cast<House*>(getHouse())->returnCredits(refund, refund);
+    }
     // ORIGINAL AI: Add to 5-slot rebuild queue (structure.c:340-354)
     if(originalRules) {
         const auto empty = std::find_if(rebuildQueue.begin(), rebuildQueue.end(),
@@ -631,7 +637,7 @@ Uint32 CampaignAIPlayer::pickNextToBuild(const BuilderBase* pBuilder) {
         };
         const int selected = OriginalCampaignPolicy::pickUnit([&](int item) {
             return pBuilder->isAvailableToBuild(item) && shouldBuildItem(pBuilder->getItemID(), item);
-        }, [&] { return getRandomGen().rand(0, 255); });
+        }, [&] { return getRandomGen().rand(0, 255); }, ModManager::instance().isSegaOriginalContentActive());
         if(selected != ItemID_Invalid) return capped(selected) ? static_cast<Uint32>(ItemID_Invalid) : static_cast<Uint32>(selected);
         // A mod can replace every original unit in a factory. Keep that factory
         // productive using its legal combat roster; this extension is inert for
@@ -812,8 +818,10 @@ void CampaignAIPlayer::updateOriginalUnits() {
 void CampaignAIPlayer::updateScenarioTeams() {
     // The original loader rejects every campaign [TEAMS] line, so no team exists and
     // TEAM.EMC never runs (OriginalCampaignPolicy::referenceCreatesTeam). Teams saved by
-    // 1.0.868/1.0.869 keep running until their mission ends.
+    // 1.0.868/1.0.869 keep running until their mission ends. The 1993 Mega Drive game reads its
+    // missions from binary records, which its loader (ROM 0x16654) accepts, and runs their teams.
     if(!scenarioTeamsInitialized && (getHouse()->getAITeams().empty() || (!forceAuthoredTeams
+        && !ModManager::instance().isSegaOriginalContentActive()
         && !OriginalCampaignPolicy::referenceCreatesTeam(OriginalCampaignPolicy::authoredTeamLineCommas)))) {
         scenarioTeamsInitialized = true;
         return;

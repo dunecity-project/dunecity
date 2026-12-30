@@ -417,6 +417,8 @@ void HouseChoiceMenu::selectSegaSet(int set) {
         s_currentGameOptions = effectiveGameOptions;
     refreshHouseChoices();      // each set has its own houses
     populateLevels();
+    populateEnemies();          // and its own computer player
+    onEnemyChanged(false);
     updateConnection();
 }
 
@@ -586,14 +588,14 @@ void HouseChoiceMenu::populateConnections() {
 }
 
 void HouseChoiceMenu::populateEnemies() {
-    const bool razor = razorOnly || ModManager::instance().isMegaDriveContentActive();
+    // The Sega campaigns start against the computer player of the chosen game.
+    const std::string mod = razorOnly ? RazorMissionsCampaign::kSets[s_razorSet].mod : ModManager::instance().getActiveModName();
+    const std::string family = PlayerFactory::campaignFamilyForMod(mod);
     std::string& activeEnemy = razorOnly ? s_razorEnemyClass : s_enemyClass;
-    enemySelector.setFamilies(razor ? std::vector<std::string>{"QuantBot", "Razor AI"}
-                                    : std::vector<std::string>{"QuantBot", "Campaign AI"});
+    enemySelector.setFamilies({"QuantBot", family});
     if(!enemySelector.selectPlayerClass(activeEnemy)) {
-        const std::string fallback = razor
-            ? std::string("razorNormal")
-            : std::string(EnemyDifficultyPolicy::kDefaultEnemy);
+        const std::string fallback = family == "Razor AI" ? "razorNormal"
+            : PlayerFactory::isRazorModName(mod) ? "CampaignAIPlayer" : EnemyDifficultyPolicy::kDefaultEnemy;
         if(!enemySelector.selectPlayerClass(fallback)) {
             enemySelector.selectPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy);
         }

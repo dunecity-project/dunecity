@@ -155,8 +155,12 @@ public:
     /// True when \a modName selects the Razor mod (or a content base resolving to Razor).
     static bool isRazorModName(const std::string& modName);
 
+    /// The AI family that plays \a modName's own campaigns: "Razor AI" for the Mega Drive hacks, and "Campaign AI"
+    /// otherwise, which includes the unmodified 1993 Mega Drive game: that runs Dune II's computer player.
+    static std::string campaignFamilyForMod(const std::string& modName);
+
     /// True when \a family is permitted for \a modName.
-    /// When Razor mod is active, ONLY "QuantBot" and "Razor AI" are allowed.
+    /// The Mega Drive mods allow only "QuantBot" and their campaignFamilyForMod().
     /// In every other mod, "Razor AI" is hidden and all other families remain available.
     static bool isFamilyAllowedForMod(const std::string& family, const std::string& modName);
 

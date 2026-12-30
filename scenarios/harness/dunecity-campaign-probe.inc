@@ -1114,6 +1114,15 @@ int runDuneCityCampaignProbe() {
                         && razorMenu.partnerSelector.aiBox.getEntry(0) == "None"
                         && razorMenu.partnerSelector.aiBox.getEntry(1) == "QuantBot",
                         "Razor campaign partner AI box must offer only None and QuantBot");
+                // The 1993 game keeps Dune II's computer player.
+                const int previous = HouseChoiceMenu::getRazorSet();
+                razorMenu.selectSegaSet(6);
+                require(razorMenu.enemySelector.aiBox.getNumEntries() == 2
+                        && razorMenu.enemySelector.aiBox.getEntry(1) == "Campaign AI"
+                        && HouseChoiceMenu::getEnemyClass() == "CampaignAIPlayer",
+                        "Sega Original must default to Campaign AI");
+                razorMenu.selectSegaSet(previous);
+                require(HouseChoiceMenu::getEnemyClass() == "razorNormal", "The hacks must default to Razor AI again after Sega Original");
             }
             {
                 RandomSkirmishMenu skirmishMenu;

@@ -9,11 +9,7 @@
 
 namespace SegaOriginalAIRomData {
 
-inline constexpr int kRebuildQueueSize = 26;
-inline constexpr int kMaxCarryallsBeforeM6 = 6;
-inline constexpr int kMaxCarryallsFromM6 = 4;
-inline constexpr int kMaxCombatAir = 4;
-inline constexpr std::uint8_t kHarvestRate = 7;   // 700 credits per full Harvester load
+inline constexpr int kMaxCarryalls = 1;   // ROM 0x23500: a High-Tech Factory builds none while the house has one
 
 // ROM 0x6C5BC +0x2E: unit build priority (index = ROM unit ID)
 inline constexpr std::array<std::uint8_t, 32> kUnitBuildPriority = {{
@@ -23,11 +19,11 @@ inline constexpr std::array<std::uint8_t, 32> kUnitBuildPriority = {{
       0,   0,   0,   0,   0,   0,   0,   0,
 }};
 
-// ROM 0x6C5BC +0x30: unit target priority
+// ROM 0x6C5BC +0x2E plus +0x30: unit target priority
 inline constexpr std::array<std::uint16_t, 32> kUnitTargetPriority = {{
-     16,  30,  20,  50,  10,  30, 700, 150,
-    175, 100, 150, 180, 110,  50,  60,  60,
-    150, 150,   0,   0,   0,   0,   0,   0,
+     36, 105,  40, 100,  20,  50, 700, 250,
+    225, 180, 280, 355, 190, 100, 115, 120,
+    160, 160,   0,   0,   0,   0,   0,   0,
       0,   0,   0,   0,   0,   0,   0,   0,
 }};
 
@@ -36,12 +32,6 @@ inline constexpr std::array<std::uint16_t, 19> kStructureTargetPriority = {{
       5,  10, 400, 200, 600, 200, 100, 175,
     300, 300, 100, 250, 300, 600,  30, 225,
     175, 150, 275,
-}};
-
-// Mission 1..9 attack wave thresholds
-inline constexpr std::array<std::uint8_t, 9> kAttackWave = {{
-      2,   3,   4,   4,   5,   5,   6,   6,
-      7,
 }};
 
 } // namespace SegaOriginalAIRomData

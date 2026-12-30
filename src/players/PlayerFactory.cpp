@@ -173,10 +173,17 @@ bool PlayerFactory::isRazorModName(const std::string& modName) {
     return false;
 }
 
+std::string PlayerFactory::campaignFamilyForMod(const std::string& modName) {
+    auto& mods = ModManager::instance();
+    const bool original = mods.isInitialized() && (modName.empty() ? mods.isSegaOriginalContentActive()
+        : megaDriveHackOf(mods.getContentBase(modName)) == MegaDriveHack::Original);
+    return isRazorModName(modName) && !original ? "Razor AI" : "Campaign AI";
+}
+
 bool PlayerFactory::isFamilyAllowedForMod(const std::string& family, const std::string& modName) {
     if(family.empty()) return false;
     if(isRazorModName(modName)) {
-        return family == "QuantBot" || family == "Razor AI";
+        return family == "QuantBot" || family == campaignFamilyForMod(modName);
     }
     return family != "Razor AI";
 }

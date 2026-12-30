@@ -1,6 +1,7 @@
 #include <Trigger/ReinforcementTrigger.h>
 #include <units/Saboteur.h>
 #include <units/Carryall.h>
+#include <players/CampaignAIPlayer.h>
 #include <structures/TurretBase.h>
 #include <set>
 
@@ -40,7 +41,7 @@ inline std::unique_ptr<Game> field() {
     return game;
 }
 
-inline std::unique_ptr<Game> campaign(HOUSETYPE chosen, int mission, int set = 0) {
+inline std::unique_ptr<Game> campaign(HOUSETYPE chosen, int mission, int set = 0, const char* enemy = "razorHard") {
     auto opts = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     opts.fogOfWar = false;
     auto init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, opts, set);
@@ -49,7 +50,7 @@ inline std::unique_ptr<Game> campaign(HOUSETYPE chosen, int mission, int set = 0
         if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
         GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), h == chosen ? 1 : 2);
         info.addPlayerInfo({h == chosen ? settings.general.playerName : getHouseNameByNumber(static_cast<HOUSETYPE>(h)),
-                            h == chosen ? HUMANPLAYERCLASS : "razorHard"});
+                            h == chosen ? HUMANPLAYERCLASS : enemy});
         init.addHouseInfo(info);
     }
     auto game = std::make_unique<Game>();
@@ -59,6 +60,27 @@ inline std::unique_ptr<Game> campaign(HOUSETYPE chosen, int mission, int set = 0
     game->bReplay = false;
     game->initializeGameLoop();
     return game;
+}
+
+/// The credits \a houseID gets for one full Harvester.
+inline int harvestIncome(Game& game, HOUSETYPE houseID, Coord at) {
+    House* house = game.getHouse(houseID);
+    for(int y = at.y - 1; y < at.y + 5; ++y) for(int x = at.x - 1; x < at.x + 5; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Rock);
+    auto* refinery = dynamic_cast<Refinery*>(house->placeStructure(NONE_ID, Structure_Refinery, at.x, at.y, true, true));
+    auto* harvester = dynamic_cast<Harvester*>(house->createUnit(Unit_Harvester, true));
+    require(refinery && harvester, "No Refinery/Harvester fixture");
+    harvester->deploy(Coord(at.x, at.y + 3));
+    harvester->spice = Harvester::normalCapacity();
+    harvester->setTarget(refinery);
+    harvester->setReturned();
+    FixPoint income = 0;
+    for(int cycle = 0; cycle < 3000 && harvester->getAmountOfSpice() > 0; ++cycle) {
+        house->storedCredits = 0;                   // keeps clear of the storage limit
+        refinery->setHealth(refinery->getMaxHealth());
+        refinery->updateStructureSpecificStuff();
+        income += house->storedCredits;
+    }
+    return lround(income);
 }
 
 inline void check() {
@@ -240,6 +262,54 @@ inline void check() {
             require(squads == placed && aimed.size() == placed, "Full Version's placed Raiders do not go for buildings");
             game.reset(); currentGame = nullptr;
         }
+        // Atreides mission 6: the Fremen build the base the mission plans for them, once their MCV has come.
+        auto game = campaign(HOUSE_ATREIDES, 6, 5);
+        std::vector<std::pair<int, Coord>> planned;
+        for(int h = 0; h < NUM_HOUSES; ++h)
+            if(auto* house = game->getHouse(h); house && controller(house))
+                for(const auto& entry : controller(house)->rebuildQueue) planned.emplace_back(entry.itemID, entry.location);
+        const size_t before = planned.size();
+        for(int h = 0; h < NUM_HOUSES; ++h) if(House* house = game->getHouse(h)) house->activateAI();      // the sides have met
+        for(int cycle = 0; cycle < MILLI2CYCLES(600000) && !game->hasFinished(); ++cycle) game->updateGameState();
+        const auto built = std::count_if(planned.begin(), planned.end(), [](const auto& entry) {
+            return std::any_of(structureList.begin(), structureList.end(), [&](const StructureBase* structure) {
+                return static_cast<int>(structure->getItemID()) == entry.first && structure->getLocation() == entry.second; });
+        });
+        SDL_Log("FULLV_PLANNED: planned=%zu built=%d", before, static_cast<int>(built));
+        require(before == 15 && built >= 8, "Full Version's computers do not build their planned bases");
+        game.reset(); currentGame = nullptr;
+    }
+    {
+        // The unmodified 1993 game: Dune II's computer player, with the attack teams its missions list.
+        require(ModManager::instance().setActiveMod("SegaOriginal"), "Sega Original mod unavailable");
+        auto game = campaign(HOUSE_ATREIDES, 5, 6, "CampaignAIPlayer");
+        House* ordos = game->getHouse(HOUSE_ORDOS);
+        CampaignAIPlayer* ai = nullptr;
+        for(const auto& player : ordos->getPlayerList()) ai = dynamic_cast<CampaignAIPlayer*>(player.get());
+        require(ai && ai->originalRules, "Sega Original's enemy is not Dune II's computer player");
+        ordos->activateAI();                            // the two sides have met
+        size_t largest = 0;
+        for(int cycle = 0; cycle < MILLI2CYCLES(600000) && !game->hasFinished(); ++cycle) {
+            game->updateGameState();
+            for(const auto& team : ai->scenarioTeams) largest = std::max(largest, team.members.size());
+        }
+        const int human = harvestIncome(*game, HOUSE_ATREIDES, Coord(20, 20)), computer = harvestIncome(*game, HOUSE_ORDOS, Coord(30, 20));
+        const int cash = ordos->getCredits(), price = game->objectData.data[Structure_WindTrap][HOUSE_ORDOS].price;
+        ai->onDecrementStructures(Structure_WindTrap, Coord(20, 20));
+        SDL_Log("SEGA_ORIGINAL_AI: teams=%zu largest=%zu human=%d computer=%d refund=%d/%d", ai->scenarioTeams.size(), largest,
+                human, computer, ordos->getCredits() - cash, price);
+        require(ai->scenarioTeams.size() == 6 && largest >= 3, "Sega Original's attack teams do not form");
+        require(human == 700 && std::abs(computer - 750) <= 1, "A Harvester load does not pay what the 1993 game pays");
+        require(ordos->getCredits() - cash == price, "Sega Original does not pay a computer house for a lost building");
+        // Its own house table, not a hack's: the Palace's wait and how easily a Deviator turns a unit.
+        const auto chance = [&](HOUSETYPE house) {
+            return static_cast<int>(lround(RazorMissionRules::gasChance(*game->getHouse(house)->createUnit(Unit_Tank, true))*256));
+        };
+        const int mine = chance(HOUSE_ATREIDES), theirs = chance(HOUSE_ORDOS);
+        const int wait = Palace::getSpecialWeaponCooldownForHouse(HOUSE_ORDOS);
+        SDL_Log("SEGA_ORIGINAL_HOUSES: gas=%d/%d palace=%d", mine, theirs, wait);
+        require(mine == 77 && theirs == 112 && wait == MILLI2CYCLES(125000), "Sega Original does not use the 1993 house table");
+        game.reset(); currentGame = nullptr;
         require(ModManager::instance().setActiveMod("Razor"), "Razor AI mod unavailable");
     }
     pLocalHouse = nullptr; pLocalPlayer = nullptr;

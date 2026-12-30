@@ -98,17 +98,20 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
             {225, 225, 225, 225, 225}, {225, 225, 225, 225, 225},
             true, false, false,
         },
-        // Sega Original 1993 ("Dune: The Battle for Arrakis", scripts/import-sega-original.py)
+        // Sega Original 1993 ("Dune: The Battle for Arrakis", scripts/import-sega-original.py). Its own addresses:
+        // Death Hand 0x464DE, saboteur 0x4675A, Devastator 0x446D0 (each blast around it adds 10 to 25 to the one
+        // before; here they draw from that range), Palace 0x6C766 (ready at once when built) and 0x95CE0,
+        // Deviator 0x6C75E (a computer's units take an eighth off, Fremen are immune: 0x478D8).
         {
             {192, 8, 8}, {192, 8, 7}, {160, 32, 60}, {176, 20, 3}, {240, 8, 15},
             16, 192, 16, true, false,
-            600, 300, 0,
-            {255, 255, 8, 255, 255, 128, 192},
+            200, 200, 500,
+            {25, 50, 7, 10, 130, 48, 160},
             3, 0, 0,
-            {600, 600, 600, 30, 30}, {600, 600, 600, 30, 30},
+            {400, 50, 125, 300, 600}, {1, 1, 1, 1, 1},
             {3, 3, 2, 2, 1, 1, 1, 1, 1},
-            {6, 6, 5, 5, 4, 3, 2, 2}, 2,
-            {225, 225, 225, 225, 225}, {225, 225, 225, 225, 225},
+            {5, 5, 4, 4, 3, 2, 1, 0}, 2,
+            {200, 77, 128, 0, 128}, {175, 68, 112, 0, 112},
             true, false, false,
         },
     }};

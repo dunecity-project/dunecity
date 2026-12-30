@@ -476,7 +476,9 @@ def terrain_header(rom: OriginalRom) -> str:
 
 
 def ai_header(rom: OriginalRom) -> str:
-    """include/players/SegaOriginalAIRomData.h: 1993 unit/structure priorities from ROM 0x6C5BC and 0x6B954."""
+    """include/players/SegaOriginalAIRomData.h: 1993 unit/structure priorities from ROM 0x6C5BC and 0x6B954.
+
+    The 1993 game runs Dune II's own computer player (CampaignAIPlayer); these are its only tables."""
     def array(kind: str, values: list[int], per_line: int = 8) -> tuple[str, list[str]]:
         rows = ["    " + " ".join(f"{v:3}," for v in values[i:i + per_line]) for i in range(0, len(values), per_line)]
         return f"inline constexpr std::array<{kind}, {len(values)}> ", [" = {{", *rows, "}};", ""]
@@ -486,25 +488,20 @@ def ai_header(rom: OriginalRom) -> str:
         return [f"// {comment}", f"{head}{name}{rest[0]}", *rest[1:]]
 
     unit_build = [min(255, rom.u16(rom.u32(UNIT_INFO + 4 * i) + 0x2E)) if i < 27 else 0 for i in range(32)]
-    unit_target = [rom.u16(rom.u32(UNIT_INFO + 4 * i) + 0x30) if i < 27 else 0 for i in range(32)]
+    # ROM 0x47500 and 0x1068C add both words before dividing by the distance.
+    unit_target = [rom.u16(rom.u32(UNIT_INFO + 4 * i) + 0x2E) + rom.u16(rom.u32(UNIT_INFO + 4 * i) + 0x30) if i < 27 else 0
+                   for i in range(32)]
     struct_target = [rom.u16(rom.u32(STRUCTURE_INFO + 4 * i) + 0x2E) + rom.u16(rom.u32(STRUCTURE_INFO + 4 * i) + 0x30)
                      for i in range(19)]
-    # Smooth classic mission 1..9 wave escalation.
-    waves = [2, 3, 4, 4, 5, 5, 6, 6, 7]
 
     return "\n".join([
         *HEADER, "#ifndef SEGA_ORIGINAL_AI_ROM_DATA_H", "#define SEGA_ORIGINAL_AI_ROM_DATA_H", "",
         "#include <array>", "#include <cstdint>", "", "namespace SegaOriginalAIRomData {", "",
-        "inline constexpr int kRebuildQueueSize = 26;",
-        "inline constexpr int kMaxCarryallsBeforeM6 = 6;",
-        "inline constexpr int kMaxCarryallsFromM6 = 4;",
-        "inline constexpr int kMaxCombatAir = 4;",
-        "inline constexpr std::uint8_t kHarvestRate = 7;   // 700 credits per full Harvester load", "",
+        "inline constexpr int kMaxCarryalls = 1;   // ROM 0x23500: a High-Tech Factory builds none while the house has one", "",
         *table(f"ROM 0x{UNIT_INFO:X} +0x2E: unit build priority (index = ROM unit ID)", "kUnitBuildPriority", "std::uint8_t", unit_build),
-        *table(f"ROM 0x{UNIT_INFO:X} +0x30: unit target priority", "kUnitTargetPriority", "std::uint16_t", unit_target),
+        *table(f"ROM 0x{UNIT_INFO:X} +0x2E plus +0x30: unit target priority", "kUnitTargetPriority", "std::uint16_t", unit_target),
         *table(f"ROM 0x{STRUCTURE_INFO:X} +0x2E/+0x30: structure target priority (index = ROM structure ID)",
                "kStructureTargetPriority", "std::uint16_t", struct_target),
-        *table("Mission 1..9 attack wave thresholds", "kAttackWave", "std::uint8_t", waves),
         "} // namespace SegaOriginalAIRomData", "", "#endif", "",
     ])
 

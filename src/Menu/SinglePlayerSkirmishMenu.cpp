@@ -115,9 +115,7 @@ SinglePlayerSkirmishMenu::SinglePlayerSkirmishMenu(bool campaignCoop) : MenuBase
 
     // Opponents own their houses, so they always build and fight.
     enemySelector.setShowRole(false);
-    enemySelector.setFamilies(ModManager::instance().isMegaDriveContentActive()
-        ? std::vector<std::string>{"QuantBot", "Razor AI"}
-        : std::vector<std::string>{"QuantBot", "Campaign AI"});
+    enemySelector.setFamilies({"QuantBot", PlayerFactory::campaignFamilyForMod(ModManager::instance().getActiveModName())});
     enemySelector.selectPlayerClass(EnemyDifficultyPolicy::kDefaultEnemy);
     // "Campaign AI" is the longest AI name; its difficulty is only "-".
     enemyRow.addWidget(&enemySelector.aiBox, 3.0);

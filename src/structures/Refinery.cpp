@@ -347,7 +347,11 @@ void Refinery::updateStructureSpecificStuff() {
             FixPoint delivered = harvesterExtractSpice(pHarvester, extractionSpeed);
             delivered *= static_cast<int>(owner->getSpiceIncomeMultiplier());
             // What a unit of spice pays in the Mega Drive hacks (ROM 0x25344 for a human, 0x25368 for a computer).
-            if(ModManager::instance().isMegaDriveContentActive()) {
+            // The 1993 game (0xD0B6) pays 7 credits for each hundredth of the load of 1000, and a computer
+            // 7 + (random & 3) - 1: 7.5 on average.
+            if(ModManager::instance().isSegaOriginalContentActive()) {
+                delivered = owner->isAI() ? (delivered * 3) / 4 : (delivered * 7) / 10;
+            } else if(ModManager::instance().isMegaDriveContentActive()) {
                 const int tenths = RazorAIPlayer::harvestRateTenths(*owner);
                 if(tenths != 10) delivered = (delivered * tenths) / 10;
             }

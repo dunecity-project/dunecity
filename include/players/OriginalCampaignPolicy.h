@@ -27,14 +27,17 @@ inline int buildPriority(int item) {
 
 // One random byte per available candidate; the 1/4 replacement is allowed to
 // replace a MORE valuable prior candidate. It is not a fixed per-house choice.
+// The 1993 Mega Drive game (ROM 0x23500) builds that one at once: `randomEndsScan`.
 template<class Available, class RandomByte>
-int pickUnit(Available available, RandomByte randomByte) {
+int pickUnit(Available available, RandomByte randomByte, bool randomEndsScan = false) {
     int selected = ItemID_Invalid;
     int priority = 0;
     for (const int item : unitOrder) {
         if (!available(item)) continue;
         const int candidatePriority = buildPriority(item);
-        if (randomByte() % 4 == 0 || selected == ItemID_Invalid || candidatePriority > priority) {
+        const bool random = randomByte() % 4 == 0;
+        if (random && randomEndsScan) return item;
+        if (random || selected == ItemID_Invalid || candidatePriority > priority) {
             selected = item;
             priority = candidatePriority;
         }
