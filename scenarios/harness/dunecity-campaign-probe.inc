@@ -474,7 +474,7 @@ int runDuneCityCampaignProbe() {
                     && heard(attackChunk(Unit_Trooper, Bullet_ShellSmall), "sfx_050.ogg")
                     && heard(attackChunk(Unit_EliteSiegeTank, Bullet_SmallRocket), "sfx_074.ogg")
                     && !heard(attackChunk(Unit_EliteSiegeTank, Bullet_ShellLarge), "sfx_074.ogg")
-                    && heard(pSFXManager->getSound(Sound_ExplosionStructure), "sfx_056.ogg")
+                    && heard(pSFXManager->getSound(Sound_ExplosionStructure), "sfx_081.ogg")
                     && heard(pSFXManager->getVoice(ConstructionComplete, HOUSE_ORDOS), "sfx_065.ogg")
                     && pSFXManager->isVoiceSilent(UnitDeployed, HOUSE_ATREIDES)
                     && !pSFXManager->isVoiceSilent(HouseOrdos, HOUSE_ATREIDES)
