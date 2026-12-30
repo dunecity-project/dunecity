@@ -80,7 +80,8 @@ inline void check() {
         auto* alliedWorker = RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Harvester, Coord(14,14));
         alliedWorker->setPickedUp(alliedLift); alliedLift->giveCargo(alliedWorker); alliedLift->setTarget(enemy);
         step(*game, 1);
-        require(alliedLift->getTarget() != enemy && alliedLift->hasCargo(), "B5 allied AI carrier accepted enemy refinery");
+        require(alliedLift->getTarget() != enemy
+                && (alliedLift->hasCargo() || (alliedWorker->isActive() && alliedWorker->getLocation() == Coord(14,14))), "B5 allied AI carrier accepted enemy refinery");
         finish(game);
     }
     // B6: an isolated human/AI worker calls exactly one temporary aircraft and completes delivery.

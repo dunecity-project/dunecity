@@ -13,7 +13,9 @@ inline void check() {
 
     // C1/C2: a human worm waits even with nearby food and after taking damage;
     // its explicit meal completes one nine-frame animation, with no second meal.
-    auto* worm = dynamic_cast<Sandworm*>(place(*game, HOUSE_ATREIDES, Unit_Sandworm, {12, 12}));
+    auto* worm = Sandworm::createPalaceWorm(game->getHouse(HOUSE_ATREIDES));    // a map's own worms are nobody's
+    require(worm && !worm->getOwner()->isAI(), "No human worm");
+    worm->deploy({12, 12});
     auto* prey = place(*game, HOUSE_HARKONNEN, Unit_Quad, {13, 12});
     place(*game, HOUSE_ATREIDES, Unit_Quad, {12, 13});
     worm->doSetAttackMode(GUARD);
@@ -42,20 +44,22 @@ inline void check() {
         require(!spice->isSpice(), "Impact did not remove thin spice");
     }
 
-    // C7: corpses are actual map records, one for each member of a squad.
-    for(int item : {Unit_Soldier, Unit_Infantry, Unit_Troopers, Unit_GasInfantry}) {
+    // C7: corpses are actual map records, one for each member of a squad. Razor's Soldier and Trooper are whole squads.
+    for(int item : {Unit_Soldier, Unit_Trooper, Unit_GasInfantry}) {
         auto* infantry = place(*game, HOUSE_ATREIDES, item, {24, 24});
         auto* tile = currentGameMap->getTile(24, 24);
         const auto before = tile->getDeadUnits().size();
         infantry->destroy();
-        require(tile->getDeadUnits().size() == before + (item == Unit_Soldier ? 1 : 3),
+        require(tile->getDeadUnits().size() == before + 3,
                 "Infantry corpse count differs from squad membership");
     }
 
     // C8: Fedaykin capture a fully healthy building and leave no standing unit.
     game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 30, 30, true, true);
     auto* building = currentGameMap->getTile(30, 30)->getGroundObject();
-    require(building && building->getHealth() == building->getMaxHealth(), "Capture fixture is not full health");
+    require(building, "Missing capture fixture");
+    building->setHealth(building->getMaxHealth());
+    require(building->getHealth() == building->getMaxHealth(), "Capture fixture is not full health");
     auto* fedaykin = place(*game, HOUSE_ATREIDES, Unit_GasInfantry, {29, 30});
     const auto fedaykinID = fedaykin->getObjectID();
     fedaykin->doMove2Object(building);
@@ -67,7 +71,10 @@ inline void check() {
     // C12/C13: all direct conversion paths honor ROM immunity; ordinary victims
     // retain Sega's 120 seconds, one-second movement cost and 50-second damage cost.
     for(int item : {Unit_Sandworm, Unit_Deviator, Unit_ChemicalSiegeTank}) {
-        auto* immune = place(*game, HOUSE_ATREIDES, item, {36, 36});
+        UnitBase* immune = item == Unit_Sandworm ? Sandworm::createPalaceWorm(game->getHouse(HOUSE_ATREIDES))
+                                                 : game->getHouse(HOUSE_ATREIDES)->createUnit(item);
+        immune->deploy({36, 36});
+        immune->doSetAttackMode(STOP);
         immune->deviate(game->getHouse(HOUSE_HARKONNEN));
         require(immune->getOwner() == game->getHouse(HOUSE_ATREIDES), "ROM gas-immune unit converted");
         immune->setVisible(VIS_ALL, false);
@@ -80,11 +87,11 @@ inline void check() {
     victim->deviate(game->getHouse(HOUSE_HARKONNEN));
     require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(120000), "Sega deviation duration is not 120 seconds");
     victim->doMove2Pos(39, 38, true);
-    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(119000), "Move did not wear deviation off by one second");
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(120000) - MILLI2CYCLES(1000), "Move did not wear deviation off by one second");
     victim->handleDamage(1, gunner->getObjectID(), gunner->getOwner());
-    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(69000), "Damage did not wear deviation off by 50 seconds");
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(120000) - MILLI2CYCLES(1000) - MILLI2CYCLES(50000), "Damage did not wear deviation off by 50 seconds");
     step(10);
-    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(69000) - 10, "Natural deviation wear-off is not real time");
+    require(victim->getDeviationTimeRemaining() == MILLI2CYCLES(120000) - MILLI2CYCLES(1000) - MILLI2CYCLES(50000) - 10, "Natural deviation wear-off is not real time");
     victim->quitDeviation();
 
     // C14: the human Repair command actually enters a yard and heals infantry.

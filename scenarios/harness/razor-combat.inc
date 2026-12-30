@@ -106,7 +106,7 @@ inline void check() {
     // Authored metatiles distinguish rock from partly sandy rock even though both import as '%'.
     currentGameMap->setMegaDriveMetatile(10, 10, 16, Terrain_Rock);  // partly rock
     require(!currentGameMap->okayToPlaceStructure(10, 10, 1, 1, false, nullptr), "Partly sandy rock accepted a building");
-    game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Slab1, 10, 10, false, true);
+    game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Slab1, 10, 10, false);
     require(!currentGameMap->getTile(10, 10)->isConcrete(), "Partly sandy rock accepted a slab");
     currentGameMap->setMegaDriveMetatile(10, 10, 124, Terrain_Rock); // entirely rock
     require(currentGameMap->okayToPlaceStructure(10, 10, 1, 1, false, nullptr), "Whole rock refused a building");
@@ -267,6 +267,7 @@ inline void check() {
         {Unit_RocketTrike, 6, {308, 2520, 1260, 1215}},          {Unit_ChemicalSiegeTank, 6, {2250, 6000, 9000, 6000}},
         {Unit_SonicTrike, 8, {4200, 4000, 4200, 4050}}};
     {
+        // Combat planes fly half as fast again as in the ROM (0.057 and 0.0727), as the hack's author asked.
         constexpr int kTough = 30000;
         std::array<int, 4> own{};
         for(size_t t = 0; t < targets.size(); ++t)
@@ -321,9 +322,9 @@ inline void check() {
     {
         constexpr int kTough = 30000;
         struct Raid { int item, target, rom; double speed; };
-        for(const Raid& raid : {Raid{Unit_Ornithopter, Unit_Tank, 4500, 0.057}, Raid{Unit_Ornithopter, Unit_Soldier, 555, 0.057},
-                                Raid{Unit_Ornithopter, Unit_Harvester, 2250, 0.057}, Raid{Unit_EliteOrnithopter, Unit_Tank, 2250, 0.0727},
-                                Raid{Unit_EliteOrnithopter, Unit_Soldier, 2250, 0.0727}}) {
+        for(const Raid& raid : {Raid{Unit_Ornithopter, Unit_Tank, 4500, 0.0855}, Raid{Unit_Ornithopter, Unit_Soldier, 555, 0.0855},
+                                Raid{Unit_Ornithopter, Unit_Harvester, 2250, 0.0855}, Raid{Unit_EliteOrnithopter, Unit_Tank, 2250, 0.10905},
+                                Raid{Unit_EliteOrnithopter, Unit_Soldier, 2250, 0.10905}}) {
             const int own = std::exchange(game->objectData.data[raid.target][HOUSE_HARKONNEN].hitpoints, kTough);
             auto* target = place(*game, HOUSE_HARKONNEN, raid.target, Coord(40, 32));
             target->doSetAttackMode(STOP);
@@ -341,7 +342,7 @@ inline void check() {
                 if(lost > 0) { ++hits; damage += lost.toDouble(); target->setHealth(kTough); }
             }
             const double speed = way/3600/TILESIZE;
-            SDL_Log("RAZOR_RAID: unit=%s target=%s hits=%d damage=%.0f rom=%d tiles per frame=%.4f rom=%.4f mean distance=%.1f", resolveItemName(raid.item).c_str(),
+            SDL_Log("RAZOR_RAID: unit=%s target=%s hits=%d damage=%.0f rom=%d tiles per frame=%.4f expected=%.4f mean distance=%.1f", resolveItemName(raid.item).c_str(),
                     resolveItemName(raid.target).c_str(), hits, damage, raid.rom, speed, raid.speed, mean/3750/TILESIZE);
             game->objectData.data[raid.target][HOUSE_HARKONNEN].hitpoints = own;
             require(std::abs(damage/raid.rom - 1) <= 0.1 && std::abs(speed/raid.speed - 1) < 0.03,

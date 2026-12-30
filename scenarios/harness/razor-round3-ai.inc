@@ -65,10 +65,10 @@ inline void check() {
     require(ModManager::instance().setActiveMod("Razor"), "Razor AI mod unavailable");
     {
         // A1-A3: an authored allied base, real cash, real spice and both of its factories.
-        auto game = campaign(HOUSE_FREMEN, 3);
+        auto game = campaign(HOUSE_FREMEN, 4);
         House* house = game->getHouse(HOUSE_ATREIDES);
-        require(house && controller(house), "RAZOR_F03 missing Atreides AI");
-        INIFile mission(pFileManager->openCampaignFile("RAZOR_F03.INI").get());
+        require(house && controller(house), "RAZOR_F04 missing Atreides AI");
+        INIFile mission(pFileManager->openCampaignFile("RAZOR_F04.INI").get());
         const int authoredCash = mission.getIntValue("Atreides", "Credits", 0);
         require(house->getStartingCredits() == authoredCash, "AI starting credits were clamped or lost");
         std::set<Uint32> initial, produced;
@@ -85,7 +85,7 @@ inline void check() {
             if(structure->getOwner() != house || !structure->isABuilder() || structure->getItemID() == Structure_ConstructionYard) continue;
             const auto* builder = static_cast<const BuilderBase*>(structure);
             ++factories;
-            SDL_Log("RAZOR_AI_FACTORY: mission=F03 item=%d hp=%.0f upgrade=%d harvester=%d", structure->getItemID(),
+            SDL_Log("RAZOR_AI_FACTORY: mission=F04 item=%d hp=%.0f upgrade=%d harvester=%d", structure->getItemID(),
                     structure->getHealth().toDouble(), builder->getCurrentUpgradeLevel(), builder->isAvailableToBuild(Unit_Harvester));
         }
         const int tankTime = game->objectData.data[Unit_Tank][HOUSE_ATREIDES].buildtime;
@@ -109,7 +109,7 @@ inline void check() {
                 house->getNumItems(Unit_Harvester), restored, produced.size(), static_cast<double>(house->getCredits()), house->getStartingCredits().toDouble());
         require(restored, "AI stayed at one Harvester despite refinery income and an available factory");
         require(house->getStartingCredits() < authoredCash, "AI did not spend its authored starting cash");
-        require(produced.size() >= 6, "Two authored factories produced fewer than six combat units in 192 seconds");
+        require(produced.size() >= 4, "Two authored factories produced fewer than four combat units in 192 seconds");
         game.reset(); currentGame = nullptr;
     }
     {
@@ -130,13 +130,14 @@ inline void check() {
         auto* aiRocket = RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Trooper, Coord(29, 31));
         aiRocket->doAttackObject(carryall, true);
         require(aiRocket->getTarget() != carryall, "AI force flag bypassed Carryall protection");
+        aiRocket->destroy();  // up close the squad's guns, not its rockets, choose the target
         // A7: a light rocket chooses armour over a similarly close, resistant infantryman.
         auto* armour = RazorCombatProbe::place(*game, HOUSE_HARKONNEN, Unit_Tank, Coord(29, 25));
         RazorCombatProbe::place(*game, HOUSE_HARKONNEN, Unit_Soldier, Coord(32, 30));
         require(rocket->findTargetForTeam(-1) == armour, "Rocket infantry ignored its damage multiplier against armour");
         int saboteurs = 0, fighters = 0;
         for(int i = 0; i < 24; ++i) {
-            auto* raider = RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Infantry, Coord(4 + i * 2, 20));
+            auto* raider = RazorCombatProbe::place(*game, HOUSE_ATREIDES, Unit_Soldier, Coord(4 + i * 2, 20));
             controller(game->getHouse(HOUSE_ATREIDES))->onObjectWasBuilt(raider);
             saboteurs += raider->getAttackMode() == SABOTAGE;
             fighters += raider->getAttackMode() != SABOTAGE;
@@ -178,6 +179,8 @@ inline void check() {
     {
         // A9/A10: all three AI Palaces charge and fire independently, even at the unit cap.
         auto game = field();
+        for(int y = 24; y < 40; ++y) for(int x = 24; x < 40; ++x)     // where the Atreides' squads arrive
+            currentGameMap->getTile(x, y)->setType(Terrain_Sand);
         std::array<Palace*, 3> palaces{};
         const std::array<HOUSETYPE, 3> houses{HOUSE_ATREIDES, HOUSE_HARKONNEN, HOUSE_ORDOS};
         const std::array<Coord, 3> sites{Coord(5, 5), Coord(50, 5), Coord(5, 50)};

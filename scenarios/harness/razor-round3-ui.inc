@@ -54,6 +54,7 @@ inline void check() {
         Unit_Devastator, Unit_Deviator, Unit_SonicTrike, Unit_EliteSiegeTank});
 
     auto* sold = build(Structure_WindTrap, 36, 28);
+    sold->setHealth(sold->getMaxHealth());
     const int price = game->objectData.data[Structure_WindTrap][sold->getProductionHouseID()].price;
     require(sold->canSell() && sold->getSaleRefund() == price / 2, "Full-health sale is not half price");
     sold->setHealth(FixPoint(sold->getMaxHealth()) / 2);
@@ -136,9 +137,8 @@ inline void check() {
     int last = -1;
     for(std::size_t i = 0; i < count * 2; ++i) {
         player->stop();
-        player->changeMusic(MUSIC_ATTACK);
-        player->stop();
-        player->changeMusic(MUSIC_PEACE);
+        // The hack has no combat music: an attack goes on with the ambient tracks.
+        player->changeMusic(i % 2 == 0 ? MUSIC_ATTACK : MUSIC_PEACE);
         require(player->isMusicPlaying() && player->thisMusicID != last, "Ambient repeated after combat");
         if(i % count == 0) played.clear();
         require(played.insert(player->thisMusicID).second, "Ambient repeated before its bag was exhausted");

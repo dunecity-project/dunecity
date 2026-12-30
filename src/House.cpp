@@ -1770,7 +1770,8 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         }
     }
 
-    if(!byScenario && ModManager::instance().isMegaDriveContentActive() && itemID != Structure_Slab4) {
+    // A captured building (bForcePlacing) stays where it stood, also where a mission put it on ground nobody may build on.
+    if(!byScenario && !bForcePlacing && ModManager::instance().isMegaDriveContentActive() && itemID != Structure_Slab4) {
         for(int dy = 0; dy < requestedStructureSize.y; ++dy)
             for(int dx = 0; dx < requestedStructureSize.x; ++dx)
                 if(!currentGameMap->isBuildableRock(xPos + dx, yPos + dy)) return nullptr;

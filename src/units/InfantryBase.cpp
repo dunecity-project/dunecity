@@ -795,12 +795,13 @@ void InfantryBase::destroy() {
     }
     if(currentGameMap->tileExists(location) && isVisible()) {
         Tile* pTile = currentGameMap->getTile(location);
+        // A Mega Drive squad leaves one body per man; its picture, not its item, says whether it is a squad.
+        const int bodies = currentGame->usesRazorUnitRules()
+            && (graphicID == ObjPic_Infantry || graphicID == ObjPic_Troopers || graphicID == ObjPic_GasInfantry) ? 3 : 1;
 
         if(pTile->hasANonInfantryGroundObject() == true) {
             if(pTile->getNonInfantryGroundObject()->isAUnit()) {
                 // squashed
-                const int bodies = currentGame->usesRazorUnitRules()
-                    && (itemID == Unit_Infantry || itemID == Unit_Troopers || itemID == Unit_GasInfantry) ? 3 : 1;
                 for(int body = 0; body < bodies; ++body) {
                     const Coord offset = bodies == 1 ? Coord(0, 0)
                         : (body == 0 ? Coord(-5, 3) : body == 1 ? Coord(5, 3) : Coord(0, -5));
@@ -818,8 +819,6 @@ void InfantryBase::destroy() {
 
         } else if(fallsWhenDestroyed()) {
             // "normal" dead
-            const int bodies = currentGame->usesRazorUnitRules()
-                && (itemID == Unit_Infantry || itemID == Unit_Troopers || itemID == Unit_GasInfantry) ? 3 : 1;
             for(int body = 0; body < bodies; ++body) {
                 const Coord offset = bodies == 1 ? Coord(0, 0)
                     : (body == 0 ? Coord(-5, 3) : body == 1 ? Coord(5, 3) : Coord(0, -5));

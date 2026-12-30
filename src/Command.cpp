@@ -473,7 +473,7 @@ case CMD_INFANTRY_CAPTURE: {
             if(parameter.size() != 1) {
                 THROW(std::invalid_argument, "Command::executeCommand(): CMD_STRUCTURE_SELL needs 1 Parameter!");
             }
-            if(!ModManager::instance().isTornieFamilyContentActive()) return;
+            if(!ModManager::instance().isTornieFamilyContentActive() && !ModManager::instance().isMegaDriveContentActive()) return;
             auto* structure = dynamic_cast<StructureBase*>(currentGame->getObjectManager().getObject(parameter[0]));
             if(!mayActOnObject(playerID, commandID, parameter[0], structure)
                || !mayRemoveStructure(playerID, structure)) return;
