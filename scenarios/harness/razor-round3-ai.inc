@@ -109,7 +109,8 @@ inline void check() {
                 house->getNumItems(Unit_Harvester), restored, produced.size(), static_cast<double>(house->getCredits()), house->getStartingCredits().toDouble());
         require(restored, "AI stayed at one Harvester despite refinery income and an available factory");
         require(house->getStartingCredits() < authoredCash, "AI did not spend its authored starting cash");
-        require(produced.size() >= 4, "Two authored factories produced fewer than four combat units in 192 seconds");
+        // The Harvester destroyed above is paid for first.
+        require(produced.size() >= 2, "Two authored factories did not produce a combat unit each in 192 seconds");
         game.reset(); currentGame = nullptr;
     }
     {

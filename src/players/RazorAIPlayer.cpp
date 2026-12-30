@@ -903,6 +903,21 @@ void RazorAIPlayer::updateFactory(const BuilderBase* pBuilder) {
     }
     if(itemID == ItemID_Invalid) return;
 
+    // Our addition to the ROM's gate: until the Harvesters and the lost buildings are back, a combat unit
+    // leaves the factories already at work enough income to finish. Without it the house loses its income.
+    if((hasRefinery && house->getNumItems(Unit_Harvester) < harvesterTarget()) || !rebuildQueue.empty()) {
+        constexpr int kReservePerActiveFactory = 200;
+        int activeFactories = 0;
+        for(const StructureBase* s : getStructureList()) {
+            if(s->getOwner() != house || !s->isABuilder()) continue;
+            const Uint32 sid = s->getItemID();
+            if(sid == Structure_ConstructionYard || sid == Structure_StarPort) continue;
+            if(static_cast<const BuilderBase*>(s)->getProductionQueueSize() > 0) ++activeFactories;
+        }
+        if(activeFactories > 0
+           && credits < RazorAIRomData::kProduceCreditsMin + activeFactories * kReservePerActiveFactory) return;
+    }
+
     // While still missing Refinery #1 / Windtrap #1 / Heavy Factory #1, only allow Harvesters
     // (or infantry at tech < 3) if credits are tight so the CY never stalls on Heavy Factory.
     if(needsCoreBaseFunds() && itemID != Unit_Harvester && credits < 1200) {
