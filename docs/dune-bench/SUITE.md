@@ -52,6 +52,7 @@ identities. Later notes/index commits leave the native recording source unchange
 |---|---:|---|---|
 | `smoke` | 2 | None | Separate one-minute Medium setup checks, Harkonnen42 and Atreides43 |
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
+| `lite` | 8 | Ranked (win rate, learning) | Eight popular 2P community maps from player telemetry (no random maps), 45-minute draw limit, balanced Hard/Brutal and Harkonnen/Atreides, `informed-v2` seat with `loss_on_last_building`, `concrete_first`, and cross-game reflection memory between every game (1.9.0) |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
 | `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win; from 1.7.0 the seat loses as soon as its last building is destroyed; from 1.8.0 its Construction Yards plan each building's concrete first (1.6.0 to 1.8.0; 1.5.0 used `informed-v1`) |
@@ -660,6 +661,14 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   rules make each claim about the opening, economy, factories or unit mix cite the native game or a
   round whose numbers beat it. Its scores are not comparable with 1.7.0. Every 1.0.0 cell and the All
   against Atreides control records are unchanged: the switch only plans concrete for the seat's plans.
+- **1.9.0:** adds the 8-game `lite` tier: popular 2P community maps chosen from live metaserver
+  play telemetry (`Habbanya-Penny Revised`, `Bottle Neck`, `Habbanya-Sammy`, `Canyon`,
+  `Sihaya-Chvrches`, `Tuono-Restal`, `Tuono-Orac`, `Four Quadrants`; zero random generated maps),
+  45-minute draw limit, balanced 4 Hard / 4 Brutal, 4 Harkonnen / 4 Atreides, 4 normal / 4 swapped
+  starts, played sequentially with `informed-v2`, `loss_on_last_building`, `concrete_first`, and
+  cross-game post-game reflection memory carried from each game into the next (`adaptive_rounds: true`,
+  `stop_on_win: false`, `scoring: "win_rate"`). Every 1.8.0 cell and its control records stay
+  unchanged; 8 new native observer controls were recorded for `lite-r1..r8`.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

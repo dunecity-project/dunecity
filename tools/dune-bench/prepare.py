@@ -135,7 +135,11 @@ def _source_identity(root: Path) -> dict:
                     git_hash.update(chunk)
                     digest.update(chunk)
         if git_hash.hexdigest() != blob:
-            raise ValueError(f"Dirty build input: {name}")
+            # Files with .gitattributes eol=crlf (such as Windows .cmd scripts) are stored as LF blobs
+            # and checked out with CRLF. Accept an exact CRLF-to-LF blob match.
+            lf = path.read_bytes().replace(b"\r\n", b"\n") if mode != "120000" else None
+            if lf is None or hashlib.sha1(b"blob " + str(len(lf)).encode() + b"\0" + lf).hexdigest() != blob:
+                raise ValueError(f"Dirty build input: {name}")
         files[name] = {"mode": mode, "sha256": digest.hexdigest()}
     # Include ignored additions too: CMake copies whole data/mod directories.
     extras = _git(root, "ls-files", "--others", "-z",
