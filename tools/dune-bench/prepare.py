@@ -236,7 +236,7 @@ def _lock(path: Path):
         yield
 
 
-def _seal(directory: Path) -> None:
+def _seal(directory: Path, *, include_root: bool = True) -> None:
     for base, directories, files in os.walk(directory, topdown=False):
         for name in files:
             path = Path(base) / name
@@ -246,7 +246,8 @@ def _seal(directory: Path) -> None:
             path.chmod(0o600 if coordinate else (0o555 if path.stat().st_mode & 0o111 else 0o444))
         for name in directories:
             (Path(base) / name).chmod(0o555)
-    directory.chmod(0o555)
+    if include_root:
+        directory.chmod(0o555)
 
 
 def _validate_runtime(runtime: dict, root: Path, runtime_dir: Path, identity: dict, preparation_sources: dict) -> dict:
@@ -443,8 +444,9 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
                                "dependency_sha256": dependency_sha256, "preparation_sources": preparation_sources,
                                "files": files}
                     _atomic_json(staging / "runtime.json", runtime)
-                    _seal(staging)
+                    _seal(staging, include_root=False)
                     os.rename(staging, runtime_dir)
+                    runtime_dir.chmod(0o555)
                 finally:
                     if staging.exists():
                         for directory, _, _ in os.walk(staging):
