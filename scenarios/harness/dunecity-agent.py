@@ -143,7 +143,7 @@ SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
 BENCH_NOTICE = ('This takes a few hours and uses your plan or API credit. Stop with Ctrl-C; the same command continues '
                 'after the last finished game.')
 BENCH_STOPPED = 'Dune Bench cancelled; existing evidence is retained. Repeat the same command to resume.'
-BENCH_BOARD = 'https://dunelegacy.com/dune-bench.html'
+BENCH_BOARD = 'https://dunelegacy.com/dune-bench.html#player-runs'
 BENCH_SUBMIT = 'https://dunelegacy.com/metaserver/dune-bench.php'
 CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
 HEADER = ("; Dune City AI models: every [Agent ID] section is an entry in the game's AI player lists.",

@@ -45,7 +45,7 @@ namespace {
 constexpr int kNameLength = 32;
 /// The setup guide, for players and the AI assistants that help them: docs/ai-models.md on the website.
 constexpr char kGuidePage[] = "https://dunelegacy.com/ai-models.html";
-constexpr char kBenchBoardPage[] = "https://dunelegacy.com/dune-bench.html";
+constexpr char kBenchBoardPage[] = "https://dunelegacy.com/dune-bench.html#player-runs";
 
 /// Runs Dune Bench with one saved model: Run or Stop, and how far it is. The benchmark is a process of
 /// its own (`dunecity-agent bench --background`): it goes on when this window or the game closes.
