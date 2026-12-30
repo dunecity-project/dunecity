@@ -103,22 +103,36 @@ void fill(const Reach& reach, SDL_Color color) {
 }
 
 void outline(const Reach& reach, const std::vector<Reach>& reaches, SDL_Color color) {
+    const auto covered = [&](SDL_FPoint point) {
+        return std::any_of(reaches.begin(), reaches.end(), [&](const Reach& other) {
+            return &other != &reach && other.sameOutline(reach) && other.distanceTo(point.x, point.y) < other.radius - 1;
+        });
+    };
     SDL_FPoint previous = reach.at(0);
+    bool previousCovered = covered(previous);
     for(int step = 1; step <= kSegments; ++step) {
         const SDL_FPoint next = reach.at(step);
-        const SDL_FPoint middle{(previous.x + next.x) / 2, (previous.y + next.y) / 2};
+        const bool nextCovered = covered(next);
         const bool dashGap = reach.aircraft && step % 2 == 0;
-        const bool covered = std::any_of(reaches.begin(), reaches.end(), [&](const Reach& other) {
-            return &other != &reach && other.sameOutline(reach) && other.distanceTo(middle.x, middle.y) < other.radius - 1;
-        });
-        if(!dashGap && !covered) {
-            const SDL_Point a = toScreen(previous), b = toScreen(next);
+        if(!dashGap && !(previousCovered && nextCovered)) {
+            SDL_FPoint from = previous, to = next;
+            if(previousCovered != nextCovered) {
+                // Two outlines meet inside this segment: draw it up to that point.
+                SDL_FPoint free = previousCovered ? next : previous, hidden = previousCovered ? previous : next;
+                for(int halving = 0; halving < 6; ++halving) {
+                    const SDL_FPoint middle{(free.x + hidden.x) / 2, (free.y + hidden.y) / 2};
+                    (covered(middle) ? hidden : free) = middle;
+                }
+                (previousCovered ? from : to) = free;
+            }
+            const SDL_Point a = toScreen(from), b = toScreen(to);
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 130);
             SDL_RenderDrawLine(renderer, a.x, a.y + 1, b.x, b.y + 1);
             SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 210);
             SDL_RenderDrawLine(renderer, a.x, a.y, b.x, b.y);
         }
         previous = next;
+        previousCovered = nextCovered;
     }
 }
 

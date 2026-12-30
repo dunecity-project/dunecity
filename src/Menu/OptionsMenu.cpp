@@ -965,6 +965,23 @@ void OptionsMenu::onGameOptions() {
     openWindow(GameOptionsWindow::create(currentGameOptions));
 }
 
+// A path on lines short enough for a message box.
+static std::string wrapPath(const std::string& path) {
+    constexpr std::size_t kLine = 60;
+    std::string text, line, part;
+    for(std::size_t i = 0; i < path.size(); ++i) {
+        part += path[i];
+        if(path[i] != '/' && path[i] != '\\' && i + 1 < path.size()) continue;
+        if(!line.empty() && line.size() + part.size() > kLine) {
+            text += line + "\n";
+            line.clear();
+        }
+        line += part;
+        part.clear();
+    }
+    return text + line;
+}
+
 // Takes effect at once, without Apply: it is a request for the next start, not a setting in the
 // file that the switch is about to move.
 void OptionsMenu::onPortableMode() {
@@ -973,12 +990,12 @@ void OptionsMenu::onPortableMode() {
     if(!blocked.empty()) {
         portableModeCheckbox.setChecked(PortableMode::requested());
         openWindow(MsgBox::create(fmt::sprintf(
-            _("DuneCity cannot write to this folder:\n%s\n\nMove the game to a folder you can write to first.\nOn Windows, use the ZIP download."), blocked)));
+            _("DuneCity cannot write to this folder:\n%s\n\nMove the game to a folder you can write to first.\nOn Windows, use the ZIP download."), wrapPath(blocked))));
         return;
     }
     if(on == (fnkdatPortableDir() != nullptr)) return;  // Back to how the game is running.
     openWindow(MsgBox::create(on
-        ? fmt::sprintf(_("Portable mode starts the next time you open the game.\n\nYour settings, saves, maps and mods are then copied to:\n%s\n\nThe old files stay where they are."), PortableMode::folder())
+        ? fmt::sprintf(_("Portable mode starts the next time you open the game.\n\nYour settings, saves, maps and mods are then copied to:\n%s\n\nThe old files stay where they are."), wrapPath(PortableMode::folder()))
         : _("Portable mode ends the next time you open the game.\n\nYour settings, saves, maps and mods are then copied back\nto your user profile. The UserData folder stays where it is.")));
 }
 
