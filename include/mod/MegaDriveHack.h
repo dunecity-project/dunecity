@@ -10,9 +10,9 @@
 /// The ROM hacks of the Mega Drive's "Dune: The Battle for Arrakis" that DuneCity plays, each converted from its
 /// ROM into a mod of its own. They share the Mega Drive game's engine rules (ModManager::isMegaDriveContentActive);
 /// what one hack changed in them is asked by its name (isRazorContentActive and so on).
-enum class MegaDriveHack { None = -1, Razor = 0, FullVersion = 1, TournamentEdition = 2 };
+enum class MegaDriveHack { None = -1, Razor = 0, FullVersion = 1, TournamentEdition = 2, Original = 3 };
 
-inline constexpr int kNumMegaDriveHacks = 3;
+inline constexpr int kNumMegaDriveHacks = 4;
 
 struct MegaDriveHackInfo {
     const char* mod;            ///< its folder in mods/, and the content base of mods built on it
@@ -20,7 +20,7 @@ struct MegaDriveHackInfo {
 };
 
 inline constexpr std::array<MegaDriveHackInfo, kNumMegaDriveHacks> kMegaDriveHacks = {{
-    {"Razor", "razor"}, {"FullVersion", "fullversion"}, {"TournamentEdition", "tournament"},
+    {"Razor", "razor"}, {"FullVersion", "fullversion"}, {"TournamentEdition", "tournament"}, {"SegaOriginal", "original"},
 }};
 
 inline MegaDriveHack megaDriveHackOf(const std::string& contentBase) {

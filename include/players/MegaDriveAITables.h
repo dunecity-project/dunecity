@@ -5,6 +5,7 @@
 #include <mod/MegaDriveHack.h>
 #include <players/FullVersionAIRomData.h>
 #include <players/RazorAIRomData.h>
+#include <players/SegaOriginalAIRomData.h>
 #include <players/TournamentAIRomData.h>
 
 /// The computer player's tables of each Mega Drive hack, for RazorAIPlayer. ROM house order: H, A, O, F, S.
@@ -22,6 +23,7 @@ inline const Tables& of(MegaDriveHack hack) {
     namespace Razor = RazorAIRomData;
     namespace Full = FullVersionAIRomData;
     namespace Tournament = TournamentAIRomData;
+    namespace Original = SegaOriginalAIRomData;
     static constexpr Tables kTables[kNumMegaDriveHacks] = {
         {Razor::kMaxCarryallsFromM6, Razor::kMaxCarryallsFromM6, Razor::kMaxCombatAir,
             &Razor::kUnitBuildPriority, &Razor::kUnitTargetPriority, &Razor::kStructureTargetPriority},
@@ -29,6 +31,8 @@ inline const Tables& of(MegaDriveHack hack) {
             &Full::kUnitBuildPriority, &Full::kUnitTargetPriority, &Full::kStructureTargetPriority},
         {Tournament::kMaxCarryallsBeforeM6, Tournament::kMaxCarryallsFromM6, Tournament::kMaxCombatAir,
             &Tournament::kUnitBuildPriority, &Tournament::kUnitTargetPriority, &Tournament::kStructureTargetPriority},
+        {Original::kMaxCarryallsBeforeM6, Original::kMaxCarryallsFromM6, Original::kMaxCombatAir,
+            &Original::kUnitBuildPriority, &Original::kUnitTargetPriority, &Original::kStructureTargetPriority},
     };
     return kTables[hack == MegaDriveHack::None ? 0 : static_cast<int>(hack)];
 }
@@ -38,6 +42,7 @@ inline int attackWave(MegaDriveHack hack, int set, int difficulty, int humanHous
     switch(hack) {
         case MegaDriveHack::FullVersion:       return FullVersionAIRomData::kAttackWaveThreshold[0][difficulty][humanHouse][house][mission];
         case MegaDriveHack::TournamentEdition: return TournamentAIRomData::kAttackWave[mission];
+        case MegaDriveHack::Original:          return SegaOriginalAIRomData::kAttackWave[mission];
         default:                               return RazorAIRomData::kAttackWaveThreshold[set][difficulty][humanHouse][house][mission];
     }
 }
@@ -46,7 +51,8 @@ inline int attackWave(MegaDriveHack hack, int set, int difficulty, int humanHous
 inline int harvesterBonus(MegaDriveHack hack, int set, int humanHouse, int house, int mission) {
     switch(hack) {
         case MegaDriveHack::FullVersion:       return FullVersionAIRomData::kHarvesterBonus[0][humanHouse][house][mission];
-        case MegaDriveHack::TournamentEdition: return 0;
+        case MegaDriveHack::TournamentEdition:
+        case MegaDriveHack::Original:          return 0;
         default:                               return RazorAIRomData::kHarvesterBonus[set][humanHouse][house][mission];
     }
 }
@@ -56,6 +62,7 @@ inline int computerHarvestRate(MegaDriveHack hack, int set, int mission, int dif
     switch(hack) {
         case MegaDriveHack::FullVersion:       return FullVersionAIRomData::kAiHarvestRate[0][mission][difficulty];
         case MegaDriveHack::TournamentEdition: return TournamentAIRomData::kHarvestRate;
+        case MegaDriveHack::Original:          return SegaOriginalAIRomData::kHarvestRate;
         default:                               return RazorAIRomData::kAiHarvestRate[set][mission][difficulty];
     }
 }
@@ -65,6 +72,7 @@ inline int humanHarvestRate(MegaDriveHack hack, int mission, int difficulty) {
     switch(hack) {
         case MegaDriveHack::FullVersion:       return FullVersionAIRomData::kPlayerHarvestRates[mission][difficulty];
         case MegaDriveHack::TournamentEdition: return TournamentAIRomData::kHarvestRate;
+        case MegaDriveHack::Original:          return SegaOriginalAIRomData::kHarvestRate;
         default:                               return RazorAIRomData::kPlayerHarvestRate;
     }
 }

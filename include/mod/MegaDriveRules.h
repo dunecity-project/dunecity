@@ -98,6 +98,19 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
             {225, 225, 225, 225, 225}, {225, 225, 225, 225, 225},
             true, false, false,
         },
+        // Sega Original 1993 ("Dune: The Battle for Arrakis", scripts/import-sega-original.py)
+        {
+            {192, 8, 8}, {192, 8, 7}, {160, 32, 60}, {176, 20, 3}, {240, 8, 15},
+            16, 192, 16, true, false,
+            600, 300, 0,
+            {255, 255, 8, 255, 255, 128, 192},
+            3, 0, 0,
+            {600, 600, 600, 30, 30}, {600, 600, 600, 30, 30},
+            {3, 3, 2, 2, 1, 1, 1, 1, 1},
+            {6, 6, 5, 5, 4, 3, 2, 2}, 2,
+            {225, 225, 225, 225, 225}, {225, 225, 225, 225, 225},
+            true, false, false,
+        },
     }};
     return kRules[std::max(0, static_cast<int>(hack))];
 }
@@ -109,6 +122,8 @@ inline bool hackUnitHitsAircraft(MegaDriveHack hack, int itemID) {
             return itemID == Unit_Trooper || itemID == Unit_Saboteur || itemID == Unit_SonicTrike;
         case MegaDriveHack::TournamentEdition:
             return itemID == Unit_Trooper || itemID == Unit_Troopers || itemID == Unit_RocketTrike;
+        case MegaDriveHack::Original:
+            return itemID == Unit_Trooper || itemID == Unit_Troopers || itemID == Unit_Launcher;
         default:
             return itemID == Unit_Trooper || itemID == Unit_EliteSiegeTank || itemID == Unit_RocketTrike || itemID == Unit_SonicTrike;
     }
@@ -120,6 +135,7 @@ inline bool hackUnitResistsGas(MegaDriveHack hack, int itemID) {
         case MegaDriveHack::FullVersion:
             return itemID == Unit_Carryall || itemID == Unit_Saboteur || itemID == Unit_GasInfantry || itemID == Unit_ChemicalSiegeTank;
         case MegaDriveHack::TournamentEdition:
+        case MegaDriveHack::Original:
             return itemID == Unit_Carryall || itemID == Unit_Saboteur;
         default:
             return itemID == Unit_Carryall || itemID == Unit_Deviator || itemID == Unit_ChemicalSiegeTank;
@@ -135,7 +151,7 @@ inline bool hackUnitResistsSonic(MegaDriveHack hack, int itemID) {
 /// Who gets out of a destroyed vehicle, at full health; ObjectData's InfSpawnProp has the chance (UNIT_INFO + 0x0E).
 inline int hackWreckLeaves(MegaDriveHack hack, int itemID) {
     if(hack == MegaDriveHack::Razor) return Unit_Trooper;            // the MCV's crew, a squad
-    if(hack == MegaDriveHack::TournamentEdition) return Unit_Soldier;
+    if(hack == MegaDriveHack::TournamentEdition || hack == MegaDriveHack::Original) return Unit_Soldier;
     switch(itemID) {
         case Unit_Deviator:
         case Unit_GasInfantry:  return Unit_Trooper;

@@ -160,9 +160,10 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
         });
         windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
     } else if(razorOnly) {
-        // Six visible pack tabs across the top so all 17 Razor campaigns and the 5 Full Version campaigns are one click away.
+        // Seven visible pack tabs across the top so all 17 Razor campaigns, 5 Full Version campaigns,
+        // and the 3 unmodified 1993 Sega campaigns are one click away.
         s_razorSet = std::clamp(s_razorSet, 0, static_cast<int>(RazorMissionsCampaign::kSets.size()) - 1);
-        constexpr std::array<int, 6> kTabWidths{116, 88, 70, 72, 64, 114};
+        constexpr std::array<int, 7> kTabWidths{100, 76, 58, 62, 52, 94, 84};
         int tabX = 48;
         for(size_t set = 0; set < RazorMissionsCampaign::kSets.size(); ++set) {
             auto& button = razorSetButtons[set];
@@ -171,7 +172,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
             button.setToggleState(static_cast<int>(set) == s_razorSet);
             button.setOnClick([this, set]() { selectSegaSet(static_cast<int>(set)); });
             windowWidget.addWidget(&button, Point(tabX, 28), Point(kTabWidths[set], 22));
-            tabX += kTabWidths[set] + 4;
+            tabX += kTabWidths[set] + 3;
         }
     } else {
         windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));

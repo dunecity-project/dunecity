@@ -136,17 +136,17 @@ int runDuneCityCampaignProbe() {
         const auto allMods = mods.listMods();
         const auto choices = mods.listModChoices();
         const auto editorChoices = mods.listModChoices(true);
-        require(allMods.size() >= 6 && allMods[0].name == "vanilla" && allMods[1].name == "Razor"
+        require(allMods.size() >= 7 && allMods[0].name == "vanilla" && allMods[1].name == "Razor"
                 && allMods[2].name == "FullVersion" && allMods[3].name == "TournamentEdition"
-                && allMods[4].name == "dunecity" && allMods[5].name == "Tornie",
-                "ModManager::listMods() must start with Vanilla, Razor, FullVersion, TournamentEdition, Dune City, Tornie");
-        require(choices.size() >= 6 && choices[0].name == "vanilla" && choices[1].name == "Razor"
+                && allMods[4].name == "SegaOriginal" && allMods[5].name == "dunecity" && allMods[6].name == "Tornie",
+                "ModManager::listMods() must start with Vanilla, Razor, FullVersion, TournamentEdition, SegaOriginal, Dune City, Tornie");
+        require(choices.size() >= 7 && choices[0].name == "vanilla" && choices[1].name == "Razor"
                 && choices[2].name == "FullVersion" && choices[3].name == "TournamentEdition"
-                && choices[4].name == "dunecity" && choices[5].name == "Tornie",
-                "ModManager::listModChoices() must start with Vanilla, Razor, FullVersion, TournamentEdition, Dune City, Tornie");
+                && choices[4].name == "SegaOriginal" && choices[5].name == "dunecity" && choices[6].name == "Tornie",
+                "ModManager::listModChoices() must start with Vanilla, Razor, FullVersion, TournamentEdition, SegaOriginal, Dune City, Tornie");
         require(OnlineModPolicy::approved("Razor") && OnlineModPolicy::approved("FullVersion")
-                && OnlineModPolicy::approved("TournamentEdition"),
-                "All three Sega Mega Drive mods must be online-approved");
+                && OnlineModPolicy::approved("TournamentEdition") && OnlineModPolicy::approved("SegaOriginal"),
+                "All four Sega Mega Drive mods must be online-approved");
         require(std::none_of(choices.begin(), choices.end(),
                              [](const ModInfo& mod) { return mod.name == "Dune2R"; }),
                 "Dune2R must not appear in gameplay mod choices");
@@ -189,7 +189,10 @@ int runDuneCityCampaignProbe() {
             capture(classic, "classic-reworked");
             classic.campaignMapsDropDown.setSelectedItem(0, true);
         }
-        classic.modDropDown.setSelectedItem(5, true);
+        const auto tornieIt = std::find_if(classic.availableMods.begin(), classic.availableMods.end(),
+                                           [](const ModInfo& mod) { return mod.name == "Tornie"; });
+        require(tornieIt != classic.availableMods.end(), "Tornie mod missing from Classic Campaign dropdown");
+        classic.modDropDown.setSelectedItem(static_cast<int>(tornieIt - classic.availableMods.begin()), true);
         require(!classic.houseLeftButton.isVisible() && !classic.houseRightButton.isVisible()
                 && classic.houseChoices.count == 12 && countCircleHouses(classic) == 12,
                 "Classic Tornie mod must show all 12 houses in the circle without scroll arrows");
@@ -543,7 +546,7 @@ int runDuneCityCampaignProbe() {
             musicPlayer->setMusic(wasOn, MUSIC_MENU);
         }
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
-        require(razorMenu.razorSetButtons.size() == 6, "Sega Campaigns menu did not offer all six hack tabs");
+        require(razorMenu.razorSetButtons.size() == 7, "Sega Campaigns menu did not offer all seven pack tabs");
         int campaigns = 0;
         for(int set = static_cast<int>(RazorMissionsCampaign::kSets.size()) - 1; set >= 0; --set) {
             require(RazorMissionsCampaign::available(set), std::string("Missing maps of ") + RazorMissionsCampaign::kSets[set].name);
@@ -564,7 +567,7 @@ int runDuneCityCampaignProbe() {
             campaigns += razorMenu.houseChoices.count;
             capture(razorMenu, "razor-missions" + std::string(set ? "-" + std::to_string(set) : ""));
         }
-        require(campaigns == 22, "Sega Campaigns menu did not offer all 22 campaigns (17 Razor + 5 Full Version)");
+        require(campaigns == 25, "Sega Campaigns menu did not offer all 25 campaigns (17 Razor + 5 Full Version + 3 Sega 1993)");
 
         // Numbers of the hack's own R82 V25 unit table: the hull points, price and damage of five units.
         struct Stats { int item; const char* name; int hitPoints, price, damage; };
@@ -620,6 +623,7 @@ int runDuneCityCampaignProbe() {
                 razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
             }
             const bool isFullVersion = (wantMod == "FullVersion");
+            const bool isSegaOriginal = (wantMod == "SegaOriginal");
             for(const HOUSETYPE chosen : RazorMissionsCampaign::kSets[set].houses) {
             if(chosen == HOUSE_INVALID) continue;
             for(int mission = 1; mission <= RazorMissionsCampaign::kMissionCount; ++mission) {
@@ -672,6 +676,19 @@ int runDuneCityCampaignProbe() {
                                 && resolveItemName(Unit_EliteOrnithopter) == "SU-33"
                                 && resolveItemName(Unit_SonicTrike) == "Sandstorm",
                                 "Full Version unit names differ from the ROM");
+                    }
+                } else if(isSegaOriginal) {
+                    if(chosen == HOUSE_ATREIDES && mission == 1) {
+                        require(resolveItemName(Structure_HeavyFactory) == "Vehicle Factory"
+                                && resolveItemName(Structure_WOR) == "Barracks"
+                                && !game->objectData.data[Structure_IX][HOUSE_ATREIDES].enabled
+                                && game->objectData.data[Structure_Palace][HOUSE_ATREIDES].price == 999
+                                && game->objectData.data[Unit_Launcher][HOUSE_ATREIDES].weapondamage == 112
+                                && game->objectData.data[Unit_Launcher][HOUSE_ATREIDES].weaponrange == 9
+                                && game->objectData.data[Unit_Tank][HOUSE_ATREIDES].weapondamage == 38
+                                && game->objectData.data[Unit_Tank][HOUSE_ATREIDES].hitpoints == 200
+                                && !game->objectData.hasRazorDamageMultipliers,
+                                "Sega Original (1993) names or unit/structure stats differ from the 1993 ROM");
                     }
                 } else {
                     // The War Factory comes with mission 3 in Razor Missions and with mission 1 in Missions 2.
@@ -902,7 +919,7 @@ int runDuneCityCampaignProbe() {
                     "Tournament Edition Fremen Palace worm did not survive save/load");
             finish(game);
         }
-        for(const char* param : {"--Open=razor", "--Open=fullversion", "--Open=tournament", "--Language=ru"}) {
+        for(const char* param : {"--Open=razor", "--Open=fullversion", "--Open=tournament", "--Open=sega", "--Open=original", "--Language=ru"}) {
             require(StartLink::readParameter(param), std::string("StartLink rejected ") + param);
         }
         require(StartLink::firstLanguage() == "ru", "StartLink did not validate ru language");

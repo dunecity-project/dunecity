@@ -56,6 +56,8 @@ constexpr Destination kDestinations[] = {
     {"dunecity", [] { SinglePlayerMenu::playDuneCityCampaign(); }},
     {"razor", [] { openSegaCampaigns("Razor"); }},
     {"fullversion", [] { openSegaCampaigns("FullVersion"); }},
+    {"sega", [] { openSegaCampaigns("SegaOriginal"); }},
+    {"original", [] { openSegaCampaigns("SegaOriginal"); }},
     {"tournament", [] {
         // The mod counts as the player's own choice: a custom game starts from it, and the next one too.
         if(ModManager::instance().modExists("TournamentEdition")) rememberCustomGameMod("TournamentEdition");

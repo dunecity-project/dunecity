@@ -14187,3 +14187,15 @@ msgstr "Простейший"
 
 msgid "Sell: returns half the building's price, proportional to its remaining health."
 msgstr "Продажа: возвращает половину цены здания пропорционально оставшемуся здоровью."
+
+msgid "Sega 1993"
+msgstr "Sega 1993"
+
+msgid "Sega Original (1993)"
+msgstr "Sega Оригинал (1993)"
+
+msgid "The unmodified 1993 Sega Mega Drive\ncampaigns for Atreides, Ordos and Harkonnen."
+msgstr "Неизменённые кампании Sega Mega Drive 1993 года\nза Атрейдесов, Ордосов и Харконненов."
+
+msgid "The unmodified 1993 Sega Mega Drive game \"Dune: The Battle for Arrakis\": authentic 1993 unit and structure balance, unified Vehicle Factory, no House IX, and all 27 original campaigns for Atreides, Ordos and Harkonnen."
+msgstr "Неизменённая игра «Dune: The Battle for Arrakis» для Sega Mega Drive (1993): оригинальный баланс юнитов и зданий 1993 года, единый завод техники, без Дома Икс и все 27 оригинальных миссий за Атрейдесов, Ордосов и Харконненов."

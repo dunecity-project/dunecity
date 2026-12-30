@@ -336,7 +336,8 @@ std::vector<std::string> FileManager::getNeededFiles() {
 std::string FileManager::getSharedContentMod() {
     if(!ModManager::instance().isInitialized()) return "";
     const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
-    return hack == MegaDriveHack::FullVersion || hack == MegaDriveHack::TournamentEdition ? "Razor" : "";
+    return hack == MegaDriveHack::FullVersion || hack == MegaDriveHack::TournamentEdition
+        || hack == MegaDriveHack::Original ? "Razor" : "";
 }
 
 std::string FileManager::getActiveModDataDirectory(const std::string& name) {

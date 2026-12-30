@@ -181,7 +181,8 @@ bool QuantBot::rushThirdRefineryInteriorSite(Uint32 item) const {
 }
 
 int QuantBot::harvesterFactory() const {
-    const int factory = ModManager::instance().getMegaDriveHack() == MegaDriveHack::TournamentEdition
+    const auto hack = ModManager::instance().getMegaDriveHack();
+    const int factory = (hack == MegaDriveHack::TournamentEdition || hack == MegaDriveHack::Original)
         ? Structure_HeavyFactory : Structure_LightFactory;
     return getHouse()->getNumItems(factory) > 0 ? factory : ItemID_Invalid;
 }

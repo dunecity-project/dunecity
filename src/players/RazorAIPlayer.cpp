@@ -121,11 +121,14 @@ constexpr RomSlot kFullVersionSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {
     {28, Unit_GasInfantry}, {29, Unit_SonicTrike}, {30, Unit_ChemicalSiegeTank}};
 constexpr RomSlot kTournamentSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {14, Unit_RaiderTrike},
     {25, Unit_Sandworm}, {27, ItemID_Invalid}, {29, ItemID_Invalid}, {30, ItemID_Invalid}};
+constexpr RomSlot kOriginalSlots[] = {{4, Unit_Soldier}, {5, Unit_Trooper}, {14, Unit_RaiderTrike},
+    {25, Unit_Sandworm}, {27, ItemID_Invalid}, {28, ItemID_Invalid}, {29, ItemID_Invalid}, {30, ItemID_Invalid}, {31, ItemID_Invalid}};
 
 std::pair<const RomSlot*, const RomSlot*> ownSlots() {
     switch(hackNow()) {
         case MegaDriveHack::FullVersion:       return {std::begin(kFullVersionSlots), std::end(kFullVersionSlots)};
         case MegaDriveHack::TournamentEdition: return {std::begin(kTournamentSlots), std::end(kTournamentSlots)};
+        case MegaDriveHack::Original:          return {std::begin(kOriginalSlots), std::end(kOriginalSlots)};
         default:                               return {nullptr, nullptr};
     }
 }

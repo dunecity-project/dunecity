@@ -26,7 +26,7 @@ struct Set {
 };
 
 /// The order is that of the tables in RazorAIRomData.h and of SETS in scripts/import-razor-missions.py.
-inline constexpr std::array<Set, 6> kSets = {{
+inline constexpr std::array<Set, 7> kSets = {{
     {"RAZOR", "Razor", "Razor Missions", N_("Razor Missions"), N_("Five new campaigns, in the style of\nCommand & Conquer."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR}},
     {"RAZOR2", "Razor", "Razor Missions 2", N_("Missions 2"), N_("The sequel: hunt the Sardaukar conspiracy\nacross long and very large maps."),
@@ -39,6 +39,8 @@ inline constexpr std::array<Set, 6> kSets = {{
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_INVALID}},
     {"FULLV", "FullVersion", "Dune Full Version", N_("Full Version"), N_("Five campaigns by M3tro, with new units\nsuch as the Annihilator and the SU-33."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR}},
+    {"SEGA", "SegaOriginal", "Sega Original (1993)", N_("Sega 1993"), N_("The unmodified 1993 Sega Mega Drive\ncampaigns for Atreides, Ordos and Harkonnen."),
+        {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
 }};
 
 /// Whether a set has a campaign for this house.
