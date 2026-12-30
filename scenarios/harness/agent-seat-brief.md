@@ -179,7 +179,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 **Building roles.** Prerequisites and numbers are in the generated pages.
 - Construction Yard: places every building, slab and turret on a valid site in range. The state lists legal sites, and sites in enemy Rocket Turret coverage are refused.
 - Windtrap: power.
-- Refinery: spice unloading, storage and a free harvester. It must touch sand.
+- Refinery: spice unloading, storage and a free harvester. It is best by the sand but need not touch it.
 - Silo: storage only.
 - Radar: a prerequisite for Heavy and High Tech Factories, the Repair Yard and turrets.
 - Light Factory: light vehicles.

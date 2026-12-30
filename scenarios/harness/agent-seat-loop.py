@@ -70,7 +70,7 @@ order receipts and fix rejected fields/sites rather than repeating them. A block
 need move_plan or cancel; accepted does not mean completed. Do not waste yards on concrete spam.
 Low building HP alone does not prove an attack: bare-rock construction can start damaged.
 
-Stefan's rules: Refineries touch sand with no road between. Do not build under fire
+Stefan's rules: Refineries are best by the sand with no road between, but need not touch it. Do not build under fire
 (repairing existing buildings under fire is allowed). Only Rocket Turrets may be within enemy
 Rocket Turret range, and only where at most ONE enemy Rocket Turret reaches the site.
 Prioritize a functioning income source and power; consider harvester/refinery throughput,
@@ -106,7 +106,7 @@ repairing a damaged Windtrap restores output without spending a yard slot on ano
 Power may matter to other systems; it is not a reason to starve income or military queues.
 unit_cap limit 0 means UNLIMITED, not zero permitted units. Each option's at_unit_cap
 is the authoritative current cap check; do not wait for a positive global limit.
-Offered Refinery sites ALREADY pass the native sand-frontage/no-road rules; do not
+Offered Refinery sites ALREADY pass the native rules, by the sand or inland; do not
 defer a legal offered site because you cannot separately inspect its terrain.
 Record your next income investment and its trigger in notes, not only a distant army target.
 """

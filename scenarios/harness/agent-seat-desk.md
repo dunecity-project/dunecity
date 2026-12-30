@@ -153,7 +153,7 @@ Ornithopters are run by a separate air planner and never join ground waves.
 **Building roles.** Prerequisites and numbers are in the generated pages.
 - Construction Yard: places every building, slab and turret on a valid site in range. Sites in enemy Rocket Turret coverage are refused.
 - Windtrap: power.
-- Refinery: spice unloading, storage and a free harvester. It must touch sand; a site near spice shortens every trip.
+- Refinery: spice unloading, storage and a free harvester. It is best by the sand but need not touch it; a site near spice shortens every trip.
 - Silo: storage only.
 - Radar: a prerequisite for Heavy and High Tech Factories, the Repair Yard and turrets.
 - Light Factory: light vehicles.

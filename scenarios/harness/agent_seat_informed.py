@@ -231,9 +231,9 @@ MANUAL_V2 = (  # anchored edits that turn the informed-v1 manual into the inform
     ('- Keep `power` produced at or above required mainly to protect building health.',
      '- The loss is slow: at 1 hit point per 15 s a full-health Heavy Factory (200 hit points) takes 25 minutes to '
      'reach its half-health floor, and `repair` restores it. Windtraps add no production speed.'),
-    ('- Refinery: spice unloading, storage and a free harvester. It must touch sand.',
-     '- Refinery: spice unloading, storage and a free harvester. It must touch sand. Its offered sites are legal sites '
-     'near spice, best first: nearer spice, more spice tiles touched and nearer the yard rank higher.'),
+    ('- Refinery: spice unloading, storage and a free harvester. It is best by the sand but need not touch it.',
+     '- Refinery: spice unloading, storage and a free harvester. It is best by the sand but need not touch it. '
+     'Its offered sites are legal sites near spice, best first: nearer spice, more spice tiles touched and nearer the yard rank higher.'),
     ('\n## 5. Turn discipline', '\n' + QUANTBOT_BUILD + '\n## 5. Turn discipline'),
     ('5. Repair producers whose `build_speed` is below 1 when they are not under fire. Mind power before adding consumers.',
      '5. Repair producers whose `build_speed` is below 1 when they are not under fire. A power shortage only wears '
