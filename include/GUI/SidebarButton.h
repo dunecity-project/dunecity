@@ -113,7 +113,7 @@ public:
         if(!isVisible()) return;
         Button::draw(position);
         if(showsPicture() && picture) {
-            const int captionRoom = layout == Layout::PictureAbove ? captionHeight() : 0;
+            const int captionRoom = layout == Layout::PictureAbove ? (captionBreak(captionSpace(getSize().x)) ? 2 : 1) * captionHeight() : 0;
             const SDL_Rect room{position.x + 2, position.y + 2, getSize().x - 4, getSize().y - 4 - captionRoom};
             SDL_Rect source = calcDrawingRect(picture, 0, 0);
             if(source.w > 0 && source.h > 0) {
@@ -172,10 +172,19 @@ private:
         return std::clamp(layout == Layout::IconAbove ? height - 4 - captionHeight() : height - 6, 10, 24);
     }
 
-    /// The caption shortened with ".." when even the smallest size is too wide.
-    std::string fittedCaption(int space) const {
-        if(captionWidth(caption, fontSize) <= space) return caption;
-        std::string text = caption;
+    /// Where a caption too wide for its button continues on a second line; 0 if it stays on one.
+    std::size_t captionBreak(int space) const {
+        if(captionWidth(caption, fontSize) <= space) return 0;
+        for(std::size_t end = caption.find_last_of(" -"); end != std::string::npos && end > 0; end = caption.find_last_of(" -", end - 1))
+            if(captionWidth(caption.substr(0, end + 1), fontSize) <= space) return end + 1;
+        return 0;
+    }
+
+    std::string fittedCaption(int space) const { return fitted(caption, space); }
+
+    /// The text shortened with ".." when even the smallest size is too wide.
+    std::string fitted(std::string text, int space) const {
+        if(captionWidth(text, fontSize) <= space) return text;
         while(!text.empty() && captionWidth(text + "..", fontSize) > space) {
             // Whole UTF-8 characters only.
             while(!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80) text.pop_back();
@@ -208,8 +217,7 @@ private:
                 if(auto dark = SidebarIcons::create(icon, size, shadow)) stamp(dark.get(), x + 1, y + 1);
             if(auto mark = SidebarIcons::create(icon, size, ink)) stamp(mark.get(), x, y);
         };
-        const auto stampCaption = [&](int centerX, int centerY, int space) {
-            const std::string text = fittedCaption(space);
+        const auto stampText = [&](const std::string& text, int centerX, int centerY) {
             if(text.empty()) return;
             if(shadow != COLOR_TRANSPARENT)
                 if(auto dark = pFontManager->createSurfaceWithText(text, shadow, fontSize))
@@ -217,6 +225,7 @@ private:
             if(auto mark = pFontManager->createSurfaceWithText(text, ink, fontSize))
                 stamp(mark.get(), centerX - mark->w / 2, centerY - mark->h / 2);
         };
+        const auto stampCaption = [&](int centerX, int centerY, int space) { stampText(fittedCaption(space), centerX, centerY); };
         const int size = iconSize(height);
         const int space = captionSpace(width);
         switch(layout) {
@@ -239,7 +248,12 @@ private:
                 stampCaption(width / 2, height / 2, space);
                 break;
             case Layout::PictureAbove:
-                stampCaption(width / 2, height - 1 - captionHeight() / 2, space);
+                if(const std::size_t second = captionBreak(space)) {
+                    stampText(fitted(caption.substr(0, second), space), width / 2, height - 1 - captionHeight() * 3 / 2);
+                    stampText(fitted(caption.substr(second), space), width / 2, height - 1 - captionHeight() / 2);
+                } else {
+                    stampCaption(width / 2, height - 1 - captionHeight() / 2, space);
+                }
                 break;
             case Layout::PictureOverlay:
             case Layout::PictureOnly:

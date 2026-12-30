@@ -77,6 +77,19 @@ constexpr SidebarDensity kSidebarDensities[]{
 };
 constexpr int kSidebarTop = 146;    // below the radar and the credits
 
+/// The Russian hacks write their names in capitals, which are too wide for a tile.
+std::string capitalized(std::string text) {
+    for(std::size_t i = 2; i + 1 < text.size(); ++i) {
+        const auto lead = static_cast<unsigned char>(text[i]), next = static_cast<unsigned char>(text[i + 1]);
+        if(lead != 0xD0 || next < 0x90 || next > 0xAF) continue;    // U+0410..U+042F
+        const unsigned code = 0x410 + (next - 0x90) + 0x20;
+        text[i] = static_cast<char>(0xC0 | (code >> 6));
+        text[i + 1] = static_cast<char>(0x80 | (code & 0x3F));
+        ++i;
+    }
+    return text;
+}
+
 /// Short captions: the full names ("Heavy Vehicle Factory") only fit a tile at an unreadable
 /// font size. The tooltip keeps the full name.
 std::string builderShortcutLabel(int itemID) {
@@ -91,7 +104,9 @@ std::string builderShortcutLabel(int itemID) {
                 default: return resolveItemName(itemID);
             }
         }
-        return pTextManager->getModLocalized(name);
+        const std::string& localized = pTextManager->getModLocalized(name);
+        if(itemID == Structure_ConstructionYard && localized == name) return _("Con. Yard");    // "Construction" alone is too wide
+        return capitalized(localized);
     }
     switch(itemID) {
         case Structure_ConstructionYard:  return _("Con. Yard");
