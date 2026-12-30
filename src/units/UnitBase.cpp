@@ -988,7 +988,7 @@ void UnitBase::syncCaptureClaim() {
 
 void UnitBase::engageTarget() {
     revalidateMissionTarget();
-    if(currentGame->usesRazorUnitRules() && target && isCarryallUnit(target.getObjPointer()->getItemID()) && !forced)
+    if(currentGame->usesRazorUnitRules() && target.getObjPointer() != nullptr && isCarryallUnit(target.getObjPointer()->getItemID()) && !forced)
         releaseTarget();
     // Permission and occupancy are live: saved/dispatched Capture cannot outlive either.
     // Resolve the zone once; rejected Capture is cancelled, never converted into Attack.
