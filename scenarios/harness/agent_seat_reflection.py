@@ -626,8 +626,14 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
             else:
                 with agent_seat_platform.long_arguments(
                         engine, command, stdin, raw_path.with_suffix('.system-prompt.txt')) as (call, call_stdin):
-                    raw, latency = run_reflection_command(
-                        loop, call, call_stdin, raw_path, stderr_path, args.agent_timeout, logs_root)
+                    try:
+                        raw, latency = run_reflection_command(
+                            loop, call, call_stdin, raw_path, stderr_path, args.agent_timeout, logs_root)
+                    except RuntimeError as failure:
+                        if engine != 'command':
+                            raise
+                        # Someone's own program may only know how to play: the next game goes on without a review.
+                        raise loop.DecisionFormatError(failure, None, None) from failure
                 response, usage, actual_model = decode_reflection_reply(loop, raw, engine)
             if type(response.get('round')) is not int or response.get('round') != debrief['round']:
                 raise loop.DecisionFormatError(

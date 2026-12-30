@@ -27,12 +27,25 @@ dunecity-agent bench --provider claude --model haiku --name "My name"  # the ben
 
 ## Test your own program
 
-Any program can play: it reads the game state as JSON on standard input and prints its orders as JSON. [PROTOCOL.md](PROTOCOL.md) describes both.
+Any program can play: it reads the game state as JSON on standard input and prints its orders as JSON. [PROTOCOL.md](PROTOCOL.md) describes both. This one builds a Windtrap whenever it can:
+
+```python
+import json, sys
+state = json.load(sys.stdin)
+orders = []
+for builder in state.get('builders', []):
+    for option in builder['options'] if builder['idle'] else []:
+        if option['name'] == 'Windtrap' and option.get('sites'):
+            orders = [dict(op='plan', builder=builder['id'], item=option['item'], at=option['sites'][0])]
+print(json.dumps(dict(game_id=state.get('game_id'), turn_id=state.get('turn_id'), orders=orders)))
+```
 
 ```sh
 dunecity-agent add --provider command --command "python3 /path/to/player.py" --label "My player"
 dunecity-agent bench --agent ID   # the ID that add printed
 ```
+
+Between games it also gets the last game to review (`phase` is `post_game_review`). Answering is optional.
 
 Do not change the game or its data, and do not read its hidden state.
 
