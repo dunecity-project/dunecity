@@ -37,7 +37,6 @@
 namespace RazorCombatProbe {
 
 inline void require(bool ok, const std::string& why) {
-    if(!ok) { SDL_Log("SOFT_FAIL: %s", why.c_str()); return; }
     if(!ok) {
         SDL_Log("RAZOR_COMBAT_FAIL: %s", why.c_str());
         throw std::runtime_error(why);
