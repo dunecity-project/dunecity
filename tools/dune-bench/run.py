@@ -13,13 +13,36 @@ import threading
 import time
 import uuid
 
-from common import (ROOT, cell_definition, fighter_difficulty, scenario_sides, shown, suite_versions, wld, atomic_json, evidence, first_resolved, game_block, harness_block,
-                    load, lock, money, now, object_digest, public_reason, reject_local_paths, sha256, summarize, validate_document,
-                    validate_manifest, validate_result)
+from common import (BENCHMARKS_DIR, HARNESS_DIR, ROOT, cell_definition, fighter_difficulty, resolve_repo_file,
+                    scenario_sides, shown, suite_versions, wld, atomic_json, evidence, first_resolved, game_block,
+                    harness_block, load, lock, money, now, object_digest, public_reason, reject_local_paths, sha256,
+                    summarize, validate_document, validate_manifest, validate_result)
 
 HERE = Path(__file__).resolve().parent
 STOP = threading.Event()
 INFORMED_FIX_ROUNDS = 3
+# Direct API / local / subscription providers reusing Dune City's built-in agent_seat_api & agent_seat_chatgpt.
+# Fields: (loop_engine, default_base_url, default_key_env, default_billing)
+DIRECT_PROVIDERS = {
+    'anthropic':  ('anthropic', None, 'ANTHROPIC_API_KEY', 'pay_per_use'),
+    'openai':     ('openai', None, 'OPENAI_API_KEY', 'pay_per_use'),
+    'gemini':     ('openai', 'https://generativelanguage.googleapis.com/v1beta/openai', 'GEMINI_API_KEY', 'pay_per_use'),
+    'openrouter': ('openai', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', 'pay_per_use'),
+    'xai':        ('openai', 'https://api.x.ai/v1', 'XAI_API_KEY', 'pay_per_use'),
+    'groq':       ('openai', 'https://api.groq.com/openai/v1', 'GROQ_API_KEY', 'pay_per_use'),
+    'deepseek':   ('openai', 'https://api.deepseek.com/v1', 'DEEPSEEK_API_KEY', 'pay_per_use'),
+    'mistral':    ('openai', 'https://api.mistral.ai/v1', 'MISTRAL_API_KEY', 'pay_per_use'),
+    'ollama':     ('openai', 'http://localhost:11434/v1', None, 'unreported'),
+    'lmstudio':   ('openai', 'http://localhost:1234/v1', None, 'unreported'),
+    'server':     ('openai', None, 'OPENAI_API_KEY', 'unreported'),
+    'chatgpt':    ('chatgpt', None, None, 'subscription'),
+}
+ALL_ENGINES = ('omp', 'claude', 'codex', 'minimax', *DIRECT_PROVIDERS.keys(), 'command')
+API_KEY_VARS = (
+    'MINIMAX_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY',
+    'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GROQ_API_KEY', 'DEEPSEEK_API_KEY',
+    'MISTRAL_API_KEY', 'DUNE_BENCH_API_KEY',
+)
 INFORMED = {  # informed cadence: (seat revision, harness description)
     'informed-v1': (1, (
         'Informed reference seat (informed-v1): the shipped prompt plus a written manual and pages generated for the game '
@@ -49,18 +72,61 @@ def configured_build_dir(requested, runtime_path):
         return requested.resolve()
     receipt = runtime_path / 'runtime.json'
     if receipt.is_file():
-        return Path(load(receipt)['native_build_dir']).resolve()
+        data = load(receipt)
+        if data.get('native_build_dir'):
+            return Path(data['native_build_dir']).resolve()
     return (ROOT.parent / (ROOT.name + '-dune-bench-build')).resolve()
 
 
-def game_arguments(cell):
+def _is_git_checkout(path):
+    return (Path(path) / '.git').exists()
+
+
+def _load_agent_profile(agent_id, config_path=None):
+    """Load a saved AI model profile (from Dune City's Settings -> AI Models or dunecity-agent)."""
+    import importlib.util
+    agent_py = HARNESS_DIR / 'dunecity-agent.py'
+    if not agent_py.is_file():
+        raise ValueError(f'--agent requires dunecity-agent.py at {agent_py}')
+    spec = importlib.util.spec_from_file_location('dune_bench_dunecity_agent', agent_py)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cfg = Path(config_path).resolve() if config_path else (mod.user_directory() / mod.CONFIG_NAME)
+    profiles = mod.Profiles(cfg)
+    values = profiles.values(agent_id)
+    if values is None:
+        available = [s['id'] for s, _ in mod.usable(profiles, mod.Keys(profiles.keys_path))]
+        hint = f" Available: {', '.join(available)}" if available else " Add one in Dune City (Settings -> AI Models) or with `dunecity-agent add`."
+        raise ValueError(f'Unknown Dune City AI model profile {agent_id!r} in {cfg}.{hint}')
+    settings, problems = mod.read_profile(agent_id, values)
+    if problems:
+        raise ValueError(f"Profile {agent_id!r} has configuration problems: {'; '.join(problems)}")
+    key = mod.Keys(profiles.keys_path).find(settings)
+    return settings, key, cfg.parent
+
+
+def _resolve_engine_call(args):
+    """Map run.py's public engine name to (loop_engine, base_url, api_key_env) for subprocesses."""
+    if args.engine == 'command':
+        return 'omp', None, None
+    if args.engine in DIRECT_PROVIDERS:
+        loop_engine, default_url, default_key, _ = DIRECT_PROVIDERS[args.engine]
+        base_url = args.base_url or default_url
+        key_env = args.api_key_env or default_key
+        if args.engine == 'server' and not base_url:
+            raise ValueError('--engine server requires --base-url (e.g. http://localhost:8000/v1)')
+        return loop_engine, base_url, key_env
+    return args.engine, None, None
+
+
+def game_arguments(cell, runtime=None):
     args = ['--minutes', str(cell['time_limit_seconds'] // 60), '--seed', str(cell['game_seed']),
             '--house', cell['house'], '--partner-difficulty', fighter_difficulty(cell),
             '--enemy-difficulty', cell['difficulty'], '--mod', 'vanilla', '--no-fog']
     if scenario_sides(cell):
         args += ['--scenario-sides', scenario_sides(cell)]
     if 'game_options' in cell:
-        args += ['--game-options', str((ROOT / cell['game_options']['path']).resolve())]
+        args += ['--game-options', str(resolve_repo_file(cell['game_options']['path'], runtime=runtime).resolve())]
     if cell['start_slot']:
         args.append('--swap-starts')
     if cell.get('loss_on_last_building'):
@@ -76,7 +142,7 @@ def game_arguments(cell):
                              credits=cell['credits'], symmetric=int(map_['symmetric']))
         args += ['--skirmish', ','.join(f'{key}={value}' for key, value in specification.items())]
     else:
-        args += ['--custom-map', str((ROOT / cell['map']['source']).resolve())]
+        args += ['--custom-map', str(resolve_repo_file(cell['map']['source'], runtime=runtime).resolve())]
     return args
 
 
@@ -215,11 +281,16 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
                '--preset', preset, '--observer', '--max-turns', '3000', '--seconds', '60',
                '--observation-detail', '6', '--strategy', 'standing', '--wake-policy', 'all',
                '--effort', args.effort, '--agent-timeout', str(args.agent_timeout),
-               *game_arguments(cell)]
+               *game_arguments(cell, runtime=runtime)]
     if cell['cadence'] != '5311':
         command.append('--describe-match')
     if preset != 'none':
-        command += ['--engine', 'omp' if args.engine == 'command' else args.engine, '--model', args.model]
+        loop_engine, base_url, api_key_env = _resolve_engine_call(args)
+        command += ['--engine', loop_engine, '--model', args.model]
+        if base_url:
+            command += ['--base-url', base_url]
+        if api_key_env:
+            command += ['--api-key-env', api_key_env]
         if args.engine == 'command':
             command += ['--command', args.command]
         if args.engine == 'minimax':
@@ -261,7 +332,11 @@ def control_for(cell, runtime, args, results, environment):
             cache.mkdir(parents=True)
             command = loop_command(runtime, cell, cache, 'none', args)
             clean = dict(environment)
-            clean.pop('MINIMAX_API_KEY', None)
+            for key_var in API_KEY_VARS:
+                clean.pop(key_var, None)
+            if args.api_key_env:
+                clean.pop(args.api_key_env, None)
+            clean.pop('DUNECITY_CHATGPT_HOME', None)
             process = subprocess_game(command, cache, clean)
             if process['returncode'] or not (cache / 'score.json').exists():
                 raise RuntimeError('Native control failed; retained evidence: ' + str(cache))
@@ -282,14 +357,21 @@ def control_for(cell, runtime, args, results, environment):
 
 
 def harness_digest(cadence):
-    paths = [HERE / 'harness.py', ROOT / 'scenarios/harness/agent_seat.py', ROOT / 'scenarios/harness/agent_seat_plans.py',
-             ROOT / 'scenarios/harness/agent_seat_report.py', ROOT / 'scenarios/harness/agent_seat_minimax.py',
-             ROOT / 'scenarios/harness/agent_seat_minimax_transport.py']
+    paths = [HERE / 'harness.py', HARNESS_DIR / 'agent_seat.py', HARNESS_DIR / 'agent_seat_plans.py',
+             HARNESS_DIR / 'agent_seat_report.py', HARNESS_DIR / 'agent_seat_minimax.py',
+             HARNESS_DIR / 'agent_seat_minimax_transport.py']
     paths += ([HERE / 'reference/5311/agent-seat-loop.py', HERE / 'reference/5311/agent-seat-omp.yml']
-              if cadence == '5311' else [ROOT / 'scenarios/harness/agent-seat-loop.py', ROOT / 'scenarios/harness/agent-seat-omp.yml'])
+              if cadence == '5311' else [HARNESS_DIR / 'agent-seat-loop.py', HARNESS_DIR / 'agent-seat-omp.yml'])
     if cadence in INFORMED:
-        paths += [ROOT / 'scenarios/harness/agent_seat_informed.py', ROOT / 'scenarios/harness/agent-seat-brief.md']
-    return object_digest({str(path.relative_to(ROOT)): sha256(path) for path in paths})
+        paths += [HARNESS_DIR / 'agent_seat_informed.py', HARNESS_DIR / 'agent-seat-brief.md']
+    labels = {}
+    for path in paths:
+        try:
+            key = path.relative_to(ROOT).as_posix()
+        except ValueError:
+            key = path.name
+        labels[key] = sha256(path)
+    return object_digest(labels)
 
 
 def resolved_cell(cell, attempts, control, results):
@@ -395,20 +477,26 @@ def reflect_round(cell, row, args, results, environment, prior_memory, prior_rou
         attempts = load(cell_dir / 'attempts.json')
         resolved = first_resolved(attempts)
         attempt_dir = (results / resolved['score_path']).parent
+        loop_engine, base_url, api_key_env = _resolve_engine_call(args)
+        reflect_engine = 'command' if args.engine == 'command' else loop_engine
         command = [
-            sys.executable, str(ROOT / 'scenarios/harness/agent_seat_reflection.py'),
+            sys.executable, str(HARNESS_DIR / 'agent_seat_reflection.py'),
             '--attempt-dir', str(attempt_dir),
             '--output-dir', str(reflection_dir),
             '--round', str(cell['round']),
             '--total-rounds', str(cell['total_rounds']),
             '--deadline-seconds', str(cell['time_limit_seconds']),
             '--prior-rounds-json', str(prior_rounds_path),
-            '--engine', args.engine,
+            '--engine', reflect_engine,
             '--model', args.model,
             '--effort', args.effort,
             '--billing', args.billing,
             '--agent-timeout', str(args.agent_timeout),
         ]
+        if base_url:
+            command += ['--base-url', base_url]
+        if api_key_env:
+            command += ['--api-key-env', api_key_env]
         if multi_map:
             command.append('--multi-map')
         for prior_r, prior_dir in prior_attempt_dirs:
@@ -489,7 +577,7 @@ def filled_elsewhere(paths, cells, harness):
     for path in paths:
         earlier = load(path)
         suite = earlier['suite']
-        manifest_path = ROOT / 'benchmarks/dune-bench' / (suite['version'] + '.json')
+        manifest_path = BENCHMARKS_DIR / (suite['version'] + '.json')
         if suite['id'] != 'dune-bench' or not manifest_path.is_file() or sha256(manifest_path) != suite['manifest_sha256']:
             raise ValueError(f'{path}: unknown or changed suite version {suite["version"]}')
         manifest = load(manifest_path)
@@ -527,9 +615,11 @@ def harness_metadata(args, cells, tier_definition=None):
                          billing=args.billing)
     if adaptive:
         configuration['adaptive_rounds'] = True
-        configuration['reflection_sha256'] = sha256(ROOT / 'scenarios/harness/agent_seat_reflection.py')
+        configuration['reflection_sha256'] = sha256(HARNESS_DIR / 'agent_seat_reflection.py')
         if not tier_definition.get('stop_on_win'):
             configuration['multi_map'] = True
+    if args.base_url:
+        configuration['base_url'] = args.base_url
     informed = sorted({cell['cadence'] for cell in cells} & INFORMED.keys())
     if informed:
         revision = INFORMED[informed[-1]][0]
@@ -578,18 +668,31 @@ def main():
     parser.add_argument('--tier', default='standard', help="One of the manifest's tiers")
     parser.add_argument('--fill-gaps', type=Path, nargs='+', default=[], metavar='RESULT',
                         help='Earlier result.json files of this harness, model and effort: play only the cells they did not resolve')
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'command'), default='minimax')
-    parser.add_argument('--model', help='Exact model ID supported by the selected engine; required for play')
-    parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
+    parser.add_argument('--engine', choices=ALL_ENGINES, default=None,
+                        help='Model provider: claude, codex, chatgpt, omp, openai, anthropic, gemini, openrouter, '
+                             'xai, groq, deepseek, mistral, ollama, lmstudio, server, minimax, or command')
+    parser.add_argument('--model', help='Exact model ID supported by the selected engine; required for play (unless --agent is used)')
+    parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default=None)
+    parser.add_argument('--base-url', help='Custom OpenAI-compatible base URL (for server, ollama, lmstudio, or openai)')
+    parser.add_argument('--api-key-env', help='Environment variable holding the API key (default: provider standard)')
+    parser.add_argument('--agent', metavar='ID',
+                        help="Reuse a model profile configured in Dune City (Settings -> AI Models or `dunecity-agent add`)")
+    parser.add_argument('--agent-config', type=Path, help='Path to Dune City Agents.ini (used with --agent)')
     parser.add_argument('--command', help='External harness command; {model} is replaced by the model id')
     parser.add_argument('--harness-file', type=Path, help='Public harness metadata JSON')
     parser.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'),
-                        help='Cash-cost basis; defaults to pay_per_use for direct MiniMax, otherwise unreported')
+                        help='Cash-cost basis; defaults by provider (pay_per_use for hosted APIs, subscription for chatgpt)')
     parser.add_argument('--results', type=Path, help='Run directory; repeat this exact command to resume')
-    parser.add_argument('--runtime', type=Path, help='Verified immutable runtime directory, or prepare a new one here')
+    parser.add_argument('--runtime', type=Path, help='Verified immutable runtime directory, or prepare/download one here')
+    parser.add_argument('--download-runtime', action='store_true',
+                        help='Download and verify a prebuilt headless runtime from --pin-url (or --runtime-url) instead of building')
+    parser.add_argument('--runtime-url', help='Prebuilt portable runtime tarball URL or local .tar.gz path')
+    parser.add_argument('--runtime-sha256', help='Expected SHA-256 checksum for --runtime-url')
+    parser.add_argument('--pin-url', default='https://dunelegacy.com/dune-bench/source.json',
+                        help='Published source.json pin URL for --download-runtime')
     parser.add_argument('--build-dir', type=Path, help='New native build directory; existing runtimes reuse their recorded build unless explicitly overridden')
     parser.add_argument('--build-jobs', type=int, default=4)
-    parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use1')
+    parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use 1')
     parser.add_argument('--infrastructure-retries', type=int, default=2, help='Availability/interruption replays per invocation; configuration errors require a corrected resume')
     parser.add_argument('--retry-delay', type=float, default=30)
     parser.add_argument('--agent-timeout', type=int, default=1800)
@@ -599,12 +702,49 @@ def main():
                         help='Informed cells: do not show the model the native control game as a benchmark')
     parser.add_argument('--validate-result', type=Path, help='Validate an existing result and exit without building/playing')
     args = parser.parse_args()
+    agent_env = {}
+    if args.agent:
+        if args.engine or args.model:
+            parser.error('--agent already sets --engine and --model; omit them or pass only --effort/--billing to override')
+        profile, saved_key, agent_home = _load_agent_profile(args.agent, args.agent_config)
+        args.engine = profile['provider']
+        args.model = profile['model']
+        if args.effort is None:
+            args.effort = profile['effort']
+        if profile.get('base_url'):
+            args.base_url = profile['base_url']
+        if profile.get('command'):
+            args.command = profile['command']
+        if args.engine == 'chatgpt':
+            agent_env['DUNECITY_CHATGPT_HOME'] = str(agent_home)
+        elif saved_key and args.engine in DIRECT_PROVIDERS:
+            _, _, default_key_var, _ = DIRECT_PROVIDERS[args.engine]
+            target_var = args.api_key_env or default_key_var or 'DUNE_BENCH_API_KEY'
+            args.api_key_env = target_var
+            if not os.environ.get(target_var):
+                agent_env[target_var] = saved_key
+    if args.engine is None:
+        args.engine = 'minimax'
+    if args.effort is None:
+        args.effort = 'auto' if args.engine in DIRECT_PROVIDERS and args.engine != 'chatgpt' else 'low'
     if not args.validate_result and not args.model:
         hints = {
             'minimax': 'MiniMax-M4, MiniMax-M3 or MiniMax-M3.1-Flash',
             'omp': 'an installed provider/model ID, for example openai-codex/gpt-6.1-sol',
             'claude': 'an installed Claude ID, for example claude-sonnet-5-5 or claude-opus-5-5',
             'codex': 'an exact ID from your configured Codex provider model catalogue',
+            'chatgpt': 'a model on your ChatGPT plan (sign in first with `dunecity-agent login chatgpt`)',
+            'anthropic': 'an Anthropic model ID, with ANTHROPIC_API_KEY set',
+            'openai': 'an OpenAI model ID, with OPENAI_API_KEY set',
+            'gemini': 'a Gemini model ID (e.g. gemini-2.5-pro), with GEMINI_API_KEY set',
+            'openrouter': 'an OpenRouter model ID (e.g. anthropic/claude-sonnet-4), with OPENROUTER_API_KEY set',
+            'xai': 'an xAI model ID, with XAI_API_KEY set',
+            'groq': 'a Groq model ID, with GROQ_API_KEY set',
+            'deepseek': 'a DeepSeek model ID, with DEEPSEEK_API_KEY set',
+            'mistral': 'a Mistral model ID, with MISTRAL_API_KEY set',
+            'ollama': 'a local Ollama model name (e.g. qwen2.5:14b)',
+            'lmstudio': 'a local LM Studio model ID',
+            'server': 'a model ID on your --base-url server',
             'command': 'the exact model ID your external harness calls',
         }
         parser.error(f'--engine {args.engine} requires --model; supported IDs: {hints[args.engine]}')
@@ -614,15 +754,22 @@ def main():
         parser.error('Jobs/timeouts must be positive; retry count/delay nonnegative')
     if bool(args.command) != (args.engine == 'command'):
         parser.error('--engine command and --command must be used together')
+    if args.engine == 'server' and not args.base_url:
+        parser.error('--engine server requires --base-url')
     if args.billing is None:
-        args.billing = 'pay_per_use' if args.engine == 'minimax' else 'unreported'
+        if args.engine == 'minimax':
+            args.billing = 'pay_per_use'
+        elif args.engine in DIRECT_PROVIDERS:
+            args.billing = DIRECT_PROVIDERS[args.engine][3]
+        else:
+            args.billing = 'unreported'
     if args.suite_version is None:
-        args.suite_version = own_suite_version(args) or suite_versions(ROOT / 'benchmarks/dune-bench')[-1]
-    manifest_path = (ROOT / 'benchmarks/dune-bench' / (args.suite_version + '.json')
+        args.suite_version = own_suite_version(args) or suite_versions(BENCHMARKS_DIR)[-1]
+    manifest_path = (BENCHMARKS_DIR / (args.suite_version + '.json')
                      if args.suite == 'dune-bench' else Path(args.suite).resolve())
     manifest = load(manifest_path)
-    validate_manifest(manifest)
     if args.validate_result:
+        validate_manifest(manifest)
         checked = load(args.validate_result)
         validate_result(checked, manifest)
         reject_local_paths(checked)
@@ -648,20 +795,50 @@ def main():
     if metadata['learns_across_games'] and args.jobs != 1:
         parser.error('Cross-game learning requires serial declared game order (--jobs 1)')
     cache_root = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'dune-bench'
-    source_sha = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
-    runtime_path = (args.runtime or cache_root / source_sha / (platform.system().lower() + '-' + platform.machine())).resolve()
-    args.results = (args.results or ROOT.parent / 'dune-bench-results' / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
+    import prepare
+    in_git = _is_git_checkout(ROOT)
+    source_sha = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip() if in_git else None
+    plat_tag = prepare.platform_tag()
+    if args.runtime is not None:
+        runtime_path = args.runtime.resolve()
+    elif source_sha is not None:
+        runtime_path = (cache_root / source_sha / (platform.system().lower() + '-' + platform.machine())).resolve()
+    else:
+        runtime_path = (cache_root / 'prebuilt' / args.suite_version / plat_tag).resolve()
+    default_results_parent = (ROOT.parent / 'dune-bench-results') if in_git else (Path.cwd() / 'dune-bench-results')
+    args.results = (args.results or default_results_parent / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
     args.control_cache = (args.control_cache or cache_root / 'controls').resolve()
     args.spend_ledger = (args.spend_ledger or args.results / 'spend.json').resolve()
-    for name, path in (('Results', args.results), ('Control cache', args.control_cache),
-                       ('Spend ledger', args.spend_ledger)):
-        if path == ROOT or ROOT in path.parents:
-            raise ValueError(name + ' must be outside the source checkout to keep build inputs immutable')
+    if in_git:
+        for name, path in (('Results', args.results), ('Control cache', args.control_cache),
+                           ('Spend ledger', args.spend_ledger)):
+            if path == ROOT or ROOT in path.parents:
+                raise ValueError(name + ' must be outside the source checkout to keep build inputs immutable')
     args.results.mkdir(parents=True, exist_ok=True)
-    import prepare
+    runtime_path.parent.mkdir(parents=True, exist_ok=True)
     with lock(runtime_path.parent / (runtime_path.name + '.prepare.lock')):
-        runtime = prepare.prepare(ROOT, configured_build_dir(args.build_dir, runtime_path), runtime_path, args.build_jobs)
+        if runtime_path.exists() and (runtime_path / 'runtime.json').is_file() and load(runtime_path / 'runtime.json').get('portable'):
+            runtime = prepare.load_runtime(runtime_path, ROOT if in_git else None)
+        elif args.runtime_url or args.download_runtime or not in_git:
+            runtime = prepare.fetch_prebuilt_runtime(
+                runtime_path, pin_url=args.pin_url, runtime_url=args.runtime_url,
+                runtime_sha256=args.runtime_sha256,
+                expected_source_sha=source_sha if (in_git and not args.runtime_url) else None,
+            )
+            if runtime is None:
+                if in_git and not args.runtime_url:
+                    print(f'No prebuilt runtime published for {plat_tag}; building from source...', file=sys.stderr, flush=True)
+                    runtime = prepare.prepare(ROOT, configured_build_dir(args.build_dir, runtime_path), runtime_path, args.build_jobs)
+                else:
+                    raise RuntimeError(
+                        f'No prebuilt runtime is published yet for {plat_tag} at {args.pin_url}. '
+                        'Pass --runtime PATH (or --runtime-url TARBALL), use Docker (ghcr.io/dunecity-project/dune-bench), '
+                        'or run from a Git source checkout.')
+        else:
+            runtime = prepare.prepare(ROOT, configured_build_dir(args.build_dir, runtime_path), runtime_path, args.build_jobs)
+    validate_manifest(manifest, runtime=runtime)
     environment = native_environment(runtime)
+    environment.update(agent_env)
     environment['AGENT_SEAT_MODEL_CLOCK'] = str(args.results / '.subscription-clock')
     environment['AGENT_SEAT_MODEL_START_SPACING'] = '10'
     environment['DUNE_BENCH_MODEL_ID'] = args.model

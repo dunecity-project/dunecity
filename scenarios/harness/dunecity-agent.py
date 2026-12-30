@@ -12,6 +12,7 @@ production and research in real time while QuantBot moves its army.
   dunecity-agent add --provider P --model M    ask the model one test question, then add it
   dunecity-agent list                          the models the game offers
   dunecity-agent test [ID ...]                 ask each for one trivial decision again
+  dunecity-agent bench [--agent ID] [--tier T] run Dune Bench using a saved AI model (default tier: lite)
   dunecity-agent remove ID                     remove one
   dunecity-agent key PROVIDER                  save or replace a provider's API key, or --remove it
 
@@ -1083,6 +1084,72 @@ def play(options):
     return 0
 
 
+def _find_bench_runner():
+    """Locate tools/dune-bench/run.py in either an installed desktop app or a source checkout."""
+    candidates = [
+        HERE / 'bench/tools/run.py',
+        HERE.parents[1] / 'tools/dune-bench/run.py',
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def bench(options):
+    """Run Dune Bench using a saved Dune City AI model profile or direct provider."""
+    if sys.platform not in ('darwin', 'linux'):
+        raise Problem('Dune Bench native runs require macOS or Linux; on Windows use Docker: '
+                      'ghcr.io/dunecity-project/dune-bench')
+    runner = _find_bench_runner()
+    if runner is None:
+        raise Problem('Dune Bench runner is not bundled here; run from a DuneCity checkout or use '
+                      'https://dunelegacy.com/dune-bench/bootstrap.py')
+    cmd = [sys.executable, str(runner), '--tier', options.tier]
+    agent_id = options.agent
+    if not agent_id and not options.engine and not options.model:
+        profiles = Profiles(options.config)
+        keys = Keys(profiles.keys_path)
+        rows = [s['id'] for s, probs in usable(profiles, keys) if not probs]
+        if len(rows) == 1:
+            agent_id = rows[0]
+            print(f'Using your configured Dune City AI model: {agent_id}', file=sys.stderr, flush=True)
+        elif len(rows) > 1:
+            raise Problem(f"Multiple AI models are configured ({', '.join(rows)}). "
+                          'Pass --agent ID (or --engine PROVIDER --model MODEL).')
+        else:
+            raise Problem('No AI models are configured yet. Add one in Dune City (Settings -> AI Models) '
+                          'or with `dunecity-agent add`, or pass --engine PROVIDER --model MODEL.')
+    if agent_id:
+        cmd += ['--agent', agent_id, '--agent-config', str(options.config)]
+    if options.engine:
+        cmd += ['--engine', options.engine]
+    if options.model:
+        cmd += ['--model', options.model]
+    if options.effort:
+        cmd += ['--effort', options.effort]
+    if options.billing:
+        cmd += ['--billing', options.billing]
+    if options.base_url:
+        cmd += ['--base-url', options.base_url]
+    if options.results:
+        cmd += ['--results', str(options.results)]
+    if options.runtime:
+        cmd += ['--runtime', str(options.runtime)]
+    if options.runtime_url:
+        cmd += ['--runtime-url', options.runtime_url]
+    if options.runtime_sha256:
+        cmd += ['--runtime-sha256', options.runtime_sha256]
+    if options.download_runtime or (not options.runtime and not (HERE.parents[1] / '.git').exists()):
+        cmd.append('--download-runtime')
+    if options.jobs is not None:
+        cmd += ['--jobs', str(options.jobs)]
+    if options.extra:
+        extra = options.extra[1:] if options.extra[:1] == ['--'] else options.extra
+        cmd += extra
+    return subprocess.call(cmd)
+
+
 def parser():
     top = argparse.ArgumentParser(prog='dunecity-agent', description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1122,6 +1189,22 @@ def parser():
     item = commands.add_parser('test', parents=[common], help='one trivial decision from each model (or the ones named)')
     item.add_argument('ids', nargs='*', metavar='ID')
     item.set_defaults(run=test)
+    item = commands.add_parser('bench', parents=[common], help='run Dune Bench (default tier: lite) using a saved model or provider')
+    item.add_argument('--agent', metavar='ID', help='saved model ID from `dunecity-agent list` (auto-selected if you have one)')
+    item.add_argument('--tier', default='lite', help='benchmark tier: smoke, lite (default), standard, core, all-against-atreides, full')
+    item.add_argument('--engine', help='provider engine if not using --agent (e.g. openai, anthropic, gemini, claude, codex, chatgpt, ollama)')
+    item.add_argument('--model', help='model ID if not using --agent')
+    item.add_argument('--effort', choices=EFFORTS, help='reasoning effort override')
+    item.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'), help='billing basis')
+    item.add_argument('--base-url', help='OpenAI-compatible endpoint URL')
+    item.add_argument('--results', type=Path, help='results directory (repeat to resume)')
+    item.add_argument('--runtime', type=Path, help='verified headless runtime directory')
+    item.add_argument('--runtime-url', help='prebuilt portable runtime tarball URL or local .tar.gz path')
+    item.add_argument('--runtime-sha256', help='expected SHA-256 of --runtime-url')
+    item.add_argument('--download-runtime', action='store_true', help='download and verify a prebuilt headless runtime')
+    item.add_argument('--jobs', type=int, help='concurrent cells (must be 1 for learning tiers like lite)')
+    item.add_argument('extra', nargs=argparse.REMAINDER, help='additional flags forwarded to tools/dune-bench/run.py')
+    item.set_defaults(run=bench)
     item = commands.add_parser('remove', parents=[common], help='remove one model (and a server model\'s key)')
     item.add_argument('id')
     item.set_defaults(run=remove)

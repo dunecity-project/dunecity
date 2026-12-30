@@ -548,7 +548,7 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
         instructions = task_text + REFLECTION_REPLY
     prompt = json.dumps(debrief, separators=(',', ':'))
     engine = 'command' if args.command else args.engine
-    minimax_client = None
+    api_client = None
     command = None
     stdin = None
 
@@ -566,7 +566,22 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
         from agent_seat_minimax import MiniMaxClient, PRICES
         if args.model not in PRICES or not args.minimax_budget:
             raise ValueError('MiniMax reflection requires an approved --model and --minimax-budget')
-        minimax_client = MiniMaxClient.from_environment(args.minimax_budget)
+        api_client = MiniMaxClient.from_environment(args.minimax_budget)
+    elif engine == 'chatgpt':
+        import agent_seat_chatgpt
+        home_env = os.environ.pop('DUNECITY_CHATGPT_HOME', '')
+        if home_env:
+            chatgpt_home = Path(home_env)
+        else:
+            spec = importlib.util.spec_from_file_location('dunecity_agent_dir', Path(__file__).with_name('dunecity-agent.py'))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            chatgpt_home = mod.user_directory()
+        api_client = agent_seat_chatgpt.ChatGPTClient(chatgpt_home)
+    elif engine in ('anthropic', 'openai'):
+        from agent_seat_api import client_from_environment
+        api_client = client_from_environment(engine, getattr(args, 'base_url', None),
+                                             key_var=getattr(args, 'api_key_env', None))
     elif engine == 'claude':
         command = ['claude', '-p', '--safe-mode', '--tools', 'Read,Grep,Glob',
                    '--allowed-tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk',
@@ -582,7 +597,7 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
                    '--no-rules', '--no-skills', '--cwd', str(logs_root),
                    '--system-prompt', instructions]
 
-    if engine not in ('command', 'minimax'):
+    if engine not in ('command', 'minimax', 'anthropic', 'openai', 'chatgpt'):
         if args.effort != 'auto':
             if engine == 'omp':
                 command += ['--thinking', args.effort]
@@ -602,8 +617,8 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
         stderr_path = output_dir / f'reflection{suffix}.agent.stderr'
         latency = None
         try:
-            if engine == 'minimax':
-                text, usage, actual_model, latency = minimax_client.complete(
+            if api_client is not None:
+                text, usage, actual_model, latency = api_client.complete(
                     args.model, instructions, prompt, args.agent_timeout, raw_path,
                     f"{debrief.get('game_id') or 'round'}:reflection", args.effort)
                 response = loop.parse_decision(text, usage, actual_model)
@@ -652,7 +667,7 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
                 f'"strategy_memory" (target 2500-6000 chars, max {MAX_STRATEGY_MEMORY_CHARS} chars). '
                 'No markdown fences or prose.'
             )
-            if engine == 'minimax':
+            if api_client is not None:
                 prompt += correction
             elif stdin is None:
                 command[-1] += correction
@@ -683,9 +698,11 @@ def main():
     parser.add_argument('--deadline-seconds', type=int, required=True)
     parser.add_argument('--prior-memory', type=Path)
     parser.add_argument('--prior-rounds-json', type=Path, required=True)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'command'), required=True)
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai', 'chatgpt', 'command'), required=True)
     parser.add_argument('--model', required=True)
     parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
+    parser.add_argument('--base-url', help='OpenAI-compatible endpoint URL for --engine openai')
+    parser.add_argument('--api-key-env', help='Environment variable holding the API key')
     parser.add_argument('--command')
     parser.add_argument('--minimax-budget', type=Path)
     parser.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'), default='unreported')

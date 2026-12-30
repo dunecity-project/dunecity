@@ -24,8 +24,10 @@
 #include <GUI/GUIStyle.h>
 #include <GUI/MsgBox.h>
 #include <GUI/QstBox.h>
+#include <GUI/Window.h>
 
 #include <globals.h>
+#include <misc/FileSystem.h>
 #include <misc/MenuPalette.h>
 #include <misc/format.h>
 #include <misc/string_util.h>
@@ -33,6 +35,7 @@
 #include <players/PlayerFactory.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <initializer_list>
 #include <sstream>
 #include <stdexcept>
@@ -44,6 +47,173 @@ namespace {
 constexpr int kNameLength = 32;
 /// The setup guide, for players and the AI assistants that help them: docs/ai-models.md on the website.
 constexpr char kGuidePage[] = "https://dunelegacy.com/ai-models.html";
+constexpr char kBenchGuidePage[] = "https://dunelegacy.com/dune-bench-harness.html";
+constexpr char kBenchBoardPage[] = "https://dunelegacy.com/dune-bench.html";
+constexpr char kBenchAgentPrompt[] =
+    "Read https://dunelegacy.com/dune-bench/AGENTS.md and run Dune Bench --tier lite with my signed-in account. "
+    "Start with --tier smoke first to verify setup, then run --tier lite and report win/loss/draw per map.";
+
+std::string shellQuote(const std::string& value) {
+    if(value.find_first_of(" \t'\"\\$&|;()<>*?[]") == std::string::npos) return value;
+    std::string quoted = "'";
+    for(const char c : value) {
+        if(c == '\'') quoted += "'\\''";
+        else quoted += c;
+    }
+    quoted += "'";
+    return quoted;
+}
+
+std::string duneBenchCommand(const std::string& agentId) {
+#ifdef _WIN32
+    (void)agentId;
+    return "docker run --rm -it -e OPENAI_API_KEY -v \"%cd%\\results:/results\" "
+           "ghcr.io/dunecity-project/dune-bench --tier lite --engine openai --model gpt-5 --results /results/run1";
+#else
+    std::string agentDir;
+    if(const char* overrideDir = std::getenv("DUNECITY_AGENT_DIR"); overrideDir && *overrideDir) {
+        agentDir = overrideDir;
+    } else {
+        std::string data = getDuneLegacyDataDir();
+        if(!data.empty() && data.back() != '/' && data.back() != '\\') data += '/';
+        agentDir = data + "agent";
+    }
+    std::string cmd = shellQuote(agentDir + "/dunecity-agent") + " bench --tier lite";
+    if(!agentId.empty()) cmd += " --agent " + agentId;
+    return cmd;
+#endif
+}
+
+class DuneBenchDialog : public Window {
+public:
+    static DuneBenchDialog* create(const std::string& selectedLabel, const std::string& selectedId) {
+        auto* dialog = new DuneBenchDialog(selectedLabel, selectedId);
+        dialog->pAllocated = true;
+        return dialog;
+    }
+
+    void resize(Point newSize) override { resize(newSize.x, newSize.y); }
+    void resize(Uint32 width, Uint32 height) override {
+        Window::resize(width, height);
+        position.x = (getRendererWidth() - getSize().x) / 2;
+        position.y = (getRendererHeight() - getSize().y) / 2;
+    }
+
+    bool handleKeyPress(SDL_KeyboardEvent& key) override {
+        if(key.keysym.sym == SDLK_ESCAPE) {
+            onClose();
+            return true;
+        }
+        return Window::handleKeyPress(key);
+    }
+
+private:
+    DuneBenchDialog(const std::string& selectedLabel, const std::string& selectedId)
+        : Window(50, 50, 50, 50), benchCommand(duneBenchCommand(selectedId)) {
+        const int width = std::min(std::max(getRendererWidth() - 60, 560), 760);
+        const int height = std::min(std::max(getRendererHeight() - 60, 380), 470);
+        setWindowWidget(&container);
+
+        titleLabel.setText(_("DUNE BENCH"));
+        titleLabel.setTextFontSize(20);
+        titleLabel.setAlignment(Alignment_HCenter);
+
+        std::string body;
+        body += _("Dune Bench scores how well an AI model plans a Dune City base and production across real headless "
+                  "games (paused while the model thinks; QuantBot commands the army and harvesters).\n\n");
+        body += _("Recommended first run: Lite (8 popular community maps ramping from Medium to Hard, Brutal, and "
+                  "All against Atreides 1v4, with cross-game learning between each map). Use --tier standard for the "
+                  "40-game leaderboard tier or --tier smoke for a quick 2-game setup check.\n\n");
+#ifdef _WIN32
+        body += _("1. Run via Docker (Windows / zero local compiler setup):\n");
+        body += benchCommand + "\n\n";
+#else
+        if(!selectedLabel.empty()) {
+            body += fmt::sprintf(_("1. Run Lite with your selected model (%s) in Terminal:\n"), selectedLabel);
+        } else {
+            body += _("1. Run Lite with a saved model in Terminal (select a model first to pre-fill --agent):\n");
+        }
+        body += benchCommand + "\n";
+        body += _("   (Auto-downloads the verified prebuilt headless runtime when available; pass --engine and --model "
+                  "directly to test OpenAI, Anthropic, Gemini, OpenRouter, Claude, Codex, ChatGPT, or Ollama.)\n\n");
+#endif
+        body += _("2. Or paste this prompt into Claude Code, Codex, or Gemini CLI:\n");
+        body += std::string(kBenchAgentPrompt) + "\n\n";
+        body += _("3. Submit your validated result.json to the public leaderboard at dunelegacy.com/dune-bench.html.");
+
+        bodyText.setTextFontSize(12);
+        bodyText.setText(body);
+
+        feedbackLabel.setTextFontSize(12);
+        feedbackLabel.setAlignment(Alignment_HCenter);
+
+        copyCmdButton.setText(_("Copy command"));
+        copyCmdButton.setOnClick([this]() { copyToClipboard(benchCommand, _("Copied Dune Bench command to clipboard.")); });
+        copyPromptButton.setText(_("Copy AI prompt"));
+        copyPromptButton.setOnClick([this]() { copyToClipboard(kBenchAgentPrompt, _("Copied AI assistant prompt to clipboard.")); });
+        guideButton.setText(_("Open guide"));
+        guideButton.setOnClick([this]() { openUrl(kBenchGuidePage); });
+        boardButton.setText(_("Leaderboard"));
+        boardButton.setOnClick([this]() { openUrl(kBenchBoardPage); });
+        closeButton.setText(_("Close"));
+        closeButton.setOnClick([this]() { onClose(); });
+
+        const int pad = 16;
+        const int inner = width - 2 * pad;
+        container.addWidget(&titleLabel, Point(pad, 12), Point(inner, 28));
+        container.addWidget(&bodyText, Point(pad, 46), Point(inner, height - 156));
+        container.addWidget(&feedbackLabel, Point(pad, height - 104), Point(inner, 20));
+
+        const int gap = 8;
+        const int btnW = (inner - 3 * gap) / 4;
+        const int row1Y = height - 78;
+        container.addWidget(&copyCmdButton, Point(pad, row1Y), Point(btnW, 28));
+        container.addWidget(&copyPromptButton, Point(pad + btnW + gap, row1Y), Point(btnW, 28));
+        container.addWidget(&guideButton, Point(pad + 2 * (btnW + gap), row1Y), Point(btnW, 28));
+        container.addWidget(&boardButton, Point(pad + 3 * (btnW + gap), row1Y), Point(inner - 3 * (btnW + gap), 28));
+
+        const int closeW = 110;
+        container.addWidget(&closeButton, Point((width - closeW) / 2, height - 42), Point(closeW, 28));
+        closeButton.setActive();
+        resize(width, height);
+    }
+
+    void copyToClipboard(const std::string& text, const std::string& successMessage) {
+        if(SDL_SetClipboardText(text.c_str()) == 0) {
+            feedbackLabel.setTextColor(COLOR_DEFAULT);
+            feedbackLabel.setText(successMessage);
+        } else {
+            feedbackLabel.setTextColor(COLOR_RED);
+            feedbackLabel.setText(fmt::sprintf(_("Could not copy to clipboard: %s"), SDL_GetError()));
+        }
+    }
+
+    void openUrl(const char* url) {
+        if(SDL_OpenURL(url) == 0) {
+            feedbackLabel.setTextColor(COLOR_DEFAULT);
+            feedbackLabel.setText(fmt::sprintf(_("Opened %s"), url));
+        } else {
+            feedbackLabel.setTextColor(COLOR_RED);
+            feedbackLabel.setText(fmt::sprintf(_("Could not open %s: %s"), url, SDL_GetError()));
+        }
+    }
+
+    void onClose() {
+        Window* pParentWindow = dynamic_cast<Window*>(getParent());
+        if(pParentWindow != nullptr) pParentWindow->closeChildWindow();
+    }
+
+    std::string     benchCommand;
+    StaticContainer container;
+    Label           titleLabel;
+    TextView        bodyText;
+    Label           feedbackLabel;
+    TextButton      copyCmdButton;
+    TextButton      copyPromptButton;
+    TextButton      guideButton;
+    TextButton      boardButton;
+    TextButton      closeButton;
+};
 
 bool usesServer(const std::string& kind) { return kind == "local" || kind == "server"; }
 bool usesKey(const std::string& kind) { return kind == "api" || kind == "server"; }
@@ -130,7 +300,8 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
                         "Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key (Gemini plans cannot be "
                         "used here: get a free key from Google AI Studio). Pick a model, then Test and add.\n"
                         "2. Play: select your model and press Play to watch it or play against it, or choose it as a "
-                        "player in Custom Game, Random Skirmish or Civilization Wars. The Setup guide has more."));
+                        "player in Custom Game, Random Skirmish or Civilization Wars. Press Dune Bench to score your "
+                        "model across 8 popular community maps (Lite) or 40 maps (Standard)."));
 
     agentsTitle.setText(_("Your models"));
     agentsTitle.setTextFontSize(16);
@@ -198,6 +369,8 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     statusText.setTextFontSize(12);
     backButton.setText(_("Back"));
     backButton.setOnClick([this]() { quit(); });
+    benchButton.setText(_("Dune Bench"));
+    benchButton.setOnClick([this]() { onBench(); });
     guideButton.setText(_("Setup guide"));
     guideButton.setOnClick([this]() {
         if(SDL_OpenURL(kGuidePage) != 0) {
@@ -333,6 +506,7 @@ void AIModelsMenu::layoutControls() {
     const int bottomX = std::max(x, crest);
     place(&statusText, bottomX, height - 76, x + w - bottomX, 36);
     place(&backButton, bottomX, height - 34, 95, 28);
+    place(&benchButton, x + w - 248, height - 34, 120, 28);
     place(&guideButton, x + w - 120, height - 34, 120, 28);
 }
 
@@ -731,6 +905,12 @@ void AIModelsMenu::onPlay() {
     openWindow(QstBox::create(fmt::sprintf(_("Play a Random Skirmish with %s: watch it play your house, or play against it yourself?"),
                                            agent->label),
                               _("Watch it"), _("Play against it"), QSTBOX_BUTTON1));
+}
+
+void AIModelsMenu::onBench() {
+    const Agent* agent = selectedAgent();
+    openWindow(DuneBenchDialog::create(agent != nullptr ? agent->label : std::string(),
+                                       agent != nullptr ? agent->id : std::string()));
 }
 
 void AIModelsMenu::play(const std::string& id, const std::string& label, bool watch) {

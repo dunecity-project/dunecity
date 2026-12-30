@@ -5,11 +5,11 @@ import runpy
 import signal
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+from common import HARNESS_DIR
+
 
 def interrupted(_signal, _frame):
     raise SystemExit(128 + _signal)
-
 
 
 def main():
@@ -17,9 +17,9 @@ def main():
         raise SystemExit('usage: harness.py {5311,cadence-v2,informed-v1,informed-v2} [agent-seat-loop arguments]')
     signal.signal(signal.SIGTERM, interrupted)
     cadence = sys.argv.pop(1)
-    sys.path.insert(0, str(ROOT / 'scenarios/harness'))
+    sys.path.insert(0, str(HARNESS_DIR))
     loop = (Path(__file__).parent / 'reference/5311/agent-seat-loop.py' if cadence == '5311'
-            else ROOT / 'scenarios/harness/agent-seat-loop.py')
+            else HARNESS_DIR / 'agent-seat-loop.py')
     sys.argv[0] = str(loop)
     runpy.run_path(str(loop), run_name='__main__')
 

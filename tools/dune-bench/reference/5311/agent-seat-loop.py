@@ -349,7 +349,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         stdin = json.dumps(dict(management_report=report, **visible_state,
                                 decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
         engine = 'command'
-    elif args.engine == 'minimax':
+    elif args.engine in ('minimax', 'anthropic', 'openai', 'chatgpt'):
         command, stdin, engine = None, None, args.engine
     elif args.engine == 'claude':
         command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
@@ -373,7 +373,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             command += ['--effort', effort]
         elif engine == 'codex':
             command += ['-c', 'model_reasoning_effort="' + effort + '"']
-    if not args.command and engine != 'minimax':
+    if not args.command and engine not in ('minimax', 'anthropic', 'openai', 'chatgpt'):
         if args.model:
             command += ['--model', args.model]
         command.append(instructions + prompt if engine == 'codex' else prompt)
@@ -384,8 +384,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         started, latency = time.monotonic(), None
         try:
             raw_path = directory / f'turn-{turn}{suffix}.agent.json'
-            if engine == 'minimax':
-                text, usage, actual_model, latency = args.minimax_client.complete(
+            if engine in ('minimax', 'anthropic', 'openai', 'chatgpt'):
+                client = args.minimax_client if engine == 'minimax' else args.api_client
+                text, usage, actual_model, latency = client.complete(
                     args.model, instructions, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
                 response = parse_decision(text, usage, actual_model)
             else:
@@ -427,7 +428,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                           '. Return only the required JSON object for this unchanged paused state, with ' +
                           json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
                           '. No explanation or Markdown.')
-            if engine == 'minimax':
+            if engine in ('minimax', 'anthropic', 'openai', 'chatgpt'):
                 prompt += correction
             elif stdin is None:
                 command[-1] += correction
@@ -537,8 +538,10 @@ from agent_seat_plans import StandingPlan
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai', 'chatgpt'), default='omp')
     parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID')
+    parser.add_argument('--base-url', help='OpenAI-compatible endpoint URL for --engine openai')
+    parser.add_argument('--api-key-env', help='Environment variable holding the API key')
     parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD accounting ledger; no spending cap')
     parser.add_argument('--describe-match', action='store_true', help='Give both learning-study arms the same known map, house and difficulty facts')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
@@ -579,6 +582,26 @@ def main():
         if args.model not in PRICES or not args.minimax_budget:
             parser.error('MiniMax requires an approved --model and --minimax-budget')
         args.minimax_client = MiniMaxClient.from_environment(args.minimax_budget)
+    elif args.engine == 'chatgpt' and not args.command and args.preset != 'none':
+        import agent_seat_chatgpt
+        if not args.model:
+            parser.error('--engine chatgpt requires --model')
+        home_env = os.environ.pop('DUNECITY_CHATGPT_HOME', '')
+        if home_env:
+            chatgpt_home = Path(home_env)
+        else:
+            import importlib.util
+            harness_dir = Path(agent_seat_chatgpt.__file__).resolve().parent
+            spec = importlib.util.spec_from_file_location('dunecity_agent_dir', harness_dir / 'dunecity-agent.py')
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            chatgpt_home = mod.user_directory()
+        args.api_client = agent_seat_chatgpt.ChatGPTClient(chatgpt_home)
+    elif args.engine in ('anthropic', 'openai') and not args.command and args.preset != 'none':
+        from agent_seat_api import client_from_environment
+        if not args.model:
+            parser.error(f'--engine {args.engine} requires --model')
+        args.api_client = client_from_environment(args.engine, args.base_url, key_var=args.api_key_env)
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
     if args.plan_refresh_turns <= 0:

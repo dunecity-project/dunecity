@@ -940,11 +940,12 @@ def main():
     global TOLERANT_JSON_KEY
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai'), default='omp')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai', 'chatgpt'), default='omp')
     parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID; '
-                        'anthropic and openai require one')
+                        'anthropic, openai and chatgpt require one')
     parser.add_argument('--base-url', help='openai engine: an OpenAI-compatible endpoint instead of https://api.openai.com/v1 '
-                        '(keys: ANTHROPIC_API_KEY or OPENAI_API_KEY in the environment)')
+                        '(keys: ANTHROPIC_API_KEY, OPENAI_API_KEY or --api-key-env in the environment)')
+    parser.add_argument('--api-key-env', help='Environment variable holding the API key for direct API engines')
     parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD accounting ledger; no spending cap')
     parser.add_argument('--describe-match', action='store_true', help='Give both learning-study arms the same known map, house and difficulty facts')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
@@ -1009,12 +1010,29 @@ def main():
         if args.model not in PRICES or not args.minimax_budget:
             parser.error('MiniMax requires an approved --model and --minimax-budget')
         args.api_client = MiniMaxClient.from_environment(args.minimax_budget)
+    elif args.engine == 'chatgpt' and not args.command and args.preset != 'none':
+        import agent_seat_chatgpt
+        if not args.model:
+            parser.error('--engine chatgpt requires --model')
+        home_env = os.environ.pop('DUNECITY_CHATGPT_HOME', '')
+        if home_env:
+            chatgpt_home = Path(home_env)
+        else:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('dunecity_agent_dir', Path(__file__).with_name('dunecity-agent.py'))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            chatgpt_home = mod.user_directory()
+        try:
+            args.api_client = agent_seat_chatgpt.ChatGPTClient(chatgpt_home)
+        except (RuntimeError, ValueError) as error:
+            parser.error(str(error))
     elif args.engine in API_ENGINES and not args.command and args.preset != 'none':
         from agent_seat_api import client_from_environment
         if not args.model:
             parser.error(f'--engine {args.engine} requires --model')
         try:
-            args.api_client = client_from_environment(args.engine, args.base_url)
+            args.api_client = client_from_environment(args.engine, args.base_url, key_var=args.api_key_env)
         except (RuntimeError, ValueError) as error:
             parser.error(str(error))
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:

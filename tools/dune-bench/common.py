@@ -11,9 +11,55 @@ from pathlib import Path
 import re
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = Path(__file__).resolve().parent
+
+
+def _detect_paths():
+    """Locate repo root, benchmarks dir, and harness dir across Git checkouts, Docker, and desktop apps."""
+    # Source checkout or Docker layout: <root>/tools/dune-bench/common.py
+    repo_root = SCHEMAS.parents[1]
+    if (repo_root / 'benchmarks/dune-bench').is_dir() and (repo_root / 'scenarios/harness').is_dir():
+        return repo_root, repo_root / 'benchmarks/dune-bench', repo_root / 'scenarios/harness'
+    # Desktop app layout: <app>/agent/bench/tools/common.py
+    bench_dir = SCHEMAS.parent
+    agent_dir = bench_dir.parent
+    if (bench_dir / 'benchmarks').is_dir() and (agent_dir / 'agent-seat-loop.py').is_file():
+        return agent_dir.parent, bench_dir / 'benchmarks', agent_dir
+    return repo_root, repo_root / 'benchmarks/dune-bench', repo_root / 'scenarios/harness'
+
+
+ROOT, BENCHMARKS_DIR, HARNESS_DIR = _detect_paths()
 RESOLVED = frozenset(('won', 'lost', 'time_limit', 'reply_failure'))
+
+
+def resolve_repo_file(relative_path, runtime=None):
+    """Resolve a repository-relative suite/map/options path across source, app bundle, and runtime."""
+    rel = Path(relative_path)
+    candidates = [ROOT / rel]
+    rel_posix = rel.as_posix()
+    if rel_posix.startswith('benchmarks/dune-bench/'):
+        candidates.append(BENCHMARKS_DIR / rel_posix[len('benchmarks/dune-bench/'):])
+    if rel_posix.startswith('data/'):
+        sub = rel_posix[len('data/'):]
+        candidates.extend([ROOT / sub, ROOT / 'data' / sub])
+    if runtime is not None:
+        bdir = Path(runtime['build_dir'])
+        candidates.extend([
+            bdir / 'bin/dunecity.app/Contents/Resources' / rel,
+            bdir / 'share/DuneCity' / rel,
+            bdir / 'bin' / rel,
+        ])
+        if rel_posix.startswith('data/'):
+            sub = rel_posix[len('data/'):]
+            candidates.extend([
+                bdir / 'bin/dunecity.app/Contents/Resources/data' / sub,
+                bdir / 'share/DuneCity/data' / sub,
+                bdir / 'bin/data' / sub,
+            ])
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 # Players see win / loss / draw. A game that reaches its time limit without an
 # elimination is a draw; result.json keeps the stored outcome `time_limit`.
 SHOWN = {'won': 'win', 'lost': 'loss', 'time_limit': 'draw', 'reply_failure': 'reply failed'}
@@ -299,7 +345,7 @@ def validate_control_index(index, manifest):
             raise ValueError('Control index outcome disagrees with the suite reference')
 
 
-def validate_manifest(manifest):
+def validate_manifest(manifest, *, runtime=None):
     validate_document(manifest, 'suite')
     ids = [cell['id'] for cell in manifest['cells']]
     if len(set(ids)) != len(ids):
@@ -342,9 +388,10 @@ def validate_manifest(manifest):
             source = Path(cell['map']['source'])
             if source.is_absolute() or '..' in source.parts:
                 raise ValueError('Authored map must be a repository-relative path')
-            if not (ROOT / source).is_file():
+            resolved_source = resolve_repo_file(source, runtime=runtime)
+            if not resolved_source.is_file():
                 raise ValueError(f'Authored map not found: {source}')
-            if sha256(ROOT / source) != cell['map'].get('sha256'):
+            if sha256(resolved_source) != cell['map'].get('sha256'):
                 raise ValueError(f'Authored map digest mismatch: {source}')
         if 'roster' in cell:
             roster = cell['roster']
@@ -361,17 +408,19 @@ def validate_manifest(manifest):
                 raise ValueError(f"{cell['id']}: a roster plays an authored map in its own slots")
         if 'game_options' in cell:
             options = Path(cell['game_options']['path'])
-            if options.is_absolute() or '..' in options.parts or not (ROOT / options).is_file():
+            resolved_options = resolve_repo_file(options, runtime=runtime)
+            if options.is_absolute() or '..' in options.parts or not resolved_options.is_file():
                 raise ValueError(f"{cell['id']}: game options must be a repository file")
-            if sha256(ROOT / options) != cell['game_options']['sha256']:
+            if sha256(resolved_options) != cell['game_options']['sha256']:
                 raise ValueError(f'Game options digest mismatch: {options}')
     reference = manifest['control_reference']
     control_path = Path(reference['path'])
     if control_path.is_absolute() or '..' in control_path.parts:
         raise ValueError('Control index must be a repository-relative path')
-    if sha256(ROOT / control_path) != reference['sha256']:
+    resolved_control = resolve_repo_file(control_path, runtime=runtime)
+    if sha256(resolved_control) != reference['sha256']:
         raise ValueError('Control index checksum does not match the suite')
-    validate_control_index(load(ROOT / control_path), manifest)
+    validate_control_index(load(resolved_control), manifest)
 
 
 def evidence(path, base):

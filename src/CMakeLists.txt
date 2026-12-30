@@ -997,7 +997,12 @@ if(APPLE)
             COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUNDLE_RESOURCES_DIR}/agent/"
             COMMAND chmod 755 "${BUNDLE_RESOURCES_DIR}/agent/dunecity-agent"
             COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUNDLE_RESOURCES_DIR}/agent/README.md"
-            COMMENT "Copying the agent bridge into app bundle Resources"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${BUNDLE_RESOURCES_DIR}/agent/bench"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/tools/dune-bench" "${BUNDLE_RESOURCES_DIR}/agent/bench/tools"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUNDLE_RESOURCES_DIR}/agent/bench/tools/__pycache__"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUNDLE_RESOURCES_DIR}/agent/bench/tools/reference/5311/__pycache__"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench" "${BUNDLE_RESOURCES_DIR}/agent/bench/benchmarks"
+            COMMENT "Copying the agent bridge and Dune Bench runner into app bundle Resources"
         )
     endif()
 
@@ -1080,7 +1085,13 @@ elseif(NOT EMSCRIPTEN)
         if(WIN32)
             set(AGENT_PLATFORM_COMMAND COMMAND ${CMAKE_COMMAND} -E copy_directory "${AGENT_PYTHON_DIR}" "${BUILD_RUNTIME_DIR}/agent/python")
         else()
-            set(AGENT_PLATFORM_COMMAND COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent")
+            set(AGENT_PLATFORM_COMMAND
+                COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/agent/bench"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/tools/dune-bench" "${BUILD_RUNTIME_DIR}/agent/bench/tools"
+                COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUILD_RUNTIME_DIR}/agent/bench/tools/__pycache__"
+                COMMAND ${CMAKE_COMMAND} -E remove_directory "${BUILD_RUNTIME_DIR}/agent/bench/tools/reference/5311/__pycache__"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench" "${BUILD_RUNTIME_DIR}/agent/bench/benchmarks")
         endif()
         add_custom_command(
             TARGET dunecity
@@ -1191,6 +1202,11 @@ elseif(NOT APPLE)
         install(PROGRAMS "${AGENT_BRIDGE_DIR}/dunecity-agent"
             DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
         install(FILES "${AGENT_GUIDE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent RENAME README.md)
+        install(DIRECTORY "${CMAKE_SOURCE_DIR}/tools/dune-bench/"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent/bench/tools
+            PATTERN "__pycache__" EXCLUDE)
+        install(DIRECTORY "${CMAKE_SOURCE_DIR}/benchmarks/dune-bench/"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent/bench/benchmarks)
     endif()
 endif()
 

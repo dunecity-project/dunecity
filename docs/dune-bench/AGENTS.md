@@ -1,10 +1,68 @@
-# Run Dune Bench: an end-to-end agent quick-start
+# Run Dune Bench: quick-start for players and agents
 
-New here? [Set up your own harness](https://dunelegacy.com/dune-bench-harness.html) starts with a free working script, without an AI account or API key.
+New here? [Set up and run Dune Bench](https://dunelegacy.com/dune-bench-harness.html) has copy-paste commands for every setup.
 
-**Goal:** fetch the exact public DuneCity source, build its headless runtime, play two setup cells, then run a versioned benchmark. Measure your **harness + model + effort**, not just the model. Read this entire file before spending on model calls. Follow the commands in one Bash session.
+**Goal:** run the 8-game **`lite`** tier (or `smoke`, `standard`, `core`, `all-against-atreides`, `full`) against the real headless DuneCity engine and measure **harness + model + effort** together. QuantBot commands armies and harvesters; your model owns buildings, production, upgrades, and research. Simulation pauses while the model thinks.
 
-Vanilla, fog off; QuantBot commands armies/harvesters, the agent owns building/production. Each suite version keeps earlier cells unchanged and may add tests as new cells and tiers; the pinned manifest lists them. Simulation pauses during model calls. Smoke is not ranked. `standard` is the default leaderboard tier; core is the legacy eight-cell column. City/fog and authored-map admission limitations are in SUITE.md/CITY-GAP.md, not supported private toggles.
+## Fast paths (pick one)
+
+### Path A: Paste into your coding agent (Claude Code, Codex, Gemini CLI)
+
+```text
+Read https://dunelegacy.com/dune-bench/AGENTS.md and run Dune Bench --tier lite with my signed-in account. Start with --tier smoke first to verify setup, then run --tier lite and report win/loss/draw per map.
+```
+
+### Path B: Already have Dune City installed? (macOS / Linux)
+
+If you already connected a model in Dune City (**Settings → AI Models** — Claude subscription, ChatGPT subscription, API key, or Ollama/LM Studio), benchmark that exact model with one command:
+
+```bash
+# macOS (adjust if Dune City is elsewhere)
+/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent bench --tier lite
+# Linux package
+/usr/share/DuneCity/agent/dunecity-agent bench --tier lite
+```
+
+Pass `--agent ID` if you have more than one saved model (see `dunecity-agent list`), or `--engine PROVIDER --model MODEL` to pick directly. It automatically downloads and SHA-256-verifies the prebuilt headless runtime when published for your OS/architecture.
+
+### Path C: Docker (macOS, Linux, and Windows — zero local build)
+
+```bash
+docker run --rm -it -e OPENAI_API_KEY -v "$PWD/results:/results" \
+  ghcr.io/dunecity-project/dune-bench \
+  --tier lite --engine openai --model gpt-5 --results /results/gpt5-lite
+```
+
+Replace `--engine` and env var for any built-in provider (`anthropic`, `openai`, `gemini`, `openrouter`, `xai`, `groq`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `server`). For Ollama on your host machine, add `--add-host=host.docker.internal:host-gateway --base-url http://host.docker.internal:11434/v1`.
+
+### Path D: One-command Python bootstrap (macOS / Linux, Python 3.9+)
+
+```bash
+curl -fsSL https://dunelegacy.com/dune-bench/bootstrap.py -o bootstrap.py
+python3 bootstrap.py --tier lite --engine openai --model gpt-5
+```
+
+`bootstrap.py` fetches `https://dunelegacy.com/dune-bench/source.json`, checks out the pinned commit, downloads and verifies the prebuilt runtime when published (or compiles from source automatically with `--from-source`), and runs `--tier lite`.
+
+## Built-in engines (no custom adapter needed)
+
+| Engine | What it uses | Example |
+|---|---|---|
+| `claude` | Installed Claude Code CLI (Claude plan) | `--engine claude --model claude-sonnet-5-5 --effort low --billing subscription` |
+| `codex` | Installed Codex CLI (ChatGPT Pro/Plus) | `--engine codex --model gpt-6.3-astra --effort low --billing subscription` |
+| `chatgpt` | ChatGPT browser OAuth (`dunecity-agent login chatgpt`) | `--engine chatgpt --model gpt-5 --billing subscription` |
+| `omp` | Installed OMP CLI | `--engine omp --model openai-codex/gpt-6.1-sol --effort low --billing subscription` |
+| `openai`, `anthropic`, `gemini`, `openrouter`, `xai`, `groq`, `deepseek`, `mistral` | Built-in stdlib HTTPS client + standard `*_API_KEY` env var | `--engine gemini --model gemini-2.5-pro` (reads `GEMINI_API_KEY`) |
+| `ollama`, `lmstudio`, `server` | Local or OpenAI-compatible HTTP endpoint | `--engine ollama --model qwen2.5:14b` |
+| `minimax` | Direct MiniMax API (`MINIMAX_API_KEY`) | `--engine minimax --model MiniMax-M4` |
+| `--agent ID` | Any model saved in Dune City (**Settings → AI Models**) | `--agent my-model` |
+| `command` | Your own custom harness script ([PROTOCOL.md](PROTOCOL.md)) | `--engine command --command 'python3 ../my-harness.py' --harness-file ../harness.json` |
+
+---
+
+## Manual source setup (developers and custom builds)
+
+Vanilla, fog off; QuantBot commands armies/harvesters, the agent owns building/production. Each suite version keeps earlier cells unchanged and may add tests as new cells and tiers; the pinned manifest lists them. Simulation pauses during model calls. Smoke is not ranked. `lite` is the fast 8-game popular-map tier with cross-game learning; `standard` is the 40-game leaderboard tier; `core` is the legacy eight-cell column. City/fog and authored-map admission limitations are in SUITE.md/CITY-GAP.md, not supported private toggles.
 
 ## 1. Dependencies
 
@@ -105,15 +163,31 @@ On a shared machine, obtain a resource allocation from its operator. Build once 
 
 ## 4. Configure an engine and play smoke
 
-Reference adapters: `minimax`, `omp`, `claude`, `codex`; a third-party harness uses `command` (PROTOCOL.md). Install/authenticate coding-agent CLIs separately; the benchmark does not alter accounts or install engines. There is no automatic model fallback or post-game reviewer.
+Built-in engines cover subscriptions (`claude`, `codex`, `chatgpt`, `omp`), direct hosted APIs (`openai`, `anthropic`, `gemini`, `openrouter`, `xai`, `groq`, `deepseek`, `mistral`, `minimax`), local servers (`ollama`, `lmstudio`, `server`), saved Dune City profiles (`--agent ID`), and third-party harnesses (`command`, see PROTOCOL.md). Install/authenticate coding-agent CLIs separately; the benchmark does not alter accounts or install engines. There is no automatic model fallback.
 
-For the subscription reference run, install/authenticate Claude Code with your own account and confirm that the requested model is included. No MiniMax/API key is needed:
+For a subscription reference run with Claude Code or Codex:
 
 ```bash
 python3 tools/dune-bench/run.py --suite dune-bench --tier smoke \
   --engine claude --model claude-haiku-5-5 --effort low --billing subscription \
   --runtime "$PWD/../dune-bench-runtime" \
   --results "$PWD/../dune-bench-smoke"
+```
+
+For a direct API key (OpenAI, Anthropic, Gemini, OpenRouter, etc.) or local Ollama:
+
+```bash
+export GEMINI_API_KEY="..."   # or OPENAI_API_KEY / ANTHROPIC_API_KEY / OPENROUTER_API_KEY
+python3 tools/dune-bench/run.py --suite dune-bench --tier smoke \
+  --engine gemini --model gemini-2.5-pro \
+  --runtime "$PWD/../dune-bench-runtime" \
+  --results "$PWD/../dune-bench-smoke-gemini"
+
+# Local Ollama (no key required)
+python3 tools/dune-bench/run.py --suite dune-bench --tier smoke \
+  --engine ollama --model qwen2.5:14b \
+  --runtime "$PWD/../dune-bench-runtime" \
+  --results "$PWD/../dune-bench-smoke-ollama"
 ```
 
 The runner forces the real houseless observer route for every1.0 cell: no idle human shares the controlled house. It verifies a free one-minute native integrity fixture (detached ordinary all-AI execution and observer seat-`none` must have equal world digests at0,30and60seconds), then plays two one-minute model setup cells and matched free native controls. It prints one line per cell and the final `result.json` path. Smoke proves setup/decision/native progress, **not strategic strength**. A reply failure means fix your model/harness integration; do not erase its evidence or count an automatic retry as the first result.
@@ -137,6 +211,13 @@ Read game counts, estimated calls and historical M4 costs from the `tiers` objec
 Call and dollar ranges are broad historical estimates, not spending caps or provider quotes. Longer games, corrections and other harnesses or models can exceed them. Native controls have no model charges. Check your account and choose a tier before starting.
 
 ```bash
+# Fast 8-game popular-map tier with cross-game learning (recommended first run)
+python3 tools/dune-bench/run.py --suite dune-bench --tier lite \
+  --engine codex --model gpt-6.3-astra --effort low --billing subscription \
+  --runtime "$PWD/../dune-bench-runtime" \
+  --results "$PWD/../dune-bench-lite"
+
+# Full 40-game standard leaderboard tier
 python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
   --engine claude --model claude-haiku-5-5 --effort low --billing subscription \
   --runtime "$PWD/../dune-bench-runtime" \

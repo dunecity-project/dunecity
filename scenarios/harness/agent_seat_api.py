@@ -258,11 +258,11 @@ def make_client(engine, api_key, base_url=None):
     raise ValueError(f'{engine} is not a direct-API engine')
 
 
-def client_from_environment(engine, base_url=None):
-    """A harness run's client, keyed from ANTHROPIC_API_KEY or OPENAI_API_KEY. The key leaves the
-    environment: the game and the processes started after it never inherit it."""
-    name = KEY_VARIABLES[engine]
-    key = os.environ.pop(name, '')
+def client_from_environment(engine, base_url=None, key_var=None):
+    """A harness run's client, keyed from key_var or ANTHROPIC_API_KEY / OPENAI_API_KEY. The key leaves
+    the environment: the game and the processes started after it never inherit it."""
+    name = key_var or KEY_VARIABLES[engine]
+    key = os.environ.pop(name, '') if name else ''
     try:
         return make_client(engine, key, base_url)
     except RuntimeError as error:

@@ -1,0 +1,193 @@
+name: Dune Bench Prebuilt Runtimes
+
+on:
+  push:
+    tags:
+      - 'dune-bench-*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref or full 40-char commit SHA to package (defaults to current ref)'
+        type: string
+        default: ''
+      release_tag:
+        description: 'Optional GitHub release tag to publish portable runtime tarballs to'
+        type: string
+        default: ''
+      push_docker:
+        description: 'Push multi-arch container image to ghcr.io/dunecity-project/dune-bench'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-tarballs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform_tag: linux-x64
+            os: ubuntu-24.04
+            jobs: 4
+          - platform_tag: linux-arm64
+            os: ubuntu-24.04-arm
+            jobs: 4
+          - platform_tag: macos-arm64
+            os: macos-15
+            jobs: 4
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git python3 cmake ninja-build ccache g++ pkg-config \
+            curl ca-certificates xz-utils patchelf \
+            libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev \
+            libcurl4-openssl-dev zlib1g-dev libminiupnpc-dev
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install cmake ninja ccache sdl2_mixer sdl2_ttf miniupnpc
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: platform/web/package-lock.json
+
+      - name: Build, verify, and package portable headless runtime
+        id: pkg
+        run: |
+          python3 tools/dune-bench/prepare.py \
+            --root "$PWD" \
+            --build-dir "$RUNNER_TEMP/dune-bench-build" \
+            --runtime-dir "$RUNNER_TEMP/dune-bench-runtime" \
+            --jobs "${{ matrix.jobs }}" \
+            --verify-control "$RUNNER_TEMP/dune-bench-control" \
+            > "$RUNNER_TEMP/prepared.json"
+          ARCHIVE="$RUNNER_TEMP/dune-bench-runtime-${{ matrix.platform_tag }}.tar.gz"
+          python3 tools/dune-bench/prepare.py \
+            --runtime-dir "$RUNNER_TEMP/dune-bench-runtime" \
+            --package-runtime "$ARCHIVE" \
+            > "$RUNNER_TEMP/dune-bench-runtime-${{ matrix.platform_tag }}.json"
+          cat "$RUNNER_TEMP/dune-bench-runtime-${{ matrix.platform_tag }}.json"
+          # Smoke-test unpacking and native control verification on the portable tarball.
+          python3 tools/dune-bench/prepare.py \
+            --runtime-dir "$RUNNER_TEMP/unpacked-runtime" \
+            --unpack-runtime "$ARCHIVE" \
+            --verify-control "$RUNNER_TEMP/unpacked-control" \
+            > "$RUNNER_TEMP/unpacked.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dune-bench-runtime-${{ matrix.platform_tag }}
+          path: |
+            ${{ runner.temp }}/dune-bench-runtime-${{ matrix.platform_tag }}.tar.gz
+            ${{ runner.temp }}/dune-bench-runtime-${{ matrix.platform_tag }}.json
+          if-no-files-found: error
+
+  publish-tarballs:
+    needs: [build-tarballs]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dune-bench-runtime-*
+          path: dist
+          merge-multiple: true
+
+      - name: Assemble runtimes manifest
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          dist = Path("dist")
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          runtimes = {}
+          for meta_path in sorted(dist.glob("dune-bench-runtime-*.json")):
+              meta = json.loads(meta_path.read_text())
+              ptag = meta["platform_tag"]
+              filename = f"dune-bench-runtime-{ptag}.tar.gz"
+              runtimes[ptag] = {
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{filename}",
+                  "sha256": meta["sha256"],
+                  "size_bytes": meta["size_bytes"],
+                  "source_sha": meta["source_sha"],
+                  "game_version": meta["game_version"],
+                  "binary_sha256": meta["binary_sha256"],
+                  "data_sha256": meta["data_sha256"],
+              }
+          (dist / "dune-bench-runtimes.json").write_text(json.dumps(runtimes, indent=2, sort_keys=True) + "\n")
+          print((dist / "dune-bench-runtimes.json").read_text())
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dune-bench-runtimes-manifest
+          path: dist/dune-bench-runtimes.json
+
+      - name: Attach portable runtimes to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Dune Bench $TAG" --notes "Prebuilt headless Dune Bench runtimes."
+          fi
+          gh release upload "$TAG" dist/dune-bench-runtime-*.tar.gz dist/dune-bench-runtimes.json --clobber
+
+  build-docker:
+    if: inputs.push_docker != false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch Dune Bench image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: tools/dune-bench/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/dune-bench:latest
+            ghcr.io/${{ github.repository_owner }}/dune-bench:${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
