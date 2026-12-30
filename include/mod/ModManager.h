@@ -96,6 +96,7 @@ public:
     }
     bool isFullVersionContentActive() const { return initialized && activeContentBase == "FullVersion"; }
     bool isTournamentEditionContentActive() const { return initialized && activeContentBase == "TournamentEdition"; }
+    bool isSegaOriginalContentActive() const { return initialized && activeContentBase == "SegaOriginal"; }
     /// Which ROM hack of the Mega Drive game the active mod is, or is based on.
     MegaDriveHack getMegaDriveHack() const { return initialized ? megaDriveHackOf(activeContentBase) : MegaDriveHack::None; }
     /// Any of them: the rules of the Mega Drive game's engine, which the hacks share.

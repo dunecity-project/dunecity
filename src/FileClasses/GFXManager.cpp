@@ -7717,6 +7717,8 @@ SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id, int house) {
           { Picture_LoneSoldier, "soldier" }, { Picture_LoneTrooper, "trooper" } },
         { { Picture_RocketTrike, "sandsnake" }, { Picture_RaiderTrike, "raidertrike" },
           { Picture_LoneSoldier, "soldier" }, { Picture_LoneTrooper, "trooper" } },
+        { { Picture_RaiderTrike, "raidertrike" },
+          { Picture_LoneSoldier, "soldier" }, { Picture_LoneTrooper, "trooper" } },
     }};
     auto& texture = razorDetailPicTex[key];
     std::string name;
@@ -8064,6 +8066,9 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
             { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
             { ObjPic_DeadEliteAirUnit,            "dead_orka.png",       true, true  },
             { ObjPic_TameSandworm,                "sandworm.png",        true, false },
+            { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
+        },
+        {   // Sega Original (1993) — uses the base 1993 sheets in imported_sprites/megadrive/ plus its own dust & metatiles
             { ObjPic_Harvester_Sand,              "harvester_sand.png",  true, false },
         },
     }};
@@ -8983,8 +8988,9 @@ void GFXManager::syncHighResModFactorySizes() {
                 }
             }
 
-            // 2. Recompose 2x2 Hi-Tech Factory (Razor and Tournament Edition only; Full Version keeps 3x2).
-            const bool shrinkHighTech = (activeHack == MegaDriveHack::Razor || activeHack == MegaDriveHack::TournamentEdition);
+            // 2. Recompose 2x2 Hi-Tech Factory (Razor, Tournament Edition, and Sega Original; Full Version keeps 3x2).
+            const bool shrinkHighTech = (activeHack == MegaDriveHack::Razor || activeHack == MegaDriveHack::TournamentEdition
+                                         || activeHack == MegaDriveHack::Original);
             sdl2::surface_ptr compactHT;
             HighResMask compactHTMask;
             const bool hasHTMask = highResHasHouseMask[ObjPic_HighTechFactory] && highResHasHouseMask[ObjPic_LightFactory];

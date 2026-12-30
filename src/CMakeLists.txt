@@ -868,6 +868,7 @@ if(NOT EMSCRIPTEN)
     file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*"
         "${MODS_DIR}/FullVersion/*" "${MODS_DIR}/FullVersion/data/*" "${MODS_DIR}/FullVersion/data/music/*"
         "${MODS_DIR}/TournamentEdition/*" "${MODS_DIR}/TournamentEdition/data/*" "${MODS_DIR}/TournamentEdition/data/music/*"
+        "${MODS_DIR}/SegaOriginal/*"
         "${MODS_DIR}/Razor/*" "${MODS_DIR}/Razor/data/*"
         "${MODS_DIR}/Razor/data/music/*" "${MODS_DIR}/Razor/data/music_cd/*")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS

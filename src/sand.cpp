@@ -260,10 +260,11 @@ Coord getStructureSize(int itemID) {
         case Structure_ConstructionYard:    return Coord(2,2); break;
         case Structure_GunTurret:           return Coord(1,1); break;
         case Structure_HeavyFactory:        return Coord(3,2); break;
-        // Every Mega Drive game has a 3x2 Light Factory; Razor Missions and Tournament Edition also have a 2x2 Hi-Tech Factory.
+        // Every Mega Drive game has a 3x2 Light Factory; Razor, Tournament Edition and Sega Original have a 2x2 Hi-Tech Factory.
         case Structure_HighTechFactory: {
             const auto hack = ModManager::instance().getMegaDriveHack();
-            return hack == MegaDriveHack::Razor || hack == MegaDriveHack::TournamentEdition ? Coord(2,2) : Coord(3,2);
+            return hack == MegaDriveHack::Razor || hack == MegaDriveHack::TournamentEdition
+                || hack == MegaDriveHack::Original ? Coord(2,2) : Coord(3,2);
         } break;
         case Structure_IX:                  return Coord(2,2); break;
         case Structure_LightFactory:        return ModManager::instance().isMegaDriveContentActive() ? Coord(3,2) : Coord(2,2); break;
@@ -571,12 +572,25 @@ const char* tournamentEditionItemName(int itemID) {
     }
 }
 
+/// From the 1993 Sega Mega Drive ROM's own name table (0x6B954 / 0x6C5BC), where it differs from Dune II's.
+const char* segaOriginalItemName(int itemID) {
+    switch(itemID) {
+        case Structure_HeavyFactory:    return "Vehicle Factory";
+        case Structure_WOR:             return "Barracks";
+        case Unit_Infantry:             return "Infantry";
+        case Unit_Troopers:             return "Troopers";
+        case Unit_Ornithopter:          return "'Thopter";
+        default:                        return nullptr;
+    }
+}
+
 /// The hack's own name of an item, or nullptr where it keeps Dune II's.
 const char* megaDriveHackItemName(MegaDriveHack hack, int itemID) {
     switch(hack) {
         case MegaDriveHack::Razor:              return razorItemName(itemID);
         case MegaDriveHack::FullVersion:        return fullVersionItemName(itemID);
         case MegaDriveHack::TournamentEdition:  return tournamentEditionItemName(itemID);
+        case MegaDriveHack::Original:           return segaOriginalItemName(itemID);
         default:                                return nullptr;
     }
 }

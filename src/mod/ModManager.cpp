@@ -71,6 +71,7 @@ static const char* DUNE2R_MOD_NAME = "Dune2R";
 static const char* RAZOR_MOD_NAME = "Razor";
 static const char* FULL_VERSION_MOD_NAME = "FullVersion";
 static const char* TOURNAMENT_EDITION_MOD_NAME = "TournamentEdition";
+static const char* SEGA_ORIGINAL_MOD_NAME = "SegaOriginal";
 static const char* MANAGED_MOD_STAMP = ".dunecity-managed";
 static const char* TORNIE_ENGINE_COMPATIBILITY = "dunecity-tornie-engine/2-save9878-protocol108";
 static constexpr const char* BUNDLED_TORNIE_FAMILY_MOD_NAMES[] = {
@@ -681,7 +682,7 @@ void ModManager::initialize() {
 
     // Rules-only mods. CivWars derives from DuneCity: arbitrary scenarios retain their authored
     // starts and tech. The others are ROM hacks of the Mega Drive game (mod/MegaDriveHack.h).
-    for(const char* name : {CIVWARS_MOD_NAME, RAZOR_MOD_NAME, FULL_VERSION_MOD_NAME, TOURNAMENT_EDITION_MOD_NAME}) {
+    for(const char* name : {CIVWARS_MOD_NAME, RAZOR_MOD_NAME, FULL_VERSION_MOD_NAME, TOURNAMENT_EDITION_MOD_NAME, SEGA_ORIGINAL_MOD_NAME}) {
         const auto bundle = findBundledModPath(name);
         if(seedOtherMods && (!modExists(name) || managedModNeedsRefresh(getModPath(name), bundle)))
             refreshManagedMod(name, getModPath(name), bundle);
@@ -1101,9 +1102,10 @@ std::vector<ModInfo> ModManager::listMods() const {
         if(mod.name == RAZOR_MOD_NAME) return 1;
         if(mod.name == FULL_VERSION_MOD_NAME) return 2;
         if(mod.name == TOURNAMENT_EDITION_MOD_NAME) return 3;
-        if(mod.name == DUNECITY_MOD_NAME) return 4;
-        if(mod.name == TORNIE_MOD_NAME) return 5;
-        return 6;
+        if(mod.name == SEGA_ORIGINAL_MOD_NAME) return 4;
+        if(mod.name == DUNECITY_MOD_NAME) return 5;
+        if(mod.name == TORNIE_MOD_NAME) return 6;
+        return 7;
     };
     const auto lowerStr = [](std::string s) {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
@@ -1115,7 +1117,7 @@ std::vector<ModInfo> ModManager::listMods() const {
         const int rankA = priorityRank(a);
         const int rankB = priorityRank(b);
         if(rankA != rankB) return rankA < rankB;
-        if(rankA < 6) return false;
+        if(rankA < 7) return false;
         const std::string nameA = lowerStr(a.displayName.empty() ? a.name : a.displayName);
         const std::string nameB = lowerStr(b.displayName.empty() ? b.name : b.displayName);
         if(nameA != nameB) return nameA < nameB;
@@ -1135,7 +1137,7 @@ std::string ModManager::shippedModOfSnapshot(const Workshop::Revision& revision,
     if(Workshop::hashBytes(manifest).substr(0,32) != revision.id) return {};   // an authored mod
     std::string byBase;
     for(const char* shipped : {VANILLA_MOD_NAME, DUNECITY_MOD_NAME, CIVWARS_MOD_NAME, TORNIE_MOD_NAME, DUNE2R_MOD_NAME, RAZOR_MOD_NAME,
-                               FULL_VERSION_MOD_NAME, TOURNAMENT_EDITION_MOD_NAME}) {
+                               FULL_VERSION_MOD_NAME, TOURNAMENT_EDITION_MOD_NAME, SEGA_ORIGINAL_MOD_NAME}) {
         if(!modExists(shipped) || resolveContentBase(shipped) != revision.base) continue;
         const std::string displayName = readModIni(getModPath(shipped)).displayName;
         if(revision.name == (displayName.empty() ? std::string(shipped) : displayName)) return shipped;

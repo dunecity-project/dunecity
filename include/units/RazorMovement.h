@@ -6,6 +6,7 @@
 #include <mod/ModManager.h>
 #include <units/FullVersionMovementRomData.h>
 #include <units/RazorMovementRomData.h>
+#include <units/SegaOriginalMovementRomData.h>
 #include <units/TournamentRomData.h>
 
 #include <algorithm>
@@ -35,7 +36,8 @@ constexpr UnitTable unitTable(const Data::Unit (&units)[N]) {
 /// The running hack's entry for a ground unit, or nullptr: aircraft, worms and everything the hack does not have.
 inline const Data::Unit* unit(int item) {
     static constexpr UnitTable kTables[kNumMegaDriveHacks] = {
-        unitTable(Data::kUnits), unitTable(FullVersionMovementRomData::kUnits), unitTable(Tournament::kUnits)};
+        unitTable(Data::kUnits), unitTable(FullVersionMovementRomData::kUnits),
+        unitTable(Tournament::kUnits), unitTable(SegaOriginal::kUnits)};
     const int hack = std::max(0, static_cast<int>(ModManager::instance().getMegaDriveHack()));
     return item >= 0 && item < Num_ItemID ? kTables[hack][item] : nullptr;
 }
@@ -45,6 +47,7 @@ inline int throttleOf(Data::Landscape landscape, int column) {
     switch(ModManager::instance().getMegaDriveHack()) {
         case MegaDriveHack::FullVersion:        return FullVersionMovementRomData::kThrottle[landscape][column];
         case MegaDriveHack::TournamentEdition:  return Tournament::kThrottle[landscape][column];
+        case MegaDriveHack::Original:           return SegaOriginal::kThrottle[landscape][column];
         default:                                return Data::kThrottle[landscape][column];
     }
 }

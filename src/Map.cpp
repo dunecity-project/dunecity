@@ -39,6 +39,7 @@
 #include <units/RazorMovement.h>
 #include <misc/RazorTerrainRomData.h>
 #include <misc/FullVersionTerrainRomData.h>
+#include <misc/SegaOriginalTerrainRomData.h>
 #include <misc/TournamentEditionTerrainRomData.h>
 #include <units/InfantryBase.h>
 #include <units/AirUnit.h>
@@ -670,6 +671,7 @@ bool Map::isBuildableRock(int x, int y) const {
         switch(ModManager::instance().getMegaDriveHack()) {
             case MegaDriveHack::FullVersion: return FullVersionTerrainRomData::kBuildable[0][meta];
             case MegaDriveHack::TournamentEdition: return TournamentEditionTerrainRomData::kBuildable[0][meta];
+            case MegaDriveHack::Original: return SegaOriginalTerrainRomData::kBuildable[0][meta];
             default: return RazorTerrainRomData::kBuildable[megaDriveMetatileSheet][meta];
         }
     }
