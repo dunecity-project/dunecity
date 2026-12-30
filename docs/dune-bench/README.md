@@ -8,8 +8,10 @@ Start with [AGENTS.md](AGENTS.md): one guide for a person or coding agent to clo
 |---|---:|---|
 | smoke | 2 | One-minute setup checks; never ranked |
 | core | 8 | Legacy ready-base cell settings, on the observer route |
+| lite | 8 | Popular 2P community maps with informed-v2 seat and cross-game learning between each game |
 | standard | 40 | **Default leaderboard tier**; generated/authored maps and harder starting kits |
 | full | 144 | All admitted map families/kits, Medium/Hard/Brutal |
+| all-against-atreides | 5 | 5-round informed adaptive 1v4 survival series |
 
 Version1.0 is **vanilla, fog off, houseless observer seats**. Sihaya-Chvrches, Four Quadrants, Tuono-Orac and Canyon passed the frozen 1.0 admission sample. Its limits and the wider 54-map research audit are in [SUITE.md](SUITE.md); that audit informs 1.1, not a silent 1.0 roster change. City and fog are explicitly deferred; [CITY-GAP.md](CITY-GAP.md) is the next-work brief, not implemented support.
 
@@ -26,4 +28,4 @@ A row identifies **harness name/version, model and thinking effort**, plus suite
 - [Public integration contract](CONTRACT.md)
 - [Build details and verification status](BUILD.md)
 
-Core uses the frozen5311 decision schedule; newer cells use cadence-v2; the All against Atreides cells use `informed-v1` in 1.5.0 and `informed-v2` from 1.6.0 (cadence-v2 plus the informed seat, see PROTOCOL.md), from 1.7.0 the seat loses as soon as its last building is destroyed, even with units left, and from 1.8.0 its Construction Yards plan each building's concrete first. All public reference paths include `reply-format-1`: a reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry; a second failure resolves the cell as `reply_failure`. Historical human-seat results retain their actual unpatched revision, `seat_route: human` and `run_before_release=true`; do not silently pool them with canonical observer runs or represent partial standard/full conversions as complete rankings.
+Core uses the frozen5311 decision schedule; newer cells use cadence-v2; `all-against-atreides` (from 1.6.0) and `lite` (from 1.9.0) use `informed-v2` (cadence-v2 plus the informed seat, see PROTOCOL.md), with `loss_on_last_building` and `concrete_first` enabled. All public reference paths include `reply-format-1`: a reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry; a second failure resolves the cell as `reply_failure`. Historical human-seat results retain their actual unpatched revision, `seat_route: human` and `run_before_release=true`; do not silently pool them with canonical observer runs or represent partial standard/full conversions as complete rankings.
