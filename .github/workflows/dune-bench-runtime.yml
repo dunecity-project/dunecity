@@ -161,14 +161,21 @@ jobs:
           gh release upload "$TAG" dist/dune-bench-runtime-*.tar.gz dist/dune-bench-runtimes.json --clobber
 
   build-docker:
+    needs: [build-tarballs]
     if: inputs.push_docker != false
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dune-bench-runtime-linux-*
+          path: dist
+          merge-multiple: true
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -181,13 +188,16 @@ jobs:
 
       - name: Build and push multi-arch Dune Bench image
         uses: docker/build-push-action@v6
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         with:
           context: .
           file: tools/dune-bench/Dockerfile
+          target: runtime-prebuilt
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/dune-bench:latest
-            ghcr.io/${{ github.repository_owner }}/dune-bench:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/dune-bench:${{ inputs.release_tag || github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
