@@ -611,10 +611,10 @@ def object_data(rom: Rom) -> str:
             del entry["TechLevel"]                # it is never built, only unpacked from an MCV
         else:
             entry |= barred(a) | ({} if razor else house_requires(rom.u32(a + 0x1C)))
+        if name == "Slab1":
+            entry["Enabled"] = "false"            # the menu offers only the four-tile slab
         if razor:
-            if name == "Slab1":
-                entry["Enabled"] = "false"
-            elif name == "WOR":
+            if name == "WOR":
                 entry |= {"Enabled": "false", "Enabled(H)": "true", "Enabled(S)": "true"}
             elif name == "Barracks":
                 entry |= {"Enabled(H)": "false", "Enabled(S)": "false"}
