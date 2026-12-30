@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the Razor and Full Version mods and their 22 campaigns (198 missions) from the original ROM hacks.
 
-Input is M3tro's "Full Version" R82c in English (FullVersion_R82c_EN.gen, https://dunemod.tk) and
-a folder with the ROMs of Razor's "Dune Razor Missions" series, R82 V25 of 19.03.2026
+Input is M3tro's "Full Version" R82c in English (FullVersion_R82c_EN.gen, with the Russian build
+FullVersion_R82c_RU.gen beside it) and a folder with the ROMs of Razor's "Dune Razor Missions" series, R82 V25 of 19.03.2026
 (the complete pack, https://disk.yandex.ru/d/AUCPxPjITtd6fQ), plus the English builds of
 10.01.2026 (https://disk.yandex.ru/d/NgrSVqebRpeMIA), which only supply the mission texts:
 
@@ -11,6 +11,10 @@ a folder with the ROMs of Razor's "Dune Razor Missions" series, R82 V25 of 19.03
     dune_razor_missions_dynasty_rus.bin  dune_razor_missions_dynasty.bin
     dune_razor_missions_remix_rus.bin    dune_razor_missions_remix.bin
     dune_razor_missions_2_rus.bin        (no English build: scripts/razor-missions-2-english.json)
+
+The author has released several R82c builds with different missions. Ours is the one published as
+https://dunemod.store/Dune/Archive/M3tro_Full_version_ramka_mod.gen (SHA-256 21ea4dafdf21ac64...); the Russian one is
+M3tro_DuneII_Full_Version_rus.gen in the same folder, whose texts are newer than those in the repository.
 
 Every table, map, damage multiplier and tile comes straight from the ROMs. Nothing in the output is
 written by hand except the engine mapping below and the translation of Missions 2.

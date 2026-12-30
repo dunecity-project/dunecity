@@ -222,6 +222,26 @@ inline void check() {
         require(saboteur->getTarget() && saboteur->getTarget()->isAStructure(), "AI orders replaced the Saboteur's building target with gunfighting");
         game.reset(); currentGame = nullptr;
     }
+    {
+        // The Raiders that Full Version's mission files place with order 9 go for buildings, not for units.
+        require(ModManager::instance().setActiveMod("FullVersion"), "Full Version mod unavailable");
+        for(const auto& [house, mission, placed] : {std::tuple{HOUSE_ATREIDES, 7, size_t{2}}, {HOUSE_FREMEN, 6, size_t{4}}, {HOUSE_SARDAUKAR, 1, size_t{1}}}) {
+            auto game = campaign(house, mission, 5);
+            std::set<Uint32> raiders, aimed;
+            for(const UnitBase* unit : unitList)
+                if(unit->getAttackMode() == SABOTAGE) raiders.insert(unit->getObjectID());
+            const size_t squads = raiders.size();
+            for(int cycle = 0; cycle < 3000 && aimed.size() < squads; ++cycle) {
+                game->updateGameState();
+                for(const UnitBase* unit : unitList)
+                    if(raiders.count(unit->getObjectID()) && unit->hasATarget() && unit->getTarget()->isAStructure()) aimed.insert(unit->getObjectID());
+            }
+            SDL_Log("FULLV_SABOTAGE: house=%d mission=%d placed=%zu aimed=%zu", house, mission, squads, aimed.size());
+            require(squads == placed && aimed.size() == placed, "Full Version's placed Raiders do not go for buildings");
+            game.reset(); currentGame = nullptr;
+        }
+        require(ModManager::instance().setActiveMod("Razor"), "Razor AI mod unavailable");
+    }
     pLocalHouse = nullptr; pLocalPlayer = nullptr;
     SDL_Log("RAZOR_ROUND3_AI: passed");
 }
