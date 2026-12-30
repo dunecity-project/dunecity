@@ -82,6 +82,17 @@ def four_ai(build, out, mod):
             raise AssertionError(f'Army allocation Goal % did not sum to 100.00%: {bad_totals[:4]}')
 
 
+def inland_refinery(build, out, *arguments):
+    """Moshpit with Garbages starts every house on rock with no sand in building range: each AI must still
+    build its Refinery and have a harvester within five minutes."""
+    text, _ = campaign(build, out, '--scenario', '--local-spectator', '--minutes', '5', '--seed', '43',
+                       '--scenario-sides', SIDES, '--custom-map',
+                       str(ROOT / 'data/maps/multiplayer/4P - 128x128 - Moshpit with Garbages.ini'), *arguments)
+    harvesters = {int(row['house']): int(row['harvesters']) for row in rows(text, 'ELIMINATION_SAMPLE')}
+    if len(harvesters) != 4 or not all(harvesters.values()):
+        raise AssertionError(f'AI houses without sand in building range never got an income: harvesters {harvesters}')
+
+
 def turret_upkeep(build, out):
     """Concrete Required campaign with a support partner: every turret an AI places stands on concrete
     (or had its own concrete slab laid on that tile right before combat blew it up mid-build),
@@ -1017,7 +1028,8 @@ def main():
     out = Path(tempfile.mkdtemp(prefix='run-', dir=args.output_dir.resolve()))
     start = time.monotonic()
     if args.scenario == 'classic_4ai_skirmish':
-        four_ai(build, out, 'vanilla')
+        four_ai(build, out / 'skirmish', 'vanilla')
+        inland_refinery(build, out / 'inland')
     elif args.scenario == 'dunecity_4ai_skirmish':
         four_ai(build, out, 'dunecity')
     elif args.scenario == 'determinism_same_seed':

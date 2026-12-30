@@ -1250,7 +1250,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
     // reservation and fire check below remain unchanged.
     const bool rushRefineryInterior = rushThirdRefineryInteriorSite(itemID)
         && getGameCycleCount() < MILLI2CYCLES(20000);
-    // Outside the city game an inland site is the last resort: every site by the sand outranks it.
+    // An inland site is the last resort: every site by the sand outranks it.
     const bool refineryInterior = rushRefineryInterior || refineryInteriorSiteAllowed(itemID);
 	// Pre-collect spice tile positions for refinery placement (avoids O(N^2) inner loop)
 	std::vector<Coord> spiceTiles;
