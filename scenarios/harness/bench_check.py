@@ -42,7 +42,7 @@ def check(packaged, out):
         raise AssertionError('The public result names a folder of this computer')
     game = config.parent / 'bench/scenario-lite/cells'
     status = json.loads(bench('--name', '', '--background'))
-    while status['state'] == 'running' and not list(game.glob('*/attempt-0001/game/turns.jsonl')):
+    while status['state'] == 'running' and not list(game.glob('*/attempt-0001/model-turns.jsonl')):
         if time.monotonic() - started > 200:
             raise AssertionError('The background benchmark never started its first game')
         time.sleep(1)

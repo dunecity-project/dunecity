@@ -5,7 +5,7 @@ No model SDK or MCP dependency. The native game owns the simulation, authority c
 plans, queues, turn IDs and retry receipts. This module owns its child and transport.
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import gzip
 import json
 import os
@@ -17,6 +17,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -608,9 +609,16 @@ class InstalledGame(AttachedGame):
         self.results, self.timeout, self.game_id = Path(results).resolve(), timeout, uuid.uuid4().hex
         self.closed, self.buffer, self.scanned = False, bytearray(), 0
         self.state = self.turn_id = self.capabilities = self.connection = self.process = None
-        self.directory = self.results / 'game'
+        # The game plays in a short temporary folder: its copies of the mods sit in deep folders, and
+        # Windows ends a path at 260 characters. A game that was killed leaves its folder behind.
+        for left in Path(tempfile.gettempdir()).glob('dune-bench-*/profile/Dune City.log'):
+            with suppress(OSError):
+                if time.time() - left.stat().st_mtime > 86400:
+                    shutil.rmtree(left.parents[1], ignore_errors=True)
+        self.directory = Path(tempfile.mkdtemp(prefix='dune-bench-'))
         profile = self.directory / 'profile'
-        profile.mkdir(parents=True, exist_ok=True)
+        profile.mkdir()
+        self.results.mkdir(parents=True, exist_ok=True)
         (profile / 'Dune City.ini').write_text(
             '[Video]\nPhysical Width = 640\nPhysical Height = 480\nWidth = 640\nHeight = 480\n'
             'Fullscreen = false\nPreferred Renderer = software\n[General]\nPlay Intro = false\n', encoding='utf-8')
@@ -637,7 +645,6 @@ class InstalledGame(AttachedGame):
                 shutil.copyfile(source, self.directory / Path(source).name)
                 env[name] = Path(source).name
         endpoint = self.directory / 'endpoint'
-        endpoint.unlink(missing_ok=True)
         try:
             with (self.results / 'launcher.log').open('wb') as log:
                 self.process = subprocess.Popen([str(game), '--window', '--non-interactive'], cwd=self.directory,
@@ -660,8 +667,10 @@ class InstalledGame(AttachedGame):
         for log in (self.directory / 'profile' / 'Dune City.log', self.results / 'launcher.log'):
             if log.is_file():
                 said += log.read_text(encoding='utf-8', errors='replace').splitlines()
+        said = [line.strip() for line in said if line.strip()]
+        fatal = [said[index + 1] for index, line in enumerate(said[:-1]) if line.startswith('An unhandled exception')]
         errors = [line for line in said if 'error' in line.lower() or 'exception' in line.lower()]
-        return RuntimeError(f"{what}: {(errors or said or ['the game printed nothing'])[-1].strip()}")
+        return RuntimeError(f"{what}: {(fatal or errors or said or ['the game printed nothing'])[-1]}")
 
     def _receive(self):
         try:
@@ -700,15 +709,16 @@ class InstalledGame(AttachedGame):
                 except subprocess.TimeoutExpired:
                     agent_seat_platform.end(self.process, force=True)
                     self.process.wait()
-        # Keep the recording and the log; the profile holds only copies of the game's own files.
-        recording, log = self.directory / 'turns.jsonl', self.directory / 'profile' / 'Dune City.log'
+        # Keep the recording and the logs; the rest is copies of the game's own files.
+        recording, kept = self.directory / 'turns.jsonl', self.results / 'game'
         if recording.is_file():
             with recording.open('rb') as source, gzip.open(self.results / 'turns.jsonl.gz', 'wb', compresslevel=6) as target:
                 shutil.copyfileobj(source, target)
-            recording.unlink()
-        if log.is_file():
-            shutil.copyfile(log, self.directory / 'run.log')
-        shutil.rmtree(self.directory / 'profile', ignore_errors=True)
+        kept.mkdir(exist_ok=True)
+        for log, name in (('profile/Dune City.log', 'run.log'), ('dunecity-crash.log', 'dunecity-crash.log')):
+            if (self.directory / log).is_file():
+                shutil.copyfile(self.directory / log, kept / name)
+        shutil.rmtree(self.directory, ignore_errors=True)
 
 
 def arguments(parser):
