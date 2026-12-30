@@ -77,6 +77,17 @@ def main():
     ff = is_ancestor(before, target)
     # origin/main may end in a pull request's merge commit, which cherry-pick refuses.
     whole = ff or target == main_head
+    if not whole:
+        # A cherry-pick takes the last commit only: refuse a branch it would leave the rest of behind.
+        # Commits already on staging as an equal patch ("-") do not count; a merge always does.
+        left = [line[2:] for line in git('cherry', before, target).splitlines() if line.startswith('+ ')]
+        left += git('rev-list', '--merges', f'{before}..{target}').split()
+        left = [sha for sha in left if sha != target]
+        if left or git('rev-list', '--merges', '--no-walk', target):
+            names = ''.join('\n  ' + git('log', '-1', '--format=%h %s', sha) for sha in left)
+            parser.error(f'Staging has moved on, so only the last commit of {args.rev} would land.'
+                         + (f' Left behind:{names}' if names else ' It is a merge commit.')
+                         + f'\nMerge {BRANCH} into the task branch and land the result.')
     wrapper = ['agent-workspace', 'run', '--project', 'dunecity', '--owner', args.owner, '--git', '--wait', '--', 'git']
     guard = ('!f() { expected=$1; shift; test "$(git rev-parse HEAD)" = "$expected" && '
              'test "$(git branch --show-current)" = integrate/feature-batch && '
