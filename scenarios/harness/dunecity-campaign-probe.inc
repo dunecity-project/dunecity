@@ -463,7 +463,7 @@ int runDuneCityCampaignProbe() {
                 for([[maybe_unused]] const auto& key : list.getSection(section)) ++names;
                 return names;
             };
-            require(sounds.files.size() == 45 && sounds.sounds.size() == listed("Sounds") && sounds.voices.size() == listed("Voices")
+            require(sounds.files.size() == 46 && sounds.sounds.size() == listed("Sounds") && sounds.voices.size() == listed("Voices")
                     && sounds.impact.size() + sounds.impactByShooter.size() == listed("Impact") && sounds.attack.size() + 1 == listed("Attack")
                     && sounds.repeat.size() == listed("Repeat") && sounds.trooperClose != nullptr,
                     "Some of the hack's sounds did not load");
