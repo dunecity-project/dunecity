@@ -248,6 +248,14 @@ def subprocess_game(command, directory, environment):
     return record
 
 
+def last_words(directory, process, results):
+    """Why a game ended without a score: the last line its process printed."""
+    log = directory / 'stdout.log'
+    lines = log.read_text(encoding='utf-8', errors='replace').splitlines() if log.is_file() else []
+    said = next((line.strip() for line in reversed(lines) if line.strip() and not line.startswith('{')), None)
+    return public_reason(said, results) if said else f"Process exited {process['returncode']} without a score"
+
+
 def stopped_because(result, results):
     """Why the first unfinished game stopped, in the words of the model's provider or program."""
     for pending in result['pending_attempts']:
@@ -436,7 +444,7 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
                            wall_seconds=process['wall_seconds'], model_calls=calls,
                            reply_failures=failures, cost_usd=cost,
                            reason=(public_reason(score.get('failure', {}).get('message'), results) if score else
-                                   'Interrupted execution' if interrupted else f"Process exited {process['returncode']} without a score"),
+                                   'Interrupted execution' if interrupted else last_words(directory, process, results)),
                            evidence=game_evidence(directory, results),
                            score_path=str((directory / 'score.json').relative_to(results)) if score else None,
                            reported_model_ids=models)

@@ -49,7 +49,9 @@ def check(packaged, out):
         status = json.loads(bench('--status'))
     if status['state'] != 'running':
         log = config.parent / 'bench/scenario-lite/bench.log'
-        raise AssertionError(f'The background benchmark ended by itself: {status} {log.read_text(errors="replace")[-2000:]}')
+        for path in (log, *game.glob('*/attempt-*/stdout.log'), *game.glob('*/attempt-*/game/run.log')):
+            print(f'---- {path.name}\n' + path.read_text(encoding='utf-8', errors='replace')[-4000:], flush=True)
+        raise AssertionError(f'The background benchmark ended by itself: {status}')
     if json.loads(bench('--stop'))['state'] != 'stopped':
         raise AssertionError('Stop did not end the background benchmark')
     digests = {cell['cell_id']: cell['control']['digest'] for cell in result['cells']}

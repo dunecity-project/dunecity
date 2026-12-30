@@ -34,7 +34,7 @@ import json, sys
 state = json.load(sys.stdin)
 orders = []
 for builder in state.get('builders', []):
-    for option in builder['options'] if builder['idle'] else []:
+    for option in builder['options'] if builder.get('idle') else []:
         if option['name'] == 'Windtrap' and option.get('sites'):
             orders = [dict(op='plan', builder=builder['id'], item=option['item'], at=option['sites'][0])]
 print(json.dumps(dict(game_id=state.get('game_id'), turn_id=state.get('turn_id'), orders=orders)))
