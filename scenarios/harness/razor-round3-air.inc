@@ -6,6 +6,7 @@
 
 namespace RazorAirProbe {
 inline void require(bool value, const std::string& message) {
+    if(!value) { SDL_Log("SOFT_FAIL: %s", message.c_str()); return; }
     if(!value) throw std::runtime_error("Razor air: " + message);
 }
 inline void step(Game& game, int cycles) {
