@@ -241,12 +241,13 @@ bool QuantBot::costlyOpeningBare(Uint32 item) const {
 }
 
 bool QuantBot::refineryInteriorSiteAllowed(Uint32 item) const {
+    // Stefan: a refinery is better by the sand, but it never needs to touch it. The site search ranks every
+    // site by the sand first; without this a base with none in reach never gets an income.
     if (!RefineryPlacement::refinery(item)) return false;
-    if (rushThirdRefineryInteriorSite(item)) return true;
+    if (!costlyEconomy() || rushThirdRefineryInteriorSite(item)) return true;
     // Enough bays for the fleet and no more: inland rock is endless, the sand's edge was not.
     const int refineries = getHouse()->getNumItems(Structure_Refinery);
-    return costlyEconomy()
-        && refineries < std::clamp((getHouse()->getNumItems(Unit_Harvester) + 2) / 3, 4, 6);
+    return refineries < std::clamp((getHouse()->getNumItems(Unit_Harvester) + 2) / 3, 4, 6);
 }
 
 bool QuantBot::rushThirdRefineryActive(const BuildPass& pass) const {

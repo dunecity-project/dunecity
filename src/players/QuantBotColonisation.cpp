@@ -152,10 +152,12 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
         return prefix[y1 * (w + 1) + x1] - prefix[y0 * (w + 1) + x1]
             - prefix[y1 * (w + 1) + x0] + prefix[y0 * (w + 1) + x0];
     };
+    // A colony refinery goes by the sand; inland is only for a field without one such site.
+    bool shore = true;
     auto legal = [&](Uint32 item, Coord at, bool inRange) {
         const auto size = getStructureSize(item);
         return planningOkayToPlaceStructure(at.x,at.y,size.x,size.y,false,inRange ? getHouse() : nullptr,true)
-            && (!RefineryPlacement::refinery(item)
+            && (!shore || !RefineryPlacement::refinery(item)
                 || RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y, planningOccupancy()))
             && !overlapsReservedStructure(at.x,at.y,size.x,size.y)
             && !nearRecentStructureLoss(at.x,at.y,size.x,size.y)
@@ -192,30 +194,37 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
     const int yardLimit = getGameInitSettings().getGameOptions().maximumNumberOfConstructionYardsOverride;
     const bool canAddYard = (yardLimit <= 0 || getHouse()->getNumItems(Structure_ConstructionYard) < yardLimit)
         && getHouse()->getNumItems(Structure_HeavyFactory) > 0;
-    for (int y = 0; y + refSize.y <= h; ++y) for (int x = 0; x + refSize.x <= w; ++x) {
-        const Coord at(x,y);
-        if (local[y * w + x] || contested[y * w + x] || !reach[y * w + x]) continue;
-        const int distance = blockDistance(home,at).lround();
-        if (distance >= bestDistance) continue;
-        const auto available = stock(at);
-        if (available < threshold || !legal(Structure_Refinery,at,false)) continue;
-        if (legal(Structure_Refinery,at,true)) {
-            plan.refinery = at; plan.yard = Coord::Invalid();
-        } else {
-            if (!canAddYard || available < int64_t(threshold) * 2) continue;
-            Coord yard = Coord::Invalid();
-            for (const Coord offset : {Coord(-3,0),Coord(refSize.x + 1,0),Coord(0,-3),Coord(0,refSize.y + 1)}) {
-                const Coord site = at + offset;
-                if (getMap().tileExists(site) && getMap().tileExists(site.x + 1,site.y + 1)
-                    && reach[site.y * w + site.x] && !contested[site.y * w + site.x]
-                    && legal(Structure_ConstructionYard,site,false)
-                    && (!mcv || mcvSiteUsable(mcv,site))) { yard = site; break; }
+    const auto survey = [&] {
+        for (int y = 0; y + refSize.y <= h; ++y) for (int x = 0; x + refSize.x <= w; ++x) {
+            const Coord at(x,y);
+            if (local[y * w + x] || contested[y * w + x] || !reach[y * w + x]) continue;
+            const int distance = blockDistance(home,at).lround();
+            if (distance >= bestDistance) continue;
+            const auto available = stock(at);
+            if (available < threshold || !legal(Structure_Refinery,at,false)) continue;
+            if (legal(Structure_Refinery,at,true)) {
+                plan.refinery = at; plan.yard = Coord::Invalid();
+            } else {
+                if (!canAddYard || available < int64_t(threshold) * 2) continue;
+                Coord yard = Coord::Invalid();
+                for (const Coord offset : {Coord(-3,0),Coord(refSize.x + 1,0),Coord(0,-3),Coord(0,refSize.y + 1)}) {
+                    const Coord site = at + offset;
+                    if (getMap().tileExists(site) && getMap().tileExists(site.x + 1,site.y + 1)
+                        && reach[site.y * w + site.x] && !contested[site.y * w + site.x]
+                        && legal(Structure_ConstructionYard,site,false)
+                        && (!mcv || mcvSiteUsable(mcv,site))) { yard = site; break; }
+                }
+                if (!yard.isValid()) continue;
+                plan.yard = yard; plan.refinery = Coord::Invalid();
             }
-            if (!yard.isValid()) continue;
-            plan.yard = yard; plan.refinery = Coord::Invalid();
+            bestDistance = distance;
+            plan.fieldSpice = static_cast<int>(std::min<int64_t>(available,std::numeric_limits<int>::max()));
         }
-        bestDistance = distance;
-        plan.fieldSpice = static_cast<int>(std::min<int64_t>(available,std::numeric_limits<int>::max()));
+    };
+    survey();
+    if (bestDistance == std::numeric_limits<int>::max()) {
+        shore = false;
+        survey();
     }
     traceDecision("spice_field_expansion",AITelemetry::Record()
         .set("local_spice",plan.localSpice).set("shared_spice",plan.sharedSpice).set("field_spice",plan.fieldSpice)
@@ -910,7 +919,9 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigin
 // city growth and colonisation are chosen by manageMcv instead.
 Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
     AITelemetry::PerformanceScope perfScope("ai.findMcvPlaceLocation", getGameCycleCount(), getHouse()->getHouseID());
-    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV, false);
+    // A first yard by the sand is preferred. With no such site in reach it is built on the best rock near here.
+    if (openingNeedsRefineryShore())
+        if (const Coord shore = findOpeningShoreLocation(pMCV, false); shore.isValid()) return shore;
     const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
     const auto openingDanger = firstYard ? buildingSiteDanger() : nullptr;
 	// Always search for best location near the MCV's current position
@@ -1195,7 +1206,8 @@ bool QuantBot::mcvSiteRulesAllow(const MCV* pMCV, bool expansion) {
         if (firstYard && siteDangerAt(at, getStructureSize(Structure_ConstructionYard), Structure_ConstructionYard) != 0)
             return false;
         if (openingNeedsRefineryShore()) {
-            if (!openingRefineryReachable(at)) return false;
+            if (!openingRefineryReachable(at))
+                return const_cast<QuantBot*>(this)->findOpeningShoreLocation(pMCV, false).isInvalid();
             constexpr int kOpeningPlateauTiles = 60;
             if (firstYard && costlyEconomy() && rockFormationBuildTiles(at, kOpeningPlateauTiles) < kOpeningPlateauTiles) {
                 const Coord roomy = const_cast<QuantBot*>(this)->findOpeningShoreLocation(pMCV, false);
