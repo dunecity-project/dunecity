@@ -744,7 +744,7 @@ def arguments(parser):
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument('--skirmish', help='Ordinary Random Skirmish key=value specification; see run-campaign-balance.py')
     maps.add_argument('--custom-map', type=Path, help='A two-slot ordinary skirmish map')
-    parser.add_argument('--house', choices=('harkonnen', 'atreides'), default='harkonnen')
+    parser.add_argument('--house', choices=('harkonnen', 'atreides', 'mercenary'), default='harkonnen')
     parser.add_argument('--partner-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='hard')
     parser.add_argument('--enemy-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='easy')
     parser.add_argument('--swap-starts', action='store_true', help='Reverse the two map-slot assignments')

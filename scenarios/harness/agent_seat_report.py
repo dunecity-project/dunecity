@@ -11,6 +11,10 @@ def number(value):
     return 'n/a' if value is None else f'{value:.0f}'
 
 
+def duration_text(seconds):
+    return 'unknown' if seconds is None else f'{seconds:.0f}s'
+
+
 def clock(seconds):
     if seconds is None:
         return 'no deadline'  # A game a player started runs until one side wins.
@@ -79,8 +83,8 @@ def fighting(state, before):
     hunting = state['management'].get('hunting_units', 0)
     action = f'attacking ({hunting} units on hunt)' if hunting else 'holding (no units on hunt)'
     lines.append(f"QuantBot {action}, posture {posture}: {reason}; check age "
-                 f"{number(readiness.get('last_check_age_seconds'))}s, next check "
-                 f"{number(readiness.get('next_check_seconds'))}s.")
+                 f"{duration_text(readiness.get('last_check_age_seconds'))}, next check "
+                 f"{duration_text(readiness.get('next_check_seconds'))}.")
     lines.append('Enemy kills/value/damage cover visible targets at the hit only; unseen losses are unknown.'
                  if state['fog'] else 'Kills/value/damage are native credited hostile hits; damage credits exclude kill bonuses.')
     return '\n'.join(lines), dict(kills=sum(row['kills'] for row in combat.values()),
@@ -177,7 +181,13 @@ class ManagementReport:
             reason = reason or 'zero producer speed'
         eta = option.get('base_seconds')
         eta = eta * (1 - fraction) / speed if eta is not None and speed > 0 and not reason else None
-        return f"{fraction * 100:.0f}%, ETA {number(eta)}s" + (f", blocked: {reason}" if reason else ' (if continuously funded)')
+        if reason:
+            duration = queue.get('blocked_seconds')
+            elapsed = f" for {duration:.1f}s" if duration is not None and queue.get('blocked') else ''
+            detail = 'your unit is on the site' if reason == 'own_unit_on_site' else reason
+            return f"{fraction * 100:.0f}%, ETA unknown, blocked{elapsed}: {detail}"
+        estimate = f"{number(eta)}s (if continuously funded)" if eta is not None else 'unknown'
+        return f"{fraction * 100:.0f}%, ETA {estimate}"
 
     def order_lines(self, state):
         producers = {b['id']: b for b in state['builders']}
@@ -249,7 +259,8 @@ class ManagementReport:
                     reason = receipts[-1].get('reason') if receipts else 'native repair no longer active'
                     status = 'stopped: ' + reason + '; reissue repair to resume'
                 else:
-                    status = f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA {number(eta)}s (observed net repair rate)"
+                    estimate = f"{number(eta)}s (observed net repair rate)" if eta is not None else 'unknown'
+                    status = f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA {estimate}"
             elif op == 'army':
                 status = 'queued for QuantBot; the outcome shows in partner.army_directive'
             else:
@@ -299,8 +310,8 @@ class ManagementReport:
                  f"{spent - military - building_spent:.0f}/{military:.0f}/{building_spent:.0f} "
                  f"(total {economy['spent_total'] - economy['military_spent'] - total_building:.0f}/"
                  f"{economy['military_spent']:.0f}/{total_building:.0f}); credits {economy['credits']:.0f}.",
-                 '; '.join(changes) + f". Harvester trips {trips:.0f}, mean {number(trip)}s "
-                 f"(total {fleet['completed_trips']:.0f}, mean {number(fleet['trip_mean_seconds'])}s).",
+                 '; '.join(changes) + f". Harvester trips {trips:.0f}, mean {duration_text(trip)} "
+                 f"(total {fleet['completed_trips']:.0f}, mean {duration_text(fleet['trip_mean_seconds'])}).",
                  'Orders: ' + self.order_lines(state)]
         plans = {p['builder']: p for p in standing or []}
         for producer in state['builders']:
@@ -309,14 +320,14 @@ class ManagementReport:
             old_timing = before['production_time'].get(key, {})
             idle = timing.get('idle_seconds', 0) - old_timing.get('idle_seconds', 0)
             plan = plans.get(producer['id'], {})
-            remaining = sum(o.get('count', 1) for o in plan.get('orders', []))
+            remaining = f"{sum(o.get('count', 1) for o in plan.get('orders', []))} " + ('repeating' if plan.get('repeat') else 'remaining')
             plan_reason = plan.get('blocked_reason')
-            if not plan_reason and plan.get('orders'):
+            if not plan_reason and plan.get('orders') and plan['orders'][0]['op'] != 'upgrade':
                 option = next((o for o in producer['options'] if o['item'] == plan['orders'][0]['item']), None)
-                plan_reason = 'item unavailable (prerequisite/tech)' if option is None else 'unit cap' if option['at_unit_cap'] else None
+                plan_reason = 'item unavailable (prerequisite, tech or upgrade level)' if option is None else 'unit cap' if option['at_unit_cap'] else None
             native = producer['queue']
             head = self.progress(producer, native[0], state) if native else 'upgrading' if producer.get('upgrading') else 'idle'
-            lines.append(f"{producer['name']} #{producer['id']}: native {len(native)}, plan {remaining} remaining; "
+            lines.append(f"{producer['name']} #{producer['id']}: native {len(native)}, plan {remaining}; "
                          f"idle {idle:.1f}s (total {timing.get('idle_seconds', 0):.1f}s); {head}" +
                          (f"; plan blocked: {plan_reason}" if plan_reason else '') + '.')
         retired_idle = sum(row.get('idle_seconds', 0) - before['production_time'].get(key, {}).get('idle_seconds', 0)

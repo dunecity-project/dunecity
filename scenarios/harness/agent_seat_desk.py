@@ -28,7 +28,7 @@ import agent_seat
 import agent_seat_informed as seat_informed
 from agent_seat_informed import (CONSTRUCTION_YARD, CYCLE_SECONDS, STARPORT, TURRETS, WALL, centroid, clip, clock,
                                  counts_text, direction, distance, number, where)
-from agent_seat_plans import StandingPlan
+from agent_seat_plans import PLANNABLE, StandingPlan
 
 HERE = Path(__file__).resolve().parent
 MANUAL = HERE / 'agent-seat-desk.md'
@@ -105,8 +105,12 @@ TOOLS = [
          orders={'type': 'array', 'minItems': 1, 'maxItems': 64, 'items': {'type': 'object'}}),
     tool('standing', 'Standing orders: per producer, the next items to start whenever it falls idle during the '
          'window. Each plan is {"builder": ID, "orders": [{"op": "queue", "item": ID, "count": N} or {"op": "plan", '
-         '"item": ID, "at": [x, y]}]}, at most ten items. A plan replaces that producer\'s list; an empty list clears '
-         'it. Without plans it shows the lists.', plans={'type': 'array', 'maxItems': 64, 'items': {'type': 'object'}}),
+         '"item": ID, "at": [x, y]} or {"op": "upgrade", "to": LEVEL}]}, at most 40 units and buildings. "repeat": true '
+         'beside "builder" starts its units again when the list is finished. {"new": 4, "orders": [...]} is the list '
+         'every Heavy Factory finished later starts with (also 1 Barracks, 5 Hi-Tech, 7 Light Factory, 16 Starport, '
+         '19 WOR; units and upgrades only). A Starport\'s list buys what stock and cash allow each time the port is open '
+         'and dispatches it; "max_price" on a unit skips a dearer quote. A plan replaces that producer\'s list; an empty '
+         'list clears it. Without plans it shows the lists.', plans={'type': 'array', 'maxItems': 64, 'items': {'type': 'object'}}),
     tool('end_turn', 'End your turn; the game then runs the next window. Notes are all you keep for the next turn.',
          required=('notes',), notes={'type': 'string', 'maxLength': NOTES_LIMIT}),
 ]
@@ -162,6 +166,7 @@ class Desk:
         self.game, self.catalog, self.intel = game, catalog, intel
         self.results, self.turn_seconds = Path(results), turn_seconds
         self.standing = StandingPlan()
+        self.builders = None  # The producers when standing orders last went out; a later one is new.
         self.sends = Counter()  # order sends per game turn_id
         self.lock = threading.Lock()
         self.token, self.turn, self.notes = None, 0, ''
@@ -271,10 +276,12 @@ class Desk:
         for order in row['orders']:
             if order['op'] == 'plan':
                 names.append(f"{self.name(order['item'])} at {xy(order['at'])}")
+            elif order['op'] == 'upgrade':
+                names.append(f"upgrade to level {order['to']}")
             else:
                 names.append(f"{self.name(order['item'])} x{order['count']}")
-        text = ', '.join(names) or 'nothing left'
-        if builder is not None and row['orders']:
+        text = (', '.join(names) or 'nothing left') + (', then again' if row.get('repeat') else '')
+        if builder is not None and row['orders'] and row['orders'][0]['op'] != 'upgrade':
             offered = {option['item']: option for option in builder.get('options') or ()}
             head = offered.get(row['orders'][0]['item'])
             if head is None:
@@ -286,8 +293,8 @@ class Desk:
         return text
 
     def standing_text(self, state):
-        rows = self.standing.context()
-        if not rows:
+        rows, new = self.standing.context(), self.standing.new_context()
+        if not rows and not new:
             return 'STANDING ORDERS: none.'
         producers = {builder['id']: builder for builder in state['builders']}
         lines = ['STANDING ORDERS (each producer starts its next item whenever it is idle during the window):']
@@ -295,6 +302,7 @@ class Desk:
             builder = producers.get(row['builder'])
             label = builder['name'] if builder else '(gone)'
             lines.append(f"- #{row['builder']} {label}: {self.standing_items(row, builder)}")
+        lines += [f"- every new {PLANNABLE[row['new']]}: {self.standing_items(dict(row, blocked_reason=None))}" for row in new]
         return '\n'.join(lines)
 
     def producer_line(self, builder, standing):
@@ -513,7 +521,8 @@ class Desk:
                 text += f", recently {fleet['recent_trip_mean_seconds']:.0f} s"
             lines.append(text + '.')
         carryalls = ((state.get('army') or {}).get(str(CARRYALL)) or {}).get('count', 0)
-        lines.append(f'Carryalls {carryalls}: they lift harvesters on trips of 6 tiles or more.')
+        lines.append(f'Carryalls {carryalls}: they lift harvesters on trips of 6 tiles or more, and damaged vehicles to a '
+                     'Repair Yard.')
         mcvs = state.get('mcvs') or []
         for mcv in mcvs:
             lines.append(f"MCV #{mcv['id']} at {where(mcv['at'], home)}, hp {mcv['hp']}/{mcv['max_hp']}: {mcv_doing(mcv)}.")
@@ -762,6 +771,9 @@ class Desk:
     def issue_standing(self, state, issued):
         if self.sends[self.game.turn_id] >= SEND_CALLS:
             return state
+        builders = {builder['id'] for builder in state['builders']}
+        self.standing.adopt(state, builders - self.builders if self.builders is not None else ())
+        self.builders = builders
         orders = self.standing.ready(state)
         if not orders:
             return state
@@ -822,7 +834,8 @@ class Desk:
         if idle:
             lines.append('- producers idle in the window: ' + ', '.join(idle))
         issued = [(order, result) for batch in window['issued'] for order, result in zip(batch['orders'], batch['results'])]
-        accepted = Counter(self.name(order['item']) for order, result in issued if result.get('ok'))
+        accepted = Counter(self.name(order['item']) if 'item' in order else 'upgrade'
+                           for order, result in issued if result.get('ok'))
         if accepted:
             lines.append(f'- standing orders issued: {counts_text(accepted)}')
         for order, result in issued:

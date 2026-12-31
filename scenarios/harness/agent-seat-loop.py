@@ -108,7 +108,14 @@ unit_cap limit 0 means UNLIMITED, not zero permitted units. Each option's at_uni
 is the authoritative current cap check; do not wait for a positive global limit.
 Offered Refinery sites ALREADY pass the native rules, by the sand or inland; do not
 defer a legal offered site because you cannot separately inspect its terrain.
-Record your next income investment and its trigger in notes, not only a distant army target.
+Record in notes your next income investment and its trigger.
+"""
+
+MILITARY_GUIDANCE = """Compare ground strength and enemy turrets before deciding whether to invest in more income,
+keep combat factories busy, or request a wave. A Repair Yard can hold up QuantBot's own
+attack. You can request an attack without one. ATTACK OPTION highlights estimated ground
+candidates worth at least 25% more than the strongest individual enemy army when the current
+minimums appear met. Account for allies, defences and distance. Check last_result next turn.
 """
 
 PLANNING_GUIDANCE = """
@@ -177,9 +184,8 @@ building in Requires, house tech level Tech and its producer upgraded to level U
 {"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true. The
 producer's own queue waits while it upgrades, which is soon repaid when the level unlocks what you need.
 Where concrete is required, Construction Yard level 1 unlocks the 2x2 slab (Slab4, item 15): the yard
-then lays the concrete it plans under your buildings four tiles at a time, the same credits in a
-quarter of its time. QuantBot buys it straight away; buy it once your first Refinery is queued (the
-ECONOMY CHECK prices the concrete in yard seconds until you do). Level 2 unlocks the Rocket Turret
+can lay four tiles in one step for the same price per tile. An early upgrade saves about 11 seconds
+per Refinery on bare rock with automatic concrete and full funding. Level 2 unlocks the Rocket Turret
 (R-Turret, item 12, tech level 6); QuantBot Hard and Brutal own two by 5 minutes. Heavy Factory levels
 unlock the MCV, Launcher and Siege Tank. Buy an upgrade that unlocks an item you need: the advice below
 against upgrading idle factories does not cover it.
@@ -206,24 +212,36 @@ Deep military queues must not starve the refinery/power investments needed to fu
 """
 
 STANDING_GUIDANCE = """
-In addition to orders, return "standing_plan":[{"builder":ID,"orders":[
-{"op":"queue","item":ITEM,"count":N},{"op":"plan","item":ITEM,"at":[x,y]}]}].
-Keep EVERY producer's finite plan filled with work you can FUND, choosing the mix yourself.
-Use up to ten next unit items, coalescing adjacent identical choices with count, e.g.
-{"op":"queue","item":36,"count":10}, not ten repeated objects. Count is private shorthand,
-not a native order field; the loop emits one chosen item at each idle boundary.
+In addition to orders, return "standing_plan":[{"builder":ID,"repeat":false,"orders":[
+{"op":"upgrade","to":LEVEL},{"op":"queue","item":ITEM,"count":N},{"op":"plan","item":ITEM,"at":[x,y]}]}].
+Keep EVERY producer's plan filled with work you can FUND, choosing the mix yourself.
+One plan holds up to 20 orders and 40 units or buildings in total, so plan several minutes ahead. Join identical
+units with count, e.g. {"op":"queue","item":36,"count":10}, not ten repeated objects. Count is
+private shorthand, not a native order field; the loop emits one item at each idle boundary.
+{"op":"upgrade","to":2} is a step in a plan: the loop upgrades that producer until it is at
+level 2, waiting for the cash, and then goes on with the next order. One plan can hold
+"upgrade to 2, then 5 Launchers".
+"repeat":true starts the queue orders of that plan again whenever they are finished, until you
+replace the plan. Upgrades and building sites are not repeated.
+A factory that does not exist yet can have its plan now: {"new":4,"repeat":true,"orders":[...]}
+is what every Heavy Factory finished from now on starts with. "new" takes 1 Barracks, 4 Heavy
+Factory, 5 Hi-Tech, 7 Light Factory, 16 Starport or 19 WOR, with queue and upgrade orders only. Give
+it together with the order for the factory. Clear that template with {"new":4,"orders":[]}.
+A Starport's plan buys its units in order, as far as stock and cash go, each time the port is open, and
+dispatches them at once; the rest follows in later shipments. "max_price" on such an order skips a dearer
+quote: {"new":16,"orders":[{"op":"queue","item":31,"count":6,"max_price":330},{"op":"queue","item":27}]}.
 Plans are future intentions, not paid escrow. A deep UNFUNDED queue only looks busy.
 Budget all producers together against credits and measured delivered income; reserve the
 next economic investment first. Refill/revise plans as funding, remaining time or goals
-change. A shorter funded plan beats ten unaffordable items. For yards, plan up to ten
-desired buildings at known legal non-overlapping sites; never invent sites or filler.
-You may revise any producer's plan at every decision. In this standing-plan arm, do not
-enable native repeat: your explicit finite future plan supplies replacement production.
-Included producers replace their pending plan; omitted producers keep it; [] clears it.
+change. A shorter funded plan beats a long unaffordable one. For yards, plan the next
+buildings at known legal non-overlapping sites; never invent sites or filler.
+You may revise any producer's plan at every decision. Do not enable native repeat.
+Included producers replace their plan. Omitted producers keep it. {"builder":ID,"orders":[]} clears one.
 These are YOUR explicit future item/site decisions. The loop immediately executes the
 next item when that producer becomes idle, without waiting for another model call.
 It never selects items/sites, skips a rejected head, or silently changes your plan.
-Read standing_plans and blocked reasons; revise stale sites or unmet-prerequisite heads.
+Read standing_plans, plans_for_new_factories and blocked reasons; revise stale sites or
+unmet-prerequisite heads.
 Already accepted native queues/plans are separate and persist until explicitly cancelled.
 """
 
@@ -249,6 +267,58 @@ def opponents(args):
         return None
     return [dict(house=house, ai=player.replace('qBot', 'QuantBot ').replace('AIPlayer', 'AI Player '))
             for house, team, player in entries if team != own]
+
+
+def mobile_orders(state):
+    return state.get('partner',{}).get('ownership',{}).get('mcv_movement')=='agent'
+
+
+def driver_notes(state, game):
+    if not mobile_orders(state): return ''
+    tips=[]
+    for m in state.get('mcvs', []):
+        if len(tips) >= 4: break
+        if m.get('inside') or m.get('deploy_at'): continue
+        if m.get('can_deploy'):
+            tips.append(f"MCV #{m['id']} can deploy here.")
+            continue
+        for radius in (12,40):
+            try:
+                result=game.request('get_sites',unit=m['id'],limit=4,radius=radius)
+            except ValueError:
+                result={'sites': []}
+                break
+            if result['sites']: break
+        sites=[s['at'] for s in result['sites']]
+        tips.append(f"MCV #{m['id']} cannot deploy here. Legal sites near it {sites}.")
+    if tips:
+        if not any(b['item']==2 for b in state['builders']):
+            tips.insert(0,"NO CONSTRUCTION YARD. You can recover by deploying an MCV. QuantBot will not move it for you.")
+        tips.append('Choose a safe, distinct site. A site check does not guarantee a clear route. If it stops short and deploy_at clears, deploy here when can_deploy is true, or choose a different site. A new move cancels pending deployment.')
+    return '\n'.join(tips)+'\n' if tips else ''
+
+
+def correct_authority(text):
+    text=text.replace('moves the army,\ndefends and drives harvesters.', 'moves the army and defends. You direct harvesters, repairs and MCVs.')
+    text=text.replace('Only issue orders for actual owned builder IDs', 'Only issue production orders for actual owned builder IDs')
+    text=text.replace('EVERY order except the army order,', 'Every order except army, deploy, return and move,')
+    text=text.replace('EVERY order except the army directive,', 'Every order except army, deploy, return and move,')
+    text=text.replace('QuantBot drives harvesters,', 'You can redirect harvesters. QuantBot')
+    text=text.replace('defends and drives harvesters.', 'and defends. You own MCVs, repairs and harvester movement.').replace('no other army/movement orders','no other combat movement orders')
+    text=text.replace('QuantBot retains MCV movement; deployment belongs to you.', 'You can also send the MCV to an offered site for automatic deployment.')
+    text=text.replace('EVERY order, including','Every producer order, including').replace('defends with every unit','defends with every combat unit')
+    text=text.replace('QuantBot drives the harvesters;', 'Harvesters can gather automatically. You can redirect them;')
+    text=text.replace('QuantBot drives your MCV to an open site; deploy','You direct MCV movement; deploy')
+    return '\n'.join('**QuantBot commands combat units and defence.** You issue MCV, harvester and repair orders. QuantBot may pull harvesters away from danger and handles Palace fire.' if line.startswith('**QuantBot controls everything that moves.') else
+                     '- Check repairing before ordering a repair. Repairs compete for credits with ongoing production.' if line.startswith('- When an enemy damages one of your buildings, QuantBot') else line for line in text.split('\n'))
+
+
+def driver_instructions():
+    return """
+Use direct unit orders without builder IDs for owned MCVs and harvesters only.
+For an owned MCV with can_deploy=true, {"op":"deploy","unit":ID} deploys here. Otherwise use {"op":"deploy","unit":ID,"at":[x,y]} with a current offered site. The engine drives it there and attempts deployment. Recheck the result. Do not wait indefinitely for a stationary MCV to move.
+{"op":"return","unit":ID} returns a loaded harvester to a refinery. {"op":"move","unit":ID,"at":[x,y]} redirects an MCV or harvester. Leave healthy routes alone. Never order a unit while inside a carrier or refinery. QuantBot controls all combat movement.
+"""
 
 
 def planning_view(state, args):
@@ -319,6 +389,16 @@ def planning_view(state, args):
                              enemy_difficulty=args.enemy_difficulty)
         if roster:
             view['match']['opponents'] = roster
+            if args.scenario_sides:
+                view['match'].pop('enemy_difficulty',None)
+                view['builders'] = [dict(b) for b in view['builders']]
+                for ship in view['builders']:
+                    if 'shipment_awaits_dispatch' in ship and 'starport_can_order' not in ship:
+                        ship['starport_can_order'] = bool(ship['shipment_awaits_dispatch'])
+                        ship['shipment_awaits_dispatch'] = bool(ship['starport_can_order'] and ship.get('queue'))
+                teams = {h:t for h,t,c in (r.split(':') for r in args.scenario_sides.split(','))}
+                for r in roster:
+                    r['team'] = teams[r['house']]
     if not skirmish and args.mod == 'vanilla' and args.level == 4:
         view['economy_reference'] = dict(source='single plain QuantBot control, seed 42, fog OFF, 20-minute limit',
                                          won_at_seconds=1091.088, mean_income_per_minute=972.59,
@@ -503,6 +583,11 @@ def decode_reply(raw, engine):
                 response = parse_decision(event['item']['text'], usage, model)
             if event.get('type') == 'turn.completed':
                 usage = event.get('usage')
+                last_error = None
+            if event.get('type') == 'error' and str(event.get('message')).startswith('Reconnecting...'):
+                # Codex may recover internally and emit a complete response in this same stream.
+                last_error = event['message']
+                continue
             if event.get('type') in ('turn.failed', 'error'):
                 failure = event.get('error')
                 message = event.get('message') or (failure.get('message') if isinstance(failure, dict) else None)
@@ -517,6 +602,8 @@ def decode_reply(raw, engine):
                 text = ''.join(part['text'] for part in message.get('content', []) if part.get('type') == 'text')
                 usage, model = message.get('usage'), message.get('model')
                 response = parse_decision(text, usage, model)
+    if engine == 'codex' and last_error:
+        raise RuntimeError('Codex reconnect did not complete: ' + last_error)
     if response is None:
         if last_error:
             raise RuntimeError('OMP did not recover its provider error: ' + str(last_error))
@@ -635,11 +722,20 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         raw_state = {key: raw_state[key] for key in FIGHTER_STATE if key in raw_state}
         raw_state['enemy_buildings'] = [row for row in raw_state['enemy_buildings'] if row['name'] != 'Wall']
     if informed:
-        for key in ('enemy_buildings', 'enemy_units', 'spice_cells'):
+        readiness = (raw_state.get("partner") or {}).get("readiness") or {}
+        if "ground_candidates" in readiness and readiness.get("deployable_observed_cycle") is None:
+            # The controller has yet to select its opening strategy. Its default minimum is provisional.
+            r = {k: v for k, v in readiness.items() if not k.startswith("ground_")}
+            raw_state["partner"] = dict(raw_state["partner"], readiness=r)
+        if 'spice_cells' in raw_state and not raw_state.get('fog'):
+            from agent_seat_informed import nearest_spice
+            raw_state['spice_patches'] = nearest_spice(raw_state)
+        for key in ('enemy_buildings', 'enemy_units', 'own_units', 'spice_cells'):
             raw_state.pop(key, None)  # INTELLIGENCE and the brief summarise them exactly.
     raw_payload = json.dumps(raw_state, separators=(',', ':'))
     context = dict(notes=notes, previous=previous, play_knowledge=knowledge,
                    standing_plans=getattr(args, 'standing_context', None),
+                   **({'plans_for_new_factories': standing.new_context()} if standing is not None and standing.new else {}),
                    plan_revision_due=getattr(args, 'plan_revision_due', False))
     raw_prompt = '\nPER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + raw_payload
     report = getattr(args, 'current_report', '') if getattr(args, 'management_report', True) and not fighter else ''
@@ -648,7 +744,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         # The brief refers to the army directive, QuantBot's readiness and each producer's speed.
         visible_state['partner'] = {key: value for key, value in raw_state['partner'].items()
                                     if key not in ('build_orders', 'blocked_build_orders')}
-        visible_state['builders'] = [dict(row, build_speed=source['build_speed']) if 'build_speed' in source else row
+        visible_state['builders'] = [dict(row, build_speed=source['build_speed'], upgrade_progress_credits=source.get('upgrade_progress_credits',0), hold=source.get('hold',False)) if 'build_speed' in source else row
                                      for row, source in zip(visible_state['builders'], raw_state['builders'])]
     payload = json.dumps(visible_state, separators=(',', ':'))
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
@@ -695,6 +791,10 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     if informed:
         from agent_seat_informed import instructions as informed_instructions
         instructions = informed_instructions(instructions, args.informed)
+        if args.informed > 1 and guidance == "tuned":
+            instructions += "\n" + MILITARY_GUIDANCE
+        if mobile_orders(state):
+            instructions = correct_authority(instructions) + driver_instructions()
         system = instructions + '\n\n' + args.brief
     elif guidance == 'hosted':
         system = instructions + '\n\n' + args.brief  # The game's own pages (play_hosted).
@@ -908,6 +1008,9 @@ def turn_window(args, state, informed):
     return args.seconds, args.min_decision_seconds
 
 
+LOSS_GAP = 15  # Game seconds between repeated loss notifications in informed matches.
+
+
 def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None, cadence=None,
                    waker=None):
     """Execute standing choices while coalescing routine events and rejected-order noise."""
@@ -918,22 +1021,34 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
     alerts = []
     pending_idle = set()
     segments = 0
-    model_wake_pending = False
+    model_wake_pending = pending_loss = False
+    # Keep the first loss immediate, including when another type of event just woke the player.
+    next_loss = getattr(cadence, 'last_loss_notice', -LOSS_GAP) + LOSS_GAP if waker is not None else 0
     while True:
         elapsed = state['seconds'] - start
         target = minimum if wake_policy == 'all' else seconds
         duration = 1 if model_wake_pending else max(1, math.ceil(target - elapsed)) if elapsed < target else seconds
+        if pending_loss:
+            duration = min(duration, max(1, math.ceil(next_loss - state['seconds'])))
         state = game.advance(duration)
         segments += 1
         alerts.extend(state['alerts'])
+        builders = {b['id'] for b in state['builders']}
+        fresh_builders = builders - known_builders
+        if standing is not None and fresh_builders:
+            # A factory whose type already has a plan starts on it and needs no call.
+            planned = standing.adopt(state, fresh_builders)
+            known_builders |= planned
+            fresh_builders -= planned
         if state['done'] or model_wake_pending:
             state['alerts'] = alerts
             return state, segments
         elapsed = state['seconds'] - start
-        builders = {b['id'] for b in state['builders']}
-        fresh_builders = builders - known_builders
-        urgent = any(a['event'] in ('harvester_lost', 'refinery_lost')
+        # Harvesters are still reported in alerts. Informed play waits for the next decision.
+        pending_loss = pending_loss or any(a['event'] == 'refinery_lost'
+                     or (waker is None and a['event'] == 'harvester_lost')
                      or (a['event'] == 'object_lost' and a['id'] in known_builders) for a in state['alerts'])
+        urgent = pending_loss and state['seconds'] >= next_loss
         idle_builders = {a['id'] for a in state['alerts']
                          if a['event'] in ('builder_idle', 'placement_blocked') or
                          (a['event'] == 'build_finished' and a['id'] in builders)}
@@ -955,6 +1070,8 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
         if not wake and (idle_builders or state['alerts']):
             cadence.deferred_nonurgent_wakes += 1
         if wake:
+            if pending_loss:
+                cadence.last_loss_notice = state['seconds']
             cadence.urgent = urgent
             cadence.reason = 'economic_or_producer_loss' if urgent else 'new_producer' if fresh_builders else extra or 'timer'
         if standing is not None:
@@ -1002,7 +1119,7 @@ def main():
     parser.add_argument('--seconds', type=int, default=60)
     parser.add_argument('--max-turns', type=int, default=1000)
     parser.add_argument('--min-decision-seconds', type=int, default=None,
-                        help='Coalesce routine completion/idle wakes up to this interval; urgent alerts still wake immediately')
+                        help='Coalesce routine completion/idle wakes up to this interval; informed play groups repeated building losses for up to 15 game seconds and reports lost harvesters at the next decision')
     parser.add_argument('--min-decision-wall-seconds', type=float, default=5,
                         help='Minimum wall-clock gap between non-urgent decision starts')
     parser.add_argument('--build-sha', help='Full native build source SHA; required by the explicit play-memory hooks')
@@ -1163,8 +1280,13 @@ def main():
         intel = journal = waker = None
         if args.informed:
             catalog = game.request('get_catalog')
+            catalog['no_market'] = bool(args.custom_map and args.mod == 'vanilla'
+                                        and not catalog.get('rules', {}).get('city_effects')
+                                        and seat_informed.no_market(args.custom_map))
             args.brief = seat_informed.build_brief(catalog, initial, deadline=args.minutes * 60, benchmark=benchmark,
                                                    revision=args.informed)
+            if mobile_orders(initial):
+                args.brief = correct_authority(args.brief)
             (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
             args.brief_sha256 = hashlib.sha256(args.brief.encode('utf-8')).hexdigest()
             setup['informed'].update(brief_bytes=len(args.brief.encode('utf-8')), brief_sha256=args.brief_sha256)
@@ -1210,8 +1332,10 @@ def main():
             else:
                 if intel is not None:
                     window, minimum = turn_window(args, state, informed=True)
+                    intel.pilot_plans = args.standing_context
+                    intel.port_previous = previous
                     intel_text = intel.section(state, next_turn=minimum if args.wake_policy == 'all' else window)
-                    args.intelligence = intel_text + '\n' + journal.view(intel.metrics)
+                    args.intelligence = driver_notes(state,game) + intel_text + '\n' + journal.view(intel.metrics)
                 try:
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
                     args.recent_rejections = cadence.context()
@@ -1396,6 +1520,14 @@ def main():
             header = ((f'Round {args.round} of {args.total_rounds}. ' if args.round else '')
                       + f"Outcome: {result} at {seat_informed.clock(final['seconds'])}. "
                       + f'Final numbers: {seat_informed.metrics_text(intel.metrics)}.')
+            if not failure and result == 'time_limit':
+                ranking = seat_informed.draw_standings(final, catalog)
+                if ranking:
+                    final['draw_standings'] = ranking
+                    summary = seat_informed.draw_text(ranking)
+                    header += '\n\n' + summary
+                    with report_file.open('a') as report_log:
+                        report_log.write('\n' + summary + '\n')
             (game.results / 'decision-summary.md').write_text(journal.summary(header, intel.metrics), encoding='utf-8')
             comparison = benchmark.comparison(intel.own_points) if benchmark is not None else dict(agent=intel.own_points)
             (game.results / 'benchmark.json').write_text(json.dumps(comparison, indent=2) + '\n', encoding='utf-8')

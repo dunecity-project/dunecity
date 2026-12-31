@@ -16,12 +16,13 @@ You are Atreides. Every house on another team is your enemy: the Initial conditi
 - Where each MCV goes and where it becomes a Construction Yard (`deploy` with a site).
 - When the army attacks, if you want a wave sooner than QuantBot would send it (`army`).
 
-**QuantBot fights.** It runs in its fighter role, at the difficulty the Initial conditions page gives as your house's controller. It commands every combat unit and aircraft (targets, base defence, wave timing), fires your Palace when it is ready, pulls harvesters out of danger when attackers come near them, and sends damaged ground vehicles (not infantry) below 60% health to a Repair Yard once you own one. It never builds, queues, upgrades, repairs a building, moves a harvester for income, or moves or deploys an MCV. You cannot move or target combat units.
+**QuantBot fights.** It runs in its fighter role, at the difficulty the Initial conditions page gives as your house's controller. It commands every combat unit and aircraft (targets, base defence, wave timing), fires your Palace when it is ready, pulls harvesters out of danger when attackers come near them, and, once you own a Repair Yard, sends a ground vehicle (not infantry) to it when a hit leaves it below 60% health, unless a turret made the hit. It never builds, queues, upgrades, repairs a building, moves a harvester for income, or moves or deploys an MCV. You cannot move or target combat units.
 
 **What the engine does by itself:**
 - It starts repairing any of your buildings that drops below half health, because your house counts as computer-controlled. Repair charges credits continuously, in proportion to the building's price, and stops when credits run out. There is no order that stops a repair.
 - A harvester sent to a spice tile harvests there. When its tile runs dry it moves to the nearest spice. When full it returns to the refinery with the fewest harvesters booked (the nearest among equals), unloads, and goes back to the spice nearest the field you last sent it to. An empty idle harvester looks for spice near that field again every 1.6 s. Harvesters therefore keep working without orders; `move` changes the field they work.
 - A harvester heading for spice 6 or more tiles away, or a returning harvester far from its refinery or with its path blocked, calls one of your carryalls for a lift. Without carryalls there are no lifts.
+- Vehicles need a Repair Yard. Carryalls help them get there. The engine can send eligible vehicles below 50% health, even after turret fire, while you own a Carryall. Orders and funding can prevent a repair. A vehicle can drive to the yard or get a lift from a free Carryall. Each yard repairs one vehicle at a time, and a vehicle is sent only to a yard that no other has booked.
 - A refinery placed by your yard brings a free harvester by carryall, unless you are at the harvester limit. Losing your last harvester while you own a refinery also brings a free one.
 
 ### Orders
@@ -122,8 +123,8 @@ Ornithopters are run by a separate air planner and never join ground waves.
 **Starport (CHOAM).**
 - Every 60 s each price is re-rolled to between 40% and 160% of the normal price, capped at 999.
 - Stock is limited: every 30 s one random item gains one unit of stock, up to 10.
-- You pay in full when you queue. Nothing ships until you `dispatch`.
-- After dispatch the shipment cannot be cancelled, and it lands 30 s later.
+- Purchases cost the full price immediately. Dispatch a nonempty manual order. A standing purchase plan dispatches its own orders automatically.
+- Dispatch is final. Normally the Frigate enters the map after 30 seconds, then flies to the Starport and unloads units one by one.
 
 **Power.** In this vanilla ruleset power gates nothing: production speed ignores it, and turrets fire without it. A shortage still costs you building health:
 - Every 15 s, each of your buildings whose health is above max health x produced / required loses 1 hit point. That floor is never below half of max health.
@@ -134,7 +135,8 @@ Ornithopters are run by a separate air planner and never join ground waves.
 - Each footprint tile that is not on a slab (or road) takes max health / (2 x tiles) off a building when it is placed. A building with no slab at all therefore starts at half health. Walls, Construction Yards and Parks are exempt.
 - A building on an incomplete foundation also decays afterwards: 1 hit point per 180 s for Atreides, while it is above half health.
 - A half-health factory builds at half speed until repaired. The engine's own repair starts only below half health, so order `repair` yourself.
-- Slabs are Construction Yard items. The 1x1 slab is always offered; the 2x2 slab needs yard upgrade level 1.
+- Slabs are Construction Yard items. The 1x1 slab is always offered; the 2x2 slab needs yard upgrade level 1 and lays four tiles in the time of one.
+- With automatic concrete on bare rock, a fully funded Refinery at full speed takes about 42 seconds at yard level 0 (six single slabs) or 31 seconds at level 1 (one large and two single slabs).
 - Every slab costs yard time that could build a structure. The trade-off is yard time against a repair bill and slower producers.
 - When `match.concrete_first` is true, the Construction Yard's Concrete first switch is on: each building you `plan` gets the slabs its footprint still lacks planned first, ahead of it in the same yard's queue and paid like any plan. The receipt's `concrete_plan_ids` lists them, and each of their queue entries carries `concrete_for`, the `shared_sequence` of its building. The building is placed at full health once they are laid; a finished building whose concrete another yard still lays shows `awaiting_concrete`. Do not plan slabs under it yourself. Cancelling or moving the building cancels or re-plans its concrete, and `move_plan` and `reorder_plans` name buildings and ordinary plans only.
 
@@ -142,7 +144,7 @@ Ornithopters are run by a separate air planner and never join ground waves.
 - `repair` needs a damaged building that is not already repairing, and credits above zero.
 - Repair restores health gradually and charges as it goes, stopping if credits run out. The charge per hit point follows the building's price divided by its max health. A full repair from zero costs at most about 40% of the price, and the engine's rounding makes it less.
 - The house auto-repair toggle is off. Only your `repair` and the engine's half-health repair (section 1) start building repairs.
-- Units are repaired at a Repair Yard, where QuantBot sends damaged vehicles (section 1).
+- Vehicles are repaired at a Repair Yard. Section 1 says which ones are sent there and what Carryalls do for them.
 
 **Your Palace.**
 - It calls Fremen: 15 rolls, each with a 5 in 6 chance, spawn Fremen troopers around one random free spot on the map.
@@ -158,10 +160,10 @@ Ornithopters are run by a separate air planner and never join ground waves.
 - Radar: a prerequisite for Heavy and High Tech Factories, the Repair Yard and turrets.
 - Light Factory: light vehicles.
 - Heavy Factory: harvesters, MCVs and the main tanks.
-- High Tech Factory: carryalls and Ornithopters.
+- High Tech Factory: Ornithopters, and carryalls, which lift harvesters and fly damaged vehicles to a Repair Yard.
 - Barracks: your infantry; Atreides cannot build the WOR.
 - Repair Yard: unit repair, and the key to QuantBot's own waves.
-- Starport: CHOAM imports.
+- Starport: CHOAM imports. It needs no factory. One `dispatch` can bring several Harvesters in a single shipment. After landing, the Starport normally deploys one unit every two seconds. A unit cap can delay unloading.
 - House IX: unlocks your Sonic Tank and Ornithopter.
 - Palace: the Fremen call.
 - Rocket Turret: defence that fires without power.
@@ -172,9 +174,10 @@ Ornithopters are run by a separate air planner and never join ground waves.
 - Heavy Factories: 1 + spendable credits / 4,000 (spendable = credits less the unpaid cost of queued orders), or two more than it has while three in four are busy and it holds 8,000 spendable credits or more; held to max(harvesters / 3, 1 + (spendable credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. Each is upgraded to level 3 before it builds combat units.
 - Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice, and each new refinery brings one harvester. Its harvesters return early when threatened, are sent to fresh fields when theirs runs dry, and are freed when stuck.
 - Repair Yards: one early, then one per 25 combat units.
-- Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
+- When starting credits are limited, QuantBot usually upgrades the yard to level 1, builds one Windtrap and up to four Refineries, then saves for a Starport before factories. It can import several Harvesters and a Carryall in one dispatch if cash and stock allow. It then adds a Light Factory, Outpost, Repair Yard and Heavy Factory. With ample starting credits it can prioritise factories and additional yards. Check the reference opening for this map when available.
+- Upgrades: Construction Yard to 1 at once, because its 2x2 slabs lay four tiles in the time of one 1x1 slab, which saves time on larger foundations, and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
 - Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark page, when there is one, gives what it actually built. Launchers get at least 20% while enemy aircraft are visible.
-- Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
+- Later: House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
 - It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
 
 ## 5. Turn discipline

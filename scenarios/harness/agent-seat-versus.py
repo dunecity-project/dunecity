@@ -554,6 +554,11 @@ def advance_joint(game, state, seats, args, journal, *, observed=None):
             own, cadence = states[seat.house], seat.cadence
             builders = {builder['id'] for builder in own['builders']}
             fresh = builders - known[seat.house]
+            if seat.standing is not None and fresh:
+                # A factory whose type already has a plan starts on it and needs no call.
+                planned = seat.standing.adopt(own, fresh)
+                known[seat.house] |= planned
+                fresh -= planned
             urgent = any(alert['event'] in ('harvester_lost', 'refinery_lost') or
                          (alert['event'] == 'object_lost' and alert['id'] in known[seat.house]) for alert in own['alerts'])
             idle = {alert['id'] for alert in own['alerts'] if alert['event'] in ('builder_idle', 'placement_blocked') or

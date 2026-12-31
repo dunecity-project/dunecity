@@ -246,6 +246,7 @@ class Seat:
         self.initial = game.state
         self.reporter = loop.ManagementReport(self.initial)
         self.standing = loop.StandingPlan() if args.strategy == 'standing' else None
+        self.builders = None  # The producers of the last poll; a later one is new.
         self.cadence = loop.DecisionCadence()
         self.notes, self.previous, self.goals = '', None, []
         self.running, self.started = {}, 0
@@ -330,6 +331,8 @@ class Seat:
         call.plan_revision_due = (self.started - 1) % PLAN_REFRESH_DECISIONS == 0
         # The worker validates the reply's standing plan on a scratch plan; the real one changes on landing.
         scratch = loop.StandingPlan() if self.standing is not None else None
+        if scratch is not None:
+            scratch.new = self.standing.new.copy()  # Include active factory templates in the prompt snapshot.
         future = self.pool.submit(loop.invoke, call, snapshot, self.game.results, '', self.notes, self.previous,
                                   standing=scratch)
         self.running[future] = dict(agent=self.started, state=snapshot, began=time.monotonic(),
@@ -399,6 +402,9 @@ class Seat:
         """The current game: start idle producers' standing plans and refresh the spectator status."""
         state = self.game.peek()
         if self.standing is not None and not state['done'] and builds(state):
+            builders = {builder['id'] for builder in state['builders']}
+            self.standing.adopt(state, builders - self.builders if self.builders is not None else ())
+            self.builders = builders
             orders = self.standing.ready(state)
             if orders:
                 try:

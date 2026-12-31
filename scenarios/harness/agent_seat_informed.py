@@ -38,7 +38,12 @@ POLLUTION_SLOWS, POLLUTION_STOPS = 80, 160  # CityEffects.h kPollutionGrowthThre
 REFINERIES = {10, 57, 76}  # Refinery, Worfinery, Doublefinery
 FACTORIES = {7: 'Light', 4: 'Heavy', 5: 'Hi-Tech', 16: 'Starport', 1: 'Barracks', 19: 'WOR'}
 TURRETS = {3: 'Gun', 12: 'Rocket'}
+ORNITHOPTERS = {35, 80}  # Unit_Ornithopter and Unit_EliteOrnithopter in include/data.h
+CARRYALL = 27
+VEHICLES = {28, 29, 33, 36, 39, 40, 41, 42, 43}  # ground combat vehicles, the units a Repair Yard repairs
 NONCOMBAT = {27, 30, 31, 34, 38, 50, 51}  # Carryall, Frigate, Harvester, MCV, Sandworm, ambient aircraft
+SANDWORM = 38
+HIGH_TECH = 5
 POSTURES = {0: 'offensive', 1: 'withdrawing', 2: 'recovering'}
 BLOCKED_SECONDS = 20  # a finished building its yard has waited this long to place is no passing unit
 PLACEMENT_BLOCKS = {  # AgentSeat::blockedReason values that need words
@@ -58,7 +63,7 @@ HOLD_REASONS = {
     'difficulty_disabled': 'this difficulty never attacks on its own',
     'rush_mcv_garrison': 'in an MCV-rush opening (first 6 minutes) its units guard the new base',
     'army_threshold': 'army value is below the value it wants before attacking',
-    'repair_prerequisite': 'it will not attack at tech above 4 without a Repair Yard',
+    'repair_prerequisite': 'its own rule: at tech above 4 QuantBot normally sends no wave by itself until you own a Repair Yard',
     'army_recovery': 'its army is recovering after a retreat or heavy losses',
     'outnumbered_front': 'the enemy force at the front is stronger than the army it could send',
     'garrison': 'test-only garrison rule: no wave leaves while the enemy army outnumbers it',
@@ -133,8 +138,7 @@ Army: QuantBot moves, targets and defends with every unit, and launches its own 
 its attack check passes; partner.readiness.waves_launched counts the waves. Nothing recalls a
 launched wave. Your one army order, "attack", sends the free ground army now, before QuantBot's
 check would, skipping its waiting rules (army threshold, Repair Yard, outnumbered and readiness
-checks). It still needs a viable wave: at least 4 free ground combat units worth 2000 credits in
-this game. QuantBot applies it on its next army pass and reports it in
+checks). Check the current ground minimum and candidate estimate in partner.readiness. The order may be deferred. QuantBot applies it on its next army pass and reports it in
 partner.army_directive.last_result. QuantBot's own waves need no order.
 ARMY COMBAT, after QuantBot's army line, is your combat units' record (harvesters, carryalls,
 MCVs and turrets are left out): enemy units and buildings killed and their value, your units
@@ -157,6 +161,9 @@ your factories would spend building without a break against your income. QuantBo
 every 0.8 s, so one queued item keeps its factories busy; you act only at turns, so queue each
 factory enough to last until your next one, as far as credits in hand pay for it. While income
 covers less than that spending, money and not queue depth sets what the factories build.
+FULL MAP ends INTELLIGENCE: the position of every enemy building and unit and the spice left in
+each 8 x 8 block. Nothing on the map is hidden from you. Use it to pick refinery sites by fields
+that are still rich and free, and to put turrets on the side the enemy comes from.
 When the benchmark is enabled, its page shows how native QuantBot played this seat: its
 Construction Yards, Heavy Factories and their upgrades, Windtraps, refineries and harvesters by
 minute, when its first wave left, how many waves it sent, which units it built and what they
@@ -201,10 +208,12 @@ QUANTBOT_BUILD = """**How QuantBot builds when it holds this seat.** In the nati
 - Heavy Factories: 1 + spendable credits / 4,000, where spendable credits are your credits less `committed_credits` (the unpaid cost of queued orders), or two more than it has while three in four are busy and it holds 8,000 spendable credits or more; held to max(harvesters / 3, 1 + (spendable credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. It adds none while its army is worth the budget its build pass plans against (`partner.planning_budget`) or more; on Brutal with a unit-count override that budget rolls above the army. Each is upgraded to level 3 before it builds combat units.
 - Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice, and each new refinery brings one harvester. Its factories build a harvester only while its army is worth at least twice what its harvesters cost, queued ones included (equal on Brutal when its team is not outnumbered), or while it has fewer than two harvesters or its army has reached `partner.planning_budget`; otherwise they build combat units, so its first army grows with its economy.
 - Repair Yards: one early, then one per 25 combat units.
-- Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
+- Carryalls: one per five harvesters plus one per 20 combat vehicles, rounding each up. The second part is capped at two per Repair Yard. They come from a High Tech Factory or a Starport.
+- When starting credits are limited, QuantBot usually upgrades the yard to level 1, builds one Windtrap and up to four Refineries, then saves for a Starport before factories. It can import several Harvesters and a Carryall in one dispatch if cash and stock allow. It then adds a Light Factory, Outpost, Repair Yard and Heavy Factory. With ample starting credits it can prioritise factories and additional yards. Check the reference opening for this map when available.
+- Upgrades: Construction Yard to 1 at once, because its 2x2 slabs lay four tiles in the time of one 1x1 slab, which saves time on larger foundations, and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
 - Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army, so these starting shares are not what it ends up building: the benchmark page gives what the native control actually built of each type, its shares of army value and the units each type killed, and combat.md sets them beside your own types. Launchers get at least 20% while enemy aircraft are visible. `partner.unit_mix` gives the shares its code sets now from your own units' results (`target_bps` per type), and INTELLIGENCE's UNIT TYPES block compares them with your army. Each factory builds the affordable type furthest below its share of army value plus spendable credits; when none is below, the type least over its share once this unit is counted, so the mix never idles a factory.
 - Light and High Tech Factories: one of each, then another only while none is pending, three in four of that type are busy, the light vehicles' share of the funded army (army value plus spendable credits, up to `partner.planning_budget`) is short by at least a Light Factory's price (High Tech: the Ornithopter share by one Ornithopter, with budget room for it), and spendable credits cover the factory with 1,000 to spare (High Tech: and the Ornithopter).
-- Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
+- Later: House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
 - It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
 """
 
@@ -257,7 +266,7 @@ def instructions(text, revision=1):
         if old not in text:
             raise RuntimeError(f'informed instructions: missing anchor {old[:40]!r}')
         text = text.replace(old, new)
-    return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE)
+    return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE) + "\nRead the per-producer gap estimates as alternatives, not orders. An empty Starport may accept orders but cannot dispatch. Queue affordable purchases before dispatch. Enemy Starports can import Ornithopters early when in stock, even before Hi-Tech or IX. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\nUse orders to start now, standing_plan for up to ten follow-ups per producer when idle. Omitting a producer keeps its plan. Including it replaces its remaining plan. Empty orders inside its plan clears only future work. Use count only for units in standing_plan. Example only: if an idle Light Factory offers Quads at 200 credits and 11.52s and you have 600 spare, cover 30s with {\"orders\":[{\"op\":\"queue\",\"builder\":98,\"item\":36}],\"standing_plan\":[{\"builder\":98,\"orders\":[{\"op\":\"queue\",\"item\":36,\"count\":2}]}]}. Substitute live IDs and prices. Do not double-order.\n"
 
 
 ENEMY_QUANTBOT = """## 3. The enemy
@@ -318,7 +327,8 @@ def game_edits(catalog, benchmark):
         split += ' You start without a Construction Yard: `deploy` your MCV in your first orders, because nothing can be built before.'
     repair = difficulty != 'medium' or (seat.get('structures') or {}).get('Repair')
     decay = dict(Harkonnen=3, Ordos=2).get(house, 1)
-    worms = ('Sandworms respawn' if rules.get('sandworms_respawn') else 'A killed sandworm does not come back') + (
+    worms = ('Wild sandworms leave after 3 kills or when defeated and can return after 160–800 seconds'
+             if rules.get('sandworms_respawn') else 'A wild sandworm disappears permanently after 3 kills or when defeated') + (
         ', and a killed sandworm leaves spice.' if rules.get('killed_sandworms_drop_spice') else '.')
     edits = [
         ('# Informed manual: the Atreides builder seat in "All against Atreides"', f'# Informed manual: the {house} builder seat'),
@@ -377,7 +387,28 @@ def manual_text(revision=1, manual=MANUAL, catalog=None, benchmark=None):
     QuantBots replaces what is only true of "All against Atreides"."""
     text = edited(Path(manual).read_text(encoding='utf-8'), MANUAL_V2 if revision > 1 else ())
     # The unit shares are in the text informed-v2 adds, so an informed-v1 game keeps the manual as written.
-    return edited(text, game_edits(catalog, benchmark)) if revision > 1 and catalog and quantbot_enemies(catalog) else text
+    if revision > 1 and catalog and quantbot_enemies(catalog):
+        text = edited(text, game_edits(catalog, benchmark))
+    if revision > 1:
+        text = text.replace('The state shows every enemy building and unit, and the readiness fields show real values.',
+                            "FULL MAP, at the end of each turn's INTELLIGENCE, gives the position of every enemy building and "
+                            'unit and the spice left in every block, and the readiness fields show real values.')
+    if revision > 1:
+        text = text.replace("**Selling.**", "**Cancel unfinished work.** Cancelling a partially funded building or unit "
+                            "can return its funded_credits immediately, subject to storage limits for earned credits. "
+                            "Cancel a yard plan by plan_id. Factory cancel by item removes the last matching copy, so "
+                            "progress is refunded only when the active copy is cancelled. Check the receipt and cash. "
+                            "Dispatched shipments cannot be cancelled.\n\n**Selling.**")
+        text = text.replace("Every credit spent on a building stays in it", "Every credit spent on a completed building stays in it")
+    if revision > 1:
+        text = text.replace("launches a wave at once through QuantBot's own launcher, before QuantBot's own check would.", "requests an early wave through QuantBot's launcher.")
+        text = text.replace("at least 4 free ground combat units worth at least 2000 credits of purchase value", "enough available ground units and value. See partner.readiness for current estimates")
+        text = text.replace("or they are fewer than 4 units, or worth less than 2000", "or they fall short of the current ground minimum")
+        text = text.replace(" (4+ free units, 2000+ value)", "")
+    if revision > 1 and not benchmark:
+        text = text.replace("In the native control game on the benchmark page, QuantBot's own build code holds this seat. ", "")
+        text = text.replace(": the benchmark page gives what the native control actually built of each type, its shares of army value and the units each type killed, and combat.md sets them beside your own types.", ".")
+    return text
 
 
 def last_json_object(text, key=None):
@@ -450,6 +481,31 @@ def clip(text, size):
 
 def no_limit(value):
     return 'no limit' if not value or value <= 0 else str(value)
+
+
+def nearest_spice(state):
+    """The native preview is ordered by map cell. Prefer representative cells close to home."""
+    refs = [b for b in state.get('refineries', ()) if b.get('hp', 0) > 0]
+    anchors = refs or [b for b in state.get('buildings', ()) if b['item'] == CONSTRUCTION_YARD and b.get('hp', 0) > 0]
+    anchors = anchors or state.get('mcvs', ())
+    if not anchors:
+        return state.get('spice_patches', [])
+    patches = []
+    for x, y, amount in state.get('spice_cells', ()):
+        at = [x, y]
+        d, key = min((distance(at, ref['at']), ref['id']) for ref in anchors)
+        patches.append(dict(at=at, remaining=amount, distance=round(d, 1),
+                            nearest_refinery=key if refs else None))
+    return sorted(patches, key=lambda p: (p['distance'], -p['remaining']))[:12]
+
+
+def measured_spice_rate(state):
+    """A first unloading can begin before any complete round trip is observed."""
+    economy = state['economy']
+    if ((state.get('fleet') or {}).get('completed_trips', 0) < 3
+            or (economy.get('harvester_seconds') or 0) < 300):
+        return None
+    return economy.get('spice_per_harvester_minute')
 
 
 def projection(harvesters, slope, rate):
@@ -550,7 +606,8 @@ def series_point(state):
         buildings=sum(built.values()), construction_yards=built[CONSTRUCTION_YARD],
         heavy_factories=len(heavy), heavy_factories_l3=sum(level >= 3 for level in heavy), windtraps=built[WINDTRAP],
         factories=sum(built[item] for item in FACTORIES), turrets=sum(built[item] for item in TURRETS),
-        repair_yards=built[REPAIR_YARD], enemy_buildings=sum(enemy_built.values()),
+        repair_yards=built[REPAIR_YARD], carryalls=((state.get('army') or {}).get(str(CARRYALL)) or {}).get('count', 0),
+        enemy_buildings=sum(enemy_built.values()),
         enemy_army_value=enemy, enemy_harvesters=(enemy_army.get(str(HARVESTER)) or {}).get('count', 0),
         enemy_refineries=sum(enemy_built[item] for item in REFINERIES),
         enemy_turrets=sum(enemy_built[item] for item in TURRETS), waves=readiness.get('waves_launched'),
@@ -562,6 +619,65 @@ def minute_points(points, point):
     """Append point once for every whole minute it is the first observation of."""
     while len(points) <= int(point['seconds'] // 60):
         points.append(dict(point, minute=len(points)))
+
+
+OPENING_SECONDS, OPENING_ROWS = 720, 24  # how much of the control's build order the benchmark page gives
+NOT_IN_OPENING = (SLAB1, SLAB4, WALL)
+
+
+def note_opening(opening, state):
+    """Add what one observation shows of the control's opening: producer upgrades, every new largest number of
+    Harvesters and the names of its buildings."""
+    opening['names'].update((row['item'], row['name']) for row in state.get('buildings') or ())
+    for builder in state.get('builders') or ():
+        level = builder.get('upgrade') or 0
+        if level > opening['levels'].get(builder['id'], 0):
+            opening['levels'][builder['id']] = level
+            opening['built'].append([round(state['seconds'], 1), f"{builder['name']} upgrade {level}"])
+    harvesters = state['economy'].get('harvesters') or 0
+    if harvesters > (opening['harvesters'][-1][1] if opening['harvesters'] else 0):
+        opening['harvesters'].append([round(state['seconds'], 1), harvesters])
+
+
+def finished_buildings(control_dir, names):
+    """[game seconds, item, name] of every building the control finished in its opening. Its turn log holds every
+    alert; the states in its trace leave out those of the steps between them."""
+    built = []
+    try:
+        with (Path(control_dir) / 'model-turns.jsonl').open(encoding='utf-8') as stream:
+            for line in stream:
+                turn = json.loads(line)
+                if turn['seconds'] > OPENING_SECONDS:
+                    break
+                built += [(round(alert['cycle'] * CYCLE_SECONDS, 1), alert['item'], names[alert['item']])
+                          for alert in turn.get('alerts') or () if alert['event'] == 'build_finished'
+                          and alert['cycle'] * CYCLE_SECONDS <= OPENING_SECONDS
+                          and alert['item'] in names and alert['item'] not in NOT_IN_OPENING]
+    except OSError:
+        pass
+    return built
+
+
+def opening_text(opening):
+    """The control's build order in one line, runs of the same item joined, and its first Starport delivery."""
+    runs = []
+    for seconds, name in sorted(opening.get('built') or ()):
+        if runs and runs[-1][0] == name:
+            runs[-1][1].append(seconds)
+        else:
+            runs.append((name, [seconds]))
+    if not runs:
+        return ''
+    text = ' Its opening, with observed completion times, was ' + '; '.join(
+        (f'{name} ' + ', '.join(map(clock, times)) if len(times) < 5 else
+         f'{len(times)} {name} {clock(times[0])} to {clock(times[-1])}') for name, times in runs[:OPENING_ROWS]) + '.'
+    port, fleet = opening.get('starport'), opening.get('harvesters') or []
+    delivery = next(((before, after) for before, after in zip(fleet, fleet[1:])
+                     if port and after[0] >= port + 30 and after[1] - before[1] > 1), None)
+    if delivery:
+        text += (f' After the Starport opened, its Harvester count rose from {delivery[0][1]} to {delivery[1][1]} at '
+                 f'{clock(delivery[1][0])}, consistent with a shipment.')
+    return text
 
 
 STATE_SECONDS = re.compile(r'"schema":1,"seconds":(-?[0-9.eE+]+)')
@@ -586,11 +702,14 @@ def benchmark_series(control_dir):
     cache = control_dir / 'benchmark-series.json'
     try:
         series = json.loads(cache.read_text(encoding='utf-8'))
-        if series.get('version') == SERIES_VERSION:
-            return series
+        if series.get('version') == SERIES_VERSION and (
+                'opening' in series and all('carryalls' in point for point in series['points'])
+                or not (control_dir / 'turns.jsonl.gz').exists()):
+            return series  # a series published without its trace keeps what it has
     except (OSError, ValueError):
         pass
     points, last = [], None
+    opening = dict(built=[], levels={}, harvesters=[], names={})
     with gzip.open(control_dir / 'turns.jsonl.gz', 'rt', encoding='utf-8') as stream:
         for line in stream:
             tail = line[-200:]
@@ -600,12 +719,21 @@ def benchmark_series(control_dir):
                 continue
             last = line
             match = STATE_SECONDS.search(line)
-            if match and float(match.group(1)) < len(points) * 60:
+            if match and OPENING_SECONDS < float(match.group(1)) < len(points) * 60:
                 continue
             record = json.loads(line)
-            if record.get('kind') != 'state' or record['data']['seconds'] < len(points) * 60:
+            if record.get('kind') != 'state':
+                continue
+            if record['data']['seconds'] <= OPENING_SECONDS:
+                note_opening(opening, record['data'])
+            if record['data']['seconds'] < len(points) * 60:
                 continue
             minute_points(points, series_point(record['data']))
+    built = finished_buildings(control_dir, opening['names'])
+    opening = dict(built=opening['built'] + [[seconds, name] for seconds, _, name in built],
+                   harvesters=opening['harvesters'],
+                   starport=next((seconds if item == STARPORT else None for seconds, item, _ in built
+                                  if item in (STARPORT, HEAVY_FACTORY)), None))  # None when a Heavy Factory came first
     score = json.loads((control_dir / 'score.json').read_text(encoding='utf-8'))
     final = json.loads(last) if last else {}
     data = (final.get('data') or {}) if final.get('kind') in ('state', 'end') else {}
@@ -622,7 +750,7 @@ def benchmark_series(control_dir):
     series = dict(version=SERIES_VERSION, control=str(control_dir), outcome=score.get('outcome'),
                   seconds=score.get('seconds'), launches=[round(value, 1) for value in launches], points=points,
                   waves=management.get('waves'), raids=management.get('raids'), army=management.get('army_record'),
-                  units=units)
+                  units=units, opening=opening)
     temporary = cache.with_name(f'{cache.name}.{os.getpid()}.tmp')
     temporary.write_text(json.dumps(series, separators=(',', ':')), encoding='utf-8')
     os.replace(temporary, cache)
@@ -639,7 +767,7 @@ COMPARED_V2 = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('inc
                ('waves', 'waves launched'), ('construction_yards', 'Construction Yards'),
                ('heavy_factories', 'Heavy Factories'), ('heavy_factories_l3', 'Heavy Factories at upgrade 3'),
                ('windtraps', 'Windtraps'), ('factories', 'factories'), ('turrets', 'turrets'),
-               ('repair_yards', 'Repair Yards'), ('enemy_harvesters', 'enemy harvesters'),
+               ('repair_yards', 'Repair Yards'), ('carryalls', 'Carryalls'), ('enemy_harvesters', 'enemy harvesters'),
                ('enemy_refineries', 'enemy refineries'), ('enemy_turrets', 'enemy turrets'),
                ('enemy_army_value', 'enemy army value'))
 
@@ -647,7 +775,9 @@ COMPARED_V2 = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('inc
 class Benchmark:
     def __init__(self, series, revision=1):
         self.series, self.points = series, series['points']
-        self.revision, self.compared = revision, COMPARED_V2 if revision > 1 else COMPARED
+        self.revision = revision  # a series published before Carryalls were counted has no such column
+        self.compared = [row for row in (COMPARED_V2 if revision > 1 else COMPARED)
+                         if row[0] != 'carryalls' or any('carryalls' in point for point in self.points)]
 
     @classmethod
     def load(cls, control_dir, revision=1):
@@ -678,6 +808,7 @@ class Benchmark:
                     + ').')
         else:
             text = 'It launched no ground wave.'
+        text += opening_text(self.series.get('opening') or {})
         built, lost = last.get('army_value_built') or 0, last.get('army_value_lost') or 0
         if built:
             text += (f" By {clock(last['seconds'])} it had built {number(built)} credits of army and lost {number(lost)} "
@@ -727,12 +858,96 @@ class Benchmark:
                                  seconds=self.series.get('seconds')), minutes=rows)
 
 
+def draw_standings(state, catalog):
+    """Rank a no-fog solo house and all its rivals at surviving asset list prices."""
+    houses = [h for h in catalog['houses'] if h['id'] < 6]
+    seat = next(h for h in houses if h['seat'])
+    if state.get('fog') or any(h['team'] == seat['team'] and not h['seat'] for h in houses):
+        return None  # The visible enemy lists omit allies and unseen assets.
+    rows = {h['name']: dict(house=h['name'], buildings=0, units=0, unit_count=0) for h in houses}
+    items = {i['id']: i for i in catalog['items']}
+    own = seat['name']
+    def add(name, item, count=1):
+        if name not in rows or item in (30, 38, 50, 51):
+            return  # Delivery frigates, wild sandworms and ambient aircraft.
+        data = items[item]
+        price = data['houses'][name]['price']
+        if data['structure']:
+            rows[name]['buildings'] += count * price
+        else:
+            rows[name]['units'] += count * price
+            rows[name]['unit_count'] += count
+    for key in ('buildings', 'enemy_buildings', 'harvesters', 'enemy_units'):
+        for obj in state.get(key, ()):
+            if obj['hp'] > 0:
+                add(obj['house'] if key.startswith('enemy_') else own, obj['item'])
+    # The army summary includes MCVs, but lists harvesters separately.
+    for item, group in state['army'].items():
+        add(own, int(item), group['count'])
+    for row in rows.values():
+        row['total'] = row['buildings'] + row['units']
+    ordered = sorted(rows.values(), key=lambda row: (-row['total'], row['house']))
+    for row in ordered:
+        row['rank'] = 1 + sum(r['total'] > row['total'] for r in ordered)
+    def difference(key):
+        other = max((r for r in ordered if r['house'] != own), key=lambda r: r[key], default=None)
+        if not other:
+            return None
+        delta = rows[own][key] - other[key]
+        return dict(vs=other['house'], difference=delta, percent=100*delta/other[key] if other[key] else None)
+    return dict(houses=ordered, player=own, rank=rows[own]['rank'], value_gap=difference('total'),
+                unit_count_gap=difference('unit_count'))
+
+
+def draw_text(result):
+    lines = ['## Draw standings', '', 'Surviving buildings and units at current house list prices. '
+             'Cash, unfinished work and delivery ships are excluded.', '',
+             '| Rank | House | Buildings | Units | Total credits | Unit count |',
+             '|---:|---|---:|---:|---:|---:|']
+    lines.extend('| {rank} | {house} | {buildings:,} | {units:,} | {total:,} | {unit_count} |'.format(**r)
+                 for r in result['houses'])
+    for label, key in [('asset value', 'value_gap'), ('unit count', 'unit_count_gap')]:
+        gap = result[key]
+        if gap:
+            pct = f" ({gap['percent']:+.1f}%)" if gap['percent'] is not None else ' (rival has zero)'
+            lines.append(f"\n{result['player']} {label} vs {gap['vs']} {gap['difference']:+,}{pct}.")
+    return '\n'.join(lines)
+
+
 def rules_page(catalog):
     lines = ['## Rules of this game (engine options)', '']
     for key, value in sorted((catalog.get('rules') or {}).items()):
         meaning = RULES.get(key, 'engine option')
         lines.append(f'- {key} = {json.dumps(value)} ' + (f'(when true: {meaning})' if isinstance(value, bool) else f'({meaning})'))
     return '\n'.join(lines)
+
+
+# QuantBot's own ceilings in custom games by map size: army value, then harvesters (config/QuantBot Config.ini.default,
+# EasiestPolicy.h, QuantBot::configuredCustomHarvesterLimit). Maps of 64 x 64 and smaller have no harvester ceiling.
+QUANTBOT_ARMY = dict(easiest=(1800, 4800, 9000, 15000), easy=(3000, 8000, 15000, 25000), medium=(5000, 12000, 25000, 40000),
+                     hard=(8000, 20000, 50000, 70000), brutal=(20000, 40000, 80000, 100000), defend=(4000, 10000, 25000, 30000))
+QUANTBOT_FLEET = dict(easiest=(0, 0, 4, 8), easy=(0, 0, 8, 15), medium=(0, 0, 15, 25), hard=(0, 0, 40, 40), brutal=(0, 0, 100, 50),
+                      defend=(0, 0, 15, 20))
+
+
+def quantbot_defaults(catalog):
+    """What each enemy QuantBot builds up to on this map size, kept apart from the game's own rules."""
+    width, height = catalog['map']
+    size = next((i for i, tiles in enumerate((1024, 4096, 16384)) if width * height <= tiles), 3)
+    lines = ['The table shows game rules. QuantBot also limits itself. These default targets depend on map '
+             'size. Check INTELLIGENCE for observed forces each turn.']
+    for house, bot in quantbot_enemies(catalog):
+        level = bot.removeprefix('QuantBot').strip()
+        if level not in QUANTBOT_ARMY:
+            continue
+        fleet = QUANTBOT_FLEET[level][size]
+        text = f"- {house['name']} ({level}): builds up to an army worth about {number(QUANTBOT_ARMY[level][size])}, "
+        text += (f'and up to {fleet} harvesters' if fleet else
+                 'and has no harvester ceiling on a map this small, so it can race you for the remaining spice')
+        if level == 'easiest':
+            text += '. Its first automatic ground wave normally waits until 10:00'
+        lines.append(text + '.')
+    return lines if len(lines) > 1 else ['The table shows game rules. The enemy may choose a smaller fleet.']
 
 
 def initial_page(catalog, state, deadline):
@@ -751,7 +966,7 @@ def initial_page(catalog, state, deadline):
                 'planned and paid ahead of it, and is placed at full health.'
                 if state.get('match', {}).get('concrete_first') else ''),
              'Teams: ' + '; '.join(f'team {team}: {", ".join(names)}' for team, names in sorted(teams.items())) + '.', '',
-             '| House | Team | Controller | Credits at start | Tech | Unit limit | Harvester limit | Base | Construction Yards | Buildings | Units |',
+             '| House | Team | Controller | Credits at start | Tech | Game unit limit | Game harvester limit | Base | Construction Yards | Buildings | Units |',
              '|---|---|---|---|---|---|---|---|---|---|---|']
     for house in houses:
         base = 'yours' if house['seat'] else where(house.get('base'), home)
@@ -760,6 +975,8 @@ def initial_page(catalog, state, deadline):
                      f"{number(house.get('starting_credits'))} | {house.get('tech_level')} | {no_limit(house.get('max_units'))} | "
                      f"{no_limit(house.get('max_harvesters'))} | {base} | {yards} | {counts_text(house.get('structures') or {})} | "
                      f"{counts_text(house.get('units') or {})} |")
+    if quantbot_enemies(catalog):
+        lines += quantbot_defaults(catalog)
     cells = state.get('spice_cells') or []
     if cells and home:
         cell = catalog.get('terrain_cell', 8)
@@ -1057,10 +1274,45 @@ def terrain_page(catalog):
     return '\n'.join(lines)
 
 
+def no_market(custom_map):
+    """True when a map file gives the Starport no stock: without entries under [CHOAM] no house can import anything."""
+    try:
+        lines = Path(custom_map).read_text(encoding='latin-1').splitlines()
+    except (OSError, TypeError):
+        return False
+    section = ''
+    for line in map(str.strip, lines):
+        if line.startswith('['):
+            section = line.partition(']')[0].strip().lower() + ']'
+        elif section == '[choam]' and '=' in line and not line.startswith((';', '#')):
+            return False
+    return True
+
+
+def no_market_page(catalog):
+    house = catalog['seat_house']
+    port = next((item['name'] for item in catalog['items'] if item['id'] == STARPORT), 'Starport')
+    unlocks = [item['name'] for item in catalog['items'] if port in (item['houses'].get(house) or {}).get('requires', ())]
+    return ('The Starport sells nothing in this game: the map gives no house any CHOAM stock, so neither you nor an enemy '
+            'can import units. ' + (f"Yours only unlocks {', '.join(unlocks)}." if unlocks else 'You have no use for one.'))
+
+
 def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=MANUAL):
     pages = [manual_text(revision, manual, catalog, benchmark).rstrip(), PAGES_TITLE,
              rules_page(catalog), initial_page(catalog, state, deadline), tech_page(catalog, catalog['seat_house']),
              enemy_page(catalog), terrain_page(catalog)]
+    if revision > 1:
+        house = catalog['seat_house']
+        repair = next((i for i in catalog['items'] if i['id'] == REPAIR_YARD), None)
+        products = [i['houses'][house] for i in catalog['items'] if not i['structure'] and house in i['houses']]
+        if repair and house in repair['houses'] and products and not any(
+                repair['name'] in p.get('requires', ()) or p.get('builder') == repair['name'] for p in products):
+            pages.insert(1, f"A Repair Yard ({repair['houses'][house]['price']} credits) repairs vehicles and can clear "
+                         "QuantBot's own attack gate. It unlocks no units here. You can order an attack without one.")
+    if catalog.get('no_market'):
+        pages[0] = re.sub(r'(?ms)^\*\*Starport \(CHOAM\)\.\*\*.*?(?=^\*\*|\Z)', '', pages[0])
+        pages[0] = re.sub(r'(?m)^- (?:When starting credits are limited,|Starport: CHOAM imports\.).*\n?', '', pages[0])
+        pages.insert(0, no_market_page(catalog))
     if benchmark is not None:
         house = catalog['seat_house']
         pages.append(benchmark.page({item['name']: item['houses'][house]['price'] for item in catalog['items']
@@ -1231,15 +1483,17 @@ class HostedEconomy:
         seconds = {o['item']: o['base_seconds'] / speed for o in builder.get('options') or () if o.get('base_seconds')}
         work = sum(seconds.get(entry['item'], 0) * max(0.0, 1 - (entry.get('funded_credits') or 0) / entry['cost'])
                    for entry in builder.get('queue') or () if entry.get('cost'))
-        return work + sum(seconds.get(order['item'], 0) * order.get('count', 1) for order in orders)
+        return work + sum(seconds.get(order.get('item'), 0) * order.get('count', 1) for order in orders)
 
-    def mcv_text(self, builders):
+    def mcv_text(self, builders, state):
         """How the seat gets another Construction Yard: the MCV on offer, else the Heavy Factory upgrade it needs."""
         mcv = next(((builder, option) for builder in builders for option in builder.get('options') or ()
                     if option['item'] == MCV), None)
         if mcv:
+            driver = (state.get("partner") or {}).get("ownership", {}).get("mcv_movement") == "agent"
             return (f"an MCV (item {MCV}, {number(mcv[1]['cost'])} credits at {mcv[0]['name']} #{mcv[0]['id']}) "
-                    'becomes another yard: QuantBot drives it to open ground, and you deploy it once can_deploy is true')
+                    + ('becomes another yard. Deploy here if legal or use deploy with an offered site.' if driver else
+                       'becomes another yard: QuantBot drives it to open ground, and you deploy it once can_deploy is true'))
         upgradable = next((builder for builder in builders
                            if builder['item'] == HEAVY_FACTORY and builder.get('can_upgrade')), None)
         if self.mcv_level and upgradable:
@@ -1261,9 +1515,9 @@ class HostedEconomy:
         lines = [f"ECONOMY CHECK at {clock(state['seconds'])} (from STATE; enemy counts cover only what you can see):",
                  f'- Harvesters {harvesters} vs {rivals}, Refineries {refineries} vs {sum(seen[item] for item in REFINERIES)}, '
                  f'Construction Yards {own[CONSTRUCTION_YARD]} vs {seen[CONSTRUCTION_YARD]}{factories}.']
-        income, rate, price = self.income(state), economy.get('spice_per_harvester_minute'), self.harvester_price
+        income, rate, price = self.income(state), measured_spice_rate(state), self.harvester_price
         text = '- '
-        if rate and price and (economy.get('harvester_seconds') or 0) >= 300:  # five harvester-minutes observed
+        if rate and price:
             text += (f'A Harvester delivers about {rate:.0f} credits a minute, so one ({price} credits) repays itself '
                      f'in {price / rate:.1f} minutes')
             if rivals:
@@ -1317,7 +1571,7 @@ class HostedEconomy:
                     if seen[CONSTRUCTION_YARD] > own[CONSTRUCTION_YARD]:
                         text += (f'. Each Construction Yard is another such lane, and the enemy runs {seen[CONSTRUCTION_YARD]} '
                                  f'to your {own[CONSTRUCTION_YARD]}')
-                        expand = self.mcv_text(builders)
+                        expand = self.mcv_text(builders, state)
                         if expand:
                             text += ': ' + expand
                 lines.append(text + '.')
@@ -1403,7 +1657,7 @@ class HostedEconomy:
         if missing:
             text = f"- QuantBot's own rules would run {' and '.join(missing)} with your {number(credits)} credits"
             if own[CONSTRUCTION_YARD] < yards:
-                expand = self.mcv_text(builders)
+                expand = self.mcv_text(builders, state)
                 if expand:
                     text += '; ' + expand
             lines.append(text + '.')
@@ -1429,6 +1683,7 @@ class Intelligence:
     def __init__(self, catalog, benchmark=None, revision=1):
         self.catalog, self.benchmark, self.revision = catalog, benchmark, revision
         seat = next(house for house in catalog['houses'] if house['seat'])
+        self.pilot_power = (catalog.get('rules') or {}).get('rocket_turrets_need_power', False)
         self.seat, self.team = seat['name'], seat['team']
         self.enemies = [house['name'] for house in catalog['houses'] if house['team'] != self.team]
         self.items = {item['id']: item for item in catalog['items']}
@@ -1490,7 +1745,14 @@ class Intelligence:
         houses = self.survey(state)
         home = self.home(state)
         own = [b['at'] for b in state.get('buildings', ())]
-        rate = economy.get('spice_per_harvester_minute')
+        alerts, disrupted = self.routes(state)
+        alerts.extend(self.remaining_spice(state))
+        if 'spice_cells' in state and not state['spice_cells']:
+            disrupted = True
+        rate = measured_spice_rate(state) if not disrupted else None
+        if not disrupted and not rate:
+            trips = (state.get('fleet') or {}).get('completed_trips') or 0
+            alerts.append(f"Spice forecast pending. {trips} complete trips observed. Use cash and actual deliveries for now.")
         income = self.income(state)
         past = self.trend(seconds)
         minutes = (seconds - past[0]) / 60 if past and seconds > past[0] else 0
@@ -1511,7 +1773,7 @@ class Intelligence:
             factories = ' '.join(f'{label} {built[item]}' for item, label in FACTORIES.items() if built[item]) or 'none'
             text = (f"- {name}: army {count} units worth {number(house['value'])} ({top}), {house['hunting']} hunting; "
                     f"harvesters {house['harvesters']}")
-            text += f" (about {number(house['harvesters'] * rate)}/min at your measured {rate:.0f} per harvester-minute)" if rate else ''
+            text += f" (about {number(house['harvesters'] * rate)}/min at your measured {rate:.0f} per harvester-minute)" if rate and any(built[i] for i in REFINERIES) else ''
             text += (f"; buildings {sum(built.values())} (+{house['walls']} walls): Construction Yards {built[CONSTRUCTION_YARD]}, refineries "
                      f"{sum(built[i] for i in REFINERIES)}, factories {factories}, turrets Gun {built[3]} Rocket {built[12]}, "
                      f"Repair Yards {built[REPAIR_YARD]}, Palace {built[PALACE]}; base {where(centroid(house['at']), home)}.")
@@ -1520,7 +1782,7 @@ class Intelligence:
                 text += (f" Last {clock(seconds - past[0])}: army {house['value'] - before['value']:+,.0f}, "
                          f"harvesters {house['harvesters'] - before['harvesters']:+d}, buildings "
                          f"{sum(built.values()) - before['buildings']:+d}.")
-                if rate:
+                if seconds >= 300 and rate and any(built[i] for i in REFINERIES):
                     text += projection(house['harvesters'], (house['harvesters'] - before['harvesters']) / minutes, rate)
             lines.append(text)
         army = (state.get('management') or {}).get('army_value') or 0
@@ -1529,14 +1791,21 @@ class Intelligence:
                      f'{enemy_harvesters}; buildings {enemy_buildings}; Construction Yards {enemy_yards}.')
         lines += self.threats(state, own, home)
         lines += self.nearby_structures(state, own)
+        air = self.air_warning(state)
+        confirmed = self.verified_hits(state)
+        if confirmed: air = confirmed+[line for line in air if not line.startswith(('UNDER ATTACK','AIR RAID ALERT'))]
+        lines[1:1] = ((air + self.air_options(state) if air else []) + self.attack_option(state, houses, home) + alerts
+                      + self.port_receipts(state))
         lines += self.growth(state, income, rate, past, minutes)
         lines += self.capacity(state)
         if self.revision > 1:
-            lines += self.production_line(state, income, next_turn)
+            lines += self.production_line(state, income if rate else None, next_turn)
+            lines += self.delivery_changes(state,next_turn)
         lines += self.quantbot(state)
         if self.revision > 1:
             lines += self.army_combat(state, past)
             lines += self.unit_types(state)
+            lines += self.full_map(state)
         point = series_point(state)
         metrics = dict(seconds=round(seconds), credits=round(economy.get('credits', 0)), income=income,
                        harvesters=economy.get('harvesters'), refineries=economy.get('refineries'), army_value=army,
@@ -1654,7 +1923,7 @@ class Intelligence:
         if income > 0:
             text += f', {credits / income:.1f} minutes of income'
         text += '.'
-        if rate and past and minutes >= 1:
+        if state['seconds'] >= 300 and rate and past and minutes >= 1:
             text += projection(harvesters, (harvesters - past[2]['harvesters']) / minutes, rate)
         return [text]
 
@@ -1685,11 +1954,484 @@ class Intelligence:
         built = Counter(b['item'] for b in state.get('buildings', ()))
         power = state['economy'].get('power')
         text = 'Capacity: ' + ('; '.join(parts) or 'no producers') + f'; Repair Yards {built[REPAIR_YARD]}'
+        army = state.get('army') or {}
+        carryalls = (army.get(str(CARRYALL)) or {}).get('count', 0)
+        if self.revision > 1:
+            text += f'; Carryalls {carryalls}'
         if isinstance(power, list) and len(power) == 2:
             text += f'; power {number(power[0])} produced vs {number(power[1])} needed'
-        return [text + '.']
+        text += '.'
+        vehicles = sum(row.get('count', 0) for item, row in army.items() if int(item) in VEHICLES)
+        if self.revision > 1 and state['seconds'] >= 480 and vehicles >= 8 and not (built[REPAIR_YARD] and carryalls):
+            text += (f' Your {vehicles} combat vehicles get no repairs: you own no Repair Yard.' if not built[REPAIR_YARD] else
+                     ' No Carryall. Damaged vehicles have to drive to the yard and the automatic repair check below 50% health is off.')
+        return [text]
+
+    def port_receipts(self, state):
+        active = [b for b in state['builders'] if b['item']==STARPORT]
+        if not active: return []
+        items={}
+        for b in active:
+            for o in b.get('options',[]):
+                items[o['item']]=o
+        result=["Starport stock is shared by your ports. Never order more than stock. Pay the quote immediately. Dispatch a nonempty basket. A list price does not unlock local production."]
+        for b in active:
+            status = ('paid basket ready to dispatch' if b.get('shipment_awaits_dispatch') and b.get('queue') else
+                      'open, empty' if b.get('starport_can_order',b.get('shipment_awaits_dispatch')) else
+                      f"delivery pending {b.get('shipment_seconds',0):.0f}s")
+            result.append(f"#{b['id']} {status}")
+        for i,o in sorted(items.items()):
+            quote=o['cost']
+            stock=o.get('stock')
+            normal=o.get('factory_price')
+            if normal is None:
+                normal=self.price(i,self.seat)
+            delta=(f"{(quote/normal-1)*100:+.0f}%" if normal else 'no comparison')
+            status=('stock unknown' if stock is None else 'SOLD OUT' if not stock else f"{stock} left")
+            if o.get('at_unit_cap'):status+=' capped'
+            builder=(self.items.get(i,{}).get('houses',{}).get(self.seat) or {}).get('builder')
+            source='factory' if o.get('factory_producible', builder) else 'list price, import only'
+            result.append(f"{o['name']} {i}: {status}, quote {quote}, {source} {normal} ({delta})")
+        return result
+
+    def verified_hits(self,state):
+        recent=(state.get('management') or {}).get('ornithopter_hits',[])
+        records=getattr(self,'air_records',{})
+        alerts=[]
+        for hit in recent:
+            key=hit['target']
+            count,hp=records.get(key,(0,0))
+            if hit['hits']>count:
+                age=max(0,state['seconds']-hit['cycle']*CYCLE_SECONDS)
+                alerts.append((hit['damage_hp']-hp, f"{self.name(hit['item'])} #{key} took {hit['hits']-count} hit(s) for {hit['damage_hp']-hp:.0f} HP, last hit {age:.0f}s ago"))
+            records[key]=(hit['hits'],hit['damage_hp'])
+        self.air_records=records
+        if not alerts: return []
+        return ["CONFIRMED ORNITHOPTER ATTACK since last decision. "+'; '.join(t for _,t in sorted(alerts,reverse=True)[:4])+". Check surviving assets, air defence and repairs now."]
+
+
+    def air_warning(self,state):
+        # Use proximity for warnings. Only the separate hit log proves the attacker.
+        enemy = [u for u in state.get('enemy_units',()) if u.get('hp',1)>0 and u['item'] in ORNITHOPTERS]
+        ports = sorted({b['house'] for b in state.get('enemy_buildings',()) if b['item']==STARPORT and b.get('hp',1)>0})
+        assets = [b for b in state['buildings'] if b['item']!=WALL] + list(state.get('harvesters',()))
+        dmg = {int(k):v['damage_hp'] for k,v in (state.get('management',{}).get('damage_taken') or {}).items()}
+        prev, health, old_dist = getattr(self,'air_snapshot',({}, {}, {}))
+        contacts = []
+        dist = {}
+        for u in enemy:
+            if not assets: continue
+            target=min(assets,key=lambda b:distance(u['at'],b['at']))
+            d=distance(u['at'],target['at'])
+            dist[u['id']]=d
+            contacts.append((d,u,target))
+        self.air_snapshot = dmg,{b['id']:b.get('hp',0) for b in assets},dist
+        factories = {b['house'] for b in state.get('enemy_buildings', ()) if b['item'] == HIGH_TECH and b.get('hp', 1) > 0}
+        if self.catalog.get('no_market'): ports = []  # An enemy Starport imports nothing here.
+        if not ports and not factories and not enemy: return []
+        rows=[]
+        if ports:
+            rows.append("EARLY AIR RISK. Enemy Starports: "+', '.join(ports)+". A Starport can import Ornithopters before Hi-Tech or IX if stocked. No purchase is confirmed by the building alone.")
+        elif factories:
+            rows.append("AIR PRODUCTION RISK. Enemy houses with Hi-Tech: " + ', '.join(sorted(factories))
+                        + ". Check prerequisites. A factory alone does not confirm any aircraft.")
+        if not enemy: return rows
+        rows.append("Enemy Ornithopters: "+', '.join(f"{h} ×{n}" for h,n in sorted(Counter(u['house'] for u in enemy).items())))
+        if contacts:
+            d,u,b=min(contacts,key=lambda row:row[0])
+            delta=old_dist.get(u['id'],d)-d
+            movement=f", {delta:.0f} tiles closer since last decision" if delta>=3 else ""
+            rows.append(f"Nearest: {u['house']} at {u['at']}, {d:.0f} tiles from {b['name']} #{b['id']}{movement}.")
+            hurt=[]
+            for b in assets:
+                hit=dmg.get(b['item'],0)-prev.get(b['item'],0)
+                loss=health.get(b['id'],b.get('hp',0))-b.get('hp',0)
+                if hit>0 and loss>2 and min(distance(z['at'],b['at']) for z in enemy)<=16:
+                    hurt.append((loss,b))
+            if hurt and 'ornithopter_hits' not in (state.get('management') or {}):
+                details=', '.join(f"{b['name']} #{b['id']} {b['hp']}/{b['max_hp']} HP (−{loss:.0f})" for loss,b in sorted(hurt,key=lambda row:-row[0])[:3])
+                rows.insert(0,"UNDER ATTACK — likely Ornithopter strike. "+details+". Hostile damage to this type and aircraft nearby. Attacker unconfirmed.")
+            elif d<=16:
+                rows.insert(0,"AIR RAID ALERT — Ornithopters near your assets. Check damage and air defence now. Proximity alone does not confirm hits.")
+            elif d<=45 and delta>0:
+                rows.insert(0,"INCOMING — Ornithopter closing on your base or harvesters.")
+        return rows
+
+    def air_flight(self, state, targets):
+        """Compare nominal flight and build times. A production site does not imply a launch."""
+        candidates = []
+        for site in state.get('enemy_buildings', ()):
+            if site['item'] == STARPORT and self.catalog.get('no_market'):
+                continue
+            if site['item'] not in (STARPORT, HIGH_TECH) or site.get('hp', 0) <= 0:
+                continue
+            speed = (self.items.get(35, {}).get('houses', {}).get(site['house']) or {}).get('speed')
+            if not speed:
+                continue
+            pace = speed / 64 / CYCLE_SECONDS  # AirUnit::move, TILESIZE
+            for target in targets:
+                candidates.append((distance(site['at'], target['at']) / pace, site, target))
+        if not candidates:
+            return ''
+        seconds, site, target = min(candidates, key=lambda row: row[0])
+        duration = (self.items.get(ROCKET_TURRET, {}).get('houses', {}).get(self.seat) or {}).get('build_seconds')
+        build = f" A Rocket Turret takes about {duration:.0f}s at full speed, plus any upgrades or delays." if duration else ''
+        return (f" An Ornithopter could fly straight from the {site['house']} {self.name(site['item'])} at {site['at']} "
+                f"to your {target['name']} #{target['id']} in about {max(1, seconds):.0f}s once airborne.{build} "
+                "Waiting for a sighting can leave too little time for the first raid.")
+
+    def air_options(self,state):
+        types={ROCKET_TURRET:'Rocket Turret',33:'Launcher',44:'single Trooper'}
+        builders=state['builders']
+        owned=Counter(b['name'] for b in state['buildings'] if b['hp']>0)
+        army=state.get('army') or {}
+        bank=state['economy']['credits']
+        towers=[b for b in state['buildings'] if b['item']==ROCKET_TURRET and b['hp']>0]
+        reach=(self.items.get(ROCKET_TURRET,{}).get('houses',{}).get(self.seat) or {}).get('range') or 0
+        targets=[b for b in state['buildings'] if b['item'] in (*REFINERIES,CONSTRUCTION_YARD) and b['hp']>0]
+        exposed=[b for b in targets if not any(distance(t['at'],b['at'])<=reach for t in towers)]
+        lines=[f"Air defence on hand: {len(towers)} Rocket Turrets, {(army.get('33') or {}).get('count',0)} Launchers, {(army.get('44') or {}).get('count',0)} single Troopers. Mobile units may be elsewhere."]
+        if targets and not towers and not any((army.get(k) or {}).get('count') for k in ('33', '44')):
+            lines.append("One Ornithopter can destroy undefended refineries and cut off income. Consider covering them before the first raid." + self.air_flight(state, targets))
+        if reach and exposed:
+            lines.append(f"Outside approximate {reach}-tile turret radius: {len(exposed)} yards/refineries. "+', '.join(f"{b['name']} #{b['id']} {b['at']}" for b in sorted(exposed,key=lambda b:b['hp']/max(1,b['max_hp']))[:3])+'.')
+        if self.pilot_power and state['economy']['power'][0]<state['economy']['power'][1]:
+            lines.append("Rocket Turrets need power in this match and supply is short.")
+        if bank < 650 and exposed:
+            refundable = []
+            for b in builders:
+                if b['item'] == STARPORT or not b.get('queue'):
+                    continue
+                q = b['queue'][0]
+                paid = q.get('funded_credits') or 0
+                if paid < 1 or q['item'] in (*types, 14, 15) or q.get('concrete_for'):
+                    continue
+                if b['item'] == CONSTRUCTION_YARD and q.get('plan_id'):
+                    field = f"plan_id {q['plan_id']}"
+                elif b['item'] != CONSTRUCTION_YARD and sum(row['item']==q['item'] for row in b['queue']) == 1:
+                    field = f"item {q['item']}"
+                else:
+                    continue
+                refundable.append((paid, f"{self.name(q['item'])} at #{b['id']} ({field}) up to {paid:.0f}cr"))
+            if refundable:
+                lines.append("Emergency funding option. Cancelling unfinished work loses progress and may refund cash "
+                             "within storage limits. " + "; ".join(msg for _,msg in sorted(refundable, reverse=True)[:3]) + ".")
+        for item,label in types.items():
+            spec=self.items.get(item,{}).get('houses',{}).get(self.seat,{})
+            maker=spec.get('builder')
+            available=[]
+            for b in builders:
+                for o in b.get('options',[]):
+                    if o['item']!=item or o.get('at_unit_cap'):continue
+                    if item==ROCKET_TURRET and not o.get('sites'): continue
+                    if b['item']==STARPORT and (not b.get('starport_can_order',b.get('shipment_awaits_dispatch')) or o.get('stock')==0):continue
+                    info=f"{b['name']} #{b['id']} {o['cost']}cr"
+                    if b['item']==STARPORT:
+                        info+=(" pay now, then dispatch" if bank>=o['cost'] else " insufficient cash for import")
+                    else:
+                        if o.get('base_seconds') and b.get('build_speed'):
+                            info += f", {o['base_seconds']/b['build_speed']:.0f}s at current speed before delays"
+                        if not b.get('idle'): info+=' busy'
+                    if item==ROCKET_TURRET and exposed:
+                        sites=sorted(o['sites'],key=lambda site:-sum(distance(site,t['at'])<=reach for t in exposed))
+                        n=sum(distance(sites[0],t['at'])<=reach for t in exposed)
+                        if n: info+=f", offered site {sites[0]} within radius of {n} exposed yards/refineries"
+                    available.append(info)
+            if available:
+                lines.append(f"{label} (item {item}) offered: "+' / '.join(available[:2])+'.')
+                continue
+            if not maker:continue
+            prereq=[k for k in spec.get('requires',[]) if not owned[k]]
+            if not owned[maker]:prereq.append(maker)
+            if (state.get('tech_level') or 0)<spec.get('tech_level',0):prereq.append(f"tech {spec['tech_level']}")
+            level=spec.get('upgrade_level',0)
+            producer=max((b for b in builders if b['name']==maker),key=lambda b:b.get('upgrade',0),default={})
+            highest=producer.get('upgrade',0)
+            estimate = ''
+            if not prereq and producer and highest < level and producer.get('upgrade_cost'):
+                # Only quote a route when we can verify every missing step from this producer.
+                paid = (producer.get('upgrade_progress_credits') or 0) if producer.get('upgrading') else 0
+                cost = producer['upgrade_cost']
+                remaining = max(0, (level-highest)*cost-paid)
+                nominal = remaining/cost * UPGRADE_TICKS*CYCLE_SECONDS + spec['build_seconds']
+                estimate = (f". Remaining upgrades and {label} total {remaining+spec['price']:.0f}cr, "
+                            f"about {nominal:.0f}s at full speed before queue, foundation or funding delays. Recheck sites and caps")
+            if highest<level:
+                tip=f"{maker} level {level} (now {highest})"
+                if producer.get('upgrading'): tip+=' upgrading'
+                elif producer.get('can_upgrade'): tip+=f", next upgrade #{producer['id']} {producer['upgrade_cost']}cr"
+                elif producer.get('upgrade_cost') and bank < producer['upgrade_cost']:
+                    tip+=f", next upgrade #{producer['id']} {producer['upgrade_cost']}cr (short {producer['upgrade_cost']-bank:.0f}cr, recheck can_upgrade before ordering)"
+                else: tip+=", upgrade unavailable now"
+                prereq.append(tip)
+            lines.append(f"{label} ({spec['price']}cr) "+('needs '+' and '.join(prereq) if prereq else 'not offered. Check sites, caps and producer status.')+estimate)
+        return lines
+
+
+    def full_map(self, state):
+        """Fog is off, so the seat may see everything: each enemy building and unit where it stands and the
+        spice left in every terrain block. Equal types share a label and equal positions a count."""
+        if state.get('fog') or 'spice_cells' not in state:
+            return []
+        first = (CONSTRUCTION_YARD, *sorted(REFINERIES), *FACTORIES, 3, 12, REPAIR_YARD, PALACE, HARVESTER, 34)  # 3 Gun Turret, 12 Rocket Turret, 34 MCV
+        order = {item: place for place, item in enumerate(first)}
+
+        def placed(rows):
+            types = defaultdict(Counter)
+            for row in rows:
+                types[row['item']][tuple(row['at'])] += 1
+            texts = []
+            for item, at in sorted(types.items(), key=lambda entry: (order.get(entry[0], 99), entry[0])):
+                inside = at.pop((-1, -1), 0)  # The engine's position for a unit in a refinery or a Carryall.
+                spots = [f'{x},{y}' + (f'x{n}' if n > 1 else '') for (x, y), n in sorted(at.items())]
+                texts.append(' '.join([self.name(item), *spots, *([f'({inside} inside a building or Carryall)'] if inside else [])]))
+            return '; '.join(texts)
+
+        def by_house(rows):
+            houses = defaultdict(list)
+            for row in rows:
+                houses[row['house']].append(row)
+            return [f'- {name}: {placed(houses[name])}.' for name in sorted(houses)] or ['- none']
+
+        lines = ['FULL MAP now (no fog). Positions are x,y; x2 means two on one tile.',
+                 'Every enemy building:', *by_house(state.get('enemy_buildings') or ()),
+                 'Every enemy unit:', *by_house(state.get('enemy_units') or ())]
+        if state.get('own_units'):
+            lines.append(f"Your units: {placed(state['own_units'])}.")
+        cell = self.catalog.get('terrain_cell', 8)
+        width, height = self.catalog['map']
+        columns = math.ceil(width / cell)
+        grid = [[0] * columns for _ in range(math.ceil(height / cell))]
+        for x, y, amount in state['spice_cells']:
+            grid[y // cell][x // cell] += amount
+        mark = lambda left: '.' if left <= 0 else '+' if left >= 9500 else str((left + 500) // 1000)
+        lines += [f'Spice left per {cell} x {cell} block, in thousands (. none, 0 under 500, + at least 9,500). Column c covers '
+                  f'x {cell}c to {cell}c+{cell - 1}, row r covers y {cell}r to {cell}r+{cell - 1}:',
+                  '     ' + ' '.join(str(c // 10) if c >= 10 else ' ' for c in range(columns)),
+                  '     ' + ' '.join(str(c % 10) for c in range(columns))]
+        return lines + [f'{r:>3}  ' + ' '.join(map(mark, row)) for r, row in enumerate(grid)]
+
+    def remaining_spice(self, state):
+        """Approximate totals. The engine rounds each 8x8 cell down to whole credits."""
+        if 'spice_cells' not in state or state.get('fog'):
+            return []
+        now = state['seconds']
+        left = sum(c[2] for c in state['spice_cells'])
+        if not hasattr(self, 'field_history'):
+            self.opening_spice = left
+            self.field_history = deque()
+        history = self.field_history
+        if not history or history[-1][0] < now:
+            history.append((now, left))
+        while len(history) > 1 and history[1][0] <= now - 300:
+            history.popleft()
+        start = self.opening_spice
+        label = f"about {number(left)} of {number(start)} ({left/start:.0%})" if start else number(left)
+        text = f"Map spice remaining {label}. Your deliveries so far {number(state['economy']['spice_delivered'])}."
+        if left <= 0:
+            text += " No substantial fields left. Allow for cargo still in transit. Conserve reserves."
+        elif now - history[0][0] >= 300 and history[0][1] > left:
+            rate = (history[0][1] - left) * 60 / (now - history[0][0])
+            text += (f" Net field depletion across all houses {number(rate)}/min over the last ~5 min. "
+                     f"About {left/rate:.1f} min left if unchanged. This includes cargo still in transit.")
+        return [text + " STATE lists the closest spice blocks by straight-line distance to a refinery, else yard or MCV. Routes may differ."]
+
+    def routes(self, state):
+        now = state['seconds']
+        e = state['economy']
+        refs = state.get('refineries') or []
+        old = getattr(self,'last_refinery_hp',{})
+        hp = {b['id']:b['hp'] for b in refs}
+        self.last_refinery_hp = hp
+        cumulative = e.get('spice_delivered',0)
+        if cumulative > getattr(self,'last_spice',0):
+            self.last_unload = now
+        self.last_spice = cumulative
+        delay = now-getattr(self,'last_unload',0)
+        alert = []
+        if (not refs or not e.get('harvesters')) and (cumulative>0 or now>100):
+            lacks = "no refinery" if not refs else "no harvester"
+            alert.append(f"Spice income offline ({lacks}). No delivery budget. Prior income is historical. Check recovery options against current cash.")
+        elif delay>=60 and cumulative>0:
+            alert.append(f"No spice delivery in {delay:.0f}s. Treat income history as uncertain. Check cargo, route and bays.")
+        if delay >= 45 and refs and not any(r.get('unloading_bays') for r in refs):
+            threatened = [r for r in refs if any(u['item'] in ORNITHOPTERS and u.get('hp', 1)>0
+                          and distance(r['at'], u['at']) <= 16 for u in state.get('enemy_units', ()))]
+            waiting = [h for h in state.get('harvesters', ()) if not h.get('inside') and h.get('cargo',0)>0 and
+                       any(distance(h['at'], r['at'])<=20 for r in threatened)]
+            if waiting:
+                cargo = sum(h['cargo'] for h in waiting)
+                alert.append(f"Air threat near refinery #{threatened[0]['id']}. {len(waiting)} loaded harvesters nearby carry "
+                             f"{cargo:.0f} credits. No unloading observed now. QuantBot may divert harvesters until a route and dropoff are safe. Check air defence "
+                             "and routes before counting on that cargo.")
+        lost = old.keys()-hp.keys()
+        if lost: alert.append(f"Refineries lost since last decision: {len(lost)}. Remaining: {len(refs)}.")
+        damaged = [(b['hp']/max(1,b['max_hp']),b,old.get(b['id'],b['hp'])-b['hp']) for b in refs]
+        for frac,b,drop in sorted(damaged,key=lambda r:(-r[2],r[0]))[:3]:
+            if drop>2 or frac<.5:
+                alert.append(f"Refinery #{b['id']} at {b['at']} HP {b['hp']}/{b['max_hp']} (net change {-drop:+.0f}), repairing {bool(b.get('repairing'))}.")
+        return alert, bool(not refs or not e.get('harvesters') or delay>=60 or lost)
+
+    def enclosed_harvesters(self, state, idle):
+        """Prove small pockets from own footprints alone. Open terrain may still be impassable."""
+        if not idle:
+            return []
+        width, height = self.catalog['map']
+        occupied = {}
+        for b in state.get('buildings', ()):
+            if b['item'] in (14, 15) or b.get('hp', 0) <= 0:
+                continue  # Concrete is passable.
+            x, y = b['at']
+            w, h = self.items[b['item']]['size']
+            for i in range(x, x+w):
+                for j in range(y, y+h):
+                    occupied[i,j] = b['id']
+        alerts = []
+        for u in idle:
+            origin = tuple(u['at'])
+            if origin in occupied or not (0 <= origin[0] < width and 0 <= origin[1] < height):
+                continue
+            cells, edge, todo = {origin}, set(), [origin]
+            while todo and len(cells) <= 6:
+                x, y = todo.pop()
+                for i in range(max(x-1, 0), min(width, x+2)):
+                    for j in range(max(y-1, 0), min(height, y+2)):
+                        if (i,j) in occupied:
+                            edge.add(occupied[i,j])
+                        elif (i,j) not in cells:
+                            cells.add((i,j))
+                            todo.append((i,j))
+            if len(cells) <= 6 and edge:
+                alerts.append(f"Harvester #{u['id']} at {u['at']} is enclosed in {len(cells)} tiles by your buildings "
+                              f"{sorted(edge)} and any map edges. No ground exit. Check carryall access. "
+                              "Leave a way out beside new refineries.")
+        return alerts[:3]
+
+    def delivery_changes(self, state, next_turn):
+        e = state['economy']
+        now = state['seconds']
+        last, seen, earned = getattr(self, 'pilot_last', (now,{},0))
+        fleet = {}
+        returning = 0
+        watching = []
+        for h in state.get('harvesters',[]):
+            key = h['id']
+            old = seen.get(key)
+            point = (h.get('at'), h.get('state'), round(h.get('cargo',0),1))
+            since = old[1] if old and old[0] == point else now
+            fleet[key] = point, since
+            if h.get('state') == 'returning':
+                returning += h.get('cargo',0)
+            if now - since >= 45:
+                watching.append((now-since,key,h.get('state')))
+        self.pilot_last = now, fleet, e.get('spice_delivered',0)
+        if not next_turn or now <= last:
+            return []
+        text = f"Delivered since last decision ({now-last:.0f}s): {e.get('spice_delivered',0)-earned:.0f} credits. Returning cargo {returning:.0f} (arrival uncertain, not cash). Bays unloading {sum(r.get('unloading_bays',0) for r in state.get('refineries',[]))}."
+        trips = state.get('fleet') or {}
+        count = trips.get('completed_trips') or 0
+        total = count*(trips.get('trip_mean_seconds') or 0)
+        if not hasattr(self,'trip_points'):
+            self.trip_points = deque(maxlen=50)
+        if not self.trip_points: self.trip_points.append((0,0))
+        if count > self.trip_points[-1][0]:
+            self.trip_points.append((count,total))
+        if count:
+            n, before = next(((n,v) for n,v in reversed(self.trip_points) if count-n>=10),self.trip_points[0])
+            if count > n:
+                text += f" Recent {count-n:.0f} completed trips averaged {(total-before)/(count-n):.0f}s. Open trips excluded."
+        if watching:
+            text += " Same position, activity and cargo at checks (not proof of being stuck): " + ', '.join(
+                f"#{key} {activity} {age:.0f}s" for age,key,activity in sorted(watching,reverse=True)[:3])
+        idle = {key for _,key,activity in watching if activity == 'idle'}
+        stranded = [h for h in state.get('harvesters', ()) if h['id'] in idle and not h.get('inside')]
+        return self.enclosed_harvesters(state, stranded) + [text]
 
     def production_line(self, state, income, next_turn):
+        plans = {p['builder']: p for p in getattr(self, 'pilot_plans', [])}
+        lines = []
+        bills = 0
+        incomplete = False
+        for b in state.get('builders', []):
+            key = b['id']
+            if b['item'] == STARPORT:
+                continue
+            opts = {o['item']:o for o in b.get('options', [])}
+            p = plans.get(key, {})
+            speed = b.get('build_speed',1)
+            work = planned = quote = 0
+            flags = []
+            valid = True
+            if b.get('hold'): flags.append('on hold')
+            if b.get('upgrading'): flags.append(f"upgrading, {max(0,b['upgrade_cost']-b.get('upgrade_progress_credits',0)):.0f}cr remaining")
+            if b.get('repairing'): flags.append('repairing')
+            if not speed: flags.append('no speed')
+            if any(o.get('repeating') for o in opts.values()): flags.append('repeat enabled')
+            for q in b.get('queue',[]):
+                if q.get('blocked'):
+                    flags.append(q.get('blocked_reason') or 'placement blocked')
+                    valid = False
+                    break
+                o = opts.get(q['item'])
+                if not o or not o.get('base_seconds') or not speed:
+                    valid = False
+                    break
+                work += o['base_seconds']/speed * max(0,1-(q.get('funded_credits') or 0)/max(1,q.get('cost') or o['cost']))
+            if p.get('blocked_reason'):
+                flags.append('revise plan: '+str(p['blocked_reason']))
+            head = True
+            unlocking = False
+            for q in p.get('orders',[]):
+                if q['op'] == 'upgrade':
+                    unlocking = q['to'] > b.get('upgrade',0)
+                    left = max(0, q['to']-b.get('upgrade',0)-bool(b.get('upgrading')))
+                    quote += left*(b.get('upgrade_cost') or 0)
+                    if left: flags.append(f"plan upgrades it to level {q['to']}" + ('' if b.get('can_upgrade') or b.get('upgrading') or not b.get('idle') else ', waiting for cash'))
+                    continue
+                o = opts.get(q['item'])
+                if not o:
+                    if not unlocking: flags.append("item %s unavailable" % q['item'])
+                    incomplete = True
+                    head = False
+                    continue
+                quote += o['cost'] * q.get('count',1)
+                if o.get('at_unit_cap'):
+                    flags.append('cap now')
+                    head = False
+                if head and not p.get('blocked_reason') and speed:
+                    planned += o['base_seconds']/speed*q.get('count',1)
+            bills += quote
+            if p.get('repeat'): flags.append('plan repeats')
+            status = (f"{work:.0f}s" if valid else "unknown") + f" live + {planned:.0f}s planned ({quote} cr)"
+            if not flags and valid and next_turn and b['item'] in FACTORIES and work+planned < next_turn:
+                gap = next_turn-work-planned
+                examples = []
+                for opt in opts.values():
+                    if opt.get('at_unit_cap') or not opt.get('base_seconds') or not opt.get('cost'): continue
+                    qty = math.ceil(gap*speed/opt['base_seconds'])
+                    examples.append(f"{qty}×{opt['name']} {qty*opt['cost']}cr")
+                status += f", gap {gap:.1f}s"
+                if examples:
+                    status += ", alternatives for full gap (shared cash, partial batches OK): " + " or ".join(examples)
+            if flags: status += ', '+', '.join(dict.fromkeys(flags))
+            lines.append(f"{b['name']} #{key} {status}")
+        cash = state['economy']['credits']
+        # Native committed_credits includes paid Starport orders and excludes ongoing upgrades.
+        live = sum(max(0, q.get('cost',0)-(q.get('funded_credits') or 0))
+                   for b in state['builders'] if b['item'] != STARPORT for q in b.get('queue',[]))
+        upgrades = sum(max(0, (b.get('upgrade_cost') or 0)-(b.get('upgrade_progress_credits') or 0))
+                       for b in state['builders'] if b.get('upgrading'))
+        left = cash-live-upgrades
+        future = (next_turn or 0)*max(0,income or 0)/60
+        base = self.old_production_line(state,income or 0,None)
+        if left <= 0:
+            base.append("Cash after live work is exhausted. Time gaps show capacity only. Check actual deliveries before buying more production.")
+        return [f"Production to next scheduled check ({next_turn or 0:.0f}s, may wake sooner). Times assume funding and present speed. Future sites and caps need revalidation.",
+                f"Shared cash {cash:.0f} less unpaid queues {live:.0f} and upgrades {upgrades:.0f} = {left:.0f}. Paid Starport purchases excluded. Standing plans quote {'at least ' if incomplete else ''}{bills:.0f} extra. After all quoted work {'at most ' if incomplete else ''}{left-bills:.0f} before repairs and future foundations.",
+                "No reliable delivery forecast yet. Budget from current cash." if income is None else f"At the recent delivery rate another {future:.0f} credits would arrive over this window. This is uncertain. Do not add cargo to that estimate. Queued production draws gradually. A short funded batch can use ongoing deliveries.",
+                *lines,*base]
+
+    def old_production_line(self, state, income, next_turn):
         """informed-v2: whether each factory's queue lasts until the next turn, and whether income pays for the factories."""
         groups = defaultdict(lambda: dict(count=0, short=0, empty=0))
         spend = 0.0
@@ -1727,6 +2469,57 @@ class Intelligence:
             text += '.'
         return [text]
 
+    def worms_on_route(self, state, goal):
+        """Estimate exposure along a straight line. The fighter chooses the actual destination and route."""
+        worms = [unit['at'] for unit in state.get('enemy_units') or () if unit['item'] == SANDWORM and min(unit['at']) >= 0]
+        army = [unit['at'] for unit in state.get('own_units') or () if unit['item'] in self.combat
+                and not self.items[unit['item']].get('air') and min(unit['at']) >= 0]
+        if not worms or not army or goal is None:
+            return ''
+        (ax, ay), (bx, by) = (sorted(at[0] for at in army)[len(army) // 2], sorted(at[1] for at in army)[len(army) // 2]), goal
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy or 1
+
+        def gap(at):
+            along = max(0, min(1, ((at[0] - ax) * dx + (at[1] - ay) * dy) / length))
+            return math.hypot(at[0] - ax - along * dx, at[1] - ay - along * dy)
+
+        near = sorted(at for at in worms if gap(at) <= 8)
+        if not near:
+            return ''
+        return (f"Sandworm risk. {len(near)} within 8 tiles of the straight line from your ground force to {where(goal, None)} "
+                f"at {' '.join(f'[{x},{y}]' for x, y in near)}. Each can eat up to 3 ground units on sand before leaving. "
+                "The actual target and route can differ. ")
+
+    def attack_option(self, state, houses, home):
+        """Candidate strength excludes aircraft. The engine chooses the actual wave on the next pass."""
+        partner = state.get('partner') or {}
+        r, directive = partner.get('readiness') or {}, partner.get('army_directive')
+        rivals = [(h['value'], name, h) for name,h in houses.items() if sum(h['units'].values()) or h['buildings']]
+        if self.revision < 2 or not directive or not rivals or 'ground_candidates' not in r or r.get('deployable_observed_cycle') is None:
+            return []
+        value, name, rival = max(rivals, key=lambda row: row[0])
+        units, free = r['ground_candidates'], r['ground_candidate_value']
+        floor, cost = r['ground_min_units'], r['ground_min_value']
+        total = (state.get('management') or {}).get('army_value') or 0
+        ready = units >= floor and free >= cost
+        if directive.get('pending') not in (None, 'none'):
+            return []
+        if ready and free >= 1.25 * value:
+            b = rival['buildings']
+            text = (f"ATTACK OPTION. Estimated ground candidates {units} worth {number(free)} at launch prices (minimum 100 per unit). Whole army at list prices {number(total)}. "
+                    f"Strongest enemy {name} has combat units worth {number(value)}, {b[3]} gun and {b[12]} rocket turrets, "
+                    f"{where(centroid(rival['at']), home)}. ")
+            if len(rivals)>1:
+                text += f"All enemy houses together {number(sum(row[0] for row in rivals))}. "
+            text += self.worms_on_route(state, centroid(rival['at']))
+            return [text + '{"op":"army","command":"attack"} requests a wave without waiting for a Repair Yard. '
+                    'Reservations, targets and routes can still prevent a launch. Check last_result.']
+        if state['seconds'] >= 600 and not r.get('waves_launched'):
+            return [f"No ground wave launched in {clock(state['seconds'])}. Estimated candidates {units} worth {number(free)}. "
+                    f"Current minimum {floor} worth {number(cost)}. Strongest enemy {name} has combat units worth {number(value)}."]
+        return []
+
     def quantbot(self, state):
         partner = state.get('partner') or {}
         if not partner:
@@ -1739,7 +2532,7 @@ class Intelligence:
                 f"; military value {number(readiness.get('current_military_value'))}")
         if readiness.get('required_military_value') is not None:
             text += f" of {number(readiness['required_military_value'])} it wants before attacking"
-        text += f"; healthy and free {number(readiness.get('deployable_value'))}"
+        text += f"; last survey deployable value including aircraft {number(readiness.get('deployable_value'))}"
         if reason:
             age = readiness.get('last_check_age_seconds')
             text += f'; last attack check {"" if age is None else f"{age:.0f} s ago "}held: {reason} ({HOLD_REASONS.get(reason, "see the brief")})'
@@ -1754,7 +2547,12 @@ class Intelligence:
         if directive:
             if self.revision > 1:
                 line = (f"Your attack orders: {directive.get('attacks_ordered')}, launched {directive.get('attacks_launched')} "
-                        f"(pending: {directive.get('pending')}).")
+                        f"(pending: {directive.get('pending')}). Your order skips QuantBot's Repair Yard gate. "
+                        "It can be deferred. Check last_result.")
+                if 'ground_candidates' in readiness and readiness.get('deployable_observed_cycle') is not None:
+                    line += (f" Ground candidates now (estimate) {readiness['ground_candidates']} units worth "
+                             f"{number(readiness['ground_candidate_value'])}. Current minimum "
+                             f"{readiness['ground_min_units']} units worth {number(readiness['ground_min_value'])}.")
             else:
                 line = (f"Your army directive: {directive.get('mode')} (pending: {directive.get('pending')}); attacks ordered "
                         f"{directive.get('attacks_ordered')}, launched {directive.get('attacks_launched')}; retreats ordered "
@@ -2169,6 +2967,17 @@ class Waker:
     def reason(self, state, start, elapsed, standing, previous):
         if any(alert['event'] == 'wave_launched' and not alert.get('ordered') for alert in state.get('alerts') or ()):
             return 'quantbot_wave_launched'  # informed-v2 only: the engine raises this alert for revision 2
+        # Use existing advance boundaries. One early alert on new contact, with a cooldown.
+        def near_air(snapshot):
+            assets = [b['at'] for b in snapshot.get('buildings',[]) if b['item']!=WALL] + [h['at'] for h in snapshot.get('harvesters',[])]
+            return any(u['item'] in ORNITHOPTERS and u.get('hp', 1) > 0 and any(distance(u['at'],a)<=25 for a in assets) for u in snapshot.get('enemy_units',[]))
+        confirmed=any(hit['cycle']>start['cycle'] for hit in state.get('management',{}).get('ornithopter_hits',[]))
+        if confirmed and elapsed>=5 and state['seconds']-getattr(self,'hit_wake',-100)>=30:
+            self.hit_wake=state['seconds']
+            return 'ornithopter_strike'
+        if elapsed>=10 and state['seconds']-getattr(self,'last_air',-100)>=60 and near_air(state) and not near_air(start):
+            self.last_air=state['seconds']
+            return 'ornithopter_approaching'
         plans = standing.pending if standing is not None else {}
         idle = {builder['id'] for builder in state.get('builders') or ()
                 if builder.get('idle') and not plans.get(builder['id'])

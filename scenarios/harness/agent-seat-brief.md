@@ -17,9 +17,9 @@ QuantBot does none of this for you. Its build pass is replaced by one that only 
 
 **What happens without any order:**
 - When an enemy damages one of your buildings, QuantBot orders it repaired; its repair command is not blocked. The engine also starts repairing any of your buildings that drops below half health, because your house counts as computer-controlled. Repair takes credits continuously while it runs, in proportion to the building's price, and stops when credits run out. It competes with your production for the same money.
-- Once you own a Repair Yard, QuantBot sends ground vehicles (not infantry) below 60% health to it. Units on a repair run are left out of waves.
+- Vehicles need a Repair Yard. Carryalls help them get there. Once you own a Repair Yard, QuantBot can send eligible vehicles there when a hit leaves them below 60% health, except after a known turret hit. The engine can also send eligible vehicles below 50% health, even after turret fire, while you own a Carryall. Orders and funding can prevent a repair. A vehicle can drive to the yard or get a lift from a free Carryall. Each yard repairs one vehicle at a time, and a vehicle is sent only to a yard that no other has booked. Units on a repair run are left out of waves.
 - A refinery placed by your yard brings a free harvester by carryall, unless you are at the harvester limit. Losing your last harvester while you own a refinery also brings a free one.
-- A returning harvester that is far from its refinery, or whose path is blocked, calls one of your carryalls for a lift. Without carryalls there are no lifts. Carryall drops are not manual.
+- A returning harvester that is far from its refinery, or whose path is blocked, calls one of your carryalls for a lift. Without carryalls there are no lifts. Carryall drops are not manual. On Hard and Brutal, in a game that starts without a Refinery, QuantBot also raids with free Carryalls: it flies up to four free combat units beside an enemy harvester that no enemy weapon covers.
 
 ### The army order (informed mode only)
 
@@ -60,7 +60,7 @@ The check applies these gates in order. The first gate that holds the army is re
    - a reduction to what your army, credits and remaining map spice can reach;
    - scaling by its wave readiness.
    Read the field rather than recomputing it.
-2. `repair_prerequisite`: you own no Repair Yard. At this tech level, QuantBot never sends its own ground wave without one, however large the army is. Only you can build the Repair Yard. Losing your last one re-arms this gate.
+2. `repair_prerequisite`: you own no Repair Yard. At this tech level, QuantBot normally waits for one before sending its own ground wave. Only you can build the Repair Yard. Your own `attack` order does not need one. Losing your last one re-arms this gate.
 3. `army_recovery`: the posture is not Offensive. Here that happens only after your `retreat`.
 4. `outnumbered_front`: both of these hold:
    - the enemy ground power QuantBot sees at the front it would attack is at least 1.5 times its own front power;
@@ -146,8 +146,8 @@ When concrete is required, they queue slabs under each new building's footprint 
 **Starport (CHOAM).**
 - Every 60 s each price is re-rolled to between 40% and 160% of the normal price, capped at 999.
 - Stock is limited: every 30 s one random item gains one unit of stock, up to 10.
-- You pay in full when you queue. Nothing ships until you `dispatch`.
-- After dispatch the shipment cannot be cancelled, and it lands 30 s later.
+- Purchases cost the full price immediately. Dispatch a nonempty manual order. A standing purchase plan dispatches its own orders automatically.
+- Dispatch is final. Normally the Frigate enters the map after 30 seconds, then flies to the Starport and unloads units one by one.
 
 **Power.** In this vanilla ruleset power gates nothing: production speed ignores it, and turrets fire without it. A shortage still costs you building health:
 - Every 15 s, each of your buildings whose health is above max health x produced / required loses 1 hit point. That floor is never below half of max health.
@@ -158,7 +158,8 @@ When concrete is required, they queue slabs under each new building's footprint 
 - Each footprint tile that is not on a slab (or road) takes max health / (2 x tiles) off a building when it is placed. A building with no slab at all therefore starts at half health. Walls, Construction Yards and Parks are exempt.
 - A building on an incomplete foundation also decays afterwards: 1 hit point per 180 s for Atreides, while it is above half health.
 - A half-health factory builds at half speed until repaired. The engine's own repair starts only below half health, so order `repair` yourself.
-- Slabs are Construction Yard items. The 1x1 slab is always offered; the 2x2 slab needs yard upgrade level 1.
+- Slabs are Construction Yard items. The 1x1 slab is always offered; the 2x2 slab needs yard upgrade level 1 and lays four tiles in the time of one.
+- With automatic concrete on bare rock, a fully funded Refinery at full speed takes about 42 seconds at yard level 0 (six single slabs) or 31 seconds at level 1 (one large and two single slabs).
 - Every slab costs yard time that could build a structure. The trade-off is yard time against a repair bill and slower producers.
 - When `match.concrete_first` is true, the Construction Yard's Concrete first switch is on: each building you `plan` gets the slabs its footprint still lacks planned first, ahead of it in the same yard's queue and paid like any plan. The receipt's `concrete_plan_ids` lists them, and each of their queue entries carries `concrete_for`, the `shared_sequence` of its building. The building is placed at full health once they are laid; a finished building whose concrete another yard still lays shows `awaiting_concrete`. Do not plan slabs under it yourself. Cancelling or moving the building cancels or re-plans its concrete, and `move_plan` and `reorder_plans` name buildings and ordinary plans only.
 
@@ -168,7 +169,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 - `repair` needs a damaged building that is not already repairing, and credits above zero.
 - Repair restores health gradually and charges as it goes, stopping if credits run out. The charge per hit point follows the building's price divided by its max health. A full repair from zero costs at most about 40% of the price, and the engine's rounding makes it less.
 - The house auto-repair toggle is off. QuantBot and the engine still start repairs as described in section 1.
-- Units are repaired at a Repair Yard, where QuantBot sends damaged vehicles (section 1).
+- Vehicles are repaired at a Repair Yard. Section 1 says which ones are sent there and what Carryalls do for them.
 
 **Your Palace.**
 - It calls Fremen: 15 rolls, each with a 5 in 6 chance, spawn Fremen troopers around one random free spot on the map.
@@ -184,10 +185,10 @@ When concrete is required, they queue slabs under each new building's footprint 
 - Radar: a prerequisite for Heavy and High Tech Factories, the Repair Yard and turrets.
 - Light Factory: light vehicles.
 - Heavy Factory: harvesters, MCVs and the main tanks.
-- High Tech Factory: carryalls and Ornithopters.
+- High Tech Factory: Ornithopters, and carryalls, which lift harvesters and fly damaged vehicles to a Repair Yard.
 - Barracks and WOR: infantry, as the tech tree lists them.
 - Repair Yard: unit repair, and the key to QuantBot's own waves.
-- Starport: CHOAM imports.
+- Starport: CHOAM imports. It needs no factory. One `dispatch` can bring several Harvesters in a single shipment. After landing, the Starport normally deploys one unit every two seconds. A unit cap can delay unloading.
 - House IX: unlocks your Sonic Tank and Ornithopter.
 - Palace: the Fremen call.
 - Rocket Turret: defence that fires without power.

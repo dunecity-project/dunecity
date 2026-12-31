@@ -277,6 +277,8 @@ struct SeatAudit {
     std::map<Uint32,CombatReward::Totals> damageTaken;  // Hostile hits on this house's own objects, by their type.
     std::map<Uint32,int> initialLosses;  // The house's loss counters when the seat started.
     Json waves=Json::array(), raids=Json::array();  // QuantBot's ground waves and airlift raids for this house.
+    struct AirHit { Uint32 cycle=0, target=0, item=0; unsigned hits=0; double hp=0; };
+    std::map<Uint32,AirHit> airHits;
     bool informed=false;
     int informedRevision=0;
     ArmyDirective directive;
@@ -399,7 +401,8 @@ Options Options::fromEnvironment() {
     return o;
 }
 static bool militaryItem(int item) {
-    return isUnit(item) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV && item!=Unit_Sandworm;
+    return isUnit(item) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV
+        && item!=Unit_Sandworm && item!=Unit_Frigate;
 }
 // A house's army fighting record since the seat started. Both sides count combat units only
 // (militaryItem): the kills, damage and losses of turrets, harvesters, carryalls and MCVs are
@@ -531,6 +534,14 @@ void commanderDecision(const Player* player, const std::string& event, const AIT
 void combatReward(const House* beneficiary, unsigned item, const CombatReward::Totals& reward, const ObjectBase* target) {
     if(!target) return;
     if(auto* victim=auditFor(target->getOwner()); victim && reward.hits) {  // hit() pays hostile hits on live targets only
+        if(victim->informed && isOrnithopterUnit(item) && !currentGame->getGameInitSettings().getGameOptions().fogOfWar) {
+            auto& air=victim->airHits[target->getObjectID()];
+            air.cycle=currentGame->getGameCycleCount();
+            air.target=target->getObjectID();
+            air.item=target->getItemID();
+            air.hits+=reward.hits;
+            air.hp+=reward.hpRemovedMilli/1000.0;
+        }
         auto& taken=victim->damageTaken[target->getItemID()];
         taken.damageMilli+=reward.damageMilli; taken.hits+=reward.hits; taken.kills+=reward.kills;
         taken.hpRemovedMilli+=reward.hpRemovedMilli;
@@ -1220,6 +1231,31 @@ class Access::Session : private SeatAudit {
             ? Json() : Json(double(partner->lastSurvey.deployableValue));
         r["deployable_observed_cycle"]=partner->lastSurveyCycle==std::numeric_limits<Uint32>::max()
             ? Json() : Json(partner->lastSurveyCycle);
+        if(informedRevision>1 && !fog) {
+            // Snapshot only. The actual launch checks its objective, reservations and safety
+            // on the partner's next pass. Do not count aircraft or troops already on a mission.
+            int count=0, value=0;
+            using Role=QuantBot::UnitRole;
+            for(const auto* unit:unitList) {
+                if(unit->getOwner()!=&house || !unit->isActive() || !unit->isRespondable()
+                   || !unit->isAGroundUnit() || !unit->canAttack() || unit->getHealth()<=0
+                   || !militaryItem(unit->getItemID()) || unit->getItemID()==Unit_Saboteur
+                   || unit->getAttackMode()==HUNT) continue;
+                const auto id=unit->getObjectID();
+                if(partner->unitRole(unit,{Role::Human,Role::Repair,Role::LiveDefence,Role::Escort})!=Role::Free
+                   || partner->huntPartyOf(id) || partner->splitOf(id) || partner->musterOf(id)
+                   || partner->duelOpeningRaider(unit)) continue;
+                ++count;
+                const int price=game.objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
+                value+=std::max(100,price);
+            }
+            r["ground_candidates"]=count;
+            r["ground_candidate_value"]=value;
+            const bool exhausted=partner->exhaustedArmyEconomy();
+            r["ground_min_units"]=exhausted ? 1 : partner->minWaveUnits();
+            r["ground_min_value"]=exhausted || partner->mcvRushFirstWaveActive() ? 0
+                : int(partner->rushFirstWaveReadiness(partner->minWaveValue()));
+        }
         if(informedRevision>1) r["waves_launched"]=commanderReceipt.launches;
         return r;
     }
@@ -1688,6 +1724,8 @@ class Access::Session : private SeatAudit {
         Json buildings=Json::array(), builders=Json::array(), enemies=Json::array(), harvesters=Json::array(), refineries=Json::array();
         Json ownArmy=Json::object(), enemyArmy=Json::object(), losses=Json::object();
         Json mcvs=Json::array(), enemyMcvs=Json::array(), enemyUnits=Json::array();
+        Json ownUnits=Json::array();
+        const bool showPositions=informed && !game.getGameInitSettings().getGameOptions().fogOfWar;
         double committed=0;
         auto addArmy=[&](Json& summary,const UnitBase* u,bool own) {
             const std::string key=std::to_string(u->getItemID());
@@ -1737,7 +1775,8 @@ class Access::Session : private SeatAudit {
             r["build_speed"]=std::min(builder->getHealth().toDouble()/builder->getMaxHealth(),builder->getBuildSpeedLimit().toDouble());
             r["repairing"]=builder->isRepairing();
             if(const auto* port=dynamic_cast<const StarPort*>(builder)) {
-                r["shipment_awaits_dispatch"]=port->okToOrder();
+                r["starport_can_order"]=port->okToOrder();
+                r["shipment_awaits_dispatch"]=port->okToOrder() && builder->getProductionQueueSize()>0;
                 r["shipment_seconds"]=std::max(0,port->getArrivalTimer())*GAMESPEED_DEFAULT/1000.0;
             }
             const auto* yard=dynamic_cast<const ConstructionYard*>(builder);
@@ -1767,6 +1806,12 @@ class Access::Session : private SeatAudit {
             for(const auto& item:builder->getBuildList()) {
                 Json o=Json::object(); o["item"]=item.itemID; o["name"]=getItemNameByID(item.itemID); o["cost"]=item.price;
                 const auto& data=game.objectData.data[item.itemID][builder->getTechnologyHouseID()];
+                if(dynamic_cast<const StarPort*>(builder)) {
+                    o["stock"]=std::max(0,house.getChoam().getNumAvailable(item.itemID));
+                    const auto& normal=game.objectData.data[item.itemID][builder->getOriginalHouseID()];
+                    o["factory_price"]=int(normal.price);
+                    o["factory_producible"]=normal.builder>ItemID_Invalid && normal.builder<Num_ItemID;
+                }
                 int time=data.buildtime; if(game.getCitySimulation()) time=DuneCity::getCityBuildTime(item.itemID,time);
                 o["base_seconds"]=game.productionCycles(time)*GAMESPEED_DEFAULT/1000.0; o["at_unit_cap"]=builder->isUnitLimitReached(item.itemID);
                 o["supports_repeat"]=builder->supportsRepeat(item.itemID); o["repeating"]=builder->isRepeating(item.itemID);
@@ -1790,6 +1835,12 @@ class Access::Session : private SeatAudit {
                 (u->getOwner()==&house ? mcvs : enemyMcvs).push(std::move(mobile));
             }
             if(u->getOwner()==&house) {
+                if(showPositions) {
+                    Json own=Json::object();
+                    own["item"]=u->getItemID();
+                    own["at"]=point(u->getLocation());
+                    ownUnits.push(std::move(own));
+                }
                 if(isHarvesterLikeObject(u)) {
                     Json r=row(u); r["cargo"]=harvesterGetAmountOfSpice(u).toDouble();
                     r["state"]=harvesterIsReturning(u) ? "returning" : harvesterIsHarvesting(u) ? "harvesting" : u->isMoving() ? "moving" : "idle";
@@ -1821,6 +1872,7 @@ class Access::Session : private SeatAudit {
         if(!mcvs.items().empty()) s["mcvs"]=std::move(mcvs);
         if(!enemyMcvs.items().empty()) s["enemy_mcvs"]=std::move(enemyMcvs);
         s["buildings"]=buildings; s["builders"]=builders; s["enemy_buildings"]=enemies;
+        if(showPositions) s["own_units"]=std::move(ownUnits);
         if(informed) s["enemy_units"]=std::move(enemyUnits);
         if(fighter) {
             const auto units=freeArmy(); Json free=Json::object();
@@ -1852,6 +1904,16 @@ class Access::Session : private SeatAudit {
             type["damage_value"]=total.damageMilli/1000.0; type["damage_hp"]=total.hpRemovedMilli/1000.0;
             type["hits"]=double(total.hits); type["kills"]=double(total.kills);
             taken[std::to_string(item)]=std::move(type);
+        }
+        if(informed && !game.getGameInitSettings().getGameOptions().fogOfWar) {
+            Json strikes=Json::array();
+            for(const auto& [id,air]:airHits) {
+                if(game.getGameCycleCount()-air.cycle>120*1000/GAMESPEED_DEFAULT) continue;
+                Json hit=Json::object(); hit["target"]=id; hit["item"]=air.item; hit["cycle"]=air.cycle;
+                hit["hits"]=air.hits; hit["damage_hp"]=air.hp;
+                strikes.push(std::move(hit));
+            }
+            management["ornithopter_hits"]=std::move(strikes);
         }
         management["damage_taken"]=std::move(taken); management["army_record"]=armyRecord(house,*this);
         management["waves"]=waves; management["raids"]=raids;
@@ -2363,7 +2425,17 @@ class Access::Session : private SeatAudit {
                     if(builder->isUnitLimitReached(item)) throw std::runtime_error("unit limit reached");
                     size_t before=builder->getProductionQueue().size();
                     Command(issuerID(),CMD_BUILDER_PRODUCEITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
-                    if(builder->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused queue: funds, capacity or shipment state");
+                    if(builder->getProductionQueue().size()!=before+1) {
+                        if(const auto* port=dynamic_cast<const StarPort*>(builder)) {
+                            if(!port->okToOrder()) throw std::runtime_error("Starport delivery in progress");
+                            if(house.getChoam().getNumAvailable(item)<=0) throw std::runtime_error("Starport item sold out");
+                            for(const auto& offer:builder->getBuildList()) {
+                                if(int(offer.itemID)==item && house.getCredits()<int(offer.price))
+                                    throw std::runtime_error("insufficient credits for upfront Starport payment");
+                            }
+                        }
+                        throw std::runtime_error("engine refused queue: funds, capacity or shipment state");
+                    }
                 } else if(op=="repeat") {
                     const int item=o.at("item").integer();
                     const auto* enabled=std::get_if<bool>(&o.at("enabled").value);
@@ -2422,6 +2494,7 @@ class Access::Session : private SeatAudit {
         if(!std::holds_alternative<Json::Object>(out.value)) return out;
         auto& obj=std::get<Json::Object>(out.value);
         // Live IPC sends enemy_units and spice_cells for informed/desk turns; trace consumers do not read them.
+        obj.erase("own_units");
         obj.erase("enemy_units");
         obj.erase("spice_cells");
         if(auto it=obj.find("management"); it!=obj.end() && std::holds_alternative<Json::Object>(it->second.value)) {
