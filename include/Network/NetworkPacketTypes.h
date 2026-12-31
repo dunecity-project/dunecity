@@ -782,7 +782,10 @@
 // 273: Mega Drive hacks, Razor's third round of remarks: the campaign AI's build gates, sabotage and target choice,
 //      Starport prices every 5 minutes, selling at half price, MCV unpacking time, deviation times, spice amounts,
 //      shell damage to spice, shots at aircraft and carried cargo. Other mods play as before. Save version 9929.
-#define NETWORK_PROTOCOL_VERSION            273
+// 274: DuneCity 1.0.909. Mega Drive hacks since 273: combat aircraft attack only buildings, the campaign AI's money
+//      and production limits, what wakes a mission's houses, mission unlocks and the shake on rough ground.
+//      Other mods play as before. No save change.
+#define NETWORK_PROTOCOL_VERSION            274
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
