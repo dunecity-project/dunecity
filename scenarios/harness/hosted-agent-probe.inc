@@ -188,32 +188,31 @@ int runHostedAgentProbe() {
 
         DuneBenchMenu bench;
         const auto waitStart = std::chrono::steady_clock::now();
-        while(bench.isBusy()) {
+        while(bench.call) {
             require(millisecondsSince(waitStart) < 15000, "DuneBenchMenu status load timed out");
             bench.update();
             SDL_Delay(10);
         }
-        require(bench.agentCount() == 3, "DuneBenchMenu did not list all 3 configured agents");
-        require(bench.selectedAgentId() == "scenario", "DuneBenchMenu did not select the first usable agent");
-        require(bench.statusMessage().find("missing field") == std::string::npos,
-                "DuneBenchMenu reported a missing-field error on a fresh agent: " + bench.statusMessage());
-        require(bench.isRunButtonEnabled() && bench.runButtonLabel() == "Run",
-                "DuneBenchMenu did not enable Run on a ready agent: " + bench.statusMessage());
-
-        require(bench.selectAgent("second") && bench.selectedAgentId() == "second",
-                "DuneBenchMenu failed to switch to the second agent");
-        require(bench.isRunButtonEnabled() && bench.runButtonLabel() == "Run",
-                "DuneBenchMenu did not enable Run after switching to second agent");
-
-        require(bench.selectAgent("broken") && bench.selectedAgentId() == "broken",
-                "DuneBenchMenu failed to switch to the broken agent");
-        require(!bench.isRunButtonEnabled(),
-                "DuneBenchMenu left Run enabled for an agent missing its API key");
-        require(bench.statusMessage().find("Cannot benchmark") != std::string::npos,
-                "DuneBenchMenu did not explain why the broken agent cannot run: " + bench.statusMessage());
-
-        require(bench.selectAgent("scenario") && bench.selectedAgentId() == "scenario" && bench.isRunButtonEnabled(),
-                "DuneBenchMenu failed to switch back to scenario agent");
+        const auto says = [&] { return bench.statusText.getText(); };
+        const auto canRun = [&] { return bench.runButton.isEnabled() && bench.runButton.getText() == "Run"; };
+        const auto choose = [&](const std::string& id) {
+            for(std::size_t i = 0; i < bench.agents.size(); ++i)
+                if(bench.agents[i].id == id) bench.agentList.setSelectedItem(static_cast<int>(i));
+            require(bench.selectedAgent() && bench.selectedAgent()->id == id, "DuneBenchMenu failed to switch to the agent " + id);
+        };
+        require(bench.agents.size() == 3, "DuneBenchMenu did not list all 3 configured agents");
+        require(bench.tests.size() > 1, "DuneBenchMenu offers no sets and single games to choose from: " + says());
+        require(bench.selectedAgent() && bench.selectedAgent()->id == "scenario", "DuneBenchMenu did not select the first usable agent");
+        require(says().find("missing field") == std::string::npos, "DuneBenchMenu reported a missing-field error on a fresh agent: " + says());
+        require(canRun(), "DuneBenchMenu did not enable Run on a ready agent: " + says());
+        choose("second");
+        require(canRun(), "DuneBenchMenu did not enable Run after switching to second agent");
+        choose("broken");
+        require(!canRun(), "DuneBenchMenu left Run enabled for an agent missing its API key");
+        require(says().find("Cannot benchmark") != std::string::npos,
+                "DuneBenchMenu did not explain why the broken agent cannot run: " + says());
+        choose("scenario");
+        require(canRun(), "DuneBenchMenu failed to switch back to scenario agent");
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         bench.draw();
