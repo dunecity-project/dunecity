@@ -43,6 +43,23 @@ std::string randomToken() {
 // ---- Windows ------------------------------------------------------------------------------------
 // Narrow strings are UTF-8, as the game's own paths are (createDir, SDL_GetBasePath).
 
+bool bringToFront(int pid) {
+    struct Search { DWORD pid; HWND window; } search{DWORD(pid),nullptr};
+    EnumWindows([](HWND window, LPARAM value) -> BOOL {
+        Search& wanted=*reinterpret_cast<Search*>(value);
+        DWORD owner=0;
+        GetWindowThreadProcessId(window,&owner);
+        if(owner!=wanted.pid || !IsWindowVisible(window)) return TRUE;
+        wanted.window=window;
+        return FALSE;
+    },reinterpret_cast<LPARAM>(&search));
+    if(!search.window) return false;
+    DWORD active=0;
+    GetWindowThreadProcessId(GetForegroundWindow(),&active);
+    if(active==GetCurrentProcessId()) SetForegroundWindow(search.window);
+    return true;
+}
+
 namespace {
 std::wstring wide(const std::string& text) {
     if(text.empty()) return {};
@@ -262,6 +279,11 @@ constexpr int sendFlags=0;
 
 #else
 // ---- macOS and Linux --------------------------------------------------------------------------
+
+#ifndef __APPLE__
+// The desktop decides on Linux: most let a new window of the player's open in front by themselves.
+bool bringToFront(int) { return true; }
+#endif
 
 namespace {
 std::string errorText(const std::string& what, int error=errno) { return what+": "+std::strerror(error); }

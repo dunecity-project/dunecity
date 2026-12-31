@@ -3372,7 +3372,7 @@ void Game::drawScreen()
 
         sdl2::texture_ptr pTimeTexture = pFontManager->createTextureWithText(strTime, COLOR_WHITE, 14);
         SDL_Rect drawLocation = calcAlignedDrawingRect(pTimeTexture.get(), HAlign::Left, VAlign::Bottom);
-        drawLocation.y++;
+        drawLocation.y += settings.video.showWatermark ? -22 : 1;   // above the mod's name
         SDL_RenderCopy(renderer, pTimeTexture.get(), nullptr, &drawLocation);
     }
 

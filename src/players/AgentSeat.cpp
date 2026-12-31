@@ -18,6 +18,7 @@
 #include <misc/FileSystem.h>
 #include <misc/RazorMissionRules.h>
 #include <misc/fnkdat.h>
+#include <misc/GameActivity.h>
 #include <Network/GameStateDigest.h>
 #include <mod/ModManager.h>
 #include <Command.h>
@@ -39,8 +40,11 @@
 #include <players/QuantBotBuildPass.h>
 #include <players/CityPlacementPolicy.h>
 #include <players/HumanPlayer.h>
+#include <FileClasses/FontManager.h>
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/HeadlessAssets.h>
+#include <FileClasses/TextManager.h>
+#include <FileClasses/music/MusicPlayer.h>
 #include <GameInterface.h>
 #include <array>
 #include <cerrno>
@@ -398,6 +402,7 @@ Options Options::fromEnvironment() {
     if(const char* fd=std::getenv("AGENT_SEAT_WRITE_FD")) o.writeFD=std::stoi(fd);
     if(const char* path=std::getenv("AGENT_SEAT_ENDPOINT")) o.endpoint=path;
     if(const char* path=std::getenv("AGENT_SEAT_LOG")) o.logPath=path;
+    if(const char* name=std::getenv("AGENT_SEAT_WATCH"); name && *name) o.watch=o.label=name;
     return o;
 }
 static bool militaryItem(int item) {
@@ -727,6 +732,58 @@ class Access::Session : private SeatAudit {
             throw std::runtime_error("video encoder stream closed");
         SDL_RenderPresent(renderer);
         videoLast=cycle; videoNext=cycle+videoStrideCycles; ++videoFrames;
+    }
+    // A watched match (AGENT_SEAT_WATCH): the same paused match in a window. Between cycles it draws,
+    // moves the watcher's camera and keeps the speed they chose. An observer's input never reaches the
+    // world and nothing here is read by it, so the match plays exactly as it does headless.
+    struct WatchClosed {};              // they closed the window or stopped the test
+    const bool watching=!seatOptions.watch.empty();
+    std::string watchLine;
+    std::chrono::steady_clock::time_point watchDrawn{}, watchDue{};
+    void watchSay(const std::string& line) {
+        if(line==watchLine) return;
+        watchLine=line;
+        game.spectatorLabel=pFontManager->createTextureWithText(line,COLOR_WHITE,18);
+    }
+    // One picture and the watcher's input, at most every 16 ms; false when it is not yet time.
+    bool watchFrame() {
+        if(std::chrono::steady_clock::now()-watchDrawn<std::chrono::milliseconds(16)) return false;
+        game.renderFrame();
+        game.processInput();
+        musicPlayer->musicCheck();
+        watchDrawn=std::chrono::steady_clock::now();
+        if(game.bQuitGame) throw WatchClosed();
+        return true;
+    }
+    // Pictures until the next cycle is due. A slow machine falls behind rather than skipping pictures.
+    void watchCycle() {
+        using std::chrono::milliseconds;
+        while(watchFrame() || game.isGamePaused() || std::chrono::steady_clock::now()<watchDue) SDL_Delay(1);
+        watchDue=std::max(watchDue,std::chrono::steady_clock::now()-milliseconds(100))+milliseconds(game.getGameSpeed());
+    }
+    void watchStart() {
+        SDL_SetWindowTitle(window,("Dune Bench: "+seatOptions.watch).c_str());
+        SDL_RaiseWindow(window);
+        Coord base=Coord::Invalid();    // Its Construction Yard, else the MCV it starts with.
+        for(const auto* unit:unitList) if(unit->getOwner()==&house) {
+            base=unit->getLocation();
+            if(unit->getItemID()==Unit_MCV) break;
+        }
+        for(const auto* building:structureList) if(building->getOwner()==&house) {
+            base=building->getLocation();
+            if(building->getItemID()==Structure_ConstructionYard) break;
+        }
+        if(base.isValid()) screenborder->setNewScreenCenter(base*TILESIZE);
+        game.bShowTime=true;
+        watchSay("Dune Bench: "+seatOptions.watch);
+    }
+    // The result stays up for a moment; closing the window then only ends that moment.
+    void watchEnd() {
+        const std::string result=outcome();
+        watchSay(fmt::sprintf(result=="won" ? _("%s has won") : result=="lost" ? _("%s has lost") : _("%s: a draw"),seatOptions.watch));
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(8);
+        try { while(std::chrono::steady_clock::now()<until) if(!watchFrame()) SDL_Delay(1); }
+        catch(const WatchClosed&) {}
     }
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
@@ -2908,7 +2965,9 @@ public:
             prepareAdvance(submitted.count(turn));
             if(opponent) opponent->prepareAdvance(submitted.count(turn));
             const Uint32 until=std::min(endCycle,game.getGameCycleCount()+span);
+            if(watching) watchSay("Dune Bench: "+seatOptions.watch);
             while(!hasEnded() && game.getGameCycleCount()<until) {
+                if(watching) watchCycle();
                 game.updateGameState(); observe();
                 if(opponent) opponent->observe();
                 recordVideo();
@@ -2941,9 +3000,17 @@ public:
         throw std::runtime_error("unknown method");
     }
     // A paused match over a loopback connection: the port and token go to the endpoint file, the
-    // client connects within a minute and then takes its turns for as long as it likes.
+    // client connects within a minute and then takes its turns for as long as it likes. When the
+    // person watching closes the window, the file "closed" tells the client that nothing failed.
     void runConnected() {
         System::Channel channel;
+        try { serveConnected(channel); }
+        catch(const WatchClosed&) {
+            std::ofstream("closed")<<game.getGameCycleCount()<<'\n';
+            disconnect();
+        }
+    }
+    void serveConnected(System::Channel& channel) {
         std::string inbox, outbox;
         const std::string partial=seatOptions.endpoint+".tmp";
         std::ofstream endpoint(partial,std::ios::trunc);
@@ -2954,6 +3021,7 @@ public:
         log.open(seatOptions.logPath,std::ios::trunc);
         if(!log) throw std::runtime_error("cannot create agent turn log");
         const Json initial=state(); record("state",initial); outbox=initial.dump()+"\n";
+        if(watching) watchStart();
         const Uint32 opened=SDL_GetTicks();
         Uint32 active=opened;
         while(!ended || !outbox.empty()) {
@@ -2965,14 +3033,21 @@ public:
                 const std::string line=inbox.substr(0,end);
                 inbox.erase(0,end+1);
                 outbox+=answer(line).dump()+"\n";
+                active=SDL_GetTicks();
                 continue;
             }
             if(!open) { disconnect(); break; }
             if(inbox.size()>65536) throw std::runtime_error("agent request exceeds 64 KiB");
             if(!channel.connected() && SDL_GetTicks()-opened>60000) throw std::runtime_error("no agent connected");
             // Prompt while requests follow each other, almost idle while the model thinks.
-            SDL_Delay(SDL_GetTicks()-active<1000 ? 1 : 20);
+            const Uint32 quiet=SDL_GetTicks()-active;
+            if(watching) {
+                if(quiet>=1000 && !ended)
+                    watchSay(fmt::sprintf(_("%s is thinking (%d s)"),seatOptions.watch,int(quiet/1000)));
+                if(!watchFrame()) SDL_Delay(1);
+            } else SDL_Delay(quiet<1000 ? 1 : 20);
         }
+        if(watching && ended) watchEnd();
     }
     void run() {
         if(!seatOptions.endpoint.empty()) { runConnected(); return; }
@@ -3088,6 +3163,7 @@ static std::string matchSetting(const char* name) {
     return value ? value : "";
 }
 bool matchRequested() { return !matchSetting("AGENT_SEAT_ENDPOINT").empty(); }
+bool matchWatched() { return matchRequested() && !matchSetting("AGENT_SEAT_WATCH").empty(); }
 void playMatch() {
     const Options options=Options::fromEnvironment();
     if(options.preset=="scripted-rusher" || !options.observer || options.versus)
@@ -3129,6 +3205,7 @@ void playMatch() {
         init.addHouseInfo(info);
     }
     {
+        const GameActivity::Scope activity;  // macOS: full speed while another window covers a watched match.
         auto game=Access::startMatch(init);
         if(!game->isObserving()) throw std::runtime_error("the headless match has no observer");
         const Uint32 end=game->getGameCycleCount()+MILLI2CYCLES(std::stoi(matchSetting("AGENT_SEAT_MINUTES"))*60000);

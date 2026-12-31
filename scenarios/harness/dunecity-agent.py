@@ -149,9 +149,10 @@ THINK_SECONDS = 60
 TEST_SECONDS = 60
 TEST_GAME = 'dunecity-agent-test'
 SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
-BENCH_NOTICE = ('This takes a few hours and uses your plan or API credit. Stop with Ctrl-C; the same command continues '
-                'after the last finished game.')
+BENCH_NOTICE = ('This uses your plan or API credit. Stop with Ctrl-C; the same command continues after the last '
+                'finished game.')
 BENCH_STOPPED = 'Dune Bench cancelled; existing evidence is retained. Repeat the same command to resume.'
+BENCH_WINDOW_CLOSED = 3  # The runner's exit code when the person watching closed the game window.
 BENCH_BOARD = 'https://dunelegacy.com/dune-bench.html#player-runs'
 BENCH_SUBMIT = 'https://dunelegacy.com/metaserver/dune-bench.php'
 CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
@@ -1254,8 +1255,48 @@ def bench_files(options):
     return profiles, Keys(profiles.keys_path)
 
 
-def bench_directory(options, pid):
-    return Path(options.config).parent / 'bench' / f'{pid}-{options.tier}'
+def bench_tools():
+    """The benchmark's own programs: beside this one in the game, in tools/dune-bench of a checkout."""
+    for folder in (HERE / 'bench/tools', HERE.parents[1] / 'tools/dune-bench'):
+        if (folder / 'run.py').is_file():
+            return folder
+    raise Problem('this copy of Dune City comes without Dune Bench')
+
+
+def bench_tests():
+    """What a player can run, from the newest suite: its sets of games (the default first), then every game by itself."""
+    sys.path.insert(0, str(bench_tools()))
+    import common
+    manifest = common.load(common.BENCHMARKS_DIR / (common.suite_versions(common.BENCHMARKS_DIR)[-1] + '.json'))
+    cells = {cell['id']: cell for cell in manifest['cells']}
+    tests = []
+    for tier in manifest['player_tests']:
+        test = dict(id=tier, name=tier.title(), games=[cell['id'] for cell in manifest['cells'] if tier in cell['tiers']],
+                    answers=manifest['tiers'][tier]['estimated_calls'])
+        if tier in cells:
+            cell = cells[tier]
+            test.update(name=cell['map']['name'].split(' - ')[-1], level=cell['difficulty'],
+                        enemies=sum(side['controller'] != 'seat' for side in cell['roster']))
+        tests.append(test)
+    return tests
+
+
+def test_title(test):
+    if 'level' not in test:
+        return f"{test['name']} ({len(test['games'])} games)"
+    return f"{test['name']} ({test['enemies']} {test['level'].title()} {'enemy' if test['enemies'] == 1 else 'enemies'})"
+
+
+def bench_test(options, tests):
+    """The test this command is about: the one named, the one picked at the terminal, else the first."""
+    if options.tier is None:
+        picking = sys.stdin.isatty() and not (options.background or options.stop or options.status)
+        options.tier = tests[choose('Which test?', [test_title(test) for test in tests]) if picking else 0]['id']
+    return options.tier
+
+
+def bench_directory(options, pid, tier=None):
+    return Path(options.config).parent / 'bench' / f'{pid}-{tier or options.tier}'
 
 
 def read_json(path):
@@ -1266,48 +1307,87 @@ def read_json(path):
 
 
 @contextlib.contextmanager
-def bench_lock(directory):
-    """Held for as long as a benchmark runs; yields False when another process holds it."""
+def bench_lock(directory, name='bench.lock'):
+    """Held for as long as a benchmark (or one game of it) runs; yields False when another process holds it."""
     directory.mkdir(parents=True, exist_ok=True)
-    with open(directory / 'bench.lock', 'a+') as handle:
+    with open(directory / name, 'a+') as handle:
         yield agent_seat_platform.try_lock(handle)
 
 
-def unusable_bench_result(result):
-    """True when a finished benchmark has games and every single one ended in reply_failure."""
-    if not isinstance(result, dict) or result.get('status') != 'completed':
-        return False
-    cells = result.get('cells')
+def only_reply_failures(result):
+    """True when a result has games and every single one ended in reply_failure."""
+    cells = result.get('cells') if isinstance(result, dict) else None
     return isinstance(cells, list) and bool(cells) and all(
         isinstance(cell, dict) and cell.get('outcome') == 'reply_failure' for cell in cells)
 
 
-def bench_status(options, pid=None):
-    """How far a model's benchmark is, for the game's Dune Bench screen."""
-    directory = bench_directory(options, options.agent if pid is None else pid)
+def unusable_bench_result(result):
+    return only_reply_failures(result) and result.get('status') == 'completed'
+
+
+def games_now(directory, pending):
+    """The games a running benchmark is playing, with the minutes played so far (null: QuantBot is still playing the
+    same game first, for comparison), and the process of the window someone watches one in, else 0."""
+    playing, window = [], 0
+    for cell in pending:
+        folder = directory / 'cells' / cell
+        if not folder.is_dir():
+            continue
+        with bench_lock(folder, '.lock') as waiting:
+            if waiting:
+                continue  # Left from an earlier run; its turn is still to come.
+        attempt = max(folder.glob('attempt-*'), default=None)
+        if attempt is None or (attempt / 'process.json').is_file():
+            playing.append(dict(id=cell, minutes=None))
+            continue
+        turns = attempt / 'model-turns.jsonl'
+        lines = turns.read_bytes().split(b'\n')[:-1] if turns.is_file() else []
+        playing.append(dict(id=cell, minutes=int(json.loads(lines[-1])['seconds'] // 60) if lines else 0))
+        window = window or read_json(attempt / 'window.pid') or 0
+    return playing, window
+
+
+def bench_status(options, pid=None, tier=None):
+    """How far one test of a model is, for the game's Dune Bench screen."""
+    directory = bench_directory(options, options.agent if pid is None else pid, tier)
+    status = dict(state='none', played=0, total=0, wins=0, losses=0, draws=0, submitted=False, message='',
+                  games=[], playing=[], watching=False, window=0)
     if not directory.is_dir():
-        return dict(state='none', played=0, total=0, wins=0, losses=0, draws=0, submitted=False, message='')
+        return status
     with bench_lock(directory) as free:
         running = not free
     result = read_json(directory / 'result.json') or {}
-    outcomes = [cell['outcome'] for cell in result.get('cells', [])]
+    cells = result.get('cells', [])
+    outcomes = [cell['outcome'] for cell in cells]
     submitted = read_json(directory / 'submitted.json')
     done = result.get('status') == 'completed'
-    state = 'running' if running else 'finished' if done else 'stopped'
     log = directory / 'bench.log'
     last = log.read_text(encoding='utf-8', errors='replace').strip().splitlines()[-1:] if log.exists() else []
     ignorable = not last or last[0] in (BENCH_NOTICE, BENCH_STOPPED) or (
         last[0].startswith('Asking ') and last[0].endswith(' one test question ...'))
-    message = '' if running or submitted or ignorable else last[0].replace('dunecity-agent: ', '')[:300]
-    return dict(state=state, played=len(outcomes), total=result.get('summary', {}).get('total', 0),
-                wins=outcomes.count('won'), losses=outcomes.count('lost') + outcomes.count('reply_failure'),
-                draws=outcomes.count('time_limit'), submitted=bool(submitted), message=message)
+    status.update(state='running' if running else 'finished' if done else 'stopped',
+                  played=len(outcomes), total=result.get('summary', {}).get('total', 0), wins=outcomes.count('won'),
+                  losses=outcomes.count('lost') + outcomes.count('reply_failure'), draws=outcomes.count('time_limit'),
+                  submitted=bool(submitted), message='' if running or submitted or ignorable else
+                  last[0].replace('dunecity-agent: ', '')[:300],
+                  games=[dict(id=cell['cell_id'], outcome=cell['outcome'], minutes=int(cell['simulated_seconds'] // 60),
+                              **cell.get('draw', {})) for cell in cells])
+    if running:
+        status['playing'], status['window'] = games_now(directory, result.get('pending_cells', []))
+        status['watching'] = (directory / 'watching').is_file()
+    return status
+
+
+def bench_running(options, pid, tests):
+    """The test this model is playing now, or None. It plays one at a time."""
+    names = dict.fromkeys([*(test['id'] for test in tests), *([options.tier] if options.tier else [])])
+    return next((name for name in names if bench_status(options, pid, name)['state'] == 'running'), None)
 
 
 def bench_submit(directory, name):
-    """Send a finished result to the public leaderboard. Sending it twice is harmless."""
+    """Send the finished games of a result to the public leaderboard. Sending them twice is harmless."""
     result = read_json(directory / 'result.json')
-    if unusable_bench_result(result):
+    if only_reply_failures(result):
         raise Problem('every game ended in a reply failure — the AI did not return valid JSON orders, '
                       'so the result was not sent to the leaderboard')
     body = json.dumps(dict(name=name, result=result)).encode()
@@ -1324,20 +1404,27 @@ def bench_submit(directory, name):
         raise Problem(f'the leaderboard did not take the result: {reason}') from None
     except (OSError, ValueError) as error:
         raise Problem(f'the leaderboard could not be reached ({error}); run the same command again to retry') from None
-    write_atomically(directory / 'submitted.json', json.dumps(answer) + '\n', 0o644)
-    print(f'Submitted as {name}: {BENCH_BOARD}', flush=True)
+    if result['status'] == 'completed':
+        write_atomically(directory / 'submitted.json', json.dumps(answer) + '\n', 0o644)
+        print(f'Submitted as {name}: {BENCH_BOARD}', flush=True)
 
 
 def bench_control(options):
-    """The game's Run and Stop buttons, and how far the benchmark is."""
+    """The game's Run and Stop buttons, and how far every test is."""
+    tests = bench_tests()
     if options.status and not options.agent and not options.stop and not options.background:
         profiles, keys = bench_files(options)
         rows = usable(profiles, keys)
-        statuses = {settings['id']: bench_status(options, settings['id']) for settings, _ in rows}
-        print(json.dumps(dict(agents=[agent_json(*row) for row in rows], statuses=statuses)), flush=True)
+        statuses = {settings['id']: {test['id']: bench_status(options, settings['id'], test['id']) for test in tests}
+                    for settings, _ in rows}
+        print(json.dumps(dict(agents=[agent_json(*row) for row in rows], tests=tests, statuses=statuses)), flush=True)
         return 0
     if not options.agent:
         raise Problem('--stop and --background need --agent')
+    running = bench_running(options, options.agent, tests)
+    if options.stop and running:
+        options.tier = options.tier or running
+    bench_test(options, tests)
     directory = bench_directory(options, options.agent)
     if options.stop and bench_status(options)['state'] == 'running':
         try:
@@ -1353,7 +1440,7 @@ def bench_control(options):
         if bench_status(options)['state'] == 'stopped':
             with open(directory / 'bench.log', 'a', encoding='utf-8') as log:
                 log.write(BENCH_STOPPED + '\n')
-    if options.background and bench_status(options)['state'] != 'running':
+    if options.background and running != options.tier:
         profiles, keys = bench_files(options)
         found = next(((settings, problems) for settings, problems in usable(profiles, keys)
                       if settings['id'] == options.agent), None)
@@ -1361,10 +1448,13 @@ def bench_control(options):
             raise Problem(f'there is no model {options.agent} in {profiles.path}')
         if found[1]:
             raise Problem(f"{found[0]['label'] or options.agent}: {'; '.join(found[1])}")
+        if running:
+            raise Problem(f"{found[0]['label']} is playing {running} now: stop that first")
         directory.mkdir(parents=True, exist_ok=True)
         command = [sys.executable, '-B', '-u', '-X', 'utf8', str(HERE / 'dunecity-agent.py'), 'bench',
                    f'--config={options.config}', f'--agent={options.agent}', f'--tier={options.tier}',
-                   f'--name={options.name or ""}']
+                   f'--name={options.name or ""}', *(['--watch'] if options.watch else []),
+                   *(['--again'] if options.again else []), *([f'--jobs={options.jobs}'] if options.jobs else [])]
         with open(directory / 'bench.log', 'wb') as log:
             streams = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log)
             try:
@@ -1386,14 +1476,21 @@ def stay_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 
 
+def bench_jobs(options, settings):
+    """Games at once. The model's thinking takes most of the time, so several games share a computer well. One when
+    a person watches, or when the model itself runs on this computer or is a program of the player's own."""
+    if options.watch or PROVIDERS[settings['provider']].kind not in ('subscription', 'api'):
+        return 1
+    processors = os.cpu_count() or 1
+    return options.jobs or (3 if processors >= 6 else 2 if processors >= 4 else 1)
+
+
 def bench(options):
-    """Connect an AI if needed, play the benchmark on this game and submit the result. Running it again continues."""
+    """Connect an AI if needed, play a benchmark test on this game and submit every finished game. Running it again
+    continues."""
     if options.status or options.stop or options.background:
         return bench_control(options)
-    runner = next((path for path in (HERE / 'bench/tools/run.py', HERE.parents[1] / 'tools/dune-bench/run.py')
-                   if path.is_file()), None)
-    if runner is None:
-        raise Problem('this copy of Dune City comes without Dune Bench')
+    runner, tests = bench_tools() / 'run.py', bench_tests()
     pid = bench_model(options)
     profiles, keys = bench_files(options)
     values = profiles.values(pid)
@@ -1402,23 +1499,30 @@ def bench(options):
     settings, problems = read_profile(pid, values)
     if problems:
         raise Problem(f"{pid}: {'; '.join(problems)}")
-    ranked = options.tier != 'smoke'
+    ranked = bench_test(options, tests) != 'smoke'
     name = options.name
     if name is None and ranked:
         name = ask('\nYour name on the public leaderboard (empty: do not submit): ') if sys.stdin.isatty() else ''
+    if running := bench_running(options, pid, tests):
+        raise Problem(f"{settings['label']} is playing {running} now: stop that first")
     directory = bench_directory(options, pid)
     with bench_lock(directory) as free:
         if not free:
             raise Problem(f"{settings['label']} is already being benchmarked")
         # The whole group: Stop ends the runner and its game too.
         (directory / 'bench.pid').write_text(str(os.getpid() if os.name == 'nt' else os.getpgrp()))
-        if read_json(directory / 'submitted.json') or unusable_bench_result(read_json(directory / 'result.json')):
-            # That run is over (or unusable); start a fresh one.
+        again = options.again or read_json(directory / 'submitted.json') or unusable_bench_result(
+            read_json(directory / 'result.json'))
+        if again:  # That run is over (or unusable): play every game afresh.
             shutil.rmtree(directory / 'cells', ignore_errors=True)
             for done in ('submitted.json', 'run.json', 'result.json'):
                 (directory / done).unlink(missing_ok=True)
+        (directory / 'watching').touch() if options.watch else (directory / 'watching').unlink(missing_ok=True)
         finished = (read_json(directory / 'result.json') or {}).get('status') == 'completed'
-        if not (finished and ranked and name):  # Otherwise only sending the result is left to do.
+        if finished and not (ranked and name):
+            print('Every game of this test is already played. --name puts them on the leaderboard, --again starts over.')
+            return 0
+        if not finished:  # Otherwise only sending the result is left to do.
             print(f"Asking {settings['label']} one test question ...", flush=True)
             passed, detail, reported = test_profile(load_live().loop, settings, keys.find(settings), profiles.path.parent)
             if not passed:
@@ -1427,7 +1531,12 @@ def bench(options):
             command = [sys.executable, '-B', '-u', '-X', 'utf8', str(runner), '--tier', options.tier,
                        '--results', str(directory), '--control-cache', str(directory.parent / 'controls'),
                        '--restart-changed', '--agent', pid, '--agent-config', str(options.config), '--billing',
-                       dict(subscription='subscription', api='pay_per_use').get(kind, 'unreported')]
+                       dict(subscription='subscription', api='pay_per_use').get(kind, 'unreported'),
+                       '--jobs', str(bench_jobs(options, settings))]
+            if options.watch:
+                command += ['--watch', settings['label'], '--watch-settings', str(Path(options.config).with_name('Dune City.ini'))]
+            if not again:
+                command += ['--reuse', *(str(bench_directory(options, pid, test['id'])) for test in tests)]
             if settings['provider'] == 'claude' and reported:
                 command += ['--model', reported]  # "sonnet" is whichever is newest; the result names the exact one.
             elif not settings['model']:
@@ -1440,10 +1549,19 @@ def bench(options):
             # Stop and Ctrl-C reach the runner too, which first ends its game: the lock is held until then.
             for stop in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(stop, lambda *_: None)
-            code = subprocess.call(command)
-            if code:
-                return code
-        if ranked and name:
+            playing, sent = subprocess.Popen(command), 0
+            while playing.poll() is None:
+                time.sleep(1)
+                games = len((read_json(directory / 'result.json') or {}).get('cells', []))
+                if ranked and name and games > sent:  # Every finished game counts, also when the test is stopped later.
+                    sent = games
+                    with contextlib.suppress(Problem):
+                        bench_submit(directory, name)
+            if playing.returncode:
+                if playing.returncode == BENCH_WINDOW_CLOSED:
+                    print(BENCH_STOPPED, flush=True)
+                return playing.returncode
+        if ranked and name and not read_json(directory / 'submitted.json'):
             bench_submit(directory, name)
     return 0
 
@@ -1492,7 +1610,11 @@ def parser():
     item.add_argument('--provider', choices=PROVIDERS, metavar='PROVIDER', help='with --model: an AI not saved yet')
     item.add_argument('--model', help="the provider's model id")
     item.add_argument('--name', help='your name on the leaderboard; empty does not submit (default: asks)')
-    item.add_argument('--tier', default='lite', help='lite: 8 games (default); smoke: a quick check; standard: 40 games')
+    item.add_argument('--tier', metavar='TEST', help='lite (default), medium, or one game such as penny-easy '
+                                                     '(default: asks); smoke is a quick check')
+    item.add_argument('--watch', action='store_true', help='watch the AI play: in a window, one game after the other')
+    item.add_argument('--again', action='store_true', help='play every game afresh, also the finished ones')
+    item.add_argument('--jobs', type=int, help='games at once (default: up to three, by the number of processors)')
     item.add_argument('--background', action='store_true', help=argparse.SUPPRESS)  # These three are the game's.
     item.add_argument('--status', action='store_true', help=argparse.SUPPRESS)
     item.add_argument('--stop', action='store_true', help=argparse.SUPPRESS)

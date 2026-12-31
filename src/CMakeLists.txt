@@ -564,6 +564,10 @@ if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN
         ${CMAKE_SOURCE_DIR}/src/players/AgentSeatMatch.cpp
         ${CMAKE_SOURCE_DIR}/src/players/AgentSeatSystem.cpp
         ${CMAKE_SOURCE_DIR}/src/Menu/AIModelsMenu.cpp)
+    if(APPLE)
+        target_sources(dunecity PRIVATE ${CMAKE_SOURCE_DIR}/src/players/AgentSeatMac.mm)
+        set_source_files_properties(${CMAKE_SOURCE_DIR}/src/players/AgentSeatMac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
     target_compile_definitions(dunecity PRIVATE DUNECITY_AGENT_SEAT)
     set(AGENT_BRIDGE_DIR "${CMAKE_SOURCE_DIR}/scenarios/harness")
     file(GLOB AGENT_BRIDGE_FILES CONFIGURE_DEPENDS

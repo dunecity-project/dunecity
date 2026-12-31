@@ -26,12 +26,8 @@ MAC_IDENTITY = 'Developer ID Application: Stefan van der Wel (34X7AYJZ93)'
 SIGNING_KEYCHAIN = Path.home() / 'Library/Keychains/DuneCity-Signing.keychain-db'
 
 
-# Everything scripts/build-dune-bench.py writes in the website repository.
-BENCH_WEBSITE_PATHS = (
-    'bench-results', 'website/bench-results', 'website/dune-bench', 'website/data/dune-bench.json',
-    'website/dune-bench.html', 'website/dune-bench-run.html',
-    'website/dune-bench-method.html', 'website/dune-bench-harness.html',
-)
+# Everything the website's scripts/import-dune-bench.py writes there, and the reference games it checks.
+BENCH_WEBSITE_PATHS = ('metaserver/dune-bench-suite.json', 'website/dune-bench/AGENTS.md', 'website/bench-results/controls')
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -131,7 +127,7 @@ def build_and_sign_mac(version: str, owner: str, execute: bool) -> tuple[Path, P
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bench', action='store_true', help='Update the Dune Bench suite, agent guide and results page in production')
+    parser.add_argument('--bench', action='store_true', help='Update the Dune Bench games and agent guide in production')
     parser.add_argument('--mac', action='store_true', help='Build, sign, notarize, and publish macOS-only release')
     parser.add_argument('--version', help='X.Y.Z version (required with --mac)')
     parser.add_argument('--website', type=Path, default=DEFAULT_WEBSITE, help='Path to dunelegacy.com checkout')
@@ -202,15 +198,13 @@ def main():
     else:
         run(['git', 'push', '--atomic', 'origin', 'HEAD:refs/heads/main', f'HEAD:refs/heads/{BRANCH}'], ROOT, args.execute)
 
-    # Update dunelegacy.com (bench pin and/or Mac download link only).
+    # Update dunelegacy.com (benchmark games and/or Mac download link only).
     run(['git', 'pull', '--ff-only', 'origin', 'main'], args.website, args.execute)
     website_files = []
     commit_parts = []
 
     if args.bench:
-        run(['uv', 'run', '--with-requirements', 'requirements-bench.txt', 'python', 'scripts/build-dune-bench.py',
-             '--import-suite', ROOT, '--suite-sha', sha, '--register-controls', '--refresh-submissions'],
-            args.website, args.execute)
+        run([sys.executable, 'scripts/import-dune-bench.py', '--game', ROOT, '--commit', sha], args.website, args.execute)
         website_files += BENCH_WEBSITE_PATHS
         commit_parts.append(f'Dune Bench {sha[:9]}')
 

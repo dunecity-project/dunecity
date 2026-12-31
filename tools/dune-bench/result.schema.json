@@ -593,6 +593,25 @@
                 }
               }
             }
+          },
+          "draw": {
+            "description": "For a draw against every other house on its own: the place by the value of the buildings and units left.",
+            "type": "object",
+            "properties": {
+              "place": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "houses": {
+                "type": "integer",
+                "minimum": 2
+              }
+            },
+            "required": [
+              "place",
+              "houses"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

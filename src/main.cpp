@@ -167,7 +167,7 @@ void realign_buttons();
 static void printUsage() {
     fprintf(stderr, "Usage:\n\tdunecity [--showlog] [--non-interactive] [--fullscreen|--window] [--PlayerName=X] [--ServerPort=X]\n"
                     "\t         [--RelayEndpoint=HTTPS_URL] [--RelayDevEndpoint=LOOPBACK_URL] [--RelayDev]\n"
-                    "\t         [--Open=campaign|dunecity|razor|fullversion|tournament|custom|online|skirmish] [--Language=CODE, for a first start]\n"
+                    "\t         [--Open=campaign|dunecity|razor|fullversion|tournament|custom|online|skirmish|bench] [--Language=CODE, for a first start]\n"
                     "\t         [--QuitAfter=SECONDS]\n");
 }
 

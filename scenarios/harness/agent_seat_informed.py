@@ -266,7 +266,7 @@ def instructions(text, revision=1):
         if old not in text:
             raise RuntimeError(f'informed instructions: missing anchor {old[:40]!r}')
         text = text.replace(old, new)
-    return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE) + "\nRead the per-producer gap estimates as alternatives, not orders. An empty Starport may accept orders but cannot dispatch. Queue affordable purchases before dispatch. Enemy Starports can import Ornithopters early when in stock, even before Hi-Tech or IX. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\nUse orders to start now, standing_plan for up to ten follow-ups per producer when idle. Omitting a producer keeps its plan. Including it replaces its remaining plan. Empty orders inside its plan clears only future work. Use count only for units in standing_plan. Example only: if an idle Light Factory offers Quads at 200 credits and 11.52s and you have 600 spare, cover 30s with {\"orders\":[{\"op\":\"queue\",\"builder\":98,\"item\":36}],\"standing_plan\":[{\"builder\":98,\"orders\":[{\"op\":\"queue\",\"item\":36,\"count\":2}]}]}. Substitute live IDs and prices. Do not double-order.\n"
+    return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE) + "\nRead the per-producer gap estimates as alternatives, not orders. If the map has a CHOAM market, queue affordable Starport purchases before dispatch. Enemies can import stocked Ornithopters early, even before Hi-Tech or IX. On maps without a market, neither side can import units. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\n\n"
 
 
 ENEMY_QUANTBOT = """## 3. The enemy
@@ -2533,9 +2533,14 @@ class Intelligence:
         if readiness.get('required_military_value') is not None:
             text += f" of {number(readiness['required_military_value'])} it wants before attacking"
         text += f"; last survey deployable value including aircraft {number(readiness.get('deployable_value'))}"
-        if reason:
+        if reason == 'not_checked':
+            text += '; no attack check has run yet'
+        elif reason:
             age = readiness.get('last_check_age_seconds')
-            text += f'; last attack check {"" if age is None else f"{age:.0f} s ago "}held: {reason} ({HOLD_REASONS.get(reason, "see the brief")})'
+            when = '' if age is None else f' {age:.0f} s ago'
+            result = 'launched a wave' if reason == 'launched' else (
+                f'held: {reason} ({HOLD_REASONS.get(reason, "see the brief")})')
+            text += f'; last attack check{when} {result}'
         if readiness.get('next_check_seconds') is not None:
             text += f"; next check in {readiness['next_check_seconds']:.0f} s"
         text += (f"; units hunting {management.get('hunting_units', 'n/a')}; units in its tracked wave "

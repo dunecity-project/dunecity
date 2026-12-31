@@ -446,6 +446,12 @@ class GameClosed(RuntimeError):
         super().__init__(message)
 
 
+class WatchClosed(RuntimeError):
+    """The person watching a match closed its window."""
+    def __init__(self):
+        super().__init__('The game window was closed')
+
+
 class AttachedGame:
     """A seat in a game a player started. The game spawned this process (dunecity-agent play) and listens
     on a loopback port for it; this process connects, sends the token the game gave it in its environment
@@ -589,15 +595,34 @@ HOUSES = ('harkonnen', 'atreides', 'ordos', 'fremen', 'sardaukar', 'mercenary',
           'neutral', 'rebels', 'custom', 'wildspade', 'kleshmersh', 'tharpique')
 
 
+def watch_settings(source):
+    """What a watched match takes from the player's own Dune City.ini: their window, sound, language, view and
+    game speed. Never a rule of the game: every benchmark game is played by the same ones."""
+    kept, section = {'General': ['Play Intro = false'], 'Video': [], 'Audio': [], 'Game Options': []}, ''
+    lines = Path(source).read_text(encoding='utf-8', errors='replace').splitlines() if source and Path(source).is_file() else []
+    for line in lines:
+        line = line.strip()
+        if line.startswith('['):
+            section = line[1:].split(']', 1)[0].strip()
+        elif '=' in line and line[0] not in '#;' and section in kept:
+            key = line.split('=', 1)[0].strip().lower()
+            if key == 'game speed' if section == 'Game Options' else key != 'play intro':
+                kept[section].append(line)
+    return ''.join(f'[{name}]\n' + ''.join(line + '\n' for line in rows) for name, rows in kept.items())
+
+
 class InstalledGame(AttachedGame):
-    """One paused, headless match played by the installed game itself: Dune Bench on Windows, macOS and
-    Linux. The game reads the match from AGENT_SEAT_* (AgentSeat::playMatch), writes the port and token of
-    its loopback connection to a file and exits when the match ends."""
+    """One paused match played by the installed game itself: Dune Bench on Windows, macOS and Linux.
+    The game reads the match from AGENT_SEAT_* (AgentSeat::playMatch), writes the port and token of its
+    loopback connection to a file and exits when the match ends. It plays headless, or with watch=<the AI's
+    name> in a window, at the speed the person watching picks: the same match, cycle for cycle. The watch
+    file holds their settings and gets back what they changed, for the next game."""
 
     def __init__(self, game, results, *, preset='builder', seed=42, minutes=5, fog=False, credit_floor=500,
                  timeout=180, skirmish=None, custom_map=None, house='harkonnen', partner_difficulty='hard',
                  enemy_difficulty='easy', swap_starts=False, scenario_sides=None, game_options=None,
-                 informed=0, loss_on_last_building=False, concrete_first=False, partner_role='both'):
+                 informed=0, loss_on_last_building=False, concrete_first=False, partner_role='both',
+                 watch=None, watch_file=None):
         if bool(skirmish) == bool(custom_map):
             raise ValueError('A match needs one skirmish specification or custom map')
         fighter = 'Fighter' if partner_role == 'fighter' else ''
@@ -606,7 +631,10 @@ class InstalledGame(AttachedGame):
             ['atreides' if house == 'harkonnen' else 'harkonnen', f'2:qBot{enemy_difficulty.title()}']]
         if swap_starts:
             sides.reverse()
-        self.results, self.timeout, self.game_id = Path(results).resolve(), timeout, uuid.uuid4().hex
+        self.watch = ''.join(c for c in watch or '' if ' ' <= c <= '~')[:40]
+        self.watch_file = Path(watch_file) if self.watch and watch_file else None
+        # A watched game answers when its watcher lets it: they may slow it down or pause it.
+        self.results, self.timeout, self.game_id = Path(results).resolve(), None if self.watch else timeout, uuid.uuid4().hex
         self.closed, self.buffer, self.scanned = False, bytearray(), 0
         self.state = self.turn_id = self.capabilities = self.connection = self.process = None
         # The game plays in a short temporary folder: its copies of the mods sit in deep folders, and
@@ -620,14 +648,17 @@ class InstalledGame(AttachedGame):
         profile.mkdir()
         self.results.mkdir(parents=True, exist_ok=True)
         (profile / 'Dune City.ini').write_text(
+            watch_settings(self.watch_file) if self.watch else
             '[Video]\nPhysical Width = 640\nPhysical Height = 480\nWidth = 640\nHeight = 480\n'
             'Fullscreen = false\nPreferred Renderer = software\n[General]\nPlay Intro = false\n', encoding='utf-8')
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(('AGENT_SEAT_', 'BALANCE_', 'DUNECITY_')) and not key.endswith('_API_KEY')}
         # File names are relative to the game's folder, so any characters in the player's folder names work.
-        env.update(DUNECITY_USERDIR=str(profile), DUNECITY_HEADLESS_ASSETS='1', DUNECITY_AI_TELEMETRY='0',
-                   DUNECITY_PATH_WORKERS='1', SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
-                   SDL_RENDER_DRIVER='software', AGENT_SEAT_ENDPOINT='endpoint', AGENT_SEAT_LOG='turns.jsonl',
+        env.update(dict(AGENT_SEAT_WATCH=self.watch) if self.watch else
+                   dict(DUNECITY_HEADLESS_ASSETS='1', SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
+                        SDL_RENDER_DRIVER='software'))
+        env.update(DUNECITY_USERDIR=str(profile), DUNECITY_AI_TELEMETRY='0',
+                   DUNECITY_PATH_WORKERS='1', AGENT_SEAT_ENDPOINT='endpoint', AGENT_SEAT_LOG='turns.jsonl',
                    AGENT_SEAT_OBSERVER='1', AGENT_SEAT_PRESET=preset, AGENT_SEAT_GAME_ID=self.game_id,
                    AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
                    AGENT_SEAT_SEED=str(seed), AGENT_SEAT_MINUTES=str(minutes),
@@ -656,7 +687,9 @@ class InstalledGame(AttachedGame):
                     raise self._failure('The game did not start the match')
                 time.sleep(0.05)
             port, token = endpoint.read_text(encoding='ascii').split()
-            self._connect(int(port), token, timeout)
+            self._connect(int(port), token, self.timeout)
+            if self.watch:  # The game that started this test brings the window to the front.
+                (self.results / 'window.pid').write_text(str(self.process.pid), encoding='ascii')
         except BaseException:
             self.close()
             raise
@@ -678,6 +711,9 @@ class InstalledGame(AttachedGame):
         except TimeoutError as error:
             raise TimeoutError(f'The game did not answer for {self.timeout} seconds') from error
         except GameClosed as error:
+            if (self.directory / 'closed').is_file():
+                (self.results / 'closed').touch()  # For the runner: stop here, nothing failed.
+                raise WatchClosed() from error
             raise self._failure('The game stopped') from error
 
     def end_game(self):
@@ -688,9 +724,9 @@ class InstalledGame(AttachedGame):
             self.state = self.request('end_game')
             self.connection.close()
             try:
-                self.process.wait(timeout=self.timeout)
+                self.process.wait(timeout=self.timeout or 180)
             except subprocess.TimeoutExpired as error:
-                raise NativeShutdownError(f'The game did not exit within {self.timeout}s', self.state) from error
+                raise NativeShutdownError(f'The game did not exit within {self.timeout or 180}s', self.state) from error
             if self.process.returncode:
                 raise NativeShutdownError(f'The game exited with {self.process.returncode}', self.state)
             return self.state
@@ -709,6 +745,10 @@ class InstalledGame(AttachedGame):
                 except subprocess.TimeoutExpired:
                     agent_seat_platform.end(self.process, force=True)
                     self.process.wait()
+        (self.results / 'window.pid').unlink(missing_ok=True)
+        if self.watch_file and (self.directory / 'profile/Dune City.ini').is_file():
+            with suppress(OSError):
+                shutil.copyfile(self.directory / 'profile/Dune City.ini', self.watch_file)
         # Keep the recording and the logs; the rest is copies of the game's own files.
         recording, kept = self.directory / 'turns.jsonl', self.results / 'game'
         if recording.is_file():
@@ -746,7 +786,7 @@ def arguments(parser):
     maps.add_argument('--custom-map', type=Path, help='A two-slot ordinary skirmish map')
     parser.add_argument('--house', choices=('harkonnen', 'atreides', 'mercenary'), default='harkonnen')
     parser.add_argument('--partner-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='hard')
-    parser.add_argument('--enemy-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='easy')
+    parser.add_argument('--enemy-difficulty', choices=('easiest', 'easy', 'medium', 'hard', 'brutal'), default='easy')
     parser.add_argument('--swap-starts', action='store_true', help='Reverse the two map-slot assignments')
     parser.add_argument('--scenario-sides', help='Explicit house:team:class roster, including every named custom-map house')
     parser.add_argument('--enemy-style', help='QuantBot INI play-style overlay on the opposing house only; never on the builder commander')
@@ -760,6 +800,10 @@ def arguments(parser):
     parser.add_argument('--concrete-first', action='store_true',
                         help="The seat's house plans the concrete slabs under each planned building first "
                              '(the Construction Yard switch; without it a seat plans with the switch off)')
+    parser.add_argument('--watch', metavar='NAME',
+                        help='Play the installed game in a window under this name for the AI, for a person to watch')
+    parser.add_argument('--watch-file', type=Path, metavar='INI',
+                        help="With --watch: the watcher's Dune City settings; what they change while watching is saved here")
     parser.add_argument('--partner-role', choices=('both', 'fighter'), default='both',
                         help="The observer seat's own QuantBot: both = the builder seat's usual partner; "
                              'fighter = it commands only the army and pulls harvesters out of danger, and the seat '
@@ -777,7 +821,9 @@ def game_from_args(args, **extra):
                              swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
                              game_options=args.game_options, informed=args.informed,
                              loss_on_last_building=args.loss_on_last_building, concrete_first=args.concrete_first,
-                             partner_role=args.partner_role)
+                             partner_role=args.partner_role, watch=args.watch, watch_file=args.watch_file)
+    if args.watch:
+        raise ValueError('--watch needs the installed game (--game)')
     return Game(args.build_dir, args.results, preset=args.preset, seed=args.seed,
                 minutes=args.minutes, mod=args.mod, level=args.level, fog=args.fog,
                 credit_floor=args.credit_floor, timeout=args.timeout,

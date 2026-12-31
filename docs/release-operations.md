@@ -89,10 +89,10 @@ python3 scripts/ship-fast.py --mac --version X.Y.Z --dry-run
 python3 scripts/ship-fast.py --bench --mac --version X.Y.Z --execute
 ```
 
-`--bench` pushes staging HEAD, then runs the website's `scripts/build-dune-bench.py` to import the
-newest suite, its native controls and the agent guide and to refresh the public results. It stops
-without changing the website when that suite still has unmeasured native controls, or when
-`benchmarks/dune-bench/publish-controls.py` has not published them to the website yet.
+`--bench` pushes staging HEAD, then runs the website's `scripts/import-dune-bench.py`, which brings over
+the newest suite's games and the agent guide. It stops without changing the website when
+`benchmarks/dune-bench/publish-controls.py --site` has not put that suite's reference games there yet.
+The website has to know a new suite before the game release that ships it, or players' results are refused.
 `--mac` builds, signs, notarizes, and publishes `vX.Y.Z-mac` (`--latest=false`) on the
 Mac mini and updates only the macOS download links on `dunelegacy.com`, leaving Windows,
 Linux, Browser, SourceForge, and GitHub `Latest` on the previous full release.

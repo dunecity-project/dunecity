@@ -127,6 +127,7 @@ struct Options {
     std::string endpoint;           // play over a loopback connection; its port and token go to this file
     std::string logPath = "agent-turns.jsonl";
     std::string label = "Agent";    // chat speaker
+    std::string watch;              // the AI's name: show the match in a window; empty: headless
     /// The AGENT_SEAT_* environment of the scenario harness.
     static Options fromEnvironment();
 };
@@ -141,6 +142,8 @@ inline std::string run(Game& game, HOUSETYPE house, Uint32 end) { return run(gam
 /// InstalledGame) paused, turn by turn, for the client that connects.
 bool matchRequested();
 void playMatch();
+/// AGENT_SEAT_WATCH=<the AI's name>: that match plays in a window for a person who watches it.
+bool matchWatched();
 /// Every object's and house's exact state: two games with equal digests play on alike.
 std::uint64_t worldDigest(Game& game);
 /// The scripted rusher's once-a-minute diagnostic sample; null in the game.
@@ -168,6 +171,7 @@ inline void afterCycle(Game&) {}
 inline void serviceFrame(Game&) {}
 inline bool matchRequested() { return false; }
 inline void playMatch() {}
+inline bool matchWatched() { return false; }
 #endif
 
 } // namespace AgentSeat

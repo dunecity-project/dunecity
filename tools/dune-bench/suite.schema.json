@@ -23,173 +23,8 @@
     },
     "tiers": {
       "type": "object",
-      "properties": {
-        "smoke": {
-          "type": "object",
-          "properties": {
-            "description": {
-              "type": "string",
-              "minLength": 1
-            },
-            "cell_count": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "ranked": {
-              "type": "boolean"
-            },
-            "estimated_calls": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "estimated_m4_cost_usd": {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          },
-          "required": [
-            "description",
-            "cell_count",
-            "ranked"
-          ],
-          "additionalProperties": false
-        },
-        "core": {
-          "type": "object",
-          "properties": {
-            "description": {
-              "type": "string",
-              "minLength": 1
-            },
-            "cell_count": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "ranked": {
-              "type": "boolean"
-            },
-            "estimated_calls": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "estimated_m4_cost_usd": {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          },
-          "required": [
-            "description",
-            "cell_count",
-            "ranked"
-          ],
-          "additionalProperties": false
-        },
-        "standard": {
-          "type": "object",
-          "properties": {
-            "description": {
-              "type": "string",
-              "minLength": 1
-            },
-            "cell_count": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "ranked": {
-              "type": "boolean"
-            },
-            "estimated_calls": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "estimated_m4_cost_usd": {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          },
-          "required": [
-            "description",
-            "cell_count",
-            "ranked"
-          ],
-          "additionalProperties": false
-        },
-        "full": {
-          "type": "object",
-          "properties": {
-            "description": {
-              "type": "string",
-              "minLength": 1
-            },
-            "cell_count": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "ranked": {
-              "type": "boolean"
-            },
-            "estimated_calls": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "estimated_m4_cost_usd": {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          },
-          "required": [
-            "description",
-            "cell_count",
-            "ranked"
-          ],
-          "additionalProperties": false
-        }
-      },
       "required": [
-        "smoke",
-        "core",
-        "standard",
-        "full"
+        "smoke"
       ],
       "additionalProperties": {
         "type": "object",
@@ -247,6 +82,16 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]*$"
       }
+    },
+    "player_tests": {
+      "description": "The tiers a player picks from in the game and on the website, in their order: sets of games, then single games.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
     },
     "cells": {
       "type": "array",
@@ -376,6 +221,8 @@
           },
           "difficulty": {
             "enum": [
+              "easiest",
+              "easy",
               "medium",
               "hard",
               "brutal"
@@ -483,6 +330,7 @@
                 },
                 "difficulty": {
                   "enum": [
+                    "easiest",
                     "easy",
                     "medium",
                     "hard",

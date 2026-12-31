@@ -351,3 +351,42 @@ class ManagementReport:
             self.rates.append(rate)
         self.before = state
         return '\n'.join(lines) + '\n'
+
+
+def summary(orders, results, state):
+    """Accepted orders in a few words, named as the snapshot named them; rejections by the head of their reason."""
+    buildings = {row['id']: row['name'] for row in state['buildings']}
+    items = {option['item']: option['name'] for row in state['builders'] for option in row['options']}
+    queued, parts = Counter(), []
+    for order, result in zip(orders, results):
+        if not result['ok']:
+            continue
+        op = order.get('op')
+        item = items.get(order.get('item'), f"item {order.get('item')}")
+        if op == 'queue':
+            queued[item] += 1
+        elif op in ('plan', 'build', 'place'):
+            parts.append(f"build {item} at {order['at'][0]},{order['at'][1]}")
+        elif op == 'repeat':
+            parts.append(f"repeat {item} {'on' if order.get('enabled') else 'off'}")
+        elif op == 'cancel':
+            parts.append(f'cancel {item}' if 'item' in order else 'cancel a plan')
+        elif op in ('upgrade', 'repair', 'sell', 'demolish'):
+            parts.append(f"{op} {buildings.get(order.get('builder'), 'a building')}")
+        elif op == 'deploy':
+            parts.append('deploy the MCV')
+        elif op == 'attack_move':
+            parts.append(f"attack {order['at'][0]},{order['at'][1]} with {result['units']} units")
+        else:
+            parts.append(str(op).replace('_', ' '))
+    parts[:0] = [f'{count}x {item}' for item, count in queued.items()]
+    rejected = [result['reason'].split(':', 1)[0] for result in results if not result['ok']]
+    if rejected:
+        parts.append(f"{len(rejected)} rejected ({', '.join(sorted(set(rejected)))})")
+    return '; '.join(parts)
+
+
+def picture(orders, results):
+    """The first accepted order's item, pictured beside the chat line."""
+    return next((order['item'] for order, result in zip(orders, results)
+                 if result['ok'] and type(order.get('item')) is int), None)

@@ -51,6 +51,11 @@ private:
     int code = -1, signal = 0;
 };
 
+/// Hands the keyboard and the front of the screen from this game to the window of another process, the
+/// match a person asked to watch; when they are busy in another program it stays where it is. False: it has
+/// no window yet, ask again. Linux leaves this to the window itself.
+bool bringToFront(int pid);
+
 /// The game's end of one bridge connection: a TCP listener on 127.0.0.1 that accepts the first
 /// client whose first line is token(), then reads and writes it without blocking.
 class Channel {

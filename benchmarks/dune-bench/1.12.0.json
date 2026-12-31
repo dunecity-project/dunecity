@@ -1,0 +1,779 @@
+{
+  "schema_version": 1,
+  "suite_id": "dune-bench",
+  "suite_version": "1.12.0",
+  "seat_route": "observer",
+  "description": "Dune Bench 1.12.0. Lite is six independent games that go from easy to brutal, Medium adds three big games against several Hard opponents, and every one of the nine can be played and submitted by itself. No game passes notes to the next. Smoke only checks a setup.",
+  "tiers": {
+    "smoke": {
+      "description": "Two separate one-minute Medium setup checks, one per house; no ranking.",
+      "cell_count": 2,
+      "ranked": false,
+      "estimated_calls": [
+        2,
+        12
+      ],
+      "estimated_m4_cost_usd": [
+        0.01,
+        0.15
+      ]
+    },
+    "lite": {
+      "description": "Six independent games from easy to brutal on Habbanya-Penny Revised, Moshpit with Garbages and Tuono-Orac, 90 minutes at most each. The default for players.",
+      "cell_count": 6,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        230,
+        570
+      ]
+    },
+    "medium": {
+      "description": "Lite and three big games against several Hard opponents: Alkozeltser 4 (5), Ergsun-Prometh (3) and All against Atreides (4 allied).",
+      "cell_count": 9,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        400,
+        1380
+      ]
+    },
+    "penny-easy": {
+      "description": "Habbanya-Penny Revised against 1 Easy opponent, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        50,
+        100
+      ]
+    },
+    "moshpit-easiest": {
+      "description": "Moshpit with Garbages against 3 Easiest opponents, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        70,
+        120
+      ]
+    },
+    "tuono-orac-medium": {
+      "description": "Tuono-Orac against 1 Medium opponent, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        30,
+        90
+      ]
+    },
+    "tuono-orac-hard": {
+      "description": "Tuono-Orac against 1 Hard opponent, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        20,
+        50
+      ]
+    },
+    "penny-brutal": {
+      "description": "Habbanya-Penny Revised against 1 Brutal opponent, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        30,
+        150
+      ]
+    },
+    "tuono-orac-brutal": {
+      "description": "Tuono-Orac against 1 Brutal opponent, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        30,
+        60
+      ]
+    },
+    "alkozeltser-hard": {
+      "description": "Alkozeltser 4 against 5 Hard opponents, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        60,
+        280
+      ]
+    },
+    "prometh-hard": {
+      "description": "Ergsun-Prometh against 3 Hard opponents, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        50,
+        250
+      ]
+    },
+    "all-against-atreides-hard": {
+      "description": "All against Atreides against 4 allied Hard opponents, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        60,
+        280
+      ]
+    }
+  },
+  "player_tests": [
+    "lite",
+    "medium",
+    "penny-easy",
+    "moshpit-easiest",
+    "tuono-orac-medium",
+    "tuono-orac-hard",
+    "penny-brutal",
+    "tuono-orac-brutal",
+    "alkozeltser-hard",
+    "prometh-hard",
+    "all-against-atreides-hard"
+  ],
+  "cells": [
+    {
+      "id": "smoke-harkonnen",
+      "tiers": [
+        "smoke"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 60,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-7118b3e0b6894196a260b783743932c5",
+        "outcome": "time_limit",
+        "digest": "5343104321394595956",
+        "simulated_seconds": 60
+      }
+    },
+    {
+      "id": "smoke-atreides",
+      "tiers": [
+        "smoke"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 60,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-267531a2cb7d42e2bca3a58e7af940e0",
+        "outcome": "time_limit",
+        "digest": "16366745689975651777",
+        "simulated_seconds": 60
+      }
+    },
+    {
+      "id": "penny-easy",
+      "tiers": [
+        "lite",
+        "medium",
+        "penny-easy"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
+        "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+        "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "easy",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-d399743cf8e845fd9834c90b283be989",
+        "outcome": "won",
+        "digest": "9705807909875033226",
+        "simulated_seconds": 1976.528
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "easy"
+        }
+      ]
+    },
+    {
+      "id": "moshpit-easiest",
+      "tiers": [
+        "lite",
+        "medium",
+        "moshpit-easiest"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/4P - 128x128 - Moshpit with Garbages.ini",
+        "name": "4P - 128x128 - Moshpit with Garbages",
+        "sha256": "5f85cba0ef86da0a34eaed5154376275d321e48a996f6d984adba13dfabd400b"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "easiest",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "easiest"
+        },
+        {
+          "house": "ordos",
+          "team": 3,
+          "controller": "quantbot",
+          "difficulty": "easiest"
+        },
+        {
+          "house": "fremen",
+          "team": 4,
+          "controller": "quantbot",
+          "difficulty": "easiest"
+        }
+      ],
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-a5f624a3584a40bc86c4a2fac1b54bae",
+        "outcome": "won",
+        "digest": "12258477129221355365",
+        "simulated_seconds": 2257.52
+      },
+      "fighter_difficulty": "brutal"
+    },
+    {
+      "id": "tuono-orac-medium",
+      "tiers": [
+        "lite",
+        "medium",
+        "tuono-orac-medium"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Tuono-Orac.ini",
+        "name": "2P - 128x128 - 1v1 - Tuono-Orac",
+        "sha256": "1515efd140b3dbb7c5b38329e30998a53bd7991f7bbe6cdfa86873620c1982a1"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-59200dad15ea45c297be2da984a17f55",
+        "outcome": "won",
+        "digest": "12540848346151233428",
+        "simulated_seconds": 1600.928
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "id": "tuono-orac-hard",
+      "tiers": [
+        "lite",
+        "medium",
+        "tuono-orac-hard"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Tuono-Orac.ini",
+        "name": "2P - 128x128 - 1v1 - Tuono-Orac",
+        "sha256": "1515efd140b3dbb7c5b38329e30998a53bd7991f7bbe6cdfa86873620c1982a1"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-2663cac4502c49f3857b56105b1e0001",
+        "outcome": "won",
+        "digest": "11278254955279117791",
+        "simulated_seconds": 1146.272
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "id": "penny-brutal",
+      "tiers": [
+        "lite",
+        "medium",
+        "penny-brutal"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
+        "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+        "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-a39f58d8f2e04112b23ebb9437f56ec2",
+        "outcome": "lost",
+        "digest": "14324649341279638840",
+        "simulated_seconds": 2547.344
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "tuono-orac-brutal",
+      "tiers": [
+        "lite",
+        "medium",
+        "tuono-orac-brutal"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Tuono-Orac.ini",
+        "name": "2P - 128x128 - 1v1 - Tuono-Orac",
+        "sha256": "1515efd140b3dbb7c5b38329e30998a53bd7991f7bbe6cdfa86873620c1982a1"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-8deefb99538b45709ceaf3f06713e0f7",
+        "outcome": "won",
+        "digest": "11278254955279117791",
+        "simulated_seconds": 1146.272
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "alkozeltser-hard",
+      "tiers": [
+        "medium",
+        "alkozeltser-hard"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/6P - 256x256 - Alkozeltser 4.ini",
+        "name": "6P - 256x256 - Alkozeltser 4",
+        "sha256": "1785b7eb80fe153c718697056af4718c06f426f77c3c626510e3aefde79c4329"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        },
+        {
+          "house": "ordos",
+          "team": 3,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        },
+        {
+          "house": "fremen",
+          "team": 4,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        },
+        {
+          "house": "sardaukar",
+          "team": 5,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        },
+        {
+          "house": "mercenary",
+          "team": 6,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        }
+      ],
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-17becbe755d44f33adb0472c9929e59c",
+        "outcome": "time_limit",
+        "digest": "1324353741571218207",
+        "simulated_seconds": 5400
+      },
+      "fighter_difficulty": "brutal"
+    },
+    {
+      "id": "prometh-hard",
+      "tiers": [
+        "medium",
+        "prometh-hard"
+      ],
+      "map": {
+        "source": "data/maps/multiplayer/4P - 128x128 - Ergsun-Prometh.ini",
+        "name": "4P - 128x128 - Ergsun-Prometh",
+        "sha256": "371aa3bc309decdceadc46bf6b9bb021b9ba2dcc2d286f3674fec911bdda00f3"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        },
+        {
+          "house": "ordos",
+          "team": 3,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        },
+        {
+          "house": "fremen",
+          "team": 4,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        }
+      ],
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-e085586af18f4523bd64b88871d5ea5a",
+        "outcome": "won",
+        "digest": "17242417077007217662",
+        "simulated_seconds": 2506.928
+      },
+      "fighter_difficulty": "brutal"
+    },
+    {
+      "id": "all-against-atreides-hard",
+      "tiers": [
+        "medium",
+        "all-against-atreides-hard"
+      ],
+      "map": {
+        "source": "data/maps/singleplayer/5P - 128x128 - All against Atreides.ini",
+        "name": "5P - 128x128 - All against Atreides",
+        "sha256": "40179c370eb94cf794d028719e28139a7151737a1af3e18acc93690fa1cf747d"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": {
+        "harkonnen": 500,
+        "atreides": 100000
+      },
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "hard",
+      "fighter_difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 1756374161,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "seat"
+        },
+        {
+          "house": "ordos",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        },
+        {
+          "house": "fremen",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        },
+        {
+          "house": "sardaukar",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        }
+      ],
+      "game_options": {
+        "path": "benchmarks/dune-bench/options/all-against-atreides.ini",
+        "sha256": "6c51750ebcbd4dccf6ef2352cc20bf9761df0de8f07c6145fe7930bbd4a23887"
+      },
+      "expected_control": {
+        "reference": "native-bb08e12275d54f579903a9a6eeda6ebb",
+        "outcome": "won",
+        "digest": "10289226122758292576",
+        "simulated_seconds": 1879.104
+      },
+      "loss_on_last_building": true,
+      "concrete_first": true
+    }
+  ],
+  "control_reference": {
+    "path": "benchmarks/dune-bench/1.12.0-controls.json",
+    "sha256": "b50365a9ac309a3c817305808448a2d7b845641de87abbd582d3aa2a31ab202d",
+    "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.12.0/index.json",
+    "description": "QuantBot Brutal alone in the seat of every game of suite 1.12.0, recorded from source 0b6e72ffe02a068bd8c30a4106ddaa1826827246."
+  },
+  "exclusions": [],
+  "planned_modes": [
+    "city: planned only; selector is not simulation mode and owned economy/roads/workforce observations and management orders lack an audited complete contract.",
+    "fog: planned only; private digest, planning and placement checks need an audited complete native visibility boundary."
+  ]
+}

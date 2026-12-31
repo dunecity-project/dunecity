@@ -2,6 +2,9 @@
 #include <misc/StartLink.h>
 
 #include <FileClasses/TextManager.h>
+#ifdef DUNECITY_AGENT_SEAT
+#include <Menu/AIModelsMenu.h>
+#endif
 #include <Menu/CrossplayMenu.h>
 #include <Menu/HouseChoiceMenu.h>
 #include <Menu/PlaySetup.h>
@@ -66,6 +69,9 @@ constexpr Destination kDestinations[] = {
     {"custom", [] { playCustomGame(settings.general.customGameOnline); }},
     {"online", [] { CrossplayMenu().showMenu(); }},
     {"skirmish", [] { RandomSkirmishMenu().playNow(); }},
+#ifdef DUNECITY_AGENT_SEAT
+    {"bench", [] { DuneBenchMenu().showMenu(); }},
+#endif
 };
 
 const Destination* destination = nullptr;

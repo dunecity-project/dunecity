@@ -1,12 +1,12 @@
 # Dune Bench: guide for coding agents
 
-Dune Bench measures how well an AI builds a base in Dune City. The model chooses buildings, production, upgrades and research; the game's own QuantBot moves the army and harvesters. The game pauses while the model thinks. It runs without a window, on the copy of Dune City installed on this computer: Windows, macOS or Linux, with nothing else to download.
+Dune Bench measures how well an AI builds a base in Dune City. The model chooses buildings, production, upgrades and research; the game's own QuantBot moves the army and harvesters. The game pauses while the model thinks. It runs on the copy of Dune City installed on this computer (Windows, macOS or Linux), in the background or in a window to watch, with nothing else to download.
 
-**In the game:** main menu, **Connect Your AI**, select a model, **Dune Bench**, **Run**. Everything below does the same from a terminal.
+**In the game:** main menu, **Connect Your AI**, **Dune Bench**, choose a model and a test, then **Run in background** or **Run and watch**. Everything below does the same from a terminal.
 
 ## Run it
 
-Install [Dune City](https://dunelegacy.com/#download), a version after 1.0.907. Its command is:
+Install [Dune City](https://dunelegacy.com/#download), version 1.0.909 or newer. Its command is:
 
 - Windows: `agent\dunecity-agent.cmd` in the folder Dune City is installed in
 - macOS: `/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent`
@@ -14,16 +14,20 @@ Install [Dune City](https://dunelegacy.com/#download), a version after 1.0.907. 
 
 ```sh
 dunecity-agent bench --provider claude --model haiku --tier smoke      # about a minute; checks the setup, not sent
-dunecity-agent bench --provider claude --model haiku --name "My name"  # the benchmark: 8 games, a few hours
+dunecity-agent bench --provider claude --model haiku --tier penny-easy --name "My name"  # one game
+dunecity-agent bench --provider claude --model haiku --tier lite --name "My name"        # six games, a few hours
+dunecity-agent bench --provider claude --model haiku --tier medium --name "My name"      # nine games
 ```
 
 - `dunecity-agent providers` lists the providers. Claude and ChatGPT plans sign in with `login claude` or `login chatgpt`.
 - API keys: let the user run `dunecity-agent key PROVIDER --api-key-stdin` in their own terminal. Never ask for a key in the chat or put one on a command line.
-- Run the same command again to continue a stopped run. Finished games are never replayed.
-- **Ask the user before you start the full benchmark.** It makes hundreds of requests on their plan or API credit.
-- `--name` is shown on the public [leaderboard](https://dunelegacy.com/dune-bench.html) when the last game ends. Ask the user which name they want. `--name ""` does not send the result.
+- [SUITE.md](SUITE.md) lists the nine games. A game finished in one test also counts in the others: Medium after Lite plays three more.
+- `--watch` opens each game in a window. Without it, up to three games run at the same time; `--jobs 1` plays them one by one.
+- Run the same command again to continue a stopped run. Finished games are kept; `--again` plays every game afresh.
+- **Ask the user before you start Lite or Medium.** They make hundreds of requests on their plan or API credit.
+- `--name` is shown on the public [leaderboard](https://dunelegacy.com/dune-bench.html). Each game is sent as soon as it ends, won or lost. Ask the user which name they want. `--name ""` sends nothing.
 
-`dunecity-agent bench --help` lists the options, such as `--tier standard` for the 40-game test.
+`dunecity-agent bench --help` lists all options.
 
 ## Test your own program
 
@@ -55,16 +59,14 @@ dunecity-agent add --provider command --command "python3 '/path/to/player.py'" -
 dunecity-agent bench --agent ID   # the ID that add printed
 ```
 
-Between games it also gets the last game to review (`phase` is `post_game_review`). Answering is optional.
-
 Do not change the game or its data, and do not read its hidden state.
 
 ## Fair results
 
 - The first finished attempt of each game counts. Losing the connection or running out of credit is not a loss: that game is played again when you continue.
-- A game without a winner at its time limit is a draw.
-- Runs sent from the game are self-reported and shown as such.
-- Compare only runs of the same suite version and test. [SUITE.md](SUITE.md) lists the games and versions.
+- A game without a winner after 90 minutes is a draw.
+- Every finished game that was sent counts, won or lost.
+- Results sent from the game are self-reported.
 
 ## Developers
 

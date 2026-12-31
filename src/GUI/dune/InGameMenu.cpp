@@ -37,6 +37,7 @@
 #include <INIMap/MatchMapExport.h>
 #include <misc/MenuPalette.h>
 #include <GUI/dune/RestartDifficultyWindow.h>
+#include <players/AgentSeat.h>
 #include <players/EnemyDifficultyPolicy.h>
 
 
@@ -44,16 +45,24 @@ Point InGameMenuButton::getMinimumSize() const {
     return Point(GUIStyle::getInstance().getTextWidth(getText(),20)+32,40);
 }
 
+static std::string quitQuestion() {
+    return AgentSeat::matchWatched()
+        ? _("Stop the test? This game starts from the beginning when you continue the test.")
+        : _("Do you really want to quit this game?");
+}
+
 InGameMenu::InGameMenu(bool bMultiplayer, int color)
  : Window(0,0,0,0), bMultiplayer(bMultiplayer), color(color) {
-    const bool canSkip = currentGame->canSkipMission();
+    // A watched Dune Bench match is the AI's: the watcher may leave it, never save, load or restart it.
+    const bool bench = AgentSeat::matchWatched();
+    const bool canSkip = !bench && currentGame->canSkipMission();
     const bool canJoin=pNetworkManager && pNetworkManager->isServer() && pNetworkManager->getDirectTransport() && pNetworkManager->getDirectTransport()->allowsLateJoin();
     const bool canRequest=currentGame->isSpectating() && pNetworkManager && pNetworkManager->getDirectTransport();
-    const bool canSaveMap=MatchMapExport::available(*currentGame);
+    const bool canSaveMap=!bench && MatchMapExport::available(*currentGame);
     // Restart against enemies on a difficulty the player picks (EnemyDifficultyPolicy.h).
-    const bool canDifficulty = !bMultiplayer && !EnemyDifficultyPolicy::current(
+    const bool canDifficulty = !bench && !bMultiplayer && !EnemyDifficultyPolicy::current(
         currentGame->getGameInitSettings().getHouseInfoList(), isCampaignGameType(currentGame->gameType)).empty();
-    const int buttons = 3 + (canJoin ? 1 : 0) + (canRequest ? 1 : 0) + (bMultiplayer ? 2 : 3)
+    const int buttons = bench ? 3 : 3 + (canJoin ? 1 : 0) + (canRequest ? 1 : 0) + (bMultiplayer ? 2 : 3)
         + (canSkip ? 1 : 0) + (canSaveMap ? 1 : 0) + (canDifficulty ? 1 : 0);
     const int width = std::min(440,getRendererWidth()-32);
     const int height = 92 + buttons*40 + (buttons-1)*6;
@@ -97,15 +106,18 @@ InGameMenu::InGameMenu(bool bMultiplayer, int color)
     if(canSkip) {
         gap();addButton(skipMissionButton,_("Skip level..."),std::bind(&InGameMenu::onSkipMission,this));
     }
-    gap();addButton(saveGameButton,_("Save Game"),std::bind(&InGameMenu::onSave,this));
+    if(!bench) {
+        gap();addButton(saveGameButton,_("Save Game"),std::bind(&InGameMenu::onSave,this));
+    }
     saveMapButton.setVisible(canSaveMap);saveMapButton.setEnabled(canSaveMap);
     if(canSaveMap) {
         gap();addButton(saveMapButton,_("Save as Map"),std::bind(&InGameMenu::onSaveMap,this));
     }
-    loadGameButton.setVisible(!bMultiplayer);loadGameButton.setEnabled(!bMultiplayer);
+    const bool canLoad = !bench && !bMultiplayer;
+    loadGameButton.setVisible(canLoad);loadGameButton.setEnabled(canLoad);
 
-    restartGameButton.setVisible(!bMultiplayer);restartGameButton.setEnabled(!bMultiplayer);
-    if(!bMultiplayer) {
+    restartGameButton.setVisible(canLoad);restartGameButton.setEnabled(canLoad);
+    if(canLoad) {
         gap();addButton(loadGameButton,_("Load Game"),std::bind(&InGameMenu::onLoad,this));
         gap();addButton(restartGameButton,_("Restart Game"),std::bind(&InGameMenu::onRestart,this));
     }
@@ -120,7 +132,7 @@ InGameMenu::InGameMenu(bool bMultiplayer, int color)
             currentGame->resumeGame(); // Close the menu after the explicit control action.
         });
     }
-    gap();addButton(quitButton,_("Quit to Menu"),std::bind(&InGameMenu::onQuit,this));
+    gap();addButton(quitButton,bench ? _("Stop the test") : _("Quit to Menu"),std::bind(&InGameMenu::onQuit,this));
     mainVBox.addWidget(VSpacer::create(16));
     updateMatchControls();
 }
@@ -218,7 +230,7 @@ void InGameMenu::onChildWindowClose(Window* pChildWindow) {
         QstBox* pQstBox = dynamic_cast<QstBox*>(pChildWindow);
         if(pQstBox != nullptr) {
             if(pQstBox->getPressedButtonID() == QSTBOX_BUTTON1) {
-                if(pQstBox->getText() == _("Do you really want to quit this game?")) {
+                if(pQstBox->getText() == quitQuestion()) {
                     // quit
                     currentGame->quitGame();
                 } else if (pQstBox->getText()==_("Skip this level and continue to the next one?")) {
@@ -291,7 +303,7 @@ void InGameMenu::onRestartDifficulty()
 
 void InGameMenu::onQuit()
 {
-    QstBox* pQstBox = QstBox::create(   _("Do you really want to quit this game?"),
+    QstBox* pQstBox = QstBox::create(   quitQuestion(),
                                         _("Yes"),
                                         _("No"),
                                         QSTBOX_BUTTON2);

@@ -29,6 +29,8 @@ def data_directory(game):
 def describe(game):
     """What was played, for the result: the version, and the hashes of the program and its data."""
     game = Path(game).resolve()
+    if game.suffix == '.app':
+        game /= 'Contents/MacOS/dunecity'
     data = data_directory(game)
     digest = hashlib.sha256()
     # What decides a game: the rules, mods, maps and original data. A portable game keeps the player's own

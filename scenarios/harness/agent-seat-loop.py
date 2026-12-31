@@ -15,7 +15,7 @@ import threading
 import time
 from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
 import agent_seat_platform
-from agent_seat_report import ManagementReport, compact_state
+from agent_seat_report import ManagementReport, compact_state, picture, summary
 from agent_seat_watch import write_watch_page
 
 HARNESS_REVISION = 'cadence-v2'
@@ -243,6 +243,10 @@ It never selects items/sites, skips a rejected head, or silently changes your pl
 Read standing_plans, plans_for_new_factories and blocked reasons; revise stale sites or
 unmet-prerequisite heads.
 Already accepted native queues/plans are separate and persist until explicitly cancelled.
+Use orders to start now and standing_plan for follow-ups. For example, an idle Light Factory with
+Quads at 200 credits each, 11.52s per Quad and 600 spare credits can cover 30s with
+{"orders":[{"op":"queue","builder":98,"item":36}],"standing_plan":[{"builder":98,"orders":[{"op":"queue","item":36,"count":2}]}]}.
+Use live IDs and prices. Count work already in the queue and plan before ordering more.
 """
 
 REALTIME_GUIDANCE = """
@@ -1100,6 +1104,14 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
 from agent_seat_plans import StandingPlan
 
 
+def announce(game, orders, notes, item):
+    """A decision for the person watching the match: what the model ordered, then its own notes."""
+    for text, row in ((orders, dict(item=item) if item is not None else {}), (notes, {})):
+        text = ' '.join(str(text or '').encode('ascii', 'ignore').decode().split())
+        if text:
+            game.request('announce', text=text if len(text) <= 300 else text[:297].rsplit(' ', 1)[0] + '...', **row)
+
+
 def main():
     global TOLERANT_JSON_KEY
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1360,6 +1372,8 @@ def main():
             if standing is not None:
                 standing.accept(automatic_orders, receipts['results'][direct_count:])
                 automatic_count += len(automatic_orders)
+            if args.watch and args.preset != 'none':
+                announce(game, summary(orders, receipts['results'], state), metadata['notes'], picture(orders, receipts['results']))
             rejected_turn = sum(not r['ok'] for r in receipts['results'])
             rejected += rejected_turn
             reasons.update(r['reason'] for r in receipts['results'] if not r['ok'])
@@ -1524,10 +1538,10 @@ def main():
                 ranking = seat_informed.draw_standings(final, catalog)
                 if ranking:
                     final['draw_standings'] = ranking
-                    summary = seat_informed.draw_text(ranking)
-                    header += '\n\n' + summary
+                    standing = seat_informed.draw_text(ranking)
+                    header += '\n\n' + standing
                     with report_file.open('a') as report_log:
-                        report_log.write('\n' + summary + '\n')
+                        report_log.write('\n' + standing + '\n')
             (game.results / 'decision-summary.md').write_text(journal.summary(header, intel.metrics), encoding='utf-8')
             comparison = benchmark.comparison(intel.own_points) if benchmark is not None else dict(agent=intel.own_points)
             (game.results / 'benchmark.json').write_text(json.dumps(comparison, indent=2) + '\n', encoding='utf-8')

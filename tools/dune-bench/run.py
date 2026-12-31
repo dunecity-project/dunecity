@@ -25,6 +25,8 @@ import installed
 HERE = Path(__file__).resolve().parent
 PYTHON = [sys.executable, '-B', '-X', 'utf8']
 STOP = threading.Event()
+CLOSED = threading.Event()  # The person watching closed the game window: a stop, not a failure.
+WINDOW_CLOSED = 3  # This program's exit code after that.
 INFORMED_FIX_ROUNDS = 3
 # Direct API / local / subscription providers reusing Dune City's built-in agent_seat_api & agent_seat_chatgpt.
 # Fields: (loop_engine, default_base_url, default_key_env, default_billing)
@@ -53,18 +55,18 @@ INFORMED = {  # informed cadence: (seat revision, harness description)
         'Informed reference seat (informed-v1): the shipped prompt plus a written manual and pages generated for the game '
         '(rules, tech tree, initial conditions, enemy, terrain), an exact per-turn intelligence section (no fog), a '
         'whole-army attack/retreat/auto order that QuantBot applies, a decision journal the model keeps and reviews, '
-        'same-turn correction of rejected orders, optionally the native control game as a benchmark, and post-round '
-        'reflection memory with decision, QuantBot and loss pages. Observer route, reply-format-2.')),
+        'same-turn correction of rejected orders, and optionally the native control game as a benchmark. Observer '
+        'route, reply-format-2.')),
     'informed-v2': (2, (
         'Informed reference seat (informed-v2): the shipped prompt plus a written manual and pages generated for the game '
         '(rules, tech tree, initial conditions, enemy, terrain), an exact per-turn intelligence section (no fog) with the '
         "army's combat record (kills, losses, K/D and damage, per turn, over time and per wave), an early-attack order "
         'that QuantBot applies (no retreat; QuantBot still launches its own waves, and each one wakes the model), a '
         'decision journal the model keeps and reviews against waves launched and the enemy economy, same-turn correction '
-        'of rejected orders, optionally the native control game as a benchmark with its waves and army traded, and '
-        'post-round reflection memory with decision, QuantBot, combat and loss pages. Observer route, '
-        'reply-format-2.')),
+        'of rejected orders, and optionally the native control game as a benchmark with its waves and army traded. '
+        'Observer route, reply-format-2.')),
 }
+REFLECTION = ' After each round the model writes the memory for the next one, from pages on its decisions, QuantBot and losses.'
 
 
 def interrupted(_signal, _frame):
@@ -286,6 +288,8 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
     if cell['cadence'] != '5311':
         command.append('--describe-match')
     if preset != 'none':
+        if args.watch:
+            command += ['--watch', args.watch, '--watch-file', str(args.results / 'watch.ini')]
         loop_engine, base_url, api_key_env = _resolve_engine_call(args)
         command += ['--engine', loop_engine, '--model', args.model]
         if base_url:
@@ -312,10 +316,9 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
 
 
 def control_for(cell, runtime, args, results, environment):
-    cache_cell = ({k: v for k, v in cell.items()
-                   if k not in ('id', 'tiers', 'expected_control', 'series_id', 'round', 'total_rounds')}
-                  if 'series_id' in cell else cell)
-    key = object_digest(dict(cell=cache_cell, binary=runtime['binary_sha256'],
+    game = {key: value for key, value in cell_definition(cell).items()
+            if key not in ('id', 'series_id', 'round', 'total_rounds')}
+    key = object_digest(dict(cell=game, binary=runtime['binary_sha256'],
                              data=runtime['data_sha256'], seat_route='observer', harness=harness_digest(cell['cadence'])))
     cache = args.control_cache / key
     with lock(args.control_cache / (key + '.lock')):
@@ -389,6 +392,7 @@ def resolved_cell(cell, attempts, control, results):
         setup_passed = (resolved['outcome'] != 'reply_failure' and resolved['model_calls'] > 0
                         and (score.get('activation', {}).get('placed_buildings', 0) > 0
                              or score['scorecard'].get('army_value_built', 0) > 0))
+    standings = score.get('draw_standings')
     return dict(cell_id=cell['id'], outcome=resolved['outcome'],
                 simulated_seconds=score['scorecard']['game_seconds'],
                 wall_seconds=resolved['wall_seconds'], model_calls=resolved['model_calls'],
@@ -396,7 +400,8 @@ def resolved_cell(cell, attempts, control, results):
                 control=control, attempts=[{key: value for key, value in row.items()
                                            if key not in ('score_path', 'reported_model_ids')} for row in attempts],
                 evidence=resolved['evidence'], reported_model_ids=resolved['reported_model_ids'],
-                harness_revision=cell['cadence'] + ('+reply-format-2' if cell['cadence'] in INFORMED else '+reply-format-1'), setup_passed=setup_passed)
+                harness_revision=cell['cadence'] + ('+reply-format-2' if cell['cadence'] in INFORMED else '+reply-format-1'), setup_passed=setup_passed,
+                **(dict(draw=dict(place=standings['rank'], houses=len(standings['houses']))) if standings else {}))
 
 
 def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None, multi_map=False):
@@ -431,6 +436,9 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
                     process = dict(returncode=None, wall_seconds=time.monotonic() - launched)
                     atomic_json(directory / 'process.json', process)
                     interrupted = True
+                if (directory / 'closed').is_file():
+                    CLOSED.set()
+                    STOP.set()
             else:
                 process = load(directory / 'process.json') if (directory / 'process.json').exists() else dict(wall_seconds=None, returncode=None)
             score = load(directory / 'score.json') if (directory / 'score.json').exists() else None
@@ -537,6 +545,26 @@ def reflect_round(cell, row, args, results, environment, prior_memory, prior_rou
     reported = sorted(set(row['reported_model_ids']) | set(data.get('reported_model_ids', [])))
     row['reported_model_ids'] = reported
     return block, memory_path
+
+
+def reuse_finished(folders, cells, identity, results):
+    """Games the same model already finished in another test, with this harness on this game: a player who
+    played Lite has six of Medium's nine. They are copied with their evidence instead of played again."""
+    def comparable(run):
+        harness = {key: value for key, value in run['harness'].items() if key != 'game_order'}
+        return dict(suite=run['suite'], game=run['game'], harness=harness)
+    def finished(folder, cell):
+        journal = folder / 'cells' / cell['id'] / 'attempts.json'
+        return journal.is_file() and first_resolved(load(journal)) is not None
+    folders = [folder for folder in folders if folder != results and (folder / 'run.json').is_file()
+               and comparable(load(folder / 'run.json')['identity']) == comparable(identity)]
+    for cell in cells:
+        source = None if finished(results, cell) else next((folder for folder in folders if finished(folder, cell)), None)
+        if source:
+            target = results / 'cells' / cell['id']
+            shutil.rmtree(target, ignore_errors=True)
+            shutil.copytree(source / 'cells' / cell['id'], target, ignore=shutil.ignore_patterns('.lock'))
+            print(f"{cell['id']:<48} already played", flush=True)
 
 
 def print_survival_summary(survival):
@@ -650,7 +678,7 @@ def harness_metadata(args, cells, tier_definition=None):
             'or cadence-v2/new cells, with reply-format correctness patch1.'
         )
         if informed:
-            description = INFORMED[informed[-1]][1]
+            description = INFORMED[informed[-1]][1] + (REFLECTION if adaptive else '')
         name = 'agent-seat-informed' if informed else 'agent-seat-reference'
         if args.engine == 'command':
             name, description = 'own-program', "A player's own program, given what the reference seat shows a model."
@@ -666,12 +694,24 @@ def harness_metadata(args, cells, tier_definition=None):
                          game_order=[cell['id'] for cell in cells])
 
 
+def record_references(cells, runtime, args):
+    """Play a tier's native reference games on the installed game: RESULTS/controls/CELL.json for each, which
+    benchmarks/dune-bench/publish-controls.py turns into a new suite's published references."""
+    def play(cell):
+        return cell, control_for(cell, runtime, args, args.results, game_environment())
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        for cell, control in pool.map(play, cells):
+            print(f"{cell['id']:<48} {shown(control['outcome']):<14} {control['simulated_seconds']/60:6.2f}min  digest={control['digest']}", flush=True)
+    atomic_json(args.results / 'runtime.json', game_block(runtime))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', default='dune-bench', help='Suite id or explicit manifest path')
     parser.add_argument('--suite-version',
                         help="Suite manifest version (default: the result's or resumed run's own version, else the newest)")
-    parser.add_argument('--tier', default='standard', help="One of the manifest's tiers")
+    parser.add_argument('--tier', help="One of the manifest's tiers (default: the first of its player tests)")
     parser.add_argument('--fill-gaps', type=Path, nargs='+', default=[], metavar='RESULT',
                         help='Earlier result.json files of this harness, model and effort: play only the cells they did not resolve')
     parser.add_argument('--engine', choices=ALL_ENGINES, default=None,
@@ -693,6 +733,16 @@ def main():
     parser.add_argument('--restart-changed', action='store_true',
                         help='Start over when the results directory holds a run of another game version, model or effort')
     parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use 1')
+    parser.add_argument('--watch', metavar='NAME',
+                        help='Play in a window for a person to watch, one game at a time, with this name for the AI')
+    parser.add_argument('--watch-settings', type=Path, metavar='INI',
+                        help="With --watch: that person's Dune City.ini, for their window, sound, language and game speed")
+    parser.add_argument('--reuse', type=Path, nargs='+', default=[], metavar='RESULTS',
+                        help='Results folders of other tests: games this model finished there on the same game and '
+                             'harness are not played again')
+    parser.add_argument('--references-only', action='store_true',
+                        help='Only play the native reference games of the tier, or without --tier of the whole '
+                             'suite; no model is asked. For recording a new suite')
     parser.add_argument('--infrastructure-retries', type=int, default=2, help='Availability/interruption replays per invocation; configuration errors require a corrected resume')
     parser.add_argument('--retry-delay', type=float, default=30)
     parser.add_argument('--agent-timeout', type=int, default=1800)
@@ -727,7 +777,7 @@ def main():
         args.engine = 'minimax'
     if args.effort is None:
         args.effort = 'auto' if args.engine in DIRECT_PROVIDERS and args.engine != 'chatgpt' else 'low'
-    if not args.validate_result and not args.model:
+    if not args.validate_result and not args.references_only and not args.model:
         hints = {
             'minimax': 'MiniMax-M4, MiniMax-M3 or MiniMax-M3.1-Flash',
             'omp': 'an installed provider/model ID, for example openai-codex/gpt-6.1-sol',
@@ -753,6 +803,8 @@ def main():
     signal.signal(signal.SIGINT, interrupted)
     if min(args.jobs, args.agent_timeout) < 1 or args.infrastructure_retries < 0 or args.retry_delay < 0:
         parser.error('Jobs/timeouts must be positive; retry count/delay nonnegative')
+    if args.watch:
+        args.jobs = 1
     if bool(args.command) != (args.engine == 'command'):
         parser.error('--engine command and --command must be used together')
     if args.engine == 'server' and not args.base_url:
@@ -784,19 +836,18 @@ def main():
         if checked['summary'].get('survival'):
             print_survival_summary(checked['summary']['survival'])
         return 0
+    every_game = args.references_only and args.tier is None
+    args.tier = args.tier or manifest.get('player_tests', ['standard'])[0]
     if args.tier not in manifest['tiers']:
         parser.error(f"--tier must be one of: {', '.join(manifest['tiers'])}")
     tier_definition = manifest['tiers'][args.tier]
-    cells = [cell for cell in manifest['cells'] if args.tier in cell['tiers']]
-    filled = filled_elsewhere(args.fill_gaps, cells, harness_metadata(args, cells, tier_definition))
+    cells = [cell for cell in manifest['cells'] if every_game or args.tier in cell['tiers']]
+    filled = filled_elsewhere(args.fill_gaps, cells, harness_metadata(args, cells, tier_definition)) if args.fill_gaps else []
     if tier_definition.get('adaptive_rounds') and filled and len(filled) != len(cells):
         raise ValueError('Adaptive multi-round tiers cannot be partially gap-filled; run the full series')
     cells = [cell for cell in cells if cell['id'] not in {row['cell_id'] for row in filled}]
     if args.fill_gaps:
         print(f"Filling gaps: {len(filled)} cells already resolved elsewhere, {len(cells)} to play", flush=True)
-    metadata = harness_metadata(args, cells, tier_definition)
-    if metadata['learns_across_games'] and args.jobs != 1:
-        parser.error('Cross-game learning requires serial declared game order (--jobs 1)')
     cache_root = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'dune-bench'
     args.results = (args.results or Path.cwd() / 'dune-bench-results'
                     / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
@@ -804,11 +855,16 @@ def main():
     args.spend_ledger = (args.spend_ledger or args.results / 'spend.json').resolve()
     args.results.mkdir(parents=True, exist_ok=True)
     runtime = installed.describe(args.game or installed.find_game())
+    if args.references_only:
+        return record_references(cells, runtime, args)
+    metadata = harness_metadata(args, cells, tier_definition)
+    if metadata['learns_across_games'] and args.jobs != 1:
+        parser.error('Cross-game learning requires serial declared game order (--jobs 1)')
     validate_manifest(manifest)
     environment = game_environment()
     environment.update(agent_env)
     environment['AGENT_SEAT_MODEL_CLOCK'] = str(args.results / '.subscription-clock')
-    environment['AGENT_SEAT_MODEL_START_SPACING'] = '10'
+    environment['AGENT_SEAT_MODEL_START_SPACING'] = '3'
     environment['DUNE_BENCH_MODEL_ID'] = args.model
     environment['DUNE_BENCH_THINKING_EFFORT'] = args.effort
     identity = dict(suite=dict(id=manifest['suite_id'], version=manifest['suite_version'], manifest_sha256=sha256(manifest_path)),
@@ -829,6 +885,10 @@ def main():
         else:
             recorded = dict(run_id=uuid.uuid4().hex, created_at=now(), identity=identity)
             atomic_json(checkpoint, recorded)
+        reuse_finished([folder.resolve() for folder in args.reuse], cells, identity, args.results)
+        if args.watch:
+            own = args.watch_settings and args.watch_settings.is_file()
+            (args.results / 'watch.ini').write_bytes(args.watch_settings.read_bytes() if own else b'')
         result = dict(schema_version=1, run_id=recorded['run_id'], created_at=recorded['created_at'],
                       **identity, status='partial', run_before_release=False, self_reported=True,
                       cells=[], pending_cells=[cell['id'] for cell in cells], pending_attempts=[],
@@ -968,6 +1028,9 @@ def main():
                 print('Smoke failed: each setup cell needs a valid model reply and a completed building or produced army item.', file=sys.stderr)
                 return 1
         if result['status'] != 'completed':
+            if CLOSED.is_set():
+                print('Stopped: the game window was closed', flush=True)
+                return WINDOW_CLOSED
             print(f'Stopped: {stopped_because(result, args.results)}', flush=True)
             return 2
         return 0

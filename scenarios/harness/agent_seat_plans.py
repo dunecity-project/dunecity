@@ -152,8 +152,12 @@ class StandingPlan:
                 continue
             command = entries[0][0]
             if command['op'] == 'upgrade':
-                if not producer.get('can_upgrade'):
-                    continue  # Waits for the cash.
+                # Waits for the cash. A Starport is paid at once, so a shipment bought above, or by the model in
+                # this same turn, may have spent what can_upgrade was read with.
+                cost = producer.get('upgrade_cost') or 0
+                if not producer.get('can_upgrade') or (cost <= state['economy']['credits']
+                                                       and (manual_port or credits < cost)):
+                    continue
                 command = dict(op='upgrade')
             else:
                 option = next((o for o in producer['options'] if o['item'] == command['item']), None)

@@ -169,53 +169,76 @@ private:
 };
 
 /**
-    Dune Bench (opened from Connect Your AI): choose any configured AI model, see live progress
-    for every model, start or stop its background benchmark, and set the leaderboard name.
+    Dune Bench (opened from Connect Your AI, or --Open=bench): pick a saved AI and a test (Lite, Medium or
+    one map), then run it in the background or watch it. Shows how far every AI is with that test.
+
+    A watched match is a game of its own in a second window. This menu hands it the front of the screen and
+    keeps its own music off while that window is open.
 */
 class DuneBenchMenu : public MenuBase {
 public:
     explicit DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents = {},
                            std::string preselectId = {});
-    ~DuneBenchMenu() override = default;
+    ~DuneBenchMenu() override;
 
     void update() override;
 
-    bool isBusy() const { return static_cast<bool>(call); }
-    std::size_t agentCount() const { return agents.size(); }
-    std::string selectedAgentId() const;
-    bool selectAgent(const std::string& id);
-    std::string statusMessage() const { return statusText.getText(); }
-    std::string runButtonLabel() const { return runButton.getText(); }
-    bool isRunButtonEnabled() const { return runButton.isEnabled(); }
-    void triggerRunAction() { onRunOrStop(); }
-
 private:
+    /// What a player can run: a set of games, or one game against `enemies` opponents of `level`.
+    struct Test {
+        std::string id, name, level;
+        std::vector<std::string> games;
+        int enemies = 0;
+        int answersFrom = 0, answersTo = 0; ///< how often the AI is asked for orders
+    };
+    struct GameStatus {
+        std::string id;
+        std::string outcome;                ///< empty: being played
+        int minutes = -1;                   ///< played so far; -1: QuantBot plays this game first
+        int place = 0, houses = 0;          ///< of a draw against houses that each play for themselves
+    };
     struct BenchStatus {
-        std::string state = "none";     ///< none, running, stopped, finished
+        std::string state = "none";         ///< none, running, stopped, finished
         int played = 0;
         int total = 0;
         int wins = 0;
         int losses = 0;
         int draws = 0;
         bool submitted = false;
+        bool watching = false;
+        int window = 0;                     ///< the process of the match someone watches
         std::string message;
+        std::vector<GameStatus> games;      ///< finished, then being played
     };
+    using Statuses = std::map<std::string, BenchStatus>;    ///< by test
     enum class Action { None, StatusAll, Start, Stop };
 
     static BenchStatus readStatus(const AgentSeat::Json& object);
+    static std::vector<Test> readTests(const AgentSeat::Json& list);
 
     void layoutControls();
     void pollAll();
-    void onRunOrStop();
+    void run(bool watch);
     void finish();
     void showAgents(std::vector<AIModelsMenu::Agent> saved, const std::string& preferred);
+    void showTests(std::vector<Test> offered);
     void updateAgentRows();
     void refreshSelection();
+    void showStatus(const std::string& text, bool error = false);
+    void followWatchedMatch();
     std::string formatAgentRow(const AIModelsMenu::Agent& agent) const;
+    std::string title(const Test& test) const;
+    std::string describe(const Test& test) const;
+    std::string gameLines(const BenchStatus& status) const;
     const AIModelsMenu::Agent* selectedAgent() const;
+    const Test* selectedTest() const;
+    const Test* findTest(const std::string& id) const;
+    BenchStatus statusOf(const std::string& agentId, const std::string& testId) const;
+    const Test* runningTest(const std::string& agentId) const;
 
     std::vector<AIModelsMenu::Agent> agents;
-    std::map<std::string, BenchStatus> statuses;
+    std::vector<Test> tests;
+    std::map<std::string, Statuses> statuses;               ///< by AI
     std::map<std::string, std::string> actionErrors;
     std::string preferredId;
     bool userSelected = false;
@@ -224,6 +247,9 @@ private:
     std::string actionAgentId;
     Uint32 lastPoll = 0;
     std::unique_ptr<AgentSeat::HarnessCall> call;
+    bool watchStarted = false;          ///< "Run and watch" was pressed here
+    int shownWindow = 0;                ///< the watched match this menu already brought to the front
+    bool musicStopped = false;
 
     StaticContainer windowWidget;
     Label           titleLabel;
@@ -233,14 +259,15 @@ private:
     ListBox         agentList;
     Label           noAgentsLabel;
 
-    Label           selectedTitle;
-    TextView        detailsText;
+    Label           testTitle;
+    DropDownBox     testDropDown;
+    TextView        testText;
     Label           nameLabel;
     TextBox         nameTextBox;
     TextView        nameHint;
-    Label           statusTitle;
     TextView        statusText;
     TextButton      runButton;
+    TextButton      watchButton;
 
     TextButton      backButton;
     TextButton      boardButton;
