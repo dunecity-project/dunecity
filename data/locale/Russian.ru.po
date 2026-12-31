@@ -6714,6 +6714,23 @@ msgstr "Установите один раз Windows EXE-версию, чтоб�
 msgid "Use the AppImage edition for in-game updates. For DEB/RPM or other installations, install the new package using your usual method."
 msgstr "Для обновлений в игре используйте версию AppImage. Для DEB/RPM и других установок обновите пакет обычным способом."
 
+#: src/Menu/MainMenu.cpp:547
+#, c-format
+msgid ""
+"Dune City %s is out.\n"
+"\n"
+"TestFlight installs it and keeps your saves and settings.\n"
+"If it is not there yet, Apple is still checking it."
+msgstr ""
+"Вышла версия Dune City %s.\n"
+"\n"
+"TestFlight установит её и сохранит ваши сохранения и настройки.\n"
+"Если её там ещё нет, Apple всё ещё проверяет её."
+
+#: src/Menu/MainMenu.cpp:548
+msgid "Open TestFlight"
+msgstr "Открыть TestFlight"
+
 #: src/Menu/MainMenu.cpp:550
 msgid "Install Dune City "
 msgstr "Установить Dune City "
