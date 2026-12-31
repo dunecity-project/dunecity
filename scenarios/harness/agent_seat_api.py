@@ -90,11 +90,14 @@ class Client:
                 retries += 1
                 time.sleep(delay)
 
+    def request_url(self, path):
+        return self.base_url + path
+
     def attempt(self, method, path, payload, deadline, raw_path, label, timeout):
         left = deadline - time.monotonic()
         if left <= 0:
             raise subprocess.TimeoutExpired(label, timeout)
-        request = urllib.request.Request(self.base_url + path, method=method, headers=self.headers(),
+        request = urllib.request.Request(self.request_url(path), method=method, headers=self.headers(),
                                          data=None if payload is None else json.dumps(payload).encode())
         retry_after = None
         try:
@@ -245,7 +248,83 @@ class OpenAIClient(Client):
         return [row['id'] for row in rows]
 
 
-def make_client(engine, api_key, base_url=None):
+def is_ollama_url(base_url):
+    if not base_url:
+        return False
+    parts = urllib.parse.urlsplit(base_url)
+    return parts.port == 11434 and parts.path.rstrip('/') == '/v1'
+
+
+class OllamaClient(OpenAIClient):
+    """Ollama via native /api/chat so JSON mode and a prompt-sized num_ctx apply (Ollama's /v1/chat/completions
+    uses its small default context window and silently truncates long Dune Bench prompts)."""
+    provider = 'Ollama'
+
+    def __init__(self, api_key, base_url=None):
+        super().__init__(api_key, base_url)
+        self.ollama_root = self.base_url[:-3] if self.base_url.endswith('/v1') else self.base_url
+
+    def request_url(self, path):
+        return (self.ollama_root + path) if path.startswith('/api/') else (self.base_url + path)
+
+    @staticmethod
+    def context_tokens(instructions, prompt):
+        # Dense JSON game state tokenizes near ~1.6 chars/token; reserve 4096 for output and round to 4096.
+        needed = int((len(instructions) + len(prompt)) * 0.65) + 4096
+        rounded = ((needed + 4095) // 4096) * 4096
+        return max(8192, min(65536, rounded))
+
+    @classmethod
+    def chat_payload(cls, model, instructions, prompt):
+        return dict(
+            model=model,
+            messages=[dict(role='system', content=instructions), dict(role='user', content=prompt)],
+            stream=False,
+            format='json',
+            options=dict(num_ctx=cls.context_tokens(instructions, prompt)),
+        )
+
+    @staticmethod
+    def chat_text(data):
+        text = data['message'].get('content') or ''
+        if not isinstance(text, str):
+            raise TypeError('completion content is not text')
+        if text.lstrip().startswith('<think>') and '</think>' in text:
+            text = text.partition('</think>')[2]
+        return text
+
+    @staticmethod
+    def chat_usage(data):
+        prompt, completion = data.get('prompt_eval_count'), data.get('eval_count')
+        if type(prompt) is not int or type(completion) is not int:
+            return None
+        return dict(input_tokens=prompt, output_tokens=completion, cache_read_tokens=0, total_tokens=prompt + completion)
+
+    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low'):
+        started = time.monotonic()
+        try:
+            data, retries = self.call('POST', '/api/chat', self.chat_payload(model, instructions, prompt),
+                                      started + timeout, raw_path, f'{self.provider} {model}', timeout)
+        except RuntimeError as error:
+            if 'HTTP 404:' in str(error):
+                # Non-Ollama OpenAI-compatible server sharing port 11434: fall back to /v1/chat/completions.
+                return super().complete(model, instructions, prompt, max(1, timeout - (time.monotonic() - started)),
+                                        raw_path, game_id, effort)
+            raise
+        usage = self.chat_usage(data)
+        if usage is not None and retries:
+            usage['transport_retries'] = retries
+        reported = data.get('model') if isinstance(data.get('model'), str) else None
+        try:
+            text = self.chat_text(data)
+        except (KeyError, IndexError, TypeError, AttributeError) as cause:
+            error = RuntimeError(f'{self.provider} returned an invalid response envelope')
+            error.usage, error.model = usage, reported
+            raise error from cause
+        return text, usage, reported, time.monotonic() - started
+
+
+def make_client(engine, api_key, base_url=None, *, provider_id=None):
     """The client of an anthropic or openai profile; an OpenAI-compatible endpoint may take no key."""
     if engine == 'anthropic':
         if not api_key:
@@ -254,6 +333,8 @@ def make_client(engine, api_key, base_url=None):
     if engine == 'openai':
         if not api_key and not base_url:
             raise RuntimeError('The openai engine needs an API key unless it uses a base URL that takes none')
+        if provider_id == 'ollama' or is_ollama_url(base_url):
+            return OllamaClient(api_key, base_url)
         return OpenAIClient(api_key, base_url)
     raise ValueError(f'{engine} is not a direct-API engine')
 

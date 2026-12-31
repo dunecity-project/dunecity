@@ -724,7 +724,7 @@ def api_client(provider, key, base_url=None, directory=None):
     if provider.kind in ('local', 'server'):
         listening(provider, url)
     try:
-        client = make_client(provider.protocol, key, url)
+        client = make_client(provider.protocol, key, url, provider_id=provider.id)
     except (RuntimeError, ValueError) as error:
         raise Problem(str(error)) from None
     if provider.kind != 'server':
@@ -1273,6 +1273,15 @@ def bench_lock(directory):
         yield agent_seat_platform.try_lock(handle)
 
 
+def unusable_bench_result(result):
+    """True when a finished benchmark has games and every single one ended in reply_failure."""
+    if not isinstance(result, dict) or result.get('status') != 'completed':
+        return False
+    cells = result.get('cells')
+    return isinstance(cells, list) and bool(cells) and all(
+        isinstance(cell, dict) and cell.get('outcome') == 'reply_failure' for cell in cells)
+
+
 def bench_status(options, pid=None):
     """How far a model's benchmark is, for the game's Dune Bench screen."""
     directory = bench_directory(options, options.agent if pid is None else pid)
@@ -1297,7 +1306,11 @@ def bench_status(options, pid=None):
 
 def bench_submit(directory, name):
     """Send a finished result to the public leaderboard. Sending it twice is harmless."""
-    body = json.dumps(dict(name=name, result=read_json(directory / 'result.json'))).encode()
+    result = read_json(directory / 'result.json')
+    if unusable_bench_result(result):
+        raise Problem('every game ended in a reply failure — the AI did not return valid JSON orders, '
+                      'so the result was not sent to the leaderboard')
+    body = json.dumps(dict(name=name, result=result)).encode()
     request = urllib.request.Request(os.environ.get('DUNE_BENCH_SUBMIT_URL', BENCH_SUBMIT), data=body,
                                      headers={'Content-Type': 'application/json', 'User-Agent': 'dune-bench'})
     try:
@@ -1399,7 +1412,8 @@ def bench(options):
             raise Problem(f"{settings['label']} is already being benchmarked")
         # The whole group: Stop ends the runner and its game too.
         (directory / 'bench.pid').write_text(str(os.getpid() if os.name == 'nt' else os.getpgrp()))
-        if read_json(directory / 'submitted.json'):  # That run is over; this is a new one.
+        if read_json(directory / 'submitted.json') or unusable_bench_result(read_json(directory / 'result.json')):
+            # That run is over (or unusable); start a fresh one.
             shutil.rmtree(directory / 'cells', ignore_errors=True)
             for done in ('submitted.json', 'run.json', 'result.json'):
                 (directory / done).unlink(missing_ok=True)
