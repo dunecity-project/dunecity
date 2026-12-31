@@ -6,7 +6,7 @@ the game runs this script's play command for that house: the model plans the hou
 production and research in real time while QuantBot moves its army.
 
   dunecity-agent providers                     where a model can come from, the saved keys and sign-ins
-  dunecity-agent login PROVIDER                sign in to your Claude or ChatGPT subscription, in your browser
+  dunecity-agent login PROVIDER                sign in to your Claude, ChatGPT or Antigravity plan, in your browser
   dunecity-agent logout chatgpt                sign out of ChatGPT
   dunecity-agent models PROVIDER               the models a provider offers
   dunecity-agent add --provider P --model M    ask the model one test question, then add it
@@ -17,7 +17,8 @@ production and research in real time while QuantBot moves its army.
   dunecity-agent key PROVIDER                  save or replace a provider's API key, or --remove it
 
 A model plays on your Claude subscription through Claude Code, which keeps its own sign-in (login claude
-runs it), or on your ChatGPT subscription once signed in here (login chatgpt). It can also use a hosted
+runs it), on your ChatGPT subscription once signed in here (login chatgpt), or on your Google plan through
+Antigravity (login antigravity). It can also use a hosted
 API on your API key (Anthropic, OpenAI, Google Gemini, OpenRouter, xAI, Groq, DeepSeek, Mistral), Ollama,
 LM Studio or another OpenAI-compatible server, or Codex or OMP where installed, on the account they are
 signed in to. A key is read from standard input (--api-key-stdin; typed without echo at a terminal),
@@ -92,11 +93,17 @@ class Provider:
         """Asked through an API client in this process, which lists the provider's models."""
         return self.protocol in ('anthropic', 'openai', 'chatgpt')
 
+    @property
+    def lists_models(self):
+        """Whether the provider can list its available models."""
+        return self.direct or self.protocol == 'antigravity'
+
 
 PROVIDERS = {provider.id: provider for provider in (
     Provider('claude', 'Claude subscription', 'subscription', 'claude', models=('haiku', 'sonnet', 'opus'),
              stem='Claude'),  # Through Claude Code, the one way its terms allow a plan's use.
     Provider('chatgpt', 'ChatGPT subscription', 'subscription', 'chatgpt'),
+    Provider('antigravity', 'Google Antigravity', 'subscription', 'antigravity'),
     Provider('anthropic', 'Anthropic', 'api', 'anthropic', 'https://api.anthropic.com/v1', 'ANTHROPIC_API_KEY',
              'https://console.anthropic.com/settings/keys'),
     Provider('openai', 'OpenAI', 'api', 'openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY',
@@ -130,10 +137,13 @@ EFFORTS = ('auto', 'low', 'medium', 'high')
 MODES = ('timebox', 'relay')
 RESERVED_LABELS = ('quantbot', 'smartbot', 'ai player', 'campaign ai')  # The game's own AI entries.
 PROFILE_KEYS = ('label', 'provider', 'model', 'effort', 'mode', 'think_seconds', 'poll_seconds', 'base_url', 'command')
-# Where model programs install themselves (Claude Code, npm, Homebrew): a game started from the Finder or
-# the Start menu may not have them on its PATH.
-EXTRA_PATH = (('~/.local/bin', '~/AppData/Roaming/npm', '~/AppData/Local/Programs/Ollama') if os.name == 'nt' else
-              ('~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'))
+# Where model programs install themselves (Claude Code, Antigravity, npm, Homebrew): a game started from the
+# Finder or the Start menu may not have them on its PATH.
+EXTRA_PATH = (('~/.local/bin', '~/.local/share/antigravity/bin', '~/AppData/Local/Programs/Antigravity/bin',
+               '~/AppData/Roaming/npm', '~/AppData/Local/Programs/Ollama') if os.name == 'nt' else
+              ('~/.local/bin', '~/.local/share/antigravity/bin', '/opt/homebrew/bin', '/usr/local/bin',
+               '/usr/bin', '/bin', '/usr/sbin', '/sbin'))
+CLI_BINARIES = {'claude': 'claude', 'codex': 'codex', 'omp': 'omp', 'antigravity': 'agy'}
 KEPT_GAMES = 20  # Result directories kept in agent-games, the current game's among them.
 THINK_SECONDS = 60
 TEST_SECONDS = 60
@@ -145,6 +155,7 @@ BENCH_STOPPED = 'Dune Bench cancelled; existing evidence is retained. Repeat the
 BENCH_BOARD = 'https://dunelegacy.com/dune-bench.html#player-runs'
 BENCH_SUBMIT = 'https://dunelegacy.com/metaserver/dune-bench.php'
 CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
+ANTIGRAVITY_PAGE = 'https://antigravity.google/docs/getting-started'
 HEADER = ("; Dune City AI models: every [Agent ID] section is an entry in the game's AI player lists.",
           "; Written by the game's Connect Your AI screen and by dunecity-agent.",
           f'; API keys are in "{KEYS_NAME}" beside this file, never here.')
@@ -289,8 +300,9 @@ class Keys:
 
 
 def default_effort(provider):
-    """auto asks an API for nothing beyond the model's own defaults; a program thinks briefly."""
-    return 'auto' if provider is not None and provider.kind in API_KINDS else 'low'
+    """auto asks an API (or Antigravity, whose model ids include effort) for nothing beyond the model's own
+    defaults; other programs think briefly."""
+    return 'auto' if provider is not None and (provider.kind in API_KINDS or provider.id == 'antigravity') else 'low'
 
 
 def check(settings):
@@ -492,7 +504,8 @@ def agent_json(settings, problems):
 
 def program_path(provider):
     """Where the model CLI a provider runs is installed, or None."""
-    return shutil.which(provider.protocol) if provider.protocol in ('claude', 'codex', 'omp') else None
+    binary = CLI_BINARIES.get(provider.protocol)
+    return shutil.which(binary) if binary else None
 
 
 def hint(provider, keys, found):
@@ -530,6 +543,36 @@ def claude_status():
     return status if isinstance(status, dict) and isinstance(status.get('loggedIn'), bool) else None
 
 
+@functools.lru_cache(maxsize=None)
+def agy_status():
+    """Antigravity's own report of its sign-in (agy login --status): loggedIn and email, or None when it
+    cannot say. Antigravity keeps its credentials to itself."""
+    try:
+        done = subprocess.run(agent_seat_platform.command(['agy', 'login', '--status']),
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode == 0:
+        match = re.search(r'Signed in as\s+([^\s(]+)', (done.stdout or '').strip())
+        return dict(loggedIn=True, email=match.group(1) if match else None)
+    return dict(loggedIn=False, email=None)
+
+
+def agy_models():
+    """The model ids Antigravity reports (`agy models`, first column of each non-empty line)."""
+    done = subprocess.run(agent_seat_platform.command(['agy', 'models']),
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    if done.returncode != 0:
+        said = ' '.join(((done.stderr or '').strip() or done.stdout or '').split())[-200:]
+        raise RuntimeError(said or f'agy models exited with status {done.returncode}')
+    names = []
+    for line in done.stdout.splitlines():
+        parts = line.strip().split()
+        if parts:
+            names.append(parts[0])
+    return list(dict.fromkeys(names))
+
+
 def sign_in_state(provider, directory):
     """A subscription's sign-in, the ChatGPT one kept in directory: ready (a model may play on it), problem
     (else why not), hint, and the buttons that change it, each running a command of this script or opening
@@ -552,6 +595,19 @@ def sign_in_state(provider, directory):
         email = status.get('email') if isinstance(status.get('email'), str) else None
         return dict(ready=True, problem=None, buttons=[], hint=f'Plays through Claude Code, signed in as {email}.' if email
                     else 'Plays through Claude Code, on the account it is signed in to.')
+    if provider.id == 'antigravity':
+        if program_path(provider) is None:
+            return dict(ready=False, problem='Antigravity is not installed: Get Antigravity on the Connect Your AI screen',
+                        hint='Plays on your Google plan through Antigravity, which is not installed: Get Antigravity '
+                             'shows how.', buttons=[dict(label='Get Antigravity', url=ANTIGRAVITY_PAGE)])
+        status = agy_status()
+        if status is None or not status['loggedIn']:
+            return dict(ready=status is None, problem='Antigravity is not signed in: Sign in on the Connect Your AI screen',
+                        hint="Plays on your Google plan through Antigravity: Sign in opens Google's sign-in in your "
+                             'browser.', buttons=[sign_in('Sign in')])
+        email = status.get('email') if isinstance(status.get('email'), str) else None
+        return dict(ready=True, problem=None, buttons=[], hint=f'Plays through Antigravity, signed in as {email}.' if email
+                    else 'Plays through Antigravity, on the account it is signed in to.')
     from agent_seat_chatgpt import Account, FILE_NAME, PLAN_OFF, SIGNED_OUT, USAGE_URL
     try:
         status = Account(Path(directory) / FILE_NAME).status()
@@ -586,7 +642,7 @@ def provider_json(provider, keys):
                 key=keys.status(provider) if provider.kind == 'api' else 'none', key_page=provider.key_page or None,
                 base_url=base_url, available=provider.kind != 'program' or found is not None, program=found,
                 hint=state['hint'] if state else hint(provider, keys, found), models=list(provider.models),
-                lists_models=provider.direct, stem=provider.stem or None)
+                lists_models=provider.lists_models, stem=provider.stem or None)
     if state:
         data['account'] = dict(ready=state['ready'], buttons=state['buttons'])
     return data
@@ -777,6 +833,11 @@ def list_models(options):
         names = asking(provider, client.list_models)
         if provider.kind in API_KINDS:
             names = chat_models(names)  # A subscription lists only models it plays.
+    elif provider.protocol == 'antigravity':
+        state = sign_in_state(provider, Path(options.config).parent)
+        if not state['ready']:
+            raise Problem(state['problem'])
+        names = asking(provider, agy_models)
     else:
         names = list(provider.models)
     report(options, dict(models=names), '\n'.join(names) or f'{provider.name} takes its own default model')
@@ -878,6 +939,7 @@ def signed(options, detail, welcome=None):
     """A sign-in command's answer: the list command's, with what happened and, the first time a plan may be
     used, a welcome to show."""
     claude_status.cache_clear()
+    agy_status.cache_clear()
     profiles = Profiles(options.config)
     report(options, dict(listing(profiles, Keys(profiles.keys_path)), detail=detail, welcome=welcome),
            detail + (f'\n\n{welcome}' if welcome else ''))
@@ -885,8 +947,8 @@ def signed(options, detail, welcome=None):
 
 
 def login(options):
-    """Sign in to a subscription in the player's browser: ChatGPT here; Claude with Claude Code's own sign-in,
-    which keeps the credentials to itself."""
+    """Sign in to a subscription in the player's browser: ChatGPT here; Claude with Claude Code's own sign-in
+    and Antigravity with its own, which keep their credentials to themselves."""
     provider = PROVIDERS[options.provider]
     if provider.id == 'chatgpt':
         from agent_seat_chatgpt import Account, FILE_NAME, WELCOME
@@ -901,6 +963,28 @@ def login(options):
         return signed(options, f'Using ChatGPT plan as {email}.' if result['plan'] else
                       f'Signed in as {email}, without allowing Dune City to use your ChatGPT plan: Continue with '
                       'ChatGPT allows it.', WELCOME if result['welcome'] else None)
+    if provider.id == 'antigravity':
+        if options.new_account:
+            raise Problem('--new-account is for ChatGPT; Antigravity changes accounts after agy logout')
+        if program_path(provider) is None:
+            raise Problem(f'Antigravity is not installed: {ANTIGRAVITY_PAGE} shows how')
+        try:
+            done = subprocess.run(agent_seat_platform.command(['agy', 'login']),
+                                  stdin=subprocess.DEVNULL if options.json else None,
+                                  capture_output=options.json, text=True, timeout=SIGN_IN_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise Problem(f'the Google sign-in did not finish within {SIGN_IN_SECONDS // 60} minutes') from None
+        except OSError as error:
+            raise Problem(f'Antigravity did not start: {error}') from None
+        agy_status.cache_clear()
+        status = agy_status()
+        if done.returncode != 0 or (status is not None and not status['loggedIn']):
+            said = re.sub(r'\S+://\S+', ' ', (done.stderr or '').strip() or done.stdout or '')
+            said = ' '.join(said.split())[-200:]
+            raise Problem('Antigravity did not sign in' + (f': {said}' if said else f' (exit status {done.returncode})'))
+        email = (status or {}).get('email')
+        return signed(options, f'Antigravity is signed in as {email}.' if isinstance(email, str) and email
+                      else 'Antigravity is signed in.')
     if options.new_account:
         raise Problem('--new-account is for ChatGPT; Claude Code changes accounts after claude auth logout')
     if program_path(provider) is None:
@@ -1133,6 +1217,8 @@ def connect(options):
     if provider.direct:
         names = asking(provider, api_client(provider, keys.lookup(provider, base_url), base_url, keys.path.parent).list_models)
         names = chat_models(names) if provider.kind in API_KINDS else names
+    elif provider.protocol == 'antigravity':
+        names = asking(provider, agy_models)
     model = names[choose('Which model?', names)] if names else ask('Model name (empty: its default): ')
     return bench_profile(options, provider.id, model, base_url)
 
@@ -1386,13 +1472,13 @@ def parser():
     keys.add_argument('--api-key-env', metavar='VARIABLE', help='the key in this environment variable')
     keys.add_argument('--remove', action='store_true', help='forget the saved key')
     item.set_defaults(run=key)
-    item = commands.add_parser('login', parents=[common], help='sign in to your Claude or ChatGPT subscription, in '
-                               'your browser')
+    item = commands.add_parser('login', parents=[common], help='sign in to your Claude, ChatGPT or Antigravity plan, '
+                               'in your browser')
     item.add_argument('provider', choices=[pid for pid, provider in PROVIDERS.items() if provider.kind == 'subscription'],
-                      metavar='PROVIDER', help='claude (through Claude Code) or chatgpt')
+                      metavar='PROVIDER', help='claude (through Claude Code), chatgpt or antigravity')
     item.add_argument('--new-account', action='store_true', help='chatgpt: add another ChatGPT account')
     item.set_defaults(run=login)
-    item = commands.add_parser('logout', parents=[common], help='sign out of ChatGPT (Claude Code: claude auth logout)')
+    item = commands.add_parser('logout', parents=[common], help='sign out of ChatGPT (Claude Code: claude auth logout; Antigravity: agy logout)')
     item.add_argument('provider', choices=['chatgpt'], metavar='PROVIDER')
     item.set_defaults(run=logout)
     item = commands.add_parser('play', parents=[common], help='(run by the game) play one house of a running game')

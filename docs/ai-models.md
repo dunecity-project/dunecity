@@ -1,6 +1,6 @@
 # AI model players in Dune City
 
-A language model can play a house in Dune City. It plans the house's buildings, production and upgrades as the game runs. QuantBot, the game's own AI, commands the house's army and harvesters. As Fighter it's the model that decides about the attacks, and you build. The model runs on your own plan or account: a Claude or ChatGPT subscription, an API key or a free model on your own computer.
+A language model can play a house in Dune City. It plans the house's buildings, production and upgrades as the game runs. QuantBot, the game's own AI, commands the house's army and harvesters. As Fighter it's the model that decides about the attacks, and you build. The model runs on your own plan or account: a Claude, ChatGPT or Google Antigravity subscription, an API key or a free model on your own computer.
 
 This guide is for players and for the AI assistants that help them. AI assistants: read [Instructions for AI assistants](#instructions-for-ai-assistants) first.
 
@@ -30,6 +30,7 @@ Never paste an API key or a password into the chat. Keys go into the game only.
 - **A way to reach a model.** Any one of these:
   - a Claude plan, through Claude Code, Anthropic's command-line app;
   - a ChatGPT plan;
+  - a Google plan, through Google Antigravity (`agy`);
   - an API key from Anthropic, OpenAI, Google Gemini, OpenRouter, xAI, Groq, DeepSeek or Mistral;
   - Ollama or LM Studio, which run free models on your own computer;
   - any other server with an OpenAI-compatible API.
@@ -70,6 +71,16 @@ Plays on your ChatGPT plan. You do not need to install anything else.
 
 **Manage usage** opens your ChatGPT usage settings. **Sign out** ends the sign-in. **Other account** signs in to a different ChatGPT account.
 
+### Google Antigravity
+
+Plays on your Google plan through Antigravity (`agy`).
+
+1. Install Antigravity. If it is missing, the screen shows **Get Antigravity**, which opens Google's install instructions. When it is installed, click **Back** and open **Connect Your AI** again.
+2. Click **Sign in**. Google's sign-in opens in your browser. Finish it there within 5 minutes.
+3. Pick a model from the list (or click **List** to refresh it).
+
+Antigravity keeps its own sign-in. Dune City never sees your Google password.
+
 ### API keys
 
 For Anthropic, OpenAI, Google Gemini, OpenRouter, xAI (Grok), Groq, DeepSeek and Mistral.
@@ -81,7 +92,7 @@ For Anthropic, OpenAI, Google Gemini, OpenRouter, xAI (Grok), Groq, DeepSeek and
 
 The provider bills API use for each request. This is separate from chat subscriptions: a ChatGPT or Claude subscription does not pay for API use. Many providers need credit or a payment method before a key works. Some have a free tier with low limits. Set a spending limit in your account with the provider.
 
-A Google AI Pro or Ultra plan cannot play: Google does not let other apps use it. Make a key in Google AI Studio instead; it has a free tier.
+For Google Gemini without Antigravity, make a key in Google AI Studio; it has a free tier.
 
 | Provider in the game | Where to make a key | Key variable |
 |---|---|---|
@@ -215,7 +226,7 @@ Open http://localhost:8765/ to watch.
 
 The game runs for 20 minutes at normal speed. Other options:
 
-- `--engine` takes `claude`, `codex` or `omp`, which use that program and its sign-in, or `anthropic` or `openai`, which use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and need `--model`.
+- `--engine` takes `claude`, `codex`, `antigravity` or `omp`, which use that program and its sign-in, or `anthropic` or `openai`, which use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and need `--model`.
 - `--mode relay`, `--think-seconds 60`, `--speed 2` (0.25 to 8) and `--minutes 10` change the harness and the game.
 - `--port 8766` moves the page. `--no-spectate` plays without it.
 - `--help` lists every option.
@@ -249,7 +260,7 @@ The `README.md` beside it is this guide.
 A=/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent
 
 "$A" providers                         # every provider, its saved key and its sign-in
-"$A" login chatgpt                     # or: login claude. Opens your browser.
+"$A" login chatgpt                     # or: login claude, login antigravity. Opens your browser.
 "$A" key openai --api-key-stdin        # asks for the key without showing it, checks it and saves it
 "$A" models openai                     # the models your key can use
 "$A" add --provider openai --model MODEL --label "My model"
@@ -307,6 +318,8 @@ An optional `[General]` section takes two settings:
 | **dunecity-agent needs Python 3.9 or newer** | Install a newer Python and set `python =` to it, as above. |
 | **Get Claude Code**, or **Claude Code is not installed** | Install Claude Code, then click **Back** and open **Connect Your AI** again. |
 | **Claude Code is not signed in** | Choose **Claude subscription** and click **Sign in**. |
+| **Get Antigravity**, or **Antigravity is not installed** | Install Antigravity, then click **Back** and open **Connect Your AI** again. |
+| **Antigravity is not signed in** | Choose **Google Antigravity** and click **Sign in**. |
 | **not signed in with ChatGPT**, or **Dune City may not use your ChatGPT plan** | Choose **ChatGPT subscription**, click **Continue with ChatGPT** and allow Dune City to use your plan. |
 | **Paste your ... API key first.** | Paste the key into **API key**, or click **Get key** to make one. |
 | A model under **Your models** shows **(problem: no ... API key saved)** | Choose its provider, paste the key and add the model again. |
@@ -323,6 +336,7 @@ You are helping a player set up an AI model player in Dune City. Follow these ru
 2. **Find the easiest route.** Ask what the player already has, then suggest one:
    - a ChatGPT plan: **ChatGPT subscription**, with nothing to install;
    - a Claude plan: **Claude subscription**, which needs Claude Code;
+   - a Google plan: **Google Antigravity**, which needs Antigravity (`agy`);
    - an account with an API provider: that provider, with an API key;
    - none of these: explain the three choices, which are a paid plan, an API key billed per request or a free local model with Ollama or LM Studio that plays less well, and let the player choose.
 3. **Keep keys out of the chat.** Never ask for an API key, password or sign-in code, and never repeat one. Keys go only into the game's **API key** box or the hidden prompt of `dunecity-agent key`. If the player pastes a key into the chat, tell them to delete that key at the provider and make a new one.
@@ -339,7 +353,7 @@ For coding agents such as Claude Code, Codex or OMP:
 - Use `dunecity-agent` from [Set up from a terminal or with a coding agent](#set-up-from-a-terminal-or-with-a-coding-agent), with `--json`. Read its answers rather than guessing.
 - Start with `providers --json`. It gives every provider's id, whether a key is saved (`stored`, `environment` or `none`) and each subscription's sign-in state.
 - For an API key, ask the player to run `dunecity-agent key PROVIDER --api-key-stdin` in their own terminal, or to set the key variable and let you use `--api-key-env VARIABLE`. Never put a key in a command line, a file or your messages.
-- `login claude` and `login chatgpt` open the player's browser. Ask the player to finish the sign-in there within 5 minutes.
+- `login claude`, `login chatgpt` and `login antigravity` open the player's browser. Ask the player to finish the sign-in there within 5 minutes.
 - `add` asks the model one test question and saves the model only when it answers. Exit status 0 means it was added.
 - Never edit `Dune City Agent Keys.json` or `Dune City ChatGPT Sign-in.json`. Prefer the commands to editing `Dune City Agents.ini`.
 - To change how a model plays, run `add` with `--id ID --replace` and the settings in [Change how it plays](#change-how-it-plays).

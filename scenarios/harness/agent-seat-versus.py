@@ -103,6 +103,17 @@ def decode_reply(raw, engine):
             raise provider_failure('Claude Code reported an error: ' + str(envelope['result']), _usage(envelope), envelope.get('model'))
         model = envelope.get('model') or next(iter(envelope.get('modelUsage', {})), None)
         return _decision(envelope['result'], _usage(envelope), model)
+    if engine == 'antigravity':
+        try:
+            envelope = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise RuntimeError('Malformed Antigravity provider envelope') from error
+        if not isinstance(envelope, dict) or ('response' not in envelope and 'error' not in envelope):
+            raise RuntimeError('Antigravity omitted its completion envelope')
+        if envelope.get('status') not in (None, 'SUCCESS') or envelope.get('error'):
+            raise provider_failure('Antigravity reported an error: ' + str(envelope.get('error') or envelope.get('status')),
+                                   _usage(envelope), envelope.get('model'))
+        return _decision(envelope.get('response'), _usage(envelope), envelope.get('model'))
     response, usage, model, provider_error = None, None, None, None
     completed = False
     for line in raw.splitlines():
@@ -261,7 +272,7 @@ def parse_args(argv=None):
     # --summary reads existing scores and never needs a native game/output directory.
     next(action for action in parser._actions if action.dest == 'results').required = False
     parser.add_argument('--summary', type=Path, metavar='ROOT', help='Summarize versus score.json files, excluding voids')
-    engines = ('omp', 'claude', 'codex', 'minimax', 'command')
+    engines = ('omp', 'claude', 'codex', 'antigravity', 'minimax', 'command')
     parser.add_argument('--engine', choices=engines, default='omp')
     parser.add_argument('--model')
     parser.add_argument('--command', help='Deterministic/custom engine; own state JSON on stdin, own decision JSON on stdout')
@@ -338,7 +349,7 @@ class Seat:
         self.args.house = args.house if not prefix else ('atreides' if args.house == 'harkonnen' else 'harkonnen')
         vars(self.args).update(self.harness)
         self.engine = 'control' if self.preset == 'none' else 'command' if self.args.command else self.args.engine
-        self.billing = getattr(args, prefix + 'billing') or ('subscription' if self.engine in ('omp', 'claude', 'codex') else 'usage')
+        self.billing = getattr(args, prefix + 'billing') or ('subscription' if self.engine in ('omp', 'claude', 'codex', 'antigravity') else 'usage')
         self.model = self.args.model if self.preset != 'none' else None
         self.harness_hash = canonical_hash(self.harness)
         self.model_identity = dict(engine=self.engine, model=self.model)

@@ -261,9 +261,9 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     introText.setTextFontSize(12);
     introText.setText(_("A language model can play a house: it plans buildings, production and upgrades while QuantBot "
                         "moves its army. Every decision is a call on your own plan or key.\n"
-                        "1. Connect: on the right, sign in with a Claude or ChatGPT plan, or choose a provider such as "
-                        "Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key (Gemini plans cannot be "
-                        "used here: get a free key from Google AI Studio). Pick a model, then Test and add.\n"
+                        "1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose "
+                        "a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key. Pick a "
+                        "model, then Test and add.\n"
                         "2. Play: select your model and press Play to watch it or play against it, or choose it as a "
                         "player in Custom Game, Random Skirmish or Civilization Wars. Dune Bench tests how well it "
                         "plays and puts the result on the public leaderboard."));

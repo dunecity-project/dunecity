@@ -529,7 +529,7 @@ def build_parser():
     live.add_argument('--announce', action=argparse.BooleanOptionalAction, default=True,
                       help="show each decision in the game's chat panel")
     agent = parser.add_argument_group('agent')
-    agent.add_argument('--engine', choices=('omp', 'claude', 'codex', 'anthropic', 'openai'), default='omp',
+    agent.add_argument('--engine', choices=('omp', 'claude', 'codex', 'antigravity', 'anthropic', 'openai'), default='omp',
                        help='anthropic and openai call the API with ANTHROPIC_API_KEY or OPENAI_API_KEY')
     agent.add_argument('--model', help='OMP defaults to openai-codex/gpt-6.1-sol; anthropic and openai need one')
     agent.add_argument('--base-url', help='openai: an OpenAI-compatible endpoint instead of https://api.openai.com/v1')

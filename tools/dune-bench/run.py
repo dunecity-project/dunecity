@@ -42,7 +42,7 @@ DIRECT_PROVIDERS = {
     'server':     ('openai', None, 'OPENAI_API_KEY', 'unreported'),
     'chatgpt':    ('chatgpt', None, None, 'subscription'),
 }
-ALL_ENGINES = ('omp', 'claude', 'codex', 'minimax', *DIRECT_PROVIDERS.keys(), 'command')
+ALL_ENGINES = ('omp', 'claude', 'codex', 'antigravity', 'minimax', *DIRECT_PROVIDERS.keys(), 'command')
 API_KEY_VARS = (
     'MINIMAX_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY',
     'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GROQ_API_KEY', 'DEEPSEEK_API_KEY',
@@ -733,6 +733,7 @@ def main():
             'omp': 'an installed provider/model ID, for example openai-codex/gpt-6.1-sol',
             'claude': 'an installed Claude ID, for example claude-sonnet-5-5 or claude-opus-5-5',
             'codex': 'an exact ID from your configured Codex provider model catalogue',
+            'antigravity': 'a model from `agy models`, for example gemini-4-neon-low or gemini-helium-low',
             'chatgpt': 'a model on your ChatGPT plan (sign in first with `dunecity-agent login chatgpt`)',
             'anthropic': 'an Anthropic model ID, with ANTHROPIC_API_KEY set',
             'openai': 'an OpenAI model ID, with OPENAI_API_KEY set',
@@ -759,6 +760,8 @@ def main():
     if args.billing is None:
         if args.engine == 'minimax':
             args.billing = 'pay_per_use'
+        elif args.engine == 'antigravity':
+            args.billing = 'subscription'
         elif args.engine in DIRECT_PROVIDERS:
             args.billing = DIRECT_PROVIDERS[args.engine][3]
         else:

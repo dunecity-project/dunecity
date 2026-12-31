@@ -496,7 +496,7 @@ def sum_omp_usage(usages):
 
 def decode_reflection_reply(loop, raw, engine):
     """Decode reflection JSON even when tool-capable CLI engines take multiple read-only turns."""
-    if engine in ('command', 'claude'):
+    if engine in ('command', 'claude', 'antigravity'):
         return loop.decode_reply(raw, engine)
     if engine == 'codex':
         last_text, usage, model = None, None, None
@@ -595,6 +595,8 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
     elif engine == 'codex':
         command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
                    '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(logs_root), '--json']
+    elif engine == 'antigravity':
+        command = ['agy', '--disable-slash-commands', '--output-format', 'json']
     else:
         command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools',
                    '--tools', 'read,grep,glob', '--no-session', '--no-context-files',
@@ -609,9 +611,16 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
                 command += ['--effort', args.effort]
             elif engine == 'codex':
                 command += ['-c', 'model_reasoning_effort="' + args.effort + '"']
+            elif engine == 'antigravity':
+                model_lower = (args.model or '').lower()
+                if not model_lower.endswith(loop.AGY_EFFORT_SUFFIXES) and 'orchestrator' not in model_lower:
+                    command += ['--effort', args.effort]
         if args.model:
             command += ['--model', args.model]
-        command.append((instructions + '\n' + prompt) if engine == 'codex' else prompt)
+        if engine == 'antigravity':
+            command += ['-p', instructions + '\n' + prompt]
+        else:
+            command.append((instructions + '\n' + prompt) if engine == 'codex' else prompt)
 
     attempts = []
     parsed = None

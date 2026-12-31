@@ -365,11 +365,17 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if command[0] == 'omp' and clock:
         pace_model_start(clock, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
+    cwd = None
+    if command and command[0] == 'agy':
+        # Keep Antigravity out of the game install folder or user workspace so it loads no project context.
+        agy_cwd = Path(stdout_path).parent / 'agy-cwd'
+        agy_cwd.mkdir(parents=True, exist_ok=True)
+        cwd = str(agy_cwd)
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
         with AGENT_REGISTRY:
             if AGENTS_ENDED.is_set():
                 raise RuntimeError('The game ended before the agent started')
-            process = subprocess.Popen(agent_seat_platform.command(command),
+            process = subprocess.Popen(agent_seat_platform.command(command), cwd=cwd,
                                        stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr, **agent_seat_platform.NEW_GROUP)
             AGENT_PROCESSES.add(process)
@@ -481,6 +487,14 @@ def decode_reply(raw, engine):
         model = result.get('model') or next(iter(result.get('modelUsage', {})), None)
         usage = result.get('usage')
         return parse_decision(result.get('result'), usage, model), usage, model
+    if engine == 'antigravity':
+        result = parse_decision(raw, None, None)
+        status = result.get('status')
+        if status not in (None, 'SUCCESS') or result.get('error'):
+            raise RuntimeError('Antigravity reported an error: ' + str(result.get('error') or status))
+        usage = result.get('usage')
+        model = result.get('model')
+        return parse_decision(result.get('response'), usage, model), usage, model
     response, usage, model, last_error = None, None, None, None
     for line in raw.splitlines():
         event = parse_decision(line, usage, model)
@@ -536,6 +550,9 @@ def observation_view(state, detail):
     return view
 
 
+AGY_EFFORT_SUFFIXES = ('-none', '-low', '-medium', '-high', '-xhigh', '-max')
+
+
 def engine_command(args, system, prompt, directory, command_input):
     """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
     on stdin; a model CLI takes the prompt as its last argument; a direct-API engine has no command."""
@@ -551,6 +568,8 @@ def engine_command(args, system, prompt, directory, command_input):
     elif engine == 'codex':
         command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
                    '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
+    elif engine == 'antigravity':
+        command = ['agy', '--disable-slash-commands', '--output-format', 'json']
     else:
         command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
                    '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
@@ -563,9 +582,19 @@ def engine_command(args, system, prompt, directory, command_input):
             command += ['--effort', effort]
         elif engine == 'codex':
             command += ['-c', 'model_reasoning_effort="' + effort + '"']
+        elif engine == 'antigravity':
+            # agy rejects --effort when the chosen model id already ends with an effort suffix.
+            model_lower = (args.model or '').lower()
+            if not model_lower.endswith(AGY_EFFORT_SUFFIXES) and 'orchestrator' not in model_lower:
+                command += ['--effort', effort]
     if args.model:
         command += ['--model', args.model]
-    command.append(system + prompt if engine == 'codex' else prompt)
+    if engine == 'antigravity':
+        combined = (system + '\n\n' + prompt
+                    + '\n\nReply with ONLY the raw JSON object. No prose, no markdown fences, and do not call any tools.')
+        command += ['-p', combined]
+    else:
+        command.append(system + prompt if engine == 'codex' else prompt)
     return command, None, engine
 
 
@@ -958,7 +987,7 @@ def main():
     global TOLERANT_JSON_KEY
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai', 'chatgpt'), default='omp')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'antigravity', 'minimax', 'anthropic', 'openai', 'chatgpt'), default='omp')
     parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID; '
                         'anthropic, openai and chatgpt require one')
     parser.add_argument('--base-url', help='openai engine: an OpenAI-compatible endpoint instead of https://api.openai.com/v1 '

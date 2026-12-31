@@ -348,11 +348,13 @@ Claude can walk you through the setup.
        your plan. **Manage usage** opens your ChatGPT usage settings, **Sign
        out** ends the sign-in and **Other account** signs in to another
        ChatGPT account.
+     - **Google Antigravity** plays on your Google plan through Antigravity
+       (`agy`). **Sign in** opens Google's sign-in in your browser; without
+       Antigravity, **Get Antigravity** shows how to install it.
 
      Then a hosted API on your API key (Anthropic, OpenAI, Google Gemini,
      OpenRouter, xAI, Groq, DeepSeek or Mistral; **Get key** opens the page
-     that makes one; a Gemini plan cannot play, a Google AI Studio key can), a
-     model on your own computer through Ollama or LM
+     that makes one), a model on your own computer through Ollama or LM
      Studio, any other OpenAI-compatible server by its URL, or Codex or OMP
      where installed, on the account they are signed in to.
    - **Model**: **List** shows the provider's models; pick one or type its id.
