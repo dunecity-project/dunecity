@@ -259,29 +259,30 @@ class OllamaClient(OpenAIClient):
     """Ollama via native /api/chat so JSON mode and a prompt-sized num_ctx apply (Ollama's /v1/chat/completions
     uses its small default context window and silently truncates long Dune Bench prompts)."""
     provider = 'Ollama'
+    ANSWER_TOKENS = 8192  # With its thinking. In JSON mode a small model can repeat itself without end.
 
     def __init__(self, api_key, base_url=None):
         super().__init__(api_key, base_url)
+        self.context = 0
         self.ollama_root = self.base_url[:-3] if self.base_url.endswith('/v1') else self.base_url
 
     def request_url(self, path):
         return (self.ollama_root + path) if path.startswith('/api/') else (self.base_url + path)
 
-    @staticmethod
-    def context_tokens(instructions, prompt):
-        # Dense JSON game state tokenizes near ~1.6 chars/token; reserve 4096 for output and round to 4096.
-        needed = int((len(instructions) + len(prompt)) * 0.65) + 4096
-        rounded = ((needed + 4095) // 4096) * 4096
-        return max(8192, min(65536, rounded))
+    def context_tokens(self, instructions, prompt):
+        # Llama, Qwen and Gemma make up to 0.34 tokens of a character of instructions and 0.48 of the state, which is
+        # mostly digits. When the size changes, Ollama loads the model again and rereads the whole prompt: only grow.
+        needed = int(len(instructions) * 0.36 + len(prompt) * 0.5) + self.ANSWER_TOKENS
+        self.context = max(self.context, min(131072, -(-needed // 8192) * 8192))
+        return self.context
 
-    @classmethod
-    def chat_payload(cls, model, instructions, prompt):
+    def chat_payload(self, model, instructions, prompt):
         return dict(
             model=model,
             messages=[dict(role='system', content=instructions), dict(role='user', content=prompt)],
             stream=False,
             format='json',
-            options=dict(num_ctx=cls.context_tokens(instructions, prompt)),
+            options=dict(num_ctx=self.context_tokens(instructions, prompt), num_predict=self.ANSWER_TOKENS),
         )
 
     @staticmethod

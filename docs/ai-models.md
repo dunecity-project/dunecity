@@ -112,7 +112,7 @@ If the key variable is set where Dune City starts, the game can use it and **API
 Free models that run on your own computer.
 
 1. Install Ollama (https://ollama.com) or LM Studio (https://lmstudio.ai) and download a model in it.
-2. Start it. In LM Studio, also start its local server.
+2. Start it. In LM Studio, load the model with a **Context Length** of at least 65536, or 131072 for Dune Bench Medium: a game's questions are long. Then start its local server.
 3. Choose **Ollama** or **LM Studio**. **Server** shows the usual address: `http://localhost:11434/v1` for Ollama and `http://localhost:1234/v1` for LM Studio. Change it only if you changed it in that app.
 4. Click **List** and pick a model.
 

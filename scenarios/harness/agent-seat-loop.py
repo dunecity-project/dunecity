@@ -853,6 +853,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 raw, latency = run_cli(command, stdin, raw_path, directory / f'turn-{turn}{suffix}.agent.stderr',
                                        args.agent_timeout, engine)
                 response, usage, actual_model = decode_reply(raw, engine)
+            for key in ('game_id', 'turn_id'):  # A small model copies the example's own word.
+                if response.get(key) == 'COPY_EXACTLY':
+                    response[key] = state[key]
             if (response.get('game_id') != state['game_id'] or
                     type(response.get('turn_id')) is not int or response.get('turn_id') != turn):
                 raise DecisionFormatError('game_id or turn_id does not match this state', usage, actual_model)
