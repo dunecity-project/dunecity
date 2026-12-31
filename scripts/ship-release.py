@@ -49,7 +49,17 @@ STATUS=0
 wait "$WEB" || STATUS=1
 # The SourceForge mirror never fails a release; its daily scheduled run retries until it is current.
 wait "$SF" || echo "SourceForge copy of $TAG did not finish; the daily sourceforge.yml run retries it" >&2
-exit "$STATUS"
+[ "$STATUS" = 0 ] || exit 1
+# The website updates itself after the publication, in about five minutes. The live check that follows needs it finished.
+SITE=VR48/dunelegacy.com
+ID=
+for i in $(seq 1 100); do
+    ID=$(gh run list --repo "$SITE" --workflow deploy-metaserver-droplet.yml --event push --limit 20 --json databaseId,displayTitle --jq "map(select(.displayTitle | startswith(\"Publish stable browser $TAG \")))[0].databaseId // empty")
+    [ -z "$ID" ] || break
+    sleep 3
+done
+[ -n "$ID" ] || { echo "The website update to $TAG did not appear" >&2; exit 1; }
+gh run watch "$ID" --repo "$SITE" --exit-status
 '''.strip()
 RELEASE = '''!f() {
 set -eu

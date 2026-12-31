@@ -58,6 +58,7 @@ class Phone:
     def screenshot(self, name):
         """Save a screenshot and return it scaled down, as a list of pixels."""
         path = self.output / f'{name}.png'
+        path.parent.mkdir(parents=True, exist_ok=True)   # the machine's scratch sweep removes a folder while it is empty
         self.call('capture', 'screenshot', options=['--destination', str(path)])
         bitmap = path.with_suffix('.bmp')
         subprocess.run(['sips', '-s', 'format', 'bmp', '-Z', '300', str(path), '--out', str(bitmap)],
