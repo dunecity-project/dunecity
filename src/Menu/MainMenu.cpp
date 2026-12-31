@@ -545,7 +545,7 @@ void MainMenu::onUpdate() {
         updatePromptOfferedThisLaunch = true;
 #if defined(DUNECITY_IOS)
         openWindow(QstBox::create(fmt::sprintf(_("Dune City %s is out.\n\nTestFlight installs it and keeps your saves and settings.\nIf it is not there yet, Apple is still checking it."), updater.version()),
-            _("Open TestFlight"), _("Later"), QSTBOX_BUTTON1));
+            _("Update"), _("Later"), QSTBOX_BUTTON1));
 #else
         openWindow(QstBox::create(_("Install Dune City ") + updater.version() +
             _(" and restart?\n\nYour saves, settings and user mods will be kept."),

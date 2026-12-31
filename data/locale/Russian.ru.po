@@ -6728,8 +6728,8 @@ msgstr ""
 "Если её там ещё нет, Apple всё ещё проверяет её."
 
 #: src/Menu/MainMenu.cpp:548
-msgid "Open TestFlight"
-msgstr "Открыть TestFlight"
+msgid "Update"
+msgstr "Обновить"
 
 #: src/Menu/MainMenu.cpp:550
 msgid "Install Dune City "

@@ -6731,8 +6731,8 @@ msgstr ""
 "아직 보이지 않으면 Apple이 확인하는 중입니다."
 
 #: src/Menu/MainMenu.cpp:548
-msgid "Open TestFlight"
-msgstr "TestFlight 열기"
+msgid "Update"
+msgstr "업데이트"
 
 #: src/Menu/MainMenu.cpp:550
 msgid "Install Dune City "
