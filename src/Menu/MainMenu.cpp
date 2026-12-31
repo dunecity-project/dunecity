@@ -259,11 +259,7 @@ MainMenu::MainMenu()
 #ifdef DUNECITY_AGENT_SEAT
                                 &aiButton,
 #endif
-                                &loadButton, &optionsButton, &editorsButton, &modesButton
-#ifndef DUNECITY_IOS
-                                , &quitButton
-#endif
-    };
+                                &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton};
     const int w = getSize().x, h = getSize().y;
     const int count = sizeof(allButtons) / sizeof(allButtons[0]);
     const int columns = cinematic ? 2 : 1;
@@ -547,9 +543,14 @@ void MainMenu::onUpdate() {
     if (updater.state() == DesktopUpdater::State::Available) {
         updatePromptOpen = true;
         updatePromptOfferedThisLaunch = true;
+#if defined(DUNECITY_IOS)
+        openWindow(QstBox::create(fmt::sprintf(_("Dune City %s is out.\n\nTestFlight installs it and keeps your saves and settings.\nIf it is not there yet, Apple is still checking it."), updater.version()),
+            _("Open TestFlight"), _("Later"), QSTBOX_BUTTON1));
+#else
         openWindow(QstBox::create(_("Install Dune City ") + updater.version() +
             _(" and restart?\n\nYour saves, settings and user mods will be kept."),
             _("Install update"), _("Later"), QSTBOX_BUTTON2));
+#endif
     } else if (!updater.busy()) {
         updater.check(); manualUpdateCheck = true;
     }
@@ -557,7 +558,8 @@ void MainMenu::onUpdate() {
 
 void MainMenu::showUpdatePromptIfAvailable()
 {
-#if defined(DUNECITY_DESKTOP_UPDATER)
+// On iPhone the button says "Update available"; TestFlight sends its own notice.
+#if defined(DUNECITY_DESKTOP_UPDATER) && !defined(DUNECITY_IOS)
     // Offered once per launch: after a "Later" the user is not asked again,
     // not even by a main menu recreated through a mod reinitialize. The
     // update button still reopens the confirmation on demand.

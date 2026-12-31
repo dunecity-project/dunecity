@@ -31,8 +31,8 @@ test uploads nothing. A failure here leaves the other platforms released; run th
 
 The phone must be wired, unlocked and set never to lock (Settings, Display & Brightness, Auto-Lock).
 The test starts the game, sends it to the background and back, closes and reopens it, plays a match
-and quits through the real shutdown. iOS builds have no Quit button because quitting once left a blank
-app behind; `--Open=skirmish --QuitAfter=25` is how the test still goes through that shutdown.
+and quits through the same shutdown as the menu's Quit button (`--Open=skirmish --QuitAfter=25`), which
+must leave no process behind: quitting once left a blank app.
 
 ## What CI publishes
 

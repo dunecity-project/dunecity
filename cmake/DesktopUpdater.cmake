@@ -1,7 +1,8 @@
-# Updaters are deliberately absent from Android, iOS and browser packages.
+# Android and browser packages have no updater. iPhone and iPad only check for a newer
+# release and open TestFlight, which installs it.
 option(DUNECITY_ENABLE_UPDATER "Build signed desktop update support" ON)
 target_sources(dunecity PRIVATE ${CMAKE_SOURCE_DIR}/src/misc/DesktopUpdater.cpp)
-if(NOT DUNECITY_ENABLE_UPDATER OR EMSCRIPTEN OR ANDROID OR IOS)
+if(NOT DUNECITY_ENABLE_UPDATER OR EMSCRIPTEN OR ANDROID)
     return()
 endif()
 
@@ -20,7 +21,10 @@ if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
 include(FetchContent)
-if(APPLE)
+if(IOS)
+    # Every release goes to TestFlight too, so any signed release feed names the newest version.
+    set(DUNECITY_UPDATE_PLATFORM "macos-arm64")
+elseif(APPLE)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
         set(DUNECITY_UPDATE_PLATFORM "macos-x86_64")
     else()

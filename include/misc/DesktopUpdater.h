@@ -1,5 +1,6 @@
 #pragma once
 #include <Network/UpdateManifest.h>
+#include <misc/MobilePlatform.h>
 #include <string>
 #if defined(DUNECITY_DESKTOP_UPDATER)
 #include <atomic>

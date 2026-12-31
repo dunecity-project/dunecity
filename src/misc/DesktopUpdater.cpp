@@ -89,7 +89,7 @@ DesktopUpdater::~DesktopUpdater() {
     cancel_.store(true);
     if (checkTask_.valid()) checkTask_.wait();
     if (installTask_.valid()) installTask_.wait();
-#if defined(__APPLE__) || defined(_WIN32)
+#if (defined(__APPLE__) && !defined(DUNECITY_IOS)) || defined(_WIN32)
     NativeUpdater::cleanup();
 #endif
 #endif
@@ -132,7 +132,7 @@ void DesktopUpdater::poll() {
             if (installTask_.valid() && installTask_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 backupPath = installTask_.get(); state_ = State::Restart;
             }
-#else
+#elif !defined(DUNECITY_IOS)
             if (!NativeUpdater::busy()) {
                 const auto error = NativeUpdater::takeError();
                 if (!error.empty()) throw std::runtime_error(error);
@@ -146,6 +146,14 @@ void DesktopUpdater::poll() {
 void DesktopUpdater::install() {
 #if defined(DUNECITY_DESKTOP_UPDATER)
     if (state_ != State::Available || !supported()) return;
+#if defined(DUNECITY_IOS)
+    // Apple installs updates, not the game: this link opens Dune City's page in TestFlight.
+    if (SDL_OpenURL("https://testflight.apple.com/join/nsEVY7Eb") != 0) {
+        state_ = State::Failed; message_ = "Could not open TestFlight. Open it yourself to update Dune City.";
+        SDL_Log("Updater: %s", SDL_GetError());
+    }
+    return;
+#endif
     state_ = State::Installing; message_.clear();
 #if defined(__linux__)
     restartPath = appImagePath();
@@ -172,7 +180,7 @@ void DesktopUpdater::install() {
             return AppImageUpdate::replace(image, path.data(), manifest.sha256);
         } catch (...) { if (file) fclose(file); unlink(path.data()); throw; }
     });
-#else
+#elif !defined(DUNECITY_IOS)
     if (!NativeUpdater::begin(message_)) state_ = State::Failed;
 #endif
 #endif

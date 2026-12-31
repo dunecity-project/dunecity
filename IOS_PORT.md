@@ -93,6 +93,10 @@ so players can back up saves and add maps or PAK files there. The original
 Dune II PAK files are bundled exactly as in the Android APK; the licensing
 boundary noted in `ANDROID_PORT.md` applies before any public distribution.
 
+Quit in the main menu ends the process (`std::exit` after SDL's shutdown in `main.cpp`); returning
+from `main` alone leaves UIKit running with a blank screen. "Check for updates" compares the app
+with the newest signed release feed and opens TestFlight, which does the installing.
+
 Not included on iOS: the desktop updater (Sparkle) and Discord Rich Presence
 (`discord-rpc` is excluded in `vcpkg.json` because it needs AppKit). Online
 play, direct peer-to-peer (libdatachannel) and UPnP are built in;
