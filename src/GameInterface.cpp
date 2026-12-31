@@ -381,7 +381,9 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     // add chat manager; in city mode below the population and RCI readouts (added next),
     // which the first chat lines otherwise overwrite. All of it clears the bar's 12 px border.
     const int readoutTop = topBar.getSize().y + 12;
-    const int chatTop = currentGame->isCitySimEnabled() ? readoutTop + 22 + 18 + 4 : 60;
+    // A watched Dune Bench match shows the AI's plans here, below its name and the graphics button.
+    const int chatTop = AgentSeat::matchWatched() ? viewControlsY + viewButtonHeight + 8
+                      : currentGame->isCitySimEnabled() ? readoutTop + 22 + 18 + 4 : 60;
     windowWidget.addWidget(&chatManager, Point(20, chatTop), Point(getRendererWidth() - sideBar.getSize().x, 360));
 
     // Always-visible population pill (city sim mode only). Sits just below

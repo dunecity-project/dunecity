@@ -14238,6 +14238,9 @@ msgstr "%s [%s 실시간 실행 중]"
 msgid "%s [Running %s]"
 msgstr "%s [%s 실행 중]"
 
+msgid "%s [Running]"
+msgstr "%s [실행 중]"
+
 msgid "%s [Running %d/%d]"
 msgstr "%s [실행 중 %d/%d]"
 
@@ -14277,8 +14280,8 @@ msgstr "게임은 보통 속도로 최대 %d분 동안 진행되며 AI를 기다
 msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
 msgstr "AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 보통 %s 걸립니다."
 
-msgid "Up to three games run at once."
-msgstr "한 번에 최대 세 게임이 진행됩니다."
+msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
+msgstr "AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 세 게임을 동시에 하면 보통 %s 걸립니다."
 
 msgid "%s: won after %d min"
 msgstr "%s: %d분 만에 승리"

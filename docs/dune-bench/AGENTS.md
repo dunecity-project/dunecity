@@ -20,7 +20,7 @@ Install [Dune City](https://dunelegacy.com/#download), version 1.0.909 or newer.
 ```sh
 dunecity-agent bench --provider claude --model haiku --tier smoke      # about a minute; checks the setup, not sent
 dunecity-agent bench --provider claude --model haiku --tier penny-easy --name "My name"  # one game
-dunecity-agent bench --provider claude --model haiku --tier lite --name "My name"        # six games, a few hours
+dunecity-agent bench --provider claude --model haiku --tier lite --name "My name"        # six games, one to two hours
 dunecity-agent bench --provider claude --model haiku --tier medium --name "My name"      # nine games
 ```
 

@@ -809,7 +809,7 @@ std::string levelName(const std::string& level) {
 
 std::string duration(int answersFrom, int answersTo) {
     const int from = answersFrom * kSecondsPerAnswer / 60, to = answersTo * kSecondsPerAnswer / 60;
-    return to < 120 ? fmt::sprintf(_("%d to %d minutes"), (from + 2) / 5 * 5, (to + 2) / 5 * 5)
+    return to < 100 ? fmt::sprintf(_("%d to %d minutes"), (from + 2) / 5 * 5, (to + 2) / 5 * 5)
                     : fmt::sprintf(_("%d to %d hours"), std::max(1, (from + 30) / 60), (to + 30) / 60);
 }
 
@@ -1137,7 +1137,10 @@ void DuneBenchMenu::updateAgentRows() {
 std::string DuneBenchMenu::formatAgentRow(const AIModelsMenu::Agent& agent) const {
     const Run run = selectedRun(), now = running(agent.id);
     if(now && !(now == run)) {
-        return fmt::sprintf(now.live ? _("%s [Running %s live]") : _("%s [Running %s]"), agent.label, now.test->name);
+        const std::string named = fmt::sprintf(now.live ? _("%s [Running %s live]") : _("%s [Running %s]"), agent.label, now.test->name);
+        // The smallest window has no room for a long map name.
+        const int width = static_cast<int>(GUIStyle::getInstance().getTextWidth(named, 14)) + 8;
+        return width <= agentList.getSize().x ? named : fmt::sprintf(_("%s [Running]"), agent.label);
     }
     const BenchStatus s = run ? statusOf(agent.id, run) : BenchStatus{};
     if(s.state == "running") {
@@ -1172,10 +1175,14 @@ std::string DuneBenchMenu::describe(const Run& run) const {
         return games + " " + fmt::sprintf(_("The game runs at normal speed, for %d minutes at most, and does not wait for the AI. "
                                             "Live games have their own leaderboard."), test.minutes);
     }
+    if(test.level.empty()) {    // The longest game keeps three at once from taking a third of the time.
+        return games + " " + fmt::sprintf(_("The game waits while the AI thinks. It is asked for orders about %d to %d times, "
+                                            "which often takes %s with three games at once."),
+                                          test.answersFrom, test.answersTo, duration(test.answersFrom / 2, test.answersTo / 2));
+    }
     return games + " " + fmt::sprintf(_("The game waits while the AI thinks. It is asked for orders about %d to %d times, "
                                         "which often takes %s."),
-                                      test.answersFrom, test.answersTo, duration(test.answersFrom, test.answersTo))
-         + (test.level.empty() ? std::string(" ") + _("Up to three games run at once.") : "");
+                                      test.answersFrom, test.answersTo, duration(test.answersFrom, test.answersTo));
 }
 
 std::string DuneBenchMenu::gameLines(const BenchStatus& status) const {

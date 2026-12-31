@@ -14259,6 +14259,9 @@ msgstr "%s [Идёт вживую: %s]"
 msgid "%s [Running %s]"
 msgstr "%s [Идёт: %s]"
 
+msgid "%s [Running]"
+msgstr "%s [Идёт]"
+
 msgid "%s [Running %d/%d]"
 msgstr "%s [Идёт %d/%d]"
 
@@ -14298,8 +14301,8 @@ msgstr "Игра идёт с обычной скоростью, не дольш�
 msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
 msgstr "Игра ждёт, пока ИИ думает. Его спрашивают примерно от %d до %d раз, обычно это занимает %s."
 
-msgid "Up to three games run at once."
-msgstr "Одновременно идут до трёх игр."
+msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
+msgstr "Игра ждёт, пока ИИ думает. Его спрашивают примерно от %d до %d раз. При трёх играх одновременно это обычно занимает %s."
 
 msgid "%s: won after %d min"
 msgstr "%s: победа за %d мин"

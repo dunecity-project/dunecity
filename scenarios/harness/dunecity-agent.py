@@ -152,6 +152,7 @@ SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
 BENCH_NOTICE = ('This uses your plan or API credit. Stop with Ctrl-C; the same command continues after the last '
                 'finished game.')
 BENCH_STOPPED = 'Dune Bench cancelled; existing evidence is retained. Repeat the same command to resume.'
+BENCH_CHANGED = 'The game, the model or the benchmark changed: starting over'
 BENCH_WINDOW_CLOSED = 3  # The runner's exit code when the person watching closed the game window.
 BENCH_BOARD = 'https://dunelegacy.com/dune-bench.html#player-runs'
 BENCH_SUBMIT = 'https://dunelegacy.com/metaserver/dune-bench.php'
@@ -1380,14 +1381,17 @@ def bench_status(options, pid=None, tier=None, live=None):
     submitted = read_json(directory / 'submitted.json')
     done = result.get('status') == 'completed'
     log = directory / 'bench.log'
-    last = log.read_text(encoding='utf-8', errors='replace').strip().splitlines()[-1:] if log.exists() else []
-    ignorable = not last or last[0] in (BENCH_NOTICE, BENCH_STOPPED) or (
-        last[0].startswith('Asking ') and last[0].endswith(' one test question ...'))
+    last = (log.read_text(encoding='utf-8', errors='replace').strip() if log.exists() else '').rpartition('\n')[2]
+    if done:  # Only sending the result can still have failed.
+        problem = last.startswith('dunecity-agent: ')
+    else:     # What the test last said, unless that is how it began or went.
+        problem = last and last not in (BENCH_NOTICE, BENCH_STOPPED, BENCH_CHANGED) and not last.startswith('Asking ') \
+            and last.split()[0] not in {*result.get('pending_cells', []), *(cell['cell_id'] for cell in cells)}
+    last = last.replace('dunecity-agent: ', '')
     status.update(state='running' if running else 'finished' if done else 'stopped',
                   played=len(outcomes), total=result.get('summary', {}).get('total', 0), wins=outcomes.count('won'),
                   losses=outcomes.count('lost') + outcomes.count('reply_failure'), draws=outcomes.count('time_limit'),
-                  submitted=bool(submitted), message='' if running or submitted or ignorable else
-                  last[0].replace('dunecity-agent: ', '')[:300],
+                  submitted=bool(submitted), message=last[:1].upper() + last[1:300] if problem and not running and not submitted else '',
                   games=[dict(id=cell['cell_id'], outcome=cell['outcome'], minutes=int(cell['simulated_seconds'] // 60),
                               **cell.get('draw', {})) for cell in cells])
     if running:
@@ -1421,7 +1425,8 @@ def bench_submit(directory, name):
             reason = f'HTTP {error.code}'
         raise Problem(f'the leaderboard did not take the result: {reason}') from None
     except (OSError, ValueError) as error:
-        raise Problem(f'the leaderboard could not be reached ({error}); run the same command again to retry') from None
+        raise Problem(f'the leaderboard could not be reached ({getattr(error, "reason", error)}). '
+                      'Your result is kept: send it again later') from None
     if result['status'] == 'completed':
         write_atomically(directory / 'submitted.json', json.dumps(answer) + '\n', 0o644)
         print(f'Submitted as {name}: {BENCH_BOARD}', flush=True)

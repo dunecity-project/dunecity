@@ -570,7 +570,10 @@ def decode_reply(raw, engine):
         result = parse_decision(raw, None, None)
         if result.get('is_error'):
             raise RuntimeError('Claude Code reported an error: ' + str(result.get('result')))
-        model = result.get('model') or next(iter(result.get('modelUsage', {})), None)
+        # Claude Code has small questions of its own answered by Haiku and lists that model as well: the one that played
+        # is the one that cost the most.
+        used = result.get('modelUsage') or {}
+        model = result.get('model') or max(used, key=lambda name: used[name].get('costUSD') or 0, default=None)
         usage = result.get('usage')
         return parse_decision(result.get('result'), usage, model), usage, model
     if engine == 'antigravity':
