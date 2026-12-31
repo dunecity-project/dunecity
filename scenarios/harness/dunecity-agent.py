@@ -882,6 +882,10 @@ def add(options):
         passed, detail, _ = test_profile(load_live().loop, settings, key, profiles.path.parent)
         if not passed:
             raise Problem(f'{label} did not answer the test question, so it was not added: {detail}')
+        # The question takes up to minutes: read both files again, so a model added meanwhile stays.
+        profiles, keys = Profiles(options.config), Keys(profiles.keys_path)
+        if not options.id:
+            settings['id'] = pid = unique_id(profiles, label)
     if given:
         if provider.kind == 'server':
             keys.servers[base_url] = given
