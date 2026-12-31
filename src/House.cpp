@@ -28,7 +28,9 @@
 
 #include <players/PlayerFactory.h>
 #include <players/AIPlayer.h>
+#include <players/CampaignAIPlayer.h>
 #include <players/QuantBot.h>
+#include <players/RazorAIPlayer.h>
 #include <players/HumanPlayer.h>
 
 
@@ -708,13 +710,30 @@ void House::recordBuildingSale(int refund) {
 }
 
 
+namespace {
+bool ignoresStorageCapacity(const House& house) {
+    // Mega Drive ROM 0x00820e: the ROM's computer player is never clamped to spice storage
+    // capacity, while human players and skirmish QuantBot follow normal storage rules.
+    if(!ModManager::instance().isMegaDriveContentActive() || !house.isAI()) return false;
+    for(const auto& player : house.getPlayerList()) {
+        if(dynamic_cast<const RazorAIPlayer*>(player.get()) != nullptr) return true;
+        if(const auto* campaignAI = dynamic_cast<const CampaignAIPlayer*>(player.get());
+           campaignAI != nullptr && campaignAI->usesOriginalRules()) return true;
+    }
+    return false;
+}
+} // namespace
+
 FixPoint House::getEarnedCreditRoom() const {
     // Refined spice and city taxes share one physical store, so they are
     // measured against the capacity together. Starting cash is exempt, but it
     // still counts towards the overall credit ceiling.
     const FixPoint earned = getEarnedCredits();
-    const FixPoint storageRoom = FixPoint(capacity) - earned;
     const FixPoint gameRoom = FixPoint(MAX_GAME_CREDITS) - (earned + startingCredits);
+    if(ignoresStorageCapacity(*this)) {
+        return std::max(FixPoint(0), gameRoom);
+    }
+    const FixPoint storageRoom = FixPoint(capacity) - earned;
     return std::max(FixPoint(0), std::min(storageRoom, gameRoom));
 }
 
@@ -732,6 +751,7 @@ void House::enforceCreditCapacity() {
     // Houses load before their structures register storage. Clamp only once
     // reconstruction is complete, and immediately on subsequent capacity loss.
     if(currentGame && currentGame->gameState == GameState::Loading) return;
+    if(ignoresStorageCapacity(*this)) return;
     const FixPoint limit = std::max(FixPoint(0), std::min(FixPoint(capacity),
                                   FixPoint(MAX_GAME_CREDITS) - startingCredits));
     const FixPoint excess = getEarnedCredits() - limit;

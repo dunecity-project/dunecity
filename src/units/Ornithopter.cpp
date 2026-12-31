@@ -52,6 +52,10 @@ bool isHumanControlledHouse(const House* house) {
     return false;
 }
 
+bool attacksBuildingsOnly() {
+    return currentGame != nullptr && currentGame->usesRazorUnitRules();
+}
+
 } // namespace
 
 Ornithopter::Ornithopter(House* newOwner, int unitType) : AirUnit(newOwner) {
@@ -133,6 +137,14 @@ void Ornithopter::dropVetoedAutonomousPrey() {
 
 void Ornithopter::checkPos() {
     dropVetoedAutonomousPrey();
+    if(attacksBuildingsOnly()) {
+        if(target && !target.getObjPointer()->isAStructure()) {
+            releaseTarget();
+        }
+        if(attackPos.isValid()) {
+            attackPos.invalidate();
+        }
+    }
 
     AirUnit::checkPos();
 
@@ -158,8 +170,8 @@ void Ornithopter::checkPos() {
 
 bool Ornithopter::canAttack(const ObjectBase* object) const {
     if ((object != nullptr) && allowsMissionTarget(*object) && !object->isAFlyingUnit()
-        // Both of Full Version's planes only go for buildings (M3tro's unit table).
-        && (object->isAStructure() || ModManager::instance().getMegaDriveHack() != MegaDriveHack::FullVersion)
+        // Mega Drive combat planes (Razor ROM 0x25dc4/0x25dc5, Full Version M3tro) only target buildings.
+        && (object->isAStructure() || !attacksBuildingsOnly())
         && ((object->getOwner()->getTeamID() != owner->getTeamID()) || object->isWildSandworm())
         && object->isVisible(getOwner()->getTeamID()))
         return true;
@@ -168,6 +180,17 @@ bool Ornithopter::canAttack(const ObjectBase* object) const {
 }
 
 void Ornithopter::doAttackPos(int xPos, int yPos, bool forced) {
+    if(attacksBuildingsOnly()) {
+        const Tile* tile = currentGameMap->tileExists(xPos, yPos) ? currentGameMap->getTile(xPos, yPos) : nullptr;
+        if(tile != nullptr && tile->hasAStructure()) {
+            if(const ObjectBase* building = tile->getGroundObject();
+               building != nullptr && building->isAStructure()
+               && (tile->isExploredByTeam(owner->getTeamID()) || building->isVisible(owner->getTeamID()))) {
+                doAttackObject(building, forced);
+            }
+        }
+        return;
+    }
     AirUnit::doAttackPos(xPos, yPos, forced);
     if(ModManager::instance().isTornieFamilyContentActive() && forced
        && isHumanControlledHouse(owner) && currentGameMap->tileExists(xPos, yPos)) {
@@ -178,6 +201,7 @@ void Ornithopter::doAttackPos(int xPos, int yPos, bool forced) {
 
 void Ornithopter::doAttackObject(const ObjectBase* object, bool forced) {
     if(object == nullptr || !allowsMissionTarget(*object)) return;
+    if(attacksBuildingsOnly() && !object->isAStructure()) return;
     AirUnit::doAttackObject(object, forced);
     if(ModManager::instance().isTornieFamilyContentActive() && forced
        && isHumanControlledHouse(owner) && canAttack(object)) {
@@ -221,6 +245,16 @@ FixPoint Ornithopter::getDestinationAngle() const {
 
 bool Ornithopter::attack() {
     revalidateMissionTarget();
+    if(attacksBuildingsOnly()) {
+        if(target && !target.getObjPointer()->isAStructure()) {
+            releaseTarget();
+            return false;
+        }
+        if(!target && attackPos.isValid()) {
+            attackPos.invalidate();
+            return false;
+        }
+    }
     // Last line of the worker veto: no shot is fired at a harvester an
     // autonomously flown aircraft should never have been holding, even for the
     // single cycle between acquiring it and the next position update.

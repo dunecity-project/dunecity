@@ -334,16 +334,15 @@ inline void check() {
         step(200);
     }
 
-    // Aircraft: how fast they fly and what a minute of attack runs does (ROM: a shot every 240 frames).
+    // Aircraft: how fast they fly, buildings-only targeting (automatic and forced), and building raid damage (ROM: a shot every 240 frames).
     {
         constexpr int kTough = 30000;
-        struct Raid { int item, target, rom; double speed; };
-        for(const Raid& raid : {Raid{Unit_Ornithopter, Unit_Tank, 4500, 0.0855}, Raid{Unit_Ornithopter, Unit_Soldier, 555, 0.0855},
-                                Raid{Unit_Ornithopter, Unit_Harvester, 2250, 0.0855}, Raid{Unit_EliteOrnithopter, Unit_Tank, 2250, 0.10905},
-                                Raid{Unit_EliteOrnithopter, Unit_Soldier, 2250, 0.10905}}) {
-            const int own = std::exchange(game->objectData.data[raid.target][HOUSE_HARKONNEN].hitpoints, kTough);
-            auto* target = place(*game, HOUSE_HARKONNEN, raid.target, Coord(40, 32));
-            target->doSetAttackMode(STOP);
+        struct Raid { int item, rom; double speed; };
+        for(const Raid& raid : {Raid{Unit_Ornithopter, 2250, 0.0855}, Raid{Unit_EliteOrnithopter, 2250, 0.10905}}) {
+            const int own = std::exchange(game->objectData.data[Structure_WindTrap][HOUSE_HARKONNEN].hitpoints, kTough);
+            auto* target = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 40, 32, true, true);
+            require(target != nullptr, "No aircraft raid building target");
+            target->setHealth(kTough);
             auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(raid.item, true);
             plane->deploy(Coord(28, 32));
             plane->doAttackObject(target, true);
@@ -358,13 +357,51 @@ inline void check() {
                 if(lost > 0) { ++hits; damage += lost.toDouble(); target->setHealth(kTough); }
             }
             const double speed = way/3600/TILESIZE;
-            SDL_Log("RAZOR_RAID: unit=%s target=%s hits=%d damage=%.0f rom=%d tiles per frame=%.4f expected=%.4f mean distance=%.1f", resolveItemName(raid.item).c_str(),
-                    resolveItemName(raid.target).c_str(), hits, damage, raid.rom, speed, raid.speed, mean/3750/TILESIZE);
-            game->objectData.data[raid.target][HOUSE_HARKONNEN].hitpoints = own;
+            SDL_Log("RAZOR_RAID: unit=%s target=WindTrap hits=%d damage=%.0f rom=%d tiles per frame=%.4f expected=%.4f mean distance=%.1f",
+                    resolveItemName(raid.item).c_str(), hits, damage, raid.rom, speed, raid.speed, mean/3750/TILESIZE);
+            target->destroy();
+            game->objectData.data[Structure_WindTrap][HOUSE_HARKONNEN].hitpoints = own;
             require(std::abs(damage/raid.rom - 1) <= 0.1 && std::abs(speed/raid.speed - 1) < 0.03,
-                    resolveItemName(raid.item) + " does not raid as in the hack");
+                    resolveItemName(raid.item) + " does not raid buildings as in the hack");
             clear();
         }
+        // Combat planes reject ground units on both automatic targeting and forced attacks (object and ground pos).
+        for(const int item : {Unit_Ornithopter, Unit_EliteOrnithopter}) {
+            auto* enemyTank = place(*game, HOUSE_HARKONNEN, Unit_Tank, Coord(32, 32));
+            auto* enemyInf = place(*game, HOUSE_HARKONNEN, Unit_Soldier, Coord(33, 32));
+            auto* friendlyTank = place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(31, 32));
+            auto* building = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 42, 32, true, true);
+            require(building != nullptr, "No building for buildings-only check");
+            building->setHealth(building->getMaxHealth());
+            auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(item, true);
+            plane->deploy(Coord(28, 32));
+            require(!plane->canAttack(enemyTank) && !plane->canAttack(enemyInf) && plane->canAttack(building),
+                    resolveItemName(item) + " canAttack did not restrict to buildings");
+            plane->doAttackObject(enemyTank, true);
+            require(!plane->hasATarget(), resolveItemName(item) + " accepted forced attack on enemy tank");
+            plane->doAttackObject(friendlyTank, true);
+            require(!plane->hasATarget(), resolveItemName(item) + " accepted forced attack on friendly tank");
+            plane->doAttackPos(enemyTank->getX(), enemyTank->getY(), true);
+            require(!plane->attackPos.isValid() && !plane->hasATarget(),
+                    resolveItemName(item) + " accepted forced attack-pos on ground unit tile");
+            step(300);
+            require(enemyTank->getHealth() == enemyTank->getMaxHealth()
+                    && friendlyTank->getHealth() == friendlyTank->getMaxHealth(),
+                    resolveItemName(item) + " damaged a ground unit");
+            plane->doSetAttackMode(HUNT);
+            require(plane->findTargetForTeam(-1) == building,
+                    resolveItemName(item) + " automatic targeting did not skip closer ground units for building");
+            plane->doAttackPos(building->getX(), building->getY(), true);
+            require(plane->getTarget() == building, resolveItemName(item) + " failed forced attack-pos on a building");
+            for(int c = 0; c < 400 && building->getHealth() == building->getMaxHealth(); ++c) step(1);
+            require(building->getHealth() < building->getMaxHealth()
+                    && enemyTank->getHealth() == enemyTank->getMaxHealth(),
+                    resolveItemName(item) + " failed to damage targeted building cleanly");
+            building->destroy();
+            clear();
+        }
+        for(int y = 30; y <= 35; ++y) for(int x = 38; x <= 45; ++x)
+            currentGameMap->getTile(x, y)->setDestroyedStructureTile(DestroyedStructure_None);
     }
 
     // Defence against an aircraft on its attack runs: a minute each from twelve starting points, summed. The paths decide
@@ -374,6 +411,7 @@ inline void check() {
         static constexpr double starts[][2] = {{10.98, 3.39}, {12.36, 6.19}, {6.23, -0.48}, {13.55, 2.09}, {9.75, -3.55}, {8.24, 5.83},
                                                {12.13, -4.77}, {7.68, -3.98}, {13.86, 5.21}, {8.41, 1.44}, {11.64, -6.20}, {6.63, -4.92}};
         struct Flak { int defender, plane, hits, spread; };
+        const int ownWall = std::exchange(game->objectData.data[Structure_Wall][HOUSE_HARKONNEN].hitpoints, kTough);
         for(const Flak& flak : {Flak{Unit_Trooper, Unit_Ornithopter, 22, 15}, Flak{Unit_EliteSiegeTank, Unit_Ornithopter, 3, 5},
                                 Flak{Unit_RocketTrike, Unit_Ornithopter, 23, 15}, Flak{Unit_SonicTrike, Unit_Ornithopter, 119, 45},
                                 Flak{Unit_SonicTrike, Unit_EliteOrnithopter, 113, 45}}) {
@@ -384,16 +422,22 @@ inline void check() {
             double damage = 0;
             for(const auto& start : starts) {
                 auto* defender = place(*game, HOUSE_HARKONNEN, flak.defender, Coord(42, 34));
+                auto* decoy = game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_Wall, 42, 33, true, true);
+                require(decoy != nullptr, "No flak decoy structure");
+                decoy->setHealth(kTough);
                 auto* plane = game->getHouse(HOUSE_ATREIDES)->createUnit(flak.plane, true);
                 plane->deploy(Coord(int(42.5 - start[0]), int(34.5 + start[1])));
-                plane->doAttackObject(defender, true);
+                plane->doAttackObject(decoy, true);
                 defender->doSetAttackMode(GUARD);
                 for(int cycle = 0; cycle < 3750; ++cycle) {
                     step(1);
                     defender->setHealth(kTough);
+                    decoy->setHealth(kTough);
                     const FixPoint lost = FixPoint(kTough) - plane->getHealth();
                     if(lost > 0) { ++hits; damage += lost.toDouble(); plane->setHealth(kTough); }
                 }
+                decoy->destroy();
+                currentGameMap->getTile(42, 33)->setDestroyedStructureTile(DestroyedStructure_None);
                 clear();
             }
             SDL_Log("RAZOR_FLAK: unit=%s plane=%s hits=%d rom=%d damage=%.0f", resolveItemName(flak.defender).c_str(),
@@ -402,6 +446,7 @@ inline void check() {
             target.hitpoints = ownTarget;
             raider.hitpoints = ownRaider;
         }
+        game->objectData.data[Structure_Wall][HOUSE_HARKONNEN].hitpoints = ownWall;
     }
 
     // Both turrets: a minute of fire at a tank four tiles away and at one next to them (ROM: 174 and 232 frames a shot).

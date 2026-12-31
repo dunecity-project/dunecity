@@ -378,6 +378,18 @@ void RazorAIPlayer::onDecrementStructures(int itemID, const Coord& location) {
     if(itemID == Structure_Slab1 || itemID == Structure_Slab4 || itemID == Structure_Wall) {
         return;
     }
+    // ROM 0x009d4c / 0x24e3c: destroyed buildings refund part of their cost to the computer house.
+    if(hackNow() == MegaDriveHack::Razor || hackNow() == MegaDriveHack::FullVersion) {
+        static constexpr int kFullVersionRefund[RazorAIRomData::kNumMissions] = {
+            256, 180, 141, 51, 97, 154, 205, 205, 192
+        };
+        const int scale = hackNow() == MegaDriveHack::Razor ? 64 : kFullVersionRefund[effectiveMissionIndex()];
+        const int price = currentGame->objectData.data[itemID][getHouse()->getHouseID()].price;
+        const int refund = (price * scale) / 256;
+        if(refund > 0) {
+            const_cast<House*>(getHouse())->addUnstoredCredits(refund);
+        }
+    }
     if(rebuildQueue.size() < RazorAIRomData::kRebuildQueueSize) {
         rebuildQueue.emplace_back(itemID, location);
     }
@@ -903,9 +915,9 @@ void RazorAIPlayer::updateFactory(const BuilderBase* pBuilder) {
     }
     if(itemID == ItemID_Invalid) return;
 
-    // Our addition to the ROM's gate: until the Harvesters and the lost buildings are back, a combat unit
-    // leaves the factories already at work enough income to finish. Without it the house loses its income.
-    if((hasRefinery && house->getNumItems(Unit_Harvester) < harvesterTarget()) || !rebuildQueue.empty()) {
+    // Keep enough credits per active factory so multiple factories do not all start simultaneously
+    // on a 330-credit trickle and stall each other mid-build. Harvesters already bypassed this above.
+    {
         constexpr int kReservePerActiveFactory = 200;
         int activeFactories = 0;
         for(const StructureBase* s : getStructureList()) {
@@ -934,10 +946,23 @@ Uint32 RazorAIPlayer::pickNextUnitToBuild(const BuilderBase* pBuilder) {
     const House* house = getHouse();
 
     const int numRefineries = house->getNumItems(Structure_Refinery);
-    const int numHarvesters = house->getNumItems(Unit_Harvester);
-    const int numMCVs = house->getNumItems(Unit_MCV);
-    const int numCarryalls = house->getNumItems(Unit_Carryall);
-    const int numCombatAir = house->getNumItems(Unit_Ornithopter) + house->getNumItems(Unit_EliteOrnithopter);
+    int numHarvesters = house->getNumItems(Unit_Harvester);
+    int numMCVs = house->getNumItems(Unit_MCV);
+    int numCarryalls = house->getNumItems(Unit_Carryall);
+    int numCombatAir = house->getNumItems(Unit_Ornithopter) + house->getNumItems(Unit_EliteOrnithopter);
+    for(const StructureBase* s : getStructureList()) {
+        if(s == pBuilder || s->getOwner() != house || !s->isABuilder()) continue;
+        const auto* other = static_cast<const BuilderBase*>(s);
+        if(other->getProductionQueueSize() == 0) continue;
+        switch(other->getCurrentProducedItem()) {
+            case Unit_Harvester: ++numHarvesters; break;
+            case Unit_MCV: ++numMCVs; break;
+            case Unit_Carryall: ++numCarryalls; break;
+            case Unit_Ornithopter:
+            case Unit_EliteOrnithopter: ++numCombatAir; break;
+            default: break;
+        }
+    }
 
     // ROM 0x130A0..0x1314E: Harvester priority (75% chance when under target cap and >= 1 Refinery).
     if(numRefineries > 0 && numHarvesters < harvesterTarget()

@@ -1474,12 +1474,12 @@ constexpr int kPathValidationProbeCount = 6;
 void UnitBase::bumpyMovementOnRock(FixPoint fromDistanceX, FixPoint fromDistanceY, FixPoint toDistanceX, FixPoint toDistanceY) {
 
     const Tile* tile = currentGameMap->getTile(location);
-    const bool segaVehicle = currentGame->usesRazorUnitRules() && isAGroundUnit()
-        && !isInfantry() && !isSandwormUnit(itemID);
-    const bool segaRough = segaVehicle && (tile->isDunes() || tile->hasLargeCrater()
-        || tile->getDestroyedStructureTile() != DestroyedStructure_None);
+    const bool segaGround = currentGame->usesRazorUnitRules() && isAGroundUnit();
+    const bool segaRough = segaGround && (tile->isDunes() || tile->hasLargeCrater()
+        || tile->getDestroyedStructureTile() != DestroyedStructure_None
+        || currentGameMap->getMegaDriveMetatile(location.x, location.y, tile->getType()) == 33);
     if(segaRough || ((hasBumpyMovementOnRock()
-                         || (segaVehicle && itemID == Unit_RocketTrike))
+                         || (segaGround && itemID == Unit_RocketTrike))
                     && (tile->getType() == Terrain_Rock
                         || tile->getType() == Terrain_Mountain || tile->isThickSpice()))) {
         // bumping effect
@@ -1953,8 +1953,10 @@ bool UnitBase::isOrderExecutable(const UnitOrder& order) const {
 
         case UnitOrderType::AttackObject: {
             const ObjectBase* pObject = currentGame->getObjectManager().getObject(order.targetID);
-            return pObject != nullptr && pObject != this && allowsMissionTarget(*pObject)
-                && (canAttack() || isHarvesterLikeUnit(itemID));
+            if(pObject == nullptr || pObject == this || !allowsMissionTarget(*pObject)
+               || (!canAttack() && !isHarvesterLikeUnit(itemID))) return false;
+            if(currentGame->usesRazorUnitRules() && isOrnithopterUnit(itemID) && !pObject->isAStructure()) return false;
+            return true;
         }
 
         case UnitOrderType::Capture: {

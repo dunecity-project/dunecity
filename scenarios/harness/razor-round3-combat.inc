@@ -109,6 +109,66 @@ inline void check() {
     }
     require(patient->getHealth() > hurt, "Repair Yard did not heal an infantryman");
 
+    // C4/C5: every ground unit class (vehicles, Pitbull, infantry, Saboteur, sandworms) wobbles on
+    // dunes, large craters and rubble (destroyed structures and pre-placed ROM rubble metatile 33).
+    {
+        auto wobbled = [&](int item, auto setup) {
+            for(int x = 10; x <= 14; ++x) {
+                Tile* tile = currentGameMap->getTile(x, 50);
+                tile->setType(Terrain_Sand);
+                tile->setDestroyedStructureTile(DestroyedStructure_None);
+                tile->clearTerrain();
+                currentGameMap->setMegaDriveMetatile(x, 50, -1, Terrain_Sand);
+            }
+            setup();
+            UnitBase* unit = place(*game, HOUSE_ATREIDES, item, {10, 50});
+            unit->doMove2Pos(13, 50, true);
+            bool sawWobble = false;
+            for(int c = 0; c < 400; ++c) {
+                step(1);
+                if(unit->isMoving() && (unit->bumpyOffsetX != 0 || unit->bumpyOffsetY != 0)) sawWobble = true;
+                if(unit->getLocation() == Coord(13, 50) && !unit->isMoving()) break;
+            }
+            unit->setVisible(VIS_ALL, false);
+            unit->destroy();
+            step(2);
+            return sawWobble;
+        };
+        auto setDunes = [&]() {
+            for(int x = 10; x <= 13; ++x) currentGameMap->getTile(x, 50)->setType(Terrain_Dunes);
+        };
+        auto setCrater = [&]() {
+            for(int x = 10; x <= 13; ++x)
+                currentGameMap->getTile(x, 50)->addDamage(Tile::Terrain_SandDamage, Tile::SandDamage3, Coord(x * TILESIZE + TILESIZE / 2, 50 * TILESIZE + TILESIZE / 2));
+        };
+        auto setRubble = [&]() {
+            for(int x = 10; x <= 13; ++x) {
+                Tile* tile = currentGameMap->getTile(x, 50);
+                tile->setType(Terrain_Rock);
+                tile->setDestroyedStructureTile(Destroyed1x1Structure);
+            }
+        };
+        auto setRomRubble = [&]() {
+            for(int x = 10; x <= 13; ++x) {
+                currentGameMap->getTile(x, 50)->setType(Terrain_Rock);
+                currentGameMap->setMegaDriveMetatile(x, 50, 33, Terrain_Rock);
+            }
+        };
+        auto setRock = [&]() {
+            for(int x = 10; x <= 13; ++x) currentGameMap->getTile(x, 50)->setType(Terrain_Rock);
+        };
+        for(int item : {Unit_Tank, Unit_RocketTrike, Unit_Soldier, Unit_Trooper, Unit_GasInfantry, Unit_Saboteur, Unit_TameSandworm, Unit_Sandworm}) {
+            require(wobbled(item, setDunes), resolveItemName(item) + " did not wobble on dunes");
+            require(wobbled(item, setCrater), resolveItemName(item) + " did not wobble on large craters");
+            if(!isSandwormUnit(item)) {
+                require(wobbled(item, setRubble), resolveItemName(item) + " did not wobble on rubble");
+            }
+        }
+        require(wobbled(Unit_Tank, setRomRubble), "Tank did not wobble on ROM rubble metatile 33");
+        require(wobbled(Unit_RocketTrike, setRock), "Pitbull did not wobble on rock");
+        require(!wobbled(Unit_Tank, setRock), "Tank wrongly wobbled on plain rock");
+    }
+
     // C3: defenses alone are not a surviving base under either objective path.
     const std::vector<UnitBase*> units(unitList.begin(), unitList.end());
     for(auto* unit : units) if(unit->getOwner() == game->getHouse(HOUSE_HARKONNEN)) {

@@ -169,6 +169,126 @@ inline void check() {
         game.reset(); currentGame = nullptr;
     }
     {
+        // ROM 0x00820e: Mega Drive AI is not clamped to spice storage capacity, while the human still is.
+        // ROM 0x009d4c / 0x24e3c: destroyed Razor AI buildings refund 64/256 (25%) of their price.
+        // Sibling factories count in-production Harvesters so they never overshoot harvesterTarget().
+        auto game = field();
+        House* hum = game->getHouse(HOUSE_FREMEN);
+        House* ai = game->getHouse(HOUSE_ATREIDES);
+        hum->placeStructure(NONE_ID, Structure_Refinery, 10, 10, true, true);
+        auto* aiRef = ai->placeStructure(NONE_ID, Structure_Refinery, 30, 10, true, true);
+        require(aiRef != nullptr && hum->getCapacity() == 1000 && ai->getCapacity() == 1000, "Storage cap fixture failed");
+        hum->addCredits(2500, true);
+        ai->addCredits(2500, true);
+        require(hum->getStoredCredits() == 1000, "Human house was not clamped to spice storage capacity");
+        require(ai->getStoredCredits() == 2500, "Mega Drive AI house lost earned spice to storage capacity");
+        const int beforeLoss = ai->getCredits();
+        const int refPrice = game->objectData.data[Structure_Refinery][HOUSE_ATREIDES].price;
+        aiRef->destroy();
+        require(ai->getCredits() - beforeLoss == (refPrice * 64) / 256,
+                "Destroyed Razor AI building did not refund 64/256 of its price");
+        // Two Moto-Factories with 1 Refinery (harvesterTarget == 2) and 1 existing Harvester:
+        // sibling factory tracking must queue at most 1 Harvester, never 2.
+        ai->placeStructure(NONE_ID, Structure_Refinery, 30, 16, true, true);
+        ai->placeStructure(NONE_ID, Structure_LightFactory, 34, 16, true, true);
+        ai->placeStructure(NONE_ID, Structure_LightFactory, 38, 16, true, true);
+        while(ai->getNumItems(Unit_Harvester) > 1) {
+            for(UnitBase* u : unitList)
+                if(u->getOwner() == ai && u->getItemID() == Unit_Harvester) { u->destroy(); break; }
+        }
+        ai->activateAI();
+        for(int c = 0; c < 180; ++c) game->updateGameState();
+        int harvQueued = 0;
+        for(const StructureBase* s : structureList) {
+            if(s->getOwner() == ai && s->isABuilder()
+               && static_cast<const BuilderBase*>(s)->getCurrentProducedItem() == Unit_Harvester) ++harvQueued;
+        }
+        require(ai->getNumItems(Unit_Harvester) + harvQueued <= controller(ai)->harvesterTarget(),
+                "Sibling Razor AI factories overshot harvesterTarget()");
+        game.reset(); currentGame = nullptr;
+    }
+    {
+        // Production parity: equal-footing Human vs razorNormal at TechLevel 4 (1.0x harvest rate each),
+        // identical bases, starting credits and thick spice over 192 seconds.
+        std::ostringstream map;
+        map << "[BASIC]\nVersion=2\nWinFlags=0\nLoseFlags=0\nTechLevel=4\n[MAP]\nSizeX=64\nSizeY=64\n";
+        for(int y = 0; y < 64; ++y) {
+            std::string row(64, '-');
+            if(y >= 4 && y <= 14) for(int x = 4; x <= 22; ++x) row[x] = '%';
+            if(y >= 48 && y <= 58) for(int x = 40; x <= 58; ++x) row[x] = '%';
+            if(y >= 17 && y <= 26) for(int x = 4; x <= 24; ++x) row[x] = '+';
+            if(y >= 36 && y <= 45) for(int x = 38; x <= 58; ++x) row[x] = '+';
+            map << std::setw(3) << std::setfill('0') << y << '=' << row << '\n';
+        }
+        map << "[Atreides]\nCredits=2500\nMaxUnit=50\nBrain=Team1\n[Harkonnen]\nCredits=2500\nMaxUnit=50\nBrain=Team2\n"
+            << "[UNITS]\nID001=Atreides,Harvester,256," << 15*64+6 << ",64,Harvest\n"
+            << "ID002=Atreides,Harvester,256," << 15*64+10 << ",64,Harvest\n"
+            << "ID003=Harkonnen,Harvester,256," << 47*64+42 << ",64,Harvest\n"
+            << "ID004=Harkonnen,Harvester,256," << 47*64+46 << ",64,Harvest\n"
+            << "[STRUCTURES]\nID001=Atreides,Windtrap,256," << 5*64+5 << "\nID002=Atreides,Windtrap,256," << 5*64+8 << "\n"
+            << "ID003=Atreides,Refinery,256," << 11*64+5 << "\nID004=Atreides,Refinery,256," << 11*64+10 << "\n"
+            << "ID005=Atreides,Light Factory,256," << 8*64+5 << "\nID006=Atreides,Heavy Factory,256," << 8*64+10 << "\n"
+            << "ID007=Atreides,Barracks,256," << 5*64+14 << "\n"
+            << "ID008=Harkonnen,Windtrap,256," << 55*64+55 << "\nID009=Harkonnen,Windtrap,256," << 55*64+52 << "\n"
+            << "ID010=Harkonnen,Refinery,256," << 49*64+42 << "\nID011=Harkonnen,Refinery,256," << 49*64+47 << "\n"
+            << "ID012=Harkonnen,Light Factory,256," << 52*64+42 << "\nID013=Harkonnen,Heavy Factory,256," << 52*64+47 << "\n"
+            << "ID014=Harkonnen,WOR,256," << 55*64+45 << "\n";
+        auto opts = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+        opts.fogOfWar = false; opts.startWithExploredMap = true; opts.concreteRequired = false;
+        GameInitSettings init("razor-parity.ini", map.str(), "Razor parity", true, opts);
+        init.randomSeed = 1234;
+        GameInitSettings::HouseInfo hA(HOUSE_ATREIDES, 1), hH(HOUSE_HARKONNEN, 2);
+        hA.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+        hH.addPlayerInfo({"Harkonnen", "razorNormal"});
+        init.addHouseInfo(hA); init.addHouseInfo(hH);
+        auto game = std::make_unique<Game>(); currentGame = game.get();
+        game->bReplay = true; game->initGame(init); game->bReplay = false; game->initializeGameLoop();
+        House* hum = game->getHouse(HOUSE_ATREIDES);
+        House* ai = game->getHouse(HOUSE_HARKONNEN);
+        ai->activateAI();
+        for(House* h : {hum, ai}) {
+            std::vector<UnitBase*> hs;
+            for(UnitBase* u : unitList) if(u->getOwner() == h && u->getItemID() == Unit_Harvester) hs.push_back(u);
+            for(size_t i = 2; i < hs.size(); ++i) hs[i]->destroy();
+        }
+        std::set<Uint32> initial, humSeen, aiSeen;
+        for(const UnitBase* u : unitList) initial.insert(u->getObjectID());
+        int humVal = 0, aiVal = 0;
+        for(int c = 0; c < 12000; ++c) {
+            if(c % 30 == 0) {
+                for(StructureBase* s : structureList) {
+                    if(s->getOwner() != hum || !s->isABuilder()) continue;
+                    auto* b = static_cast<BuilderBase*>(s);
+                    if(b->getProductionQueueSize() > 0) continue;
+                    if(s->getItemID() == Structure_LightFactory && hum->getNumItems(Unit_Harvester) < 4 && b->isAvailableToBuild(Unit_Harvester))
+                        b->doProduceItem(Unit_Harvester);
+                    else if(s->getItemID() == Structure_HeavyFactory && b->isAvailableToBuild(Unit_Tank)) b->doProduceItem(Unit_Tank);
+                    else if(s->getItemID() == Structure_LightFactory && b->isAvailableToBuild(Unit_Quad)) b->doProduceItem(Unit_Quad);
+                    else if(s->getItemID() == Structure_Barracks && b->isAvailableToBuild(Unit_Troopers)) b->doProduceItem(Unit_Troopers);
+                }
+            }
+            if(c % 15 == 0) {
+                for(UnitBase* u : unitList)
+                    if(u->getItemID() != Unit_Harvester && u->getAttackMode() != STOP) u->doSetAttackMode(STOP);
+            }
+            game->updateGameState();
+            if(c % 30 == 0) {
+                for(const UnitBase* u : unitList) {
+                    if(initial.count(u->getObjectID()) || u->isByScenario()) continue;
+                    if(u->getOwner() == hum && humSeen.insert(u->getObjectID()).second)
+                        humVal += game->objectData.data[u->getItemID()][HOUSE_ATREIDES].price;
+                    else if(u->getOwner() == ai && aiSeen.insert(u->getObjectID()).second)
+                        aiVal += game->objectData.data[u->getItemID()][HOUSE_HARKONNEN].price;
+                }
+            }
+        }
+        SDL_Log("RAZOR_AI_PARITY: hum_units=%zu hum_val=%d ai_units=%zu ai_val=%d ai_harv=%d",
+                humSeen.size(), humVal, aiSeen.size(), aiVal, ai->getNumItems(Unit_Harvester));
+        require(aiSeen.size() >= 10 && aiVal >= (humVal * 8) / 10,
+                "Razor Normal AI failed equal-footing production parity with a continuously building player");
+        game.reset(); currentGame = nullptr;
+    }
+    {
         // A4: acquisition, retaliation and explicit human force-attack are different paths.
         auto game = field();
         auto* carryall = dynamic_cast<Carryall*>(game->getHouse(HOUSE_HARKONNEN)->createUnit(Unit_Carryall, true));
