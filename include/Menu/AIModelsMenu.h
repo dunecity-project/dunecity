@@ -38,6 +38,7 @@
 #include <players/AgentSeat.h>
 
 #include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,6 +49,12 @@ namespace AgentSeat { struct Json; }
 
 class AIModelsMenu : public MenuBase {
 public:
+    /// A saved model: an entry in the AI player lists.
+    struct Agent {
+        std::string id, label, summary;
+        std::vector<std::string> problems;
+    };
+
     AIModelsMenu();
     ~AIModelsMenu() override;
 
@@ -72,11 +79,6 @@ private:
         bool listsModels = false;           ///< the harness asks the provider for its models
         bool ready = true;                  ///< false: a subscription needs a sign-in first
         std::vector<AccountButton> buttons; ///< a subscription's sign-in buttons
-    };
-    /// A saved model: an entry in the AI player lists.
-    struct Agent {
-        std::string id, label, summary;
-        std::vector<std::string> problems;
     };
     /// The harness command in flight. SignIn waits on the player's browser and can be cancelled;
     /// Account is any other sign-in command.
@@ -162,8 +164,86 @@ private:
 
     TextView        statusText;
     TextButton      backButton;
-    TextButton      benchButton;        ///< benchmarks the selected model
+    TextButton      benchButton;        ///< opens the Dune Bench screen
     TextButton      guideButton;        ///< opens the setup guide on dunelegacy.com
+};
+
+/**
+    Dune Bench (opened from Connect Your AI): choose any configured AI model, see live progress
+    for every model, start or stop its background benchmark, and set the leaderboard name.
+*/
+class DuneBenchMenu : public MenuBase {
+public:
+    explicit DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents = {},
+                           std::string preselectId = {});
+    ~DuneBenchMenu() override = default;
+
+    void update() override;
+
+    bool isBusy() const { return static_cast<bool>(call); }
+    std::size_t agentCount() const { return agents.size(); }
+    std::string selectedAgentId() const;
+    bool selectAgent(const std::string& id);
+    std::string statusMessage() const { return statusText.getText(); }
+    std::string runButtonLabel() const { return runButton.getText(); }
+    bool isRunButtonEnabled() const { return runButton.isEnabled(); }
+    void triggerRunAction() { onRunOrStop(); }
+
+private:
+    struct BenchStatus {
+        std::string state = "none";     ///< none, running, stopped, finished
+        int played = 0;
+        int total = 0;
+        int wins = 0;
+        int losses = 0;
+        int draws = 0;
+        bool submitted = false;
+        std::string message;
+    };
+    enum class Action { None, StatusAll, Start, Stop };
+
+    static BenchStatus readStatus(const AgentSeat::Json& object);
+
+    void layoutControls();
+    void pollAll();
+    void onRunOrStop();
+    void finish();
+    void showAgents(std::vector<AIModelsMenu::Agent> saved, const std::string& preferred);
+    void updateAgentRows();
+    void refreshSelection();
+    std::string formatAgentRow(const AIModelsMenu::Agent& agent) const;
+    const AIModelsMenu::Agent* selectedAgent() const;
+
+    std::vector<AIModelsMenu::Agent> agents;
+    std::map<std::string, BenchStatus> statuses;
+    std::map<std::string, std::string> actionErrors;
+    std::string preferredId;
+    bool userSelected = false;
+    bool statusesLoaded = false;
+    Action action = Action::None;
+    std::string actionAgentId;
+    Uint32 lastPoll = 0;
+    std::unique_ptr<AgentSeat::HarnessCall> call;
+
+    StaticContainer windowWidget;
+    Label           titleLabel;
+    TextView        introText;
+
+    Label           agentsTitle;
+    ListBox         agentList;
+    Label           noAgentsLabel;
+
+    Label           selectedTitle;
+    TextView        detailsText;
+    Label           nameLabel;
+    TextBox         nameTextBox;
+    TextView        nameHint;
+    Label           statusTitle;
+    TextView        statusText;
+    TextButton      runButton;
+
+    TextButton      backButton;
+    TextButton      boardButton;
 };
 
 #endif // AIMODELSMENU_H

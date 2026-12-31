@@ -3,9 +3,12 @@
 // Sites, the bridge's orders place a real building while the game runs at its own pace, setting the
 // AI role to None stops it from building, as Fighter it only attacks when it's strong enough, and the
 // bridge reports the game once it ends. scenario.py writes the profile, a scripted decision command.
+#include <FileClasses/LoadSavePNG.h>
 #include <Game.h>
 #include <GameInitSettings.h>
 #include <House.h>
+#include <Menu/AIModelsMenu.h>
+#include <misc/draw_util.h>
 #include <misc/fnkdat.h>
 #include <mod/ModManager.h>
 #include <players/AgentSeat.h>
@@ -16,7 +19,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -170,6 +175,55 @@ int runHostedAgentProbe() {
         SDL_Delay(5);
     }
     game.reset(); currentGame = nullptr; pLocalHouse = nullptr; pLocalPlayer = nullptr;
+
+    // Verify DuneBenchMenu loads multiple configured agents without "missing field: message",
+    // lets the player switch between agents, disables Run for unconfigured/broken agents, and draws cleanly.
+    {
+        char cfgPath[FILENAME_MAX];
+        fnkdat("Dune City Agents.ini", cfgPath, FILENAME_MAX, FNKDAT_USER);
+        std::ofstream extra(cfgPath, std::ios::app);
+        extra << "\n[Agent second]\nlabel = Second Agent\nprovider = command\ncommand = echo {}\n"
+              << "\n[Agent broken]\nlabel = Missing Key AI\nprovider = openai\nmodel = gpt-4o\n";
+        extra.close();
+
+        DuneBenchMenu bench;
+        const auto waitStart = std::chrono::steady_clock::now();
+        while(bench.isBusy()) {
+            require(millisecondsSince(waitStart) < 15000, "DuneBenchMenu status load timed out");
+            bench.update();
+            SDL_Delay(10);
+        }
+        require(bench.agentCount() == 3, "DuneBenchMenu did not list all 3 configured agents");
+        require(bench.selectedAgentId() == "scenario", "DuneBenchMenu did not select the first usable agent");
+        require(bench.statusMessage().find("missing field") == std::string::npos,
+                "DuneBenchMenu reported a missing-field error on a fresh agent: " + bench.statusMessage());
+        require(bench.isRunButtonEnabled() && bench.runButtonLabel() == "Run",
+                "DuneBenchMenu did not enable Run on a ready agent: " + bench.statusMessage());
+
+        require(bench.selectAgent("second") && bench.selectedAgentId() == "second",
+                "DuneBenchMenu failed to switch to the second agent");
+        require(bench.isRunButtonEnabled() && bench.runButtonLabel() == "Run",
+                "DuneBenchMenu did not enable Run after switching to second agent");
+
+        require(bench.selectAgent("broken") && bench.selectedAgentId() == "broken",
+                "DuneBenchMenu failed to switch to the broken agent");
+        require(!bench.isRunButtonEnabled(),
+                "DuneBenchMenu left Run enabled for an agent missing its API key");
+        require(bench.statusMessage().find("Cannot benchmark") != std::string::npos,
+                "DuneBenchMenu did not explain why the broken agent cannot run: " + bench.statusMessage());
+
+        require(bench.selectAgent("scenario") && bench.selectedAgentId() == "scenario" && bench.isRunButtonEnabled(),
+                "DuneBenchMenu failed to switch back to scenario agent");
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        bench.draw();
+        if(const char* shotDir = std::getenv("SCENARIO_OUT"); shotDir && *shotDir) {
+            if(auto img = renderReadSurface(renderer)) {
+                SavePNG(img.get(), (std::string(shotDir) + "/dune-bench.png").c_str());
+            }
+        }
+    }
+
     SDL_Log("SCENARIO_PASS: hosted_agent");
     return MENU_QUIT_DEFAULT;
 }

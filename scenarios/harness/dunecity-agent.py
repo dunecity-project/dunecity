@@ -1273,11 +1273,11 @@ def bench_lock(directory):
         yield agent_seat_platform.try_lock(handle)
 
 
-def bench_status(options):
-    """How far a model's benchmark is, for the game's Dune Bench window."""
-    directory = bench_directory(options, options.agent)
+def bench_status(options, pid=None):
+    """How far a model's benchmark is, for the game's Dune Bench screen."""
+    directory = bench_directory(options, options.agent if pid is None else pid)
     if not directory.is_dir():
-        return dict(state='none')
+        return dict(state='none', played=0, total=0, wins=0, losses=0, draws=0, submitted=False, message='')
     with bench_lock(directory) as free:
         running = not free
     result = read_json(directory / 'result.json') or {}
@@ -1287,8 +1287,9 @@ def bench_status(options):
     state = 'running' if running else 'finished' if done else 'stopped'
     log = directory / 'bench.log'
     last = log.read_text(encoding='utf-8', errors='replace').strip().splitlines()[-1:] if log.exists() else []
-    message = '' if running or submitted or not last or last[0] in (BENCH_NOTICE, BENCH_STOPPED) else (
-        last[0].replace('dunecity-agent: ', '')[:300])
+    ignorable = not last or last[0] in (BENCH_NOTICE, BENCH_STOPPED) or (
+        last[0].startswith('Asking ') and last[0].endswith(' one test question ...'))
+    message = '' if running or submitted or ignorable else last[0].replace('dunecity-agent: ', '')[:300]
     return dict(state=state, played=len(outcomes), total=result.get('summary', {}).get('total', 0),
                 wins=outcomes.count('won'), losses=outcomes.count('lost') + outcomes.count('reply_failure'),
                 draws=outcomes.count('time_limit'), submitted=bool(submitted), message=message)
@@ -1316,20 +1317,41 @@ def bench_submit(directory, name):
 
 def bench_control(options):
     """The game's Run and Stop buttons, and how far the benchmark is."""
+    if options.status and not options.agent and not options.stop and not options.background:
+        profiles, keys = bench_files(options)
+        rows = usable(profiles, keys)
+        statuses = {settings['id']: bench_status(options, settings['id']) for settings, _ in rows}
+        print(json.dumps(dict(agents=[agent_json(*row) for row in rows], statuses=statuses)), flush=True)
+        return 0
     if not options.agent:
-        raise Problem('--status, --stop and --background need --agent')
+        raise Problem('--stop and --background need --agent')
     directory = bench_directory(options, options.agent)
     if options.stop and bench_status(options)['state'] == 'running':
-        pid = int((directory / 'bench.pid').read_text())
-        agent_seat_platform.end(argparse.Namespace(pid=pid, poll=lambda: None))
-        for _ in range(200):
-            if bench_status(options)['state'] != 'running':
-                break
-            time.sleep(0.1)
+        try:
+            pid = int((directory / 'bench.pid').read_text().strip())
+        except (OSError, ValueError):
+            pid = None
+        if pid is not None:
+            agent_seat_platform.end(argparse.Namespace(pid=pid, poll=lambda: None))
+            for _ in range(200):
+                if bench_status(options)['state'] != 'running':
+                    break
+                time.sleep(0.1)
+        if bench_status(options)['state'] == 'stopped':
+            with open(directory / 'bench.log', 'a', encoding='utf-8') as log:
+                log.write(BENCH_STOPPED + '\n')
     if options.background and bench_status(options)['state'] != 'running':
+        profiles, keys = bench_files(options)
+        found = next(((settings, problems) for settings, problems in usable(profiles, keys)
+                      if settings['id'] == options.agent), None)
+        if found is None:
+            raise Problem(f'there is no model {options.agent} in {profiles.path}')
+        if found[1]:
+            raise Problem(f"{found[0]['label'] or options.agent}: {'; '.join(found[1])}")
         directory.mkdir(parents=True, exist_ok=True)
-        command = [sys.executable, '-B', '-u', '-X', 'utf8', str(HERE / 'dunecity-agent.py'), 'bench', '--config',
-                   str(options.config), '--agent', options.agent, '--tier', options.tier, '--name', options.name or '']
+        command = [sys.executable, '-B', '-u', '-X', 'utf8', str(HERE / 'dunecity-agent.py'), 'bench',
+                   f'--config={options.config}', f'--agent={options.agent}', f'--tier={options.tier}',
+                   f'--name={options.name or ""}']
         with open(directory / 'bench.log', 'wb') as log:
             streams = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log)
             try:

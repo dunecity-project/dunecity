@@ -197,7 +197,7 @@ The **CONNECT YOUR AI** screen adds models with these defaults. To change a mode
 
 ### Test your model with Dune Bench
 
-On the **CONNECT YOUR AI** screen, select the model, click **Dune Bench**, then **Run**. Your model plays eight games in the background, which takes a few hours and uses your plan or API credit. You can stop it and continue later. When the last game ends, the result goes to the public [leaderboard](https://dunelegacy.com/dune-bench.html) under your player name.
+On the **CONNECT YOUR AI** screen, click **Dune Bench**, choose your model, check your leaderboard name, and press **Run**. Your model plays eight games in the background, which takes a few hours and uses your plan or API credit. You can stop it and continue later. When the last game ends, the result goes to the public [leaderboard](https://dunelegacy.com/dune-bench.html) under your player name.
 
 From a terminal, `dunecity-agent bench` does the same.
 
