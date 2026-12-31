@@ -18,6 +18,12 @@ class StandingPlan:
         self.adopted = 0
         self.shipments = {}
 
+    def draft(self):
+        """An empty plan that knows the plans for new factories: a reply is checked on it while this one is still running."""
+        draft = StandingPlan()
+        draft.new = self.new.copy()
+        return draft
+
     @staticmethod
     def parse(row, builder=None):
         """The entries [command, left, count] of one plan row; builder is None in a plan for new factories."""

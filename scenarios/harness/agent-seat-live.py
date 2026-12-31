@@ -292,9 +292,7 @@ class Seat:
         call.recent_rejections = self.cadence.context()
         call.plan_revision_due = (self.started - 1) % PLAN_REFRESH_DECISIONS == 0
         # The worker validates the reply's standing plan on a scratch plan; the real one changes on landing.
-        scratch = loop.StandingPlan() if self.standing is not None else None
-        if scratch is not None:
-            scratch.new = self.standing.new.copy()  # Include active factory templates in the prompt snapshot.
+        scratch = self.standing.draft() if self.standing is not None else None
         future = self.pool.submit(loop.invoke, call, snapshot, self.game.results, '', self.notes, self.previous,
                                   standing=scratch)
         self.running[future] = dict(agent=self.started, state=snapshot, began=time.monotonic(),

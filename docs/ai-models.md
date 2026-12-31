@@ -22,7 +22,7 @@ Never paste an API key or a password into the chat. Keys go into the game only.
 
 ## What you need
 
-- **Desktop Dune City on Windows (64-bit), macOS or Linux.** Windows support is in the current development build. macOS and Linux need 1.0.885 or newer. AI model players are not in the browser game or mobile apps yet.
+- **Desktop Dune City 1.0.886 or newer on Windows (64-bit), macOS or Linux.** AI model players are not in the browser game or mobile apps yet.
 - **Python.** The game uses it to talk to the model.
   - Windows: included with the game. Nothing to install.
   - Mac: install Apple's Command Line Tools once. Open Terminal, run `xcode-select --install` and follow the window that opens.
@@ -203,7 +203,12 @@ On the **CONNECT YOUR AI** screen, click **Dune Bench** and choose your model an
 - **Medium**: Lite and three big games against several Hard opponents.
 - One of the nine games by itself, from about 10 minutes.
 
-**Run in background** plays without a window, up to three games at once. **Run and watch** opens each game in its own window at your game speed. Both use your plan or API credit. You can stop at any time and continue later; the game that was being played then starts again.
+Then choose how it plays and click **Run**:
+
+- **In the background**: no window opens. The game waits while the model thinks, and up to three games run at once.
+- **Live, in a window**: you watch the games one after another, at normal speed. The game does not wait for the model, so a slow model is at a disadvantage. Live games have their own leaderboard.
+
+Both use your plan or API credit. You can stop at any time and continue later; the game that was being played then starts again.
 
 Every finished game goes to the public [leaderboard](https://dunelegacy.com/dune-bench.html) under your player name. Leave the name empty to keep the results to yourself.
 
@@ -340,7 +345,7 @@ An optional `[General]` section takes two settings:
 
 You are helping a player set up an AI model player in Dune City. Follow these rules.
 
-1. **Check the platform first.** AI model players run on desktop Windows (64-bit), macOS and Linux. Windows needs the current development build; macOS and Linux need 1.0.885 or newer. They are not in the browser game or mobile apps yet. Windows includes Python; macOS and Linux need Python 3.9 or newer.
+1. **Check the platform first.** AI model players need desktop Dune City 1.0.886 or newer on Windows (64-bit), macOS or Linux. They are not in the browser game or mobile apps yet. Windows includes Python; macOS and Linux need Python 3.9 or newer.
 2. **Find the easiest route.** Ask what the player already has, then suggest one:
    - a ChatGPT plan: **ChatGPT subscription**, with nothing to install;
    - a Claude plan: **Claude subscription**, which needs Claude Code;

@@ -4049,12 +4049,12 @@ msgstr "AI 연결하기"
 #: src/Menu/AIModelsMenu.cpp:127
 msgid ""
 "A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision is a call on your own plan or key.\n"
-"1. Connect: on the right, sign in with a Claude or ChatGPT plan, or choose a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key (Gemini plans cannot be used here: get a free key from Google AI Studio). Pick a model, then Test and add.\n"
-"2. Play: select your model and press Play to watch it or play against it, or choose it as a player in Custom Game, Random Skirmish or Civilization Wars. The Setup guide has more."
+"1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key. Pick a model, then Test and add.\n"
+"2. Play: select your model and press Play to watch it or play against it, or choose it as a player in Custom Game, Random Skirmish or Civilization Wars. Dune Bench tests how well it plays and puts the result on the public leaderboard."
 msgstr ""
 "언어 모델이 하우스 하나를 맡아 플레이할 수 있습니다. QuantBot이 군대를 움직이는 동안 모델은 건설, 생산, 업그레이드를 계획합니다. 모든 결정은 내 플랜이나 내 키로 호출하는 방식입니다.\n"
-"1. 연결: 오른쪽에서 Claude 또는 ChatGPT 플랜으로 로그인하거나, Google Gemini, OpenAI, Anthropic, OpenRouter 같은 제공자를 골라 API 키를 붙여넣으세요 (Gemini 플랜은 여기서 쓸 수 없습니다. Google AI Studio에서 무료 키를 받으세요). 모델을 고른 뒤 테스트 후 추가를 누르세요.\n"
-"2. 플레이: 모델을 선택하고 플레이를 눌러 지켜보거나 맞붙고, 또는 사용자 게임, 무작위 스커미시, 문명 전쟁에서 플레이어로 고르세요. 더 자세한 내용은 설정 안내에 있습니다."
+"1. 연결: 오른쪽에서 Claude, ChatGPT 또는 Google Antigravity 플랜으로 로그인하거나, Google Gemini, OpenAI, Anthropic, OpenRouter 같은 제공자를 골라 API 키를 붙여넣으세요. 모델을 고른 뒤 테스트 후 추가를 누르세요.\n"
+"2. 플레이: 모델을 선택하고 플레이를 눌러 지켜보거나 맞붙고, 또는 사용자 게임, 무작위 스커미시, 문명 전쟁에서 플레이어로 고르세요. Dune Bench는 모델이 얼마나 잘 플레이하는지 시험하고 결과를 공개 순위표에 올립니다."
 
 #: src/Menu/AIModelsMenu.cpp:135
 msgid "Your models"
@@ -14195,3 +14195,174 @@ msgstr "매우 쉬움"
 
 msgid "Sell: returns half the building's price, proportional to its remaining health."
 msgstr "판매: 남은 체력에 비례하여 건물 가격의 절반을 돌려받습니다."
+
+msgid "Stop the test? This game starts from the beginning when you continue the test."
+msgstr "테스트를 중지할까요? 테스트를 계속하면 이 게임은 처음부터 다시 시작합니다."
+
+msgid "Game menu: settings and stopping the test."
+msgstr "게임 메뉴: 설정, 테스트 중지."
+
+msgid "Stop the test"
+msgstr "테스트 중지"
+
+msgid "%d to %d minutes"
+msgstr "%d~%d분"
+
+msgid "%d to %d hours"
+msgstr "%d~%d시간"
+
+msgid "Choose an AI and a test. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
+msgstr "AI와 테스트를 고르세요. AI가 기지를 짓고 QuantBot이 군대를 지휘합니다. 테스트는 내 플랜이나 API 크레딧을 사용하며, 이 화면이나 게임을 닫아도 계속됩니다."
+
+msgid "Select an AI"
+msgstr "AI 선택"
+
+msgid "No AI models yet. Press Back to add one."
+msgstr "아직 AI 모델이 없습니다. 뒤로를 눌러 추가하세요."
+
+msgid "In the background"
+msgstr "백그라운드에서"
+
+msgid "Live, in a window"
+msgstr "실시간, 창에서"
+
+msgid "Finished games go on the public leaderboard under this name. Empty: they are not sent."
+msgstr "끝난 게임은 이 이름으로 공개 순위표에 올라갑니다. 비워 두면 보내지 않습니다."
+
+msgid "Leaderboard"
+msgstr "순위표"
+
+msgid "%s [Running %s live]"
+msgstr "%s [%s 실시간 실행 중]"
+
+msgid "%s [Running %s]"
+msgstr "%s [%s 실행 중]"
+
+msgid "%s [Running %d/%d]"
+msgstr "%s [실행 중 %d/%d]"
+
+msgid "%s [Starting]"
+msgstr "%s [시작 중]"
+
+msgid "%s [Submitted %dW-%dL-%dD]"
+msgstr "%s [제출됨 %d승-%d패-%d무]"
+
+msgid "%s [Done %dW-%dL-%dD]"
+msgstr "%s [완료 %d승-%d패-%d무]"
+
+msgid "%s [Stopped %d/%d]"
+msgstr "%s [중지됨 %d/%d]"
+
+msgid "%s (not ready)"
+msgstr "%s (준비 안 됨)"
+
+msgid "%s (%d games)"
+msgstr "%s (%d게임)"
+
+msgid "%s, live"
+msgstr "%s, 실시간"
+
+msgid "%d games against easy to brutal opponents."
+msgstr "쉬움부터 극악까지의 상대와 겨루는 %d게임입니다."
+
+msgid "One game against one opponent (%s)."
+msgstr "상대 1명과 겨루는 한 게임입니다 (%s)."
+
+msgid "One game against %d opponents (%s)."
+msgstr "상대 %d명과 겨루는 한 게임입니다 (%s)."
+
+msgid "The game runs at normal speed, for %d minutes at most, and does not wait for the AI. Live games have their own leaderboard."
+msgstr "게임은 보통 속도로 최대 %d분 동안 진행되며 AI를 기다리지 않습니다. 실시간 게임은 순위표가 따로 있습니다."
+
+msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
+msgstr "AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 보통 %s 걸립니다."
+
+msgid "Up to three games run at once."
+msgstr "한 번에 최대 세 게임이 진행됩니다."
+
+msgid "%s: won after %d min"
+msgstr "%s: %d분 만에 승리"
+
+msgid "%s: lost after %d min"
+msgstr "%s: %d분 만에 패배"
+
+msgid "%s: draw after %d min, place %d of %d"
+msgstr "%s: %d분 후 무승부, %d위/%d"
+
+msgid "%s: draw after %d min"
+msgstr "%s: %d분 후 무승부"
+
+msgid "%s: lost, no usable orders"
+msgstr "%s: 패배, 쓸 수 있는 명령 없음"
+
+msgid "%s: playing, %d min"
+msgstr "%s: 진행 중, %d분"
+
+msgid "%s: QuantBot plays it first, for comparison"
+msgstr "%s: 비교를 위해 QuantBot이 먼저 플레이합니다"
+
+msgid "Loading AI models..."
+msgstr "AI 모델을 불러오는 중..."
+
+msgid "Run"
+msgstr "실행"
+
+msgid "Add an AI model on the Connect Your AI screen first."
+msgstr "먼저 AI 연결하기 화면에서 AI 모델을 추가하세요."
+
+msgid "Stopping Dune Bench..."
+msgstr "Dune Bench를 중지하는 중..."
+
+msgid "Starting Dune Bench..."
+msgstr "Dune Bench를 시작하는 중..."
+
+msgid "%d won, %d lost, %d drawn"
+msgstr "%d승 %d패 %d무"
+
+msgid "Checking that your AI answers..."
+msgstr "AI가 응답하는지 확인하는 중..."
+
+msgid "%d of %d games done: %s."
+msgstr "%d/%d게임 완료: %s."
+
+msgid "This AI is playing %s now. Stop it to start another test."
+msgstr "이 AI는 지금 %s 테스트를 진행 중입니다. 다른 테스트를 시작하려면 중지하세요."
+
+msgid "The game opens in its own window."
+msgstr "게임이 별도의 창에서 열립니다."
+
+msgid "Cannot benchmark this AI yet: %s"
+msgstr "아직 이 AI를 테스트할 수 없습니다: %s"
+
+msgid "Not played yet."
+msgstr "아직 플레이하지 않았습니다."
+
+msgid "Done and on the leaderboard: %s."
+msgstr "완료, 순위표에 올라감: %s."
+
+msgid "Done, not on the leaderboard yet: %s."
+msgstr "완료, 아직 순위표에 없음: %s."
+
+msgid "Stopped before the first game ended. It starts again when you run the test."
+msgstr "첫 게임이 끝나기 전에 중지되었습니다. 테스트를 실행하면 처음부터 다시 시작합니다."
+
+msgid "Could not start:\n"
+msgstr "시작할 수 없습니다:\n"
+
+msgid "Stopped after %d of %d games (%s). Run it again to play the others."
+msgstr "%d/%d게임 후 중지됨 (%s). 다시 실행하면 나머지를 플레이합니다."
+
+msgid "Submit"
+msgstr "제출"
+
+msgid "%s has won"
+msgstr "%s 승리"
+
+msgid "%s has lost"
+msgstr "%s 패배"
+
+msgid "%s: a draw"
+msgstr "%s: 무승부"
+
+msgid "%s is thinking (%d s)"
+msgstr "%s 생각 중 (%d초)"

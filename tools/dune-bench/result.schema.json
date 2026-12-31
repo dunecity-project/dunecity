@@ -48,6 +48,10 @@
         "failed"
       ]
     },
+    "live": {
+      "description": "The game ran at normal speed and did not wait for the model. Live games have a leaderboard of their own.",
+      "type": "boolean"
+    },
     "run_before_release": {
       "type": "boolean"
     },

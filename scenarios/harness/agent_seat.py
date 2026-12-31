@@ -596,27 +596,26 @@ HOUSES = ('harkonnen', 'atreides', 'ordos', 'fremen', 'sardaukar', 'mercenary',
 
 
 def watch_settings(source):
-    """What a watched match takes from the player's own Dune City.ini: their window, sound, language, view and
-    game speed. Never a rule of the game: every benchmark game is played by the same ones."""
-    kept, section = {'General': ['Play Intro = false'], 'Video': [], 'Audio': [], 'Game Options': []}, ''
+    """What a watched match takes from the player's own Dune City.ini: their window, sound, language and view.
+    Never a rule of the game or its speed: every benchmark game is played by the same ones."""
+    kept, section = {'General': ['Play Intro = false'], 'Video': [], 'Audio': []}, ''
     lines = Path(source).read_text(encoding='utf-8', errors='replace').splitlines() if source and Path(source).is_file() else []
     for line in lines:
         line = line.strip()
         if line.startswith('['):
             section = line[1:].split(']', 1)[0].strip()
         elif '=' in line and line[0] not in '#;' and section in kept:
-            key = line.split('=', 1)[0].strip().lower()
-            if key == 'game speed' if section == 'Game Options' else key != 'play intro':
+            if line.split('=', 1)[0].strip().lower() != 'play intro':
                 kept[section].append(line)
     return ''.join(f'[{name}]\n' + ''.join(line + '\n' for line in rows) for name, rows in kept.items())
 
 
 class InstalledGame(AttachedGame):
-    """One paused match played by the installed game itself: Dune Bench on Windows, macOS and Linux.
+    """One match played by the installed game itself: Dune Bench on Windows, macOS and Linux.
     The game reads the match from AGENT_SEAT_* (AgentSeat::playMatch), writes the port and token of its
-    loopback connection to a file and exits when the match ends. It plays headless, or with watch=<the AI's
-    name> in a window, at the speed the person watching picks: the same match, cycle for cycle. The watch
-    file holds their settings and gets back what they changed, for the next game."""
+    loopback connection to a file and exits when the match ends. It plays headless, paused between advances,
+    or with watch=<the AI's name> live: in a window at normal speed, where an advance only says when to
+    answer. The watch file holds the watcher's settings and gets back what they changed, for the next game."""
 
     def __init__(self, game, results, *, preset='builder', seed=42, minutes=5, fog=False, credit_floor=500,
                  timeout=180, skirmish=None, custom_map=None, house='harkonnen', partner_difficulty='hard',
@@ -633,7 +632,6 @@ class InstalledGame(AttachedGame):
             sides.reverse()
         self.watch = ''.join(c for c in watch or '' if ' ' <= c <= '~')[:40]
         self.watch_file = Path(watch_file) if self.watch and watch_file else None
-        # A watched game answers when its watcher lets it: they may slow it down or pause it.
         self.results, self.timeout, self.game_id = Path(results).resolve(), None if self.watch else timeout, uuid.uuid4().hex
         self.closed, self.buffer, self.scanned = False, bytearray(), 0
         self.state = self.turn_id = self.capabilities = self.connection = self.process = None
@@ -801,7 +799,8 @@ def arguments(parser):
                         help="The seat's house plans the concrete slabs under each planned building first "
                              '(the Construction Yard switch; without it a seat plans with the switch off)')
     parser.add_argument('--watch', metavar='NAME',
-                        help='Play the installed game in a window under this name for the AI, for a person to watch')
+                        help='Play the installed game live under this name for the AI: in a window, at normal speed, '
+                             'without waiting for its orders')
     parser.add_argument('--watch-file', type=Path, metavar='INI',
                         help="With --watch: the watcher's Dune City settings; what they change while watching is saved here")
     parser.add_argument('--partner-role', choices=('both', 'fighter'), default='both',

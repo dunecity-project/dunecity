@@ -181,6 +181,14 @@ already run: reply with corrected orders only, or [] to drop them, plus decision
 changed your plan.
 """
 
+LIVE = """LIVE GAME: the game runs at normal speed and does not wait for you. What you read is the moment you were asked;
+your orders reach the game when your reply does, answer_delay_seconds later on average (PER-GAME CONTEXT), and
+the engine checks each one against the game as it is then. Decide quickly and keep the reply short: a good
+answer now beats a perfect one later. Give every yard and factory a standing plan that lasts until the
+orders of your NEXT reply arrive, or it stands idle while you think. Prefer orders that stay right when they
+arrive late. Rejected orders and the engine's reasons come back with your next decision.
+"""
+
 REPLACEMENTS = (
     ('EVERY order, including move_plan, cancel, repair and research, requires "builder":ID.',
      'EVERY order except the army directive, including move_plan, cancel, repair and research, requires "builder":ID.'),
@@ -260,13 +268,16 @@ MANUAL_V2 = (  # anchored edits that turn the informed-v1 manual into the inform
 )
 
 
-def instructions(text, revision=1):
-    """The loop's instructions with the army orders and the journal added."""
+def instructions(text, revision=1, live=False):
+    """The loop's instructions with the army orders and the journal added; live: for a game that does not wait."""
     for old, new in REPLACEMENTS_V2 if revision > 1 else REPLACEMENTS:
         if old not in text:
             raise RuntimeError(f'informed instructions: missing anchor {old[:40]!r}')
         text = text.replace(old, new)
-    return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE) + "\nRead the per-producer gap estimates as alternatives, not orders. If the map has a CHOAM market, queue affordable Starport purchases before dispatch. Enemies can import stocked Ornithopters early, even before Hi-Tech or IX. On maps without a market, neither side can import units. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\n\n"
+    guidance = GUIDANCE_V2 if revision > 1 else GUIDANCE
+    if live:  # No turn stands still for corrected orders.
+        guidance = guidance[:guidance.index('REJECTED ORDERS:')] + LIVE
+    return text.rstrip() + '\n' + guidance + "\nRead the per-producer gap estimates as alternatives, not orders. If the map has a CHOAM market, queue affordable Starport purchases before dispatch. Enemies can import stocked Ornithopters early, even before Hi-Tech or IX. On maps without a market, neither side can import units. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\n\n"
 
 
 ENEMY_QUANTBOT = """## 3. The enemy

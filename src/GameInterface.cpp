@@ -25,6 +25,7 @@
 #include <FileClasses/TextManager.h>
 #include <House.h>
 #include <Command.h>
+#include <players/AgentSeat.h>
 #include <players/Player.h>
 #include <players/QuantBot.h>
 #include <Game.h>
@@ -190,7 +191,10 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     addBarButton(pauseButton, Icon::Pause, _("Pause"),
                  _("Pause or resume the match (Space). Any active player can use this."),
                  std::bind(&Game::toggleMatchPause, currentGame));
-    addBarButton(optionsButton, Icon::Options, _("Options"), _("Game menu: save, load, settings and leaving the match."),
+    pauseButton.setVisible(!AgentSeat::matchWatched());    // A live Dune Bench match waits for nobody.
+    addBarButton(optionsButton, Icon::Options, _("Options"),
+                 AgentSeat::matchWatched() ? _("Game menu: settings and stopping the test.")
+                                           : _("Game menu: save, load, settings and leaving the match."),
                  std::bind(&Game::onOptions, currentGame));
     addBarButton(mentatButton, Icon::Mentat, _("Mentat"), _("Ask your Mentat about buildings, units and the mission."),
                  std::bind(&Game::onMentat, currentGame));

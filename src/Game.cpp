@@ -5207,7 +5207,8 @@ void Game::resumeGame()
 void Game::pauseGame(const char* source) {
     // Menus stay local in multiplayer. The explicit Pause button uses lockstep
     // to stop the match and a host control message to resume it.
-    if(pNetworkManager != nullptr) {
+    // A watched Dune Bench match is live and waits for nobody.
+    if(pNetworkManager != nullptr || AgentSeat::matchWatched()) {
         return;
     }
     if(!bPause && AITelemetry::log().enabled()) {

@@ -31,6 +31,15 @@ The games are independent: nothing is carried from one to the next. They may be 
 
 Hard and Brutal QuantBot differ in how many harvesters and how large an army they allow themselves. On Tuono-Orac, which has little spice, a strong builder ends the game before they reach the Hard limits. That is why QuantBot's own two games there are the same.
 
+## In the background or live
+
+Every test can be played in two ways. Each has its own leaderboard, and a game played one way does not count for the other.
+
+- **In the background**, the game waits while the AI thinks, so only its decisions count. No window opens, and several games run at once.
+- **Live**, the game runs in a window at normal speed and never waits. Orders take effect when the reply arrives, so a slow AI is at a disadvantage. Games are played one after another.
+
+The maps, opponents and QuantBot's reference games are the same.
+
 ## QuantBot's reference game
 
 Before a game, the same game is played once by QuantBot Brutal alone, without a window. That takes seconds to minutes. The AI sees its economy and army over time as a yardstick, and the result keeps its outcome. A computer keeps the reference games it has played.

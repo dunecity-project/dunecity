@@ -39,17 +39,18 @@ def check(packaged, out):
             raise AssertionError(f'bench {arguments} failed with {done.returncode}: {done.stdout[-2000:]}')
         return done.stdout
 
-    # The Dune Bench screen reads --status without --agent: every AI with every test, in full even before a first game.
+    # The Dune Bench screen reads --status without --agent: every AI with every test played either way, in full even
+    # before a first game.
     expected_none = dict(state='none', played=0, total=0, wins=0, losses=0, draws=0, submitted=False, message='',
-                         games=[], playing=[], watching=False, window=0)
+                         games=[], playing=[], window=0)
     fresh = json.loads(bench('--json', '--status'))
     if fresh != expected_none:
         raise AssertionError(f'Fresh bench --status returned incomplete fields: {fresh}')
     all_before = json.loads(bench('--json', '--status', agent=None))
     if {a['id'] for a in all_before.get('agents', ())} != {'scenario', 'second'}:
         raise AssertionError(f'All-agent bench --status missed configured models: {all_before}')
-    tests = [test['id'] for test in all_before['tests']]
-    if len(tests) < 3 or all_before['statuses'] != {agent: dict.fromkeys(tests, expected_none) for agent in ('scenario', 'second')}:
+    tests = [test['id'] + pace for test in all_before['tests'] for pace in ('', '-live')]
+    if len(tests) < 6 or all_before['statuses'] != {agent: dict.fromkeys(tests, expected_none) for agent in ('scenario', 'second')}:
         raise AssertionError(f'All-agent bench --status had unexpected tests or initial statuses: {all_before}')
 
     started = time.monotonic()

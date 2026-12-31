@@ -733,9 +733,9 @@ class Access::Session : private SeatAudit {
         SDL_RenderPresent(renderer);
         videoLast=cycle; videoNext=cycle+videoStrideCycles; ++videoFrames;
     }
-    // A watched match (AGENT_SEAT_WATCH): the same paused match in a window. Between cycles it draws,
-    // moves the watcher's camera and keeps the speed they chose. An observer's input never reaches the
-    // world and nothing here is read by it, so the match plays exactly as it does headless.
+    // A watched match (AGENT_SEAT_WATCH) is live: it runs in a window at normal speed and waits for nobody,
+    // neither for the AI to answer nor for a menu the watcher opened. An observer's input moves only their
+    // camera; it never reaches the world.
     struct WatchClosed {};              // they closed the window or stopped the test
     const bool watching=!seatOptions.watch.empty();
     std::string watchLine;
@@ -755,11 +755,19 @@ class Access::Session : private SeatAudit {
         if(game.bQuitGame) throw WatchClosed();
         return true;
     }
-    // Pictures until the next cycle is due. A slow machine falls behind rather than skipping pictures.
-    void watchCycle() {
+    // The next cycle when it is due, with pictures until then. A match that is late catches up with few
+    // pictures; one that is over a second late, on a slow computer, runs slower.
+    void liveCycle() {
         using std::chrono::milliseconds;
-        while(watchFrame() || game.isGamePaused() || std::chrono::steady_clock::now()<watchDue) SDL_Delay(1);
-        watchDue=std::max(watchDue,std::chrono::steady_clock::now()-milliseconds(100))+milliseconds(game.getGameSpeed());
+        const auto now=[] { return std::chrono::steady_clock::now(); };
+        if(watchDue==decltype(watchDue){}) watchDue=now();
+        while(true) {
+            if(now()-watchDue<milliseconds(100) || now()-watchDrawn>milliseconds(200)) watchFrame();
+            if(now()>=watchDue) break;
+            SDL_Delay(1);
+        }
+        watchDue=std::max(watchDue,now()-milliseconds(1000))+milliseconds(GAMESPEED_DEFAULT);
+        game.updateGameState(); observe();
     }
     void watchStart() {
         SDL_SetWindowTitle(window,("Dune Bench: "+seatOptions.watch).c_str());
@@ -2952,7 +2960,7 @@ public:
             submitted[turn]={fingerprint,response}; ++submissions; flushPendingTrace(); record("orders",request); record("results",response); trimReceipts(); return response;
         }
         if(method=="advance") {
-            if(hasEnded()) throw std::runtime_error("game has ended");
+            if(hasEnded() && !watching) throw std::runtime_error("game has ended");
             int seconds=request.has("seconds") ? request.at("seconds").integer() : 30;
             if(seconds<1 || seconds>300) throw std::runtime_error("seconds must be 1..300");
             Uint32 span=MILLI2CYCLES(seconds*1000);
@@ -2962,19 +2970,23 @@ public:
                 if(cycles<1 || cycles>int(MILLI2CYCLES(300000))) throw std::runtime_error("cycles outside 1..five minutes");
                 span=Uint32(cycles);
             }
-            prepareAdvance(submitted.count(turn));
+            if(!watching) prepareAdvance(submitted.count(turn));
             if(opponent) opponent->prepareAdvance(submitted.count(turn));
             const Uint32 until=std::min(endCycle,game.getGameCycleCount()+span);
-            if(watching) watchSay("Dune Bench: "+seatOptions.watch);
+            if(watching) {
+                const int thought=request.has("thinking") ? request.at("thinking").integer() : 0;
+                watchSay(thought>0 ? fmt::sprintf(_("%s is thinking (%d s)"),seatOptions.watch,thought) : "Dune Bench: "+seatOptions.watch);
+            }
             while(!hasEnded() && game.getGameCycleCount()<until) {
-                if(watching) watchCycle();
-                game.updateGameState(); observe();
+                if(watching) liveCycle();
+                else { game.updateGameState(); observe(); }
                 if(opponent) opponent->observe();
                 recordVideo();
                 if(!alerts.items().empty() || (opponent && !opponent->alerts.items().empty())) break;
             }
             ++turn; if(opponent) opponent->turn=turn;
             Json response=state(); advanced[unsigned(requested)]={fingerprint,response}; trimReceipts();
+            if(watching) prepareAdvance(false);  // What happens before the next request belongs to its answer.
             const Uint32 nowCycle=game.getGameCycleCount();
             if(!hasLoggedState || turn==0 || hasEnded() || realtime>0
                || nowCycle-lastLoggedStateCycle>=kTraceStateIntervalCycles) {
@@ -3039,13 +3051,13 @@ public:
             if(!open) { disconnect(); break; }
             if(inbox.size()>65536) throw std::runtime_error("agent request exceeds 64 KiB");
             if(!channel.connected() && SDL_GetTicks()-opened>60000) throw std::runtime_error("no agent connected");
-            // Prompt while requests follow each other, almost idle while the model thinks.
-            const Uint32 quiet=SDL_GetTicks()-active;
             if(watching) {
-                if(quiet>=1000 && !ended)
-                    watchSay(fmt::sprintf(_("%s is thinking (%d s)"),seatOptions.watch,int(quiet/1000)));
-                if(!watchFrame()) SDL_Delay(1);
-            } else SDL_Delay(quiet<1000 ? 1 : 20);
+                if(channel.connected() && !hasEnded()) liveCycle();
+                else if(!watchFrame()) SDL_Delay(1);
+            } else {
+                // Prompt while requests follow each other, almost idle while the model thinks.
+                SDL_Delay(SDL_GetTicks()-active<1000 ? 1 : 20);
+            }
         }
         if(watching && ended) watchEnd();
     }

@@ -137,12 +137,13 @@ std::string presetFromEnv(const char* key);
 HOUSETYPE opponentHouse(int house);
 std::string run(Game& game, HOUSETYPE house, Uint32 end, const Options& options);
 inline std::string run(Game& game, HOUSETYPE house, Uint32 end) { return run(game, house, end, Options::fromEnvironment()); }
-/// Dune Bench: AGENT_SEAT_ENDPOINT asks the game for one headless match in place of the menu. It
-/// plays the map, sides and rules of the AGENT_SEAT_* environment (scenarios/harness/agent_seat.py,
-/// InstalledGame) paused, turn by turn, for the client that connects.
+/// Dune Bench: AGENT_SEAT_ENDPOINT asks the game for one match in place of the menu. It plays the map,
+/// sides and rules of the AGENT_SEAT_* environment (scenarios/harness/agent_seat.py, InstalledGame) for
+/// the client that connects: headless and paused, turn by turn.
 bool matchRequested();
 void playMatch();
-/// AGENT_SEAT_WATCH=<the AI's name>: that match plays in a window for a person who watches it.
+/// AGENT_SEAT_WATCH=<the AI's name>: that match is live. It plays in a window for a person who watches it,
+/// at normal speed, and does not wait for the client.
 bool matchWatched();
 /// Every object's and house's exact state: two games with equal digests play on alike.
 std::uint64_t worldDigest(Game& game);

@@ -798,7 +798,7 @@ const AIModelsMenu::Agent* AIModelsMenu::selectedAgent() const {
 
 namespace {
 
-constexpr Uint32 kPollMs = 5000, kWatchPollMs = 2000;
+constexpr Uint32 kPollMs = 5000, kLivePollMs = 2000;
 /// What one answer takes most models, orders and thinking together.
 constexpr int kSecondsPerAnswer = 25;
 
@@ -825,9 +825,8 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
     titleLabel.setTextFontSize(22);
     titleLabel.setAlignment(Alignment_HCenter);
     introText.setTextFontSize(12);
-    introText.setText(_("Choose an AI and a test. The AI builds the base, QuantBot commands the army, and the game waits "
-                        "while the AI thinks. A test uses your plan or API credit. It keeps running when you close "
-                        "this screen or the game."));
+    introText.setText(_("Choose an AI and a test. The AI builds the base, QuantBot commands the army. A test uses your "
+                        "plan or API credit. It keeps running when you close this screen or the game."));
 
     agentsTitle.setText(_("Select an AI"));
     agentsTitle.setTextFontSize(16);
@@ -835,8 +834,7 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
         if(interactive) {
             userSelected = true;
             const AIModelsMenu::Agent* agent = selectedAgent();
-            const Test* running = agent != nullptr ? runningTest(agent->id) : nullptr;
-            if(running != nullptr) testDropDown.setSelectedItem(static_cast<int>(running - tests.data()));
+            if(const Run now = agent != nullptr ? running(agent->id) : Run{}) select(now);
         }
         refreshSelection();
     });
@@ -847,6 +845,11 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
     testTitle.setText(_("Test"));
     testTitle.setTextFontSize(16);
     testDropDown.setOnSelectionChange([this](bool) { refreshSelection(); });
+    waitsButton.setText(_("In the background"));
+    liveButton.setText(_("Live, in a window"));
+    paceButtons.registerRadioButtons(2, &waitsButton, &liveButton);
+    waitsButton.setChecked(true);
+    for(RadioButton* button : {&waitsButton, &liveButton}) button->setOnClick([this]() { refreshSelection(); });
     testText.setTextFontSize(12);
     nameLabel.setText(_("Player name"));
     nameTextBox.setMaximumTextLength(kNameLength);
@@ -861,10 +864,7 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
         label->setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
     }
 
-    runButton.setOnClick([this]() { run(false); });
-    watchButton.setText(_("Run and watch"));
-    watchButton.setTooltipText(_("Opens the match in its own window. Its games are played one after the other."));
-    watchButton.setOnClick([this]() { run(true); });
+    runButton.setOnClick([this]() { pressRun(); });
 
     backButton.setText(_("Back"));
     backButton.setOnClick([this]() { quit(); });
@@ -915,8 +915,12 @@ void DuneBenchMenu::layoutControls() {
     place(&testTitle, rightX, y, testWidth, 26);
     place(&testDropDown, rightX + testWidth + 4, y, rightWidth - testWidth - 4, 26);
     y += 30;
-    // The longest description needs four lines in the narrowest window.
-    const int testHeight = (rightWidth < 400 ? 4 : 3) * line + 6;
+    const int paceWidth = std::max(waitsButton.getMinimumSize().x, liveButton.getMinimumSize().x);
+    place(&waitsButton, rightX, y, paceWidth, 22);
+    place(&liveButton, rightX + std::max(rightWidth / 2, paceWidth + 4), y, paceWidth, 22);
+    y += 26;
+    // The longest description needs five lines in the narrowest window.
+    const int testHeight = (rightWidth < 400 ? 5 : 3) * line + 6;
     place(&testText, rightX, y, rightWidth, testHeight);
     y += testHeight + 6;
     place(&nameLabel, rightX, y, labelWidth, 26);
@@ -926,9 +930,7 @@ void DuneBenchMenu::layoutControls() {
     place(&nameHint, rightX, y, rightWidth, hintHeight);
     y += hintHeight + 6;
     place(&statusText, rightX, y, rightWidth, std::max(56, actionY - 8 - y));
-    const int buttonWidth = (rightWidth - 8) / 2;
-    place(&runButton, rightX, actionY, buttonWidth, 28);
-    place(&watchButton, rightX + rightWidth - buttonWidth, actionY, buttonWidth, 28);
+    place(&runButton, rightX, actionY, rightWidth, 28);
 
     const int bottomX = std::max(x, crest);
     place(&backButton, bottomX, bottomY, 95, 28);
@@ -937,7 +939,7 @@ void DuneBenchMenu::layoutControls() {
 
 void DuneBenchMenu::update() {
     if(call && call->poll()) finish();
-    if(!call && SDL_GetTicks() - lastPoll >= (watchStarted ? kWatchPollMs : kPollMs)) pollAll();
+    if(!call && SDL_GetTicks() - lastPoll >= (liveStarted ? kLivePollMs : kPollMs)) pollAll();
 }
 
 DuneBenchMenu::BenchStatus DuneBenchMenu::readStatus(const AgentSeat::Json& object) {
@@ -951,7 +953,6 @@ DuneBenchMenu::BenchStatus DuneBenchMenu::readStatus(const AgentSeat::Json& obje
     status.losses = optionalInt(object, "losses");
     status.draws = optionalInt(object, "draws");
     status.submitted = optionalBool(object, "submitted");
-    status.watching = optionalBool(object, "watching");
     status.window = optionalInt(object, "window");
     status.message = optionalText(object, "message");
     for(const char* list : {"games", "playing"}) {
@@ -977,6 +978,7 @@ std::vector<DuneBenchMenu::Test> DuneBenchMenu::readTests(const AgentSeat::Json&
         const auto& answers = item.at("answers").items();
         test.answersFrom = answers.at(0).integer();
         test.answersTo = answers.at(1).integer();
+        test.minutes = item.at("minutes").integer();
         offered.push_back(std::move(test));
     }
     return offered;
@@ -990,31 +992,31 @@ void DuneBenchMenu::pollAll() {
     call = std::make_unique<AgentSeat::HarnessCall>("bench", std::vector<std::string>{"--json", "--status"});
 }
 
-/// The left button runs, submits or stops; the right one runs with a window to watch.
-void DuneBenchMenu::run(bool watch) {
+/// The button runs, submits or stops.
+void DuneBenchMenu::pressRun() {
     const AIModelsMenu::Agent* agent = selectedAgent();
-    const Test* test = selectedTest();
-    if(agent == nullptr || test == nullptr || !statusesLoaded) return;
+    const Run run = selectedRun();
+    if(agent == nullptr || !run || !statusesLoaded) return;
     if(action == Action::Start || action == Action::Stop) return;
-    const Test* running = runningTest(agent->id);
-    if(running == nullptr && !agent->problems.empty()) return;
+    const Run now = running(agent->id);
+    if(!now && !agent->problems.empty()) return;
     // A status poll in flight only reads: the button answers at once.
     call.reset();
     lastPoll = SDL_GetTicks();
-    action = running != nullptr ? Action::Stop : Action::Start;
+    action = now ? Action::Stop : Action::Start;
     actionAgentId = agent->id;
     actionErrors.erase(agent->id);
-    std::vector<std::string> arguments{"--json", "--agent=" + agent->id};
-    if(running != nullptr) {
-        arguments.insert(arguments.end(), {"--tier=" + running->id, "--stop"});
+    std::vector<std::string> arguments{"--json", "--agent=" + agent->id, "--tier=" + (now ? now : run).test->id};
+    if((now ? now : run).live) arguments.push_back("--live");
+    if(now) {
+        arguments.push_back("--stop");
     } else {
         const std::string playerName = trim(nameTextBox.getText());
-        const BenchStatus status = statusOf(agent->id, test->id);
+        const BenchStatus status = statusOf(agent->id, run);
         const bool submit = status.state == "finished" && !status.submitted && !playerName.empty();
-        arguments.insert(arguments.end(), {"--tier=" + test->id, "--name=" + playerName, "--background"});
-        if(watch) arguments.push_back("--watch");
+        arguments.insert(arguments.end(), {"--name=" + playerName, "--background"});
         if(status.state == "finished" && !submit) arguments.push_back("--again");
-        watchStarted = watchStarted || watch;
+        liveStarted = liveStarted || run.live;
     }
     call = std::make_unique<AgentSeat::HarnessCall>("bench", arguments);
     refreshSelection();
@@ -1044,16 +1046,15 @@ void DuneBenchMenu::finish() {
             std::string keep = current != nullptr ? current->id : preferredId;
             if(firstLoad && !userSelected && preferredId.empty()) {
                 for(const auto& agent : saved) {
-                    if(runningTest(agent.id) == nullptr) continue;
+                    if(!running(agent.id)) continue;
                     keep = agent.id;
                     break;
                 }
             }
             showAgents(std::move(saved), keep);
             current = selectedAgent();
-            const Test* running = firstLoad && current != nullptr ? runningTest(current->id) : nullptr;
-            if(running != nullptr) testDropDown.setSelectedItem(static_cast<int>(running - tests.data()));
-            followWatchedMatch();
+            if(const Run now = firstLoad && current != nullptr ? running(current->id) : Run{}) select(now);
+            followLiveMatch();
         } else {
             lastPoll = 0;   // The reply is about one test: read them all right away.
         }
@@ -1068,14 +1069,14 @@ void DuneBenchMenu::finish() {
     refreshSelection();
 }
 
-/// A match watched from here opened its window: bring that to the front once, and only while the player is
+/// A live match started here opened its window: bring that to the front once, and only while the player is
 /// still in this game. The menu's music waits until the last window has closed.
-void DuneBenchMenu::followWatchedMatch() {
+void DuneBenchMenu::followLiveMatch() {
     int window = 0;
     for(const auto& [agentId, byTest] : statuses) {
-        for(const auto& [testId, status] : byTest) window = std::max(window, status.window);
+        for(const auto& [run, status] : byTest) window = std::max(window, status.window);
     }
-    if(window != 0 && window != shownWindow && watchStarted && AgentSeat::System::bringToFront(window)) shownWindow = window;
+    if(window != 0 && window != shownWindow && liveStarted && AgentSeat::System::bringToFront(window)) shownWindow = window;
     if(window != 0 && musicPlayer->isMusicOn()) {
         musicPlayer->setMusic(false);
         musicStopped = true;
@@ -1134,10 +1135,11 @@ void DuneBenchMenu::updateAgentRows() {
 }
 
 std::string DuneBenchMenu::formatAgentRow(const AIModelsMenu::Agent& agent) const {
-    const Test* test = selectedTest();
-    const Test* running = runningTest(agent.id);
-    if(running != nullptr && running != test) return fmt::sprintf(_("%s [Running %s]"), agent.label, running->name);
-    const BenchStatus s = test != nullptr ? statusOf(agent.id, test->id) : BenchStatus{};
+    const Run run = selectedRun(), now = running(agent.id);
+    if(now && !(now == run)) {
+        return fmt::sprintf(now.live ? _("%s [Running %s live]") : _("%s [Running %s]"), agent.label, now.test->name);
+    }
+    const BenchStatus s = run ? statusOf(agent.id, run) : BenchStatus{};
     if(s.state == "running") {
         return s.total > 0 ? fmt::sprintf(_("%s [Running %d/%d]"), agent.label, s.played, s.total)
                            : fmt::sprintf(_("%s [Starting]"), agent.label);
@@ -1156,14 +1158,24 @@ std::string DuneBenchMenu::title(const Test& test) const {
                               : fmt::sprintf(_("%s (%d x %s)"), test.name, test.enemies, levelName(test.level));
 }
 
-std::string DuneBenchMenu::describe(const Test& test) const {
+std::string DuneBenchMenu::title(const Run& run) const {
+    return run.live ? fmt::sprintf(_("%s, live"), title(*run.test)) : title(*run.test);
+}
+
+std::string DuneBenchMenu::describe(const Run& run) const {
+    const Test& test = *run.test;
     const std::string games = test.level.empty()
         ? fmt::sprintf(_("%d games against easy to brutal opponents."), static_cast<int>(test.games.size()))
         : test.enemies == 1 ? fmt::sprintf(_("One game against one opponent (%s)."), levelName(test.level))
                             : fmt::sprintf(_("One game against %d opponents (%s)."), test.enemies, levelName(test.level));
-    return games + " " + fmt::sprintf(_("Your AI is asked for orders about %d to %d times, which often takes %s."),
+    if(run.live) {
+        return games + " " + fmt::sprintf(_("The game runs at normal speed, for %d minutes at most, and does not wait for the AI. "
+                                            "Live games have their own leaderboard."), test.minutes);
+    }
+    return games + " " + fmt::sprintf(_("The game waits while the AI thinks. It is asked for orders about %d to %d times, "
+                                        "which often takes %s."),
                                       test.answersFrom, test.answersTo, duration(test.answersFrom, test.answersTo))
-         + (test.level.empty() ? std::string(" ") + _("In the background several games run at once.") : "");
+         + (test.level.empty() ? std::string(" ") + _("Up to three games run at once.") : "");
 }
 
 std::string DuneBenchMenu::gameLines(const BenchStatus& status) const {
@@ -1191,48 +1203,43 @@ void DuneBenchMenu::refreshSelection() {
     noAgentsLabel.setVisible(statusesLoaded && agents.empty());
     updateAgentRows();
     const AIModelsMenu::Agent* agent = selectedAgent();
-    const Test* test = selectedTest();
-    const std::string description = test != nullptr ? describe(*test) : "";
+    const Run run = selectedRun();
+    const std::string description = run ? describe(run) : "";
     if(testText.getText() != description) testText.setText(description);
 
-    // One button that stops or submits, or the two ways to run.
-    const auto buttons = [this](const std::string& label, bool enabled, bool canWatch) {
+    const auto button = [this](const std::string& label, bool enabled) {
         runButton.setText(label);
         runButton.setEnabled(enabled);
-        watchButton.setVisible(canWatch);
-        watchButton.setEnabled(canWatch && enabled);
     };
-    const std::string runLabel = _("Run in background");
-
     if(!statusesLoaded) {
         showStatus(_("Loading AI models..."));
-        return buttons(runLabel, false, true);
+        return button(_("Run"), false);
     }
-    if(agent == nullptr || test == nullptr) {
+    if(agent == nullptr || !run) {
         showStatus(_("Add an AI model on the Connect Your AI screen first."));
-        return buttons(runLabel, false, true);
+        return button(_("Run"), false);
     }
-    const Test* running = runningTest(agent->id);
+    const Run now = running(agent->id);
     if((action == Action::Start || action == Action::Stop) && actionAgentId == agent->id) {
         const bool stopping = action == Action::Stop;
         showStatus(stopping ? _("Stopping Dune Bench...") : _("Starting Dune Bench..."));
-        return buttons(stopping ? _("Stop") : runLabel, false, !stopping);
+        return button(stopping ? _("Stop") : _("Run"), false);
     }
 
-    const BenchStatus status = statusOf(agent->id, (running != nullptr ? running : test)->id);
+    const BenchStatus status = statusOf(agent->id, now ? now : run);
     const std::string score = fmt::sprintf(_("%d won, %d lost, %d drawn"), status.wins, status.losses, status.draws);
     const bool submit = status.state == "finished" && !status.submitted && !trim(nameTextBox.getText()).empty();
     const auto problem = actionErrors.find(agent->id);
     if(problem != actionErrors.end()) {
         showStatus(problem->second, true);
-    } else if(running != nullptr) {
+    } else if(now) {
         std::string text = status.total == 0 ? std::string(_("Checking that your AI answers..."))
                                              : fmt::sprintf(_("%d of %d games done: %s."), status.played, status.total, score);
-        if(running != test) {
-            text = fmt::sprintf(_("This AI is playing %s now. Stop it to start another test."), title(*running)) + "\n" + text;
+        if(!(now == run)) {
+            text = fmt::sprintf(_("This AI is playing %s now. Stop it to start another test."), title(now)) + "\n" + text;
         }
         text += gameLines(status);
-        if(status.watching && status.window == 0 && status.total > 0) text += std::string("\n") + _("The game then opens in its own window.");
+        if(now.live && status.window == 0 && status.total > 0) text += std::string("\n") + _("The game opens in its own window.");
         showStatus(text);
     } else if(!agent->problems.empty()) {
         showStatus(fmt::sprintf(_("Cannot benchmark this AI yet: %s"), joinProblems(agent->problems)), true);
@@ -1250,8 +1257,8 @@ void DuneBenchMenu::refreshSelection() {
                                               status.played, status.total, score);
         showStatus(text + (status.message.empty() ? "" : "\n" + status.message) + gameLines(status), !status.message.empty());
     }
-    if(running != nullptr) return buttons(_("Stop"), true, false);
-    buttons(submit ? _("Submit") : runLabel, agent->problems.empty(), !submit);
+    if(now) return button(_("Stop"), true);
+    button(submit ? _("Submit") : _("Run"), agent->problems.empty());
 }
 
 const AIModelsMenu::Agent* DuneBenchMenu::selectedAgent() const {
@@ -1259,9 +1266,14 @@ const AIModelsMenu::Agent* DuneBenchMenu::selectedAgent() const {
     return index >= 0 && index < static_cast<int>(agents.size()) ? &agents[index] : nullptr;
 }
 
-const DuneBenchMenu::Test* DuneBenchMenu::selectedTest() const {
+DuneBenchMenu::Run DuneBenchMenu::selectedRun() const {
     const int index = testDropDown.getSelectedIndex();
-    return index >= 0 && index < static_cast<int>(tests.size()) ? &tests[index] : nullptr;
+    return {index >= 0 && index < static_cast<int>(tests.size()) ? &tests[index] : nullptr, liveButton.isChecked()};
+}
+
+void DuneBenchMenu::select(const Run& run) {
+    testDropDown.setSelectedItem(static_cast<int>(run.test - tests.data()));
+    (run.live ? liveButton : waitsButton).setChecked(true);
 }
 
 const DuneBenchMenu::Test* DuneBenchMenu::findTest(const std::string& id) const {
@@ -1269,19 +1281,19 @@ const DuneBenchMenu::Test* DuneBenchMenu::findTest(const std::string& id) const 
     return found != tests.end() ? &*found : nullptr;
 }
 
-DuneBenchMenu::BenchStatus DuneBenchMenu::statusOf(const std::string& agentId, const std::string& testId) const {
+DuneBenchMenu::BenchStatus DuneBenchMenu::statusOf(const std::string& agentId, const Run& run) const {
     const auto agent = statuses.find(agentId);
     if(agent == statuses.end()) return {};
-    const auto status = agent->second.find(testId);
+    const auto status = agent->second.find(run.key());
     return status != agent->second.end() ? status->second : BenchStatus{};
 }
 
-/// The test this AI is playing now: one at a time.
-const DuneBenchMenu::Test* DuneBenchMenu::runningTest(const std::string& agentId) const {
-    const auto agent = statuses.find(agentId);
-    if(agent == statuses.end()) return nullptr;
-    for(const auto& [testId, status] : agent->second) {
-        if(status.state == "running") return findTest(testId);
+/// What this AI is playing now: one test at a time.
+DuneBenchMenu::Run DuneBenchMenu::running(const std::string& agentId) const {
+    for(const Test& test : tests) {
+        for(const bool live : {false, true}) {
+            if(const Run run{&test, live}; statusOf(agentId, run).state == "running") return run;
+        }
     }
-    return nullptr;
+    return {};
 }

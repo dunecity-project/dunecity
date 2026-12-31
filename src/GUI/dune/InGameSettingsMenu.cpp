@@ -111,7 +111,7 @@ void InGameSettingsMenu::init() {
     newGamespeed = currentGame->getGameSpeed();
     const bool mayChangeSpeed=currentGame->canChangeGameSettings();
     gameSpeedMinus.setEnabled(mayChangeSpeed);gameSpeedPlus.setEnabled(mayChangeSpeed);
-    gameSpeedLabel.setText(mayChangeSpeed ? _("Game speed") : _("Game speed (host only)"));
+    gameSpeedLabel.setText(mayChangeSpeed || !pNetworkManager ? _("Game speed") : _("Game speed (host only)"));
     gameSpeedBar.setProgress(100.0 - ((newGamespeed-GAMESPEED_MIN)*100.0)/(GAMESPEED_MAX - GAMESPEED_MIN));
 
     previousVolume = volume = soundPlayer->getSfxVolume();

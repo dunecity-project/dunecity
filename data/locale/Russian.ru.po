@@ -4043,12 +4043,12 @@ msgstr "ПОДКЛЮЧИТЕ СВОЙ ИИ"
 #: src/Menu/AIModelsMenu.cpp:127
 msgid ""
 "A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision is a call on your own plan or key.\n"
-"1. Connect: on the right, sign in with a Claude or ChatGPT plan, or choose a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key (Gemini plans cannot be used here: get a free key from Google AI Studio). Pick a model, then Test and add.\n"
-"2. Play: select your model and press Play to watch it or play against it, or choose it as a player in Custom Game, Random Skirmish or Civilization Wars. The Setup guide has more."
+"1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key. Pick a model, then Test and add.\n"
+"2. Play: select your model and press Play to watch it or play against it, or choose it as a player in Custom Game, Random Skirmish or Civilization Wars. Dune Bench tests how well it plays and puts the result on the public leaderboard."
 msgstr ""
 "Языковая модель может управлять домом: она планирует постройки, производство и улучшения, пока QuantBot ведёт армию. Каждое решение — это запрос по вашей подписке или ключу.\n"
-"1. Подключение: справа войдите через подписку Claude или ChatGPT либо выберите провайдера (Google Gemini, OpenAI, Anthropic, OpenRouter и др.) и вставьте API-ключ (подписки Gemini здесь не работают — получите бесплатный ключ в Google AI Studio). Выберите модель и нажмите «Тест и доб.».\n"
-"2. Игра: выберите модель и нажмите «Играть», чтобы наблюдать за ней или сразиться с ней, либо назначьте её игроком в «Своей игре», «Случайной схватке» или «Civilization Wars». Подробнее — в разделе «Руководство»."
+"1. Подключение: справа войдите через подписку Claude, ChatGPT или Google Antigravity либо выберите провайдера (Google Gemini, OpenAI, Anthropic, OpenRouter и др.) и вставьте API-ключ. Выберите модель и нажмите «Тест и доб.».\n"
+"2. Игра: выберите модель и нажмите «Играть», чтобы наблюдать за ней или сразиться с ней, либо назначьте её игроком в «Своей игре», «Случайной схватке» или «Civilization Wars». Dune Bench проверяет, как хорошо она играет, и заносит результат в общую таблицу лидеров."
 
 #: src/Menu/AIModelsMenu.cpp:135
 msgid "Your models"
@@ -14216,3 +14216,174 @@ msgstr "Неизменённые кампании Sega Mega Drive 1993 года\
 
 msgid "The unmodified 1993 Sega Mega Drive game \"Dune: The Battle for Arrakis\": authentic 1993 unit and structure balance, unified Vehicle Factory, no House IX, and all 27 original campaigns for Atreides, Ordos and Harkonnen."
 msgstr "Неизменённая игра «Dune: The Battle for Arrakis» для Sega Mega Drive (1993): оригинальный баланс юнитов и зданий 1993 года, единый завод техники, без Дома Икс и все 27 оригинальных миссий за Атрейдесов, Ордосов и Харконненов."
+
+msgid "Stop the test? This game starts from the beginning when you continue the test."
+msgstr "Остановить тест? Когда вы продолжите тест, эта игра начнётся сначала."
+
+msgid "Game menu: settings and stopping the test."
+msgstr "Игровое меню: настройки и остановка теста."
+
+msgid "Stop the test"
+msgstr "Остановить тест"
+
+msgid "%d to %d minutes"
+msgstr "от %d до %d минут"
+
+msgid "%d to %d hours"
+msgstr "от %d до %d часов"
+
+msgid "Choose an AI and a test. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
+msgstr "Выберите ИИ и тест. ИИ строит базу, QuantBot командует армией. Тест расходует вашу подписку или средства API. Он идёт и после закрытия этого экрана или игры."
+
+msgid "Select an AI"
+msgstr "Выберите ИИ"
+
+msgid "No AI models yet. Press Back to add one."
+msgstr "Моделей ИИ пока нет. Нажмите «Назад», чтобы добавить."
+
+msgid "In the background"
+msgstr "В фоне"
+
+msgid "Live, in a window"
+msgstr "Вживую, в окне"
+
+msgid "Finished games go on the public leaderboard under this name. Empty: they are not sent."
+msgstr "Законченные игры попадают в общую таблицу лидеров под этим именем. Пусто: не отправляются."
+
+msgid "Leaderboard"
+msgstr "Лидеры"
+
+msgid "%s [Running %s live]"
+msgstr "%s [Идёт вживую: %s]"
+
+msgid "%s [Running %s]"
+msgstr "%s [Идёт: %s]"
+
+msgid "%s [Running %d/%d]"
+msgstr "%s [Идёт %d/%d]"
+
+msgid "%s [Starting]"
+msgstr "%s [Запуск]"
+
+msgid "%s [Submitted %dW-%dL-%dD]"
+msgstr "%s [Отправлено %dВ-%dП-%dН]"
+
+msgid "%s [Done %dW-%dL-%dD]"
+msgstr "%s [Готово %dВ-%dП-%dН]"
+
+msgid "%s [Stopped %d/%d]"
+msgstr "%s [Остановлен %d/%d]"
+
+msgid "%s (not ready)"
+msgstr "%s (не готов)"
+
+msgid "%s (%d games)"
+msgstr "%s (%d игр)"
+
+msgid "%s, live"
+msgstr "%s, вживую"
+
+msgid "%d games against easy to brutal opponents."
+msgstr "%d игр против противников от лёгких до жестоких."
+
+msgid "One game against one opponent (%s)."
+msgstr "Одна игра против одного противника (%s)."
+
+msgid "One game against %d opponents (%s)."
+msgstr "Одна игра, противников: %d (%s)."
+
+msgid "The game runs at normal speed, for %d minutes at most, and does not wait for the AI. Live games have their own leaderboard."
+msgstr "Игра идёт с обычной скоростью, не дольше %d минут, и не ждёт ИИ. Для таких игр есть своя таблица лидеров."
+
+msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
+msgstr "Игра ждёт, пока ИИ думает. Его спрашивают примерно от %d до %d раз, обычно это занимает %s."
+
+msgid "Up to three games run at once."
+msgstr "Одновременно идут до трёх игр."
+
+msgid "%s: won after %d min"
+msgstr "%s: победа за %d мин"
+
+msgid "%s: lost after %d min"
+msgstr "%s: поражение за %d мин"
+
+msgid "%s: draw after %d min, place %d of %d"
+msgstr "%s: ничья за %d мин, место %d из %d"
+
+msgid "%s: draw after %d min"
+msgstr "%s: ничья за %d мин"
+
+msgid "%s: lost, no usable orders"
+msgstr "%s: поражение, нет пригодных приказов"
+
+msgid "%s: playing, %d min"
+msgstr "%s: идёт, %d мин"
+
+msgid "%s: QuantBot plays it first, for comparison"
+msgstr "%s: для сравнения сначала играет QuantBot"
+
+msgid "Loading AI models..."
+msgstr "Загрузка моделей ИИ..."
+
+msgid "Run"
+msgstr "Запустить"
+
+msgid "Add an AI model on the Connect Your AI screen first."
+msgstr "Сначала добавьте модель ИИ на экране «Подключить свой ИИ»."
+
+msgid "Stopping Dune Bench..."
+msgstr "Остановка Dune Bench..."
+
+msgid "Starting Dune Bench..."
+msgstr "Запуск Dune Bench..."
+
+msgid "%d won, %d lost, %d drawn"
+msgstr "побед: %d, поражений: %d, ничьих: %d"
+
+msgid "Checking that your AI answers..."
+msgstr "Проверяем, отвечает ли ваш ИИ..."
+
+msgid "%d of %d games done: %s."
+msgstr "Сыграно %d из %d: %s."
+
+msgid "This AI is playing %s now. Stop it to start another test."
+msgstr "Этот ИИ сейчас играет: %s. Остановите его, чтобы начать другой тест."
+
+msgid "The game opens in its own window."
+msgstr "Игра откроется в своём окне."
+
+msgid "Cannot benchmark this AI yet: %s"
+msgstr "Этот ИИ пока нельзя проверить: %s"
+
+msgid "Not played yet."
+msgstr "Ещё не сыграно."
+
+msgid "Done and on the leaderboard: %s."
+msgstr "Готово, результаты в таблице лидеров: %s."
+
+msgid "Done, not on the leaderboard yet: %s."
+msgstr "Готово, но ещё не в таблице лидеров: %s."
+
+msgid "Stopped before the first game ended. It starts again when you run the test."
+msgstr "Остановлено до конца первой игры. Она начнётся заново, когда вы запустите тест."
+
+msgid "Could not start:\n"
+msgstr "Не удалось запустить:\n"
+
+msgid "Stopped after %d of %d games (%s). Run it again to play the others."
+msgstr "Остановлено после %d из %d (%s). Запустите снова, чтобы сыграть остальные."
+
+msgid "Submit"
+msgstr "Отправить"
+
+msgid "%s has won"
+msgstr "%s: победа"
+
+msgid "%s has lost"
+msgstr "%s: поражение"
+
+msgid "%s: a draw"
+msgstr "%s: ничья"
+
+msgid "%s is thinking (%d s)"
+msgstr "%s думает (%d с)"

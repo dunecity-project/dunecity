@@ -16,7 +16,8 @@ A changed game is a new suite version. A published manifest never changes.
 `run.py` writes one `result.json` per test and keeps it up to date after every game; `tools/dune-bench/result.schema.json` describes it. For each finished game it has the outcome (`won`, `lost`, `time_limit` for a draw, `reply_failure`), the game time, the number of requests, the cost if known, QuantBot's result on the same computer, the place in a draw between separate houses, and every attempt.
 
 - The first finished attempt of a game counts. An attempt that was cut off, by the provider, the computer or the player, stays in the list as `infrastructure_failure` and the game is played again.
-- A game that another test of the same player, model, thinking effort, harness and game version already finished is taken over instead of played again.
+- `live` is true when the games ran live: at normal speed, without waiting for the AI.
+- A game that another test of the same player, model, thinking effort, harness and game version already finished is taken over instead of played again. Live games and games in the background are never exchanged.
 - `status` is `partial` until every game of the test is finished.
 
 ## The leaderboard
@@ -25,7 +26,8 @@ A changed game is a new suite version. A published manifest never changes.
 
 - accepts only the current suite version, by the manifest's SHA-256;
 - lists every finished game once, however often it is sent, under the newest player name;
-- keeps the player name, model, thinking effort, whether it is a player's own program, the game version, and each game's outcome, time, place, requests, cost and start. Nothing else is stored;
+- lists live games on a leaderboard of their own;
+- keeps the player name, model, thinking effort, whether it is a player's own program, whether it was live, the game version, and each game's outcome, time, place, requests, cost and start. Nothing else is stored;
 - refuses a result in which every game is a reply failure.
 
 Results are self-reported: nothing proves that they were played as described.

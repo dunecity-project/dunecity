@@ -66,6 +66,8 @@ INFORMED = {  # informed cadence: (seat revision, harness description)
         'of rejected orders, and optionally the native control game as a benchmark with its waves and army traded. '
         'Observer route, reply-format-2.')),
 }
+LIVE = (' Live: the game runs in a window at normal speed and does not wait for the model; orders reach it when the reply does, '
+        'and rejected ones come back with the next question.')
 REFLECTION = ' After each round the model writes the memory for the next one, from pages on its decisions, QuantBot and losses.'
 
 
@@ -309,7 +311,7 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
             if prior_memory is not None:
                 command += ['--prior-memory', str(prior_memory)]
         if cell['cadence'] in INFORMED:
-            command += ['--informed', str(INFORMED[cell['cadence']][0]), '--fix-rounds', str(INFORMED_FIX_ROUNDS)]
+            command += ['--informed', str(INFORMED[cell['cadence']][0]), '--fix-rounds', str(0 if args.watch else INFORMED_FIX_ROUNDS)]
             if benchmark_dir is not None:
                 command += ['--benchmark-dir', str(benchmark_dir)]
     return command
@@ -656,8 +658,10 @@ def harness_metadata(args, cells, tier_definition=None):
     if informed:
         revision = INFORMED[informed[-1]][0]
         configuration['informed'] = dict(revision=informed[-1], benchmark=not args.no_benchmark,
-                                         fix_rounds=INFORMED_FIX_ROUNDS,
+                                         fix_rounds=0 if args.watch else INFORMED_FIX_ROUNDS,
                                          army_orders=['attack'] if revision > 1 else ['attack', 'retreat', 'auto'])
+    if args.watch:
+        configuration['live'] = True
     if args.harness_file:
         metadata = load(args.harness_file)
         external = metadata.pop('configuration', {})
@@ -678,7 +682,7 @@ def harness_metadata(args, cells, tier_definition=None):
             'or cadence-v2/new cells, with reply-format correctness patch1.'
         )
         if informed:
-            description = INFORMED[informed[-1]][1] + (REFLECTION if adaptive else '')
+            description = INFORMED[informed[-1]][1] + (REFLECTION if adaptive else '') + (LIVE if args.watch else '')
         name = 'agent-seat-informed' if informed else 'agent-seat-reference'
         if args.engine == 'command':
             name, description = 'own-program', "A player's own program, given what the reference seat shows a model."
@@ -734,9 +738,10 @@ def main():
                         help='Start over when the results directory holds a run of another game version, model or effort')
     parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use 1')
     parser.add_argument('--watch', metavar='NAME',
-                        help='Play in a window for a person to watch, one game at a time, with this name for the AI')
+                        help='Play live, a category of its own: in a window at normal speed, without waiting for the '
+                             'model, one game at a time, with this name for the AI')
     parser.add_argument('--watch-settings', type=Path, metavar='INI',
-                        help="With --watch: that person's Dune City.ini, for their window, sound, language and game speed")
+                        help="With --watch: that person's Dune City.ini, for their window, sound and language")
     parser.add_argument('--reuse', type=Path, nargs='+', default=[], metavar='RESULTS',
                         help='Results folders of other tests: games this model finished there on the same game and '
                              'harness are not played again')
@@ -868,7 +873,7 @@ def main():
     environment['DUNE_BENCH_MODEL_ID'] = args.model
     environment['DUNE_BENCH_THINKING_EFFORT'] = args.effort
     identity = dict(suite=dict(id=manifest['suite_id'], version=manifest['suite_version'], manifest_sha256=sha256(manifest_path)),
-                    tier=args.tier, game=game_block(runtime),
+                    tier=args.tier, live=bool(args.watch), game=game_block(runtime),
                     harness=metadata)
     if filled:
         identity['filled_elsewhere'] = filled

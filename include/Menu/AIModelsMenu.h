@@ -30,6 +30,7 @@
 #include <GUI/DropDownBox.h>
 #include <GUI/Label.h>
 #include <GUI/ListBox.h>
+#include <GUI/RadioButton.h>
 #include <GUI/StaticContainer.h>
 #include <GUI/TextBox.h>
 #include <GUI/TextButton.h>
@@ -170,9 +171,10 @@ private:
 
 /**
     Dune Bench (opened from Connect Your AI, or --Open=bench): pick a saved AI and a test (Lite, Medium or
-    one map), then run it in the background or watch it. Shows how far every AI is with that test.
+    one map), and how it is played: in the background, where the game waits while the AI thinks, or live at
+    normal speed. Shows how far every AI is with that test played that way.
 
-    A watched match is a game of its own in a second window. This menu hands it the front of the screen and
+    A live match is a game of its own in a second window. This menu hands it the front of the screen and
     keeps its own music off while that window is open.
 */
 class DuneBenchMenu : public MenuBase {
@@ -190,6 +192,15 @@ private:
         std::vector<std::string> games;
         int enemies = 0;
         int answersFrom = 0, answersTo = 0; ///< how often the AI is asked for orders
+        int minutes = 0;                    ///< the longest a game lasts
+    };
+    /// A test played one of the two ways.
+    struct Run {
+        const Test* test = nullptr;
+        bool live = false;
+        explicit operator bool() const { return test != nullptr; }
+        bool operator==(const Run& other) const { return test == other.test && live == other.live; }
+        std::string key() const { return test->id + (live ? "-live" : ""); }
     };
     struct GameStatus {
         std::string id;
@@ -205,12 +216,11 @@ private:
         int losses = 0;
         int draws = 0;
         bool submitted = false;
-        bool watching = false;
-        int window = 0;                     ///< the process of the match someone watches
+        int window = 0;                     ///< the process of the live match's window
         std::string message;
         std::vector<GameStatus> games;      ///< finished, then being played
     };
-    using Statuses = std::map<std::string, BenchStatus>;    ///< by test
+    using Statuses = std::map<std::string, BenchStatus>;    ///< by Run::key
     enum class Action { None, StatusAll, Start, Stop };
 
     static BenchStatus readStatus(const AgentSeat::Json& object);
@@ -218,23 +228,25 @@ private:
 
     void layoutControls();
     void pollAll();
-    void run(bool watch);
+    void pressRun();
     void finish();
     void showAgents(std::vector<AIModelsMenu::Agent> saved, const std::string& preferred);
     void showTests(std::vector<Test> offered);
     void updateAgentRows();
     void refreshSelection();
+    void select(const Run& run);
     void showStatus(const std::string& text, bool error = false);
-    void followWatchedMatch();
+    void followLiveMatch();
     std::string formatAgentRow(const AIModelsMenu::Agent& agent) const;
     std::string title(const Test& test) const;
-    std::string describe(const Test& test) const;
+    std::string title(const Run& run) const;
+    std::string describe(const Run& run) const;
     std::string gameLines(const BenchStatus& status) const;
     const AIModelsMenu::Agent* selectedAgent() const;
-    const Test* selectedTest() const;
+    Run selectedRun() const;
     const Test* findTest(const std::string& id) const;
-    BenchStatus statusOf(const std::string& agentId, const std::string& testId) const;
-    const Test* runningTest(const std::string& agentId) const;
+    BenchStatus statusOf(const std::string& agentId, const Run& run) const;
+    Run running(const std::string& agentId) const;
 
     std::vector<AIModelsMenu::Agent> agents;
     std::vector<Test> tests;
@@ -247,8 +259,8 @@ private:
     std::string actionAgentId;
     Uint32 lastPoll = 0;
     std::unique_ptr<AgentSeat::HarnessCall> call;
-    bool watchStarted = false;          ///< "Run and watch" was pressed here
-    int shownWindow = 0;                ///< the watched match this menu already brought to the front
+    bool liveStarted = false;           ///< a live test was started here
+    int shownWindow = 0;                ///< the live match this menu already brought to the front
     bool musicStopped = false;
 
     StaticContainer windowWidget;
@@ -261,13 +273,15 @@ private:
 
     Label           testTitle;
     DropDownBox     testDropDown;
+    RadioButtonManager paceButtons;     ///< outlives its two buttons
+    RadioButton     waitsButton;
+    RadioButton     liveButton;
     TextView        testText;
     Label           nameLabel;
     TextBox         nameTextBox;
     TextView        nameHint;
     TextView        statusText;
     TextButton      runButton;
-    TextButton      watchButton;
 
     TextButton      backButton;
     TextButton      boardButton;

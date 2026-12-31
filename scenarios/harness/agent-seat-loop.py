@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Outside-the-LLM turn loop, with explicit CLI or direct-API model calls."""
 import argparse
-from collections import Counter
+from collections import Counter, deque
+from contextlib import suppress
+import functools
 from itertools import islice
 import hashlib
 import json
@@ -754,6 +756,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
     if getattr(args, 'realtime', None):
         context['realtime'] = args.realtime
+    if getattr(args, 'answer_delay', None) is not None:
+        context['answer_delay_seconds'] = args.answer_delay
     if report:
         context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
     guidance = getattr(args, 'planning_guidance', 'tuned')
@@ -794,7 +798,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
-        instructions = informed_instructions(instructions, args.informed)
+        instructions = informed_instructions(instructions, args.informed, live=bool(getattr(args, 'watch', None)))
         if args.informed > 1 and guidance == "tuned":
             instructions += "\n" + MILITARY_GUIDANCE
         if mobile_orders(state):
@@ -845,7 +849,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 response, usage, actual_model = decode_reply(raw, engine)
             if (response.get('game_id') != state['game_id'] or
                     type(response.get('turn_id')) is not int or response.get('turn_id') != turn):
-                raise DecisionFormatError('game_id or turn_id does not match this paused state', usage, actual_model)
+                raise DecisionFormatError('game_id or turn_id does not match this state', usage, actual_model)
             if (not isinstance(response.get('orders'), list) or len(response['orders']) > 64 or
                     any(not isinstance(order, dict) for order in response['orders'])):
                 raise DecisionFormatError('orders must be an array of at most 64 order objects', usage, actual_model)
@@ -891,7 +895,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 error.attempts = attempts
                 raise
             correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + str(error) +
-                          '. Send the whole decision again for this unchanged paused state: one JSON object with "orders" '
+                          '. Send the whole decision again for this same state: one JSON object with "orders" '
                           'and the other fields, and ' +
                           json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
                           '. No explanation or Markdown.')
@@ -1015,44 +1019,100 @@ def turn_window(args, state, informed):
 LOSS_GAP = 15  # Game seconds between repeated loss notifications in informed matches.
 
 
-def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None, cadence=None,
-                   waker=None):
-    """Execute standing choices while coalescing routine events and rejected-order noise."""
-    cadence = cadence if cadence is not None else DecisionCadence()
-    start = state['seconds']
-    opened = state
-    known_builders = {b['id'] for b in state['builders']}
-    alerts = []
-    pending_idle = set()
-    segments = 0
-    model_wake_pending = pending_loss = False
-    # Keep the first loss immediate, including when another type of event just woke the player.
-    next_loss = getattr(cadence, 'last_loss_notice', -LOSS_GAP) + LOSS_GAP if waker is not None else 0
-    while True:
-        elapsed = state['seconds'] - start
-        target = minimum if wake_policy == 'all' else seconds
-        duration = 1 if model_wake_pending else max(1, math.ceil(target - elapsed)) if elapsed < target else seconds
-        if pending_loss:
-            duration = min(duration, max(1, math.ceil(next_loss - state['seconds'])))
-        state = game.advance(duration)
-        segments += 1
-        alerts.extend(state['alerts'])
-        builders = {b['id'] for b in state['builders']}
-        fresh_builders = builders - known_builders
-        if standing is not None and fresh_builders:
+class LiveDecision:
+    """What the model decides in a live game: it answers in a thread of its own while the game goes on. A call that
+    outlasts the game is ended or left behind, so that a hanging one never holds up the result."""
+    def __init__(self, decide):
+        self.began, self.reply, self.error = time.monotonic(), None, None
+        self.thread = threading.Thread(target=self.run, args=(decide,), name='decision', daemon=True)
+        self.thread.start()
+
+    def run(self, decide):
+        try:
+            self.reply = decide()
+        except BaseException as error:
+            self.error = error
+
+    def result(self):
+        self.thread.join()
+        if self.error is not None:
+            raise self.error
+        return self.reply
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.thread.is_alive():
+            end_agent_processes()
+            self.thread.join(3)
+
+
+class Window:
+    """The game between two decisions: it runs the standing plans and coalesces routine events and rejected-order noise,
+    until the next decision is due by the clock or by an event."""
+    def __init__(self, game, state, seconds, minimum, *, wake_policy='all', standing=None, reporter=None, cadence=None,
+                 waker=None):
+        self.game, self.seconds, self.minimum, self.wake_policy = game, seconds, minimum, wake_policy
+        self.standing, self.reporter, self.waker = standing, reporter, waker
+        self.cadence = cadence if cadence is not None else DecisionCadence()
+        self.state = self.opened = state
+        self.known_builders, self.fresh_builders = {b['id'] for b in state['builders']}, set()
+        self.alerts, self.automatic, self.pending_idle, self.segments = [], [], set(), 0
+        self.due = self.pending_loss = False
+        # Keep the first loss immediate, including when another type of event just woke the player.
+        self.next_loss = getattr(self.cadence, 'last_loss_notice', -LOSS_GAP) + LOSS_GAP if waker is not None else 0
+
+    def think(self, decision):
+        """Live: the game goes on until the model has answered, or it is over. What falls due meanwhile waits for that."""
+        while not self.state['done']:
+            self.advance(1, thinking=int(time.monotonic() - decision.began))
+            if self.state['done']:
+                return
+            self.judge()
+            if not decision.thread.is_alive():
+                return  # Its orders come first; what the plans start now goes with them.
+            self.follow_plans()
+
+    def run(self):
+        """Play on until the next decision is due; the state then lists everything that happened in this window."""
+        ordered = self.due  # Due before a live answer came: its orders still take effect first.
+        while not self.due and not self.state['done']:
+            elapsed = self.state['seconds'] - self.opened['seconds']
+            target = self.minimum if self.wake_policy == 'all' else self.seconds
+            duration = max(1, math.ceil(target - elapsed)) if elapsed < target else self.seconds
+            if self.pending_loss:
+                duration = min(duration, max(1, math.ceil(self.next_loss - self.state['seconds'])))
+            self.advance(duration)
+            if not self.state['done']:
+                self.judge()
+                ordered = self.follow_plans()
+        if ordered and not self.state['done']:
+            self.advance(1)
+        self.state['alerts'] = self.alerts
+        return self.state
+
+    def advance(self, duration, **live):
+        self.state = self.game.advance(duration, **live)
+        self.segments += 1
+        self.alerts.extend(self.state['alerts'])
+        self.fresh_builders = {b['id'] for b in self.state['builders']} - self.known_builders
+        if self.standing is not None and self.fresh_builders:
             # A factory whose type already has a plan starts on it and needs no call.
-            planned = standing.adopt(state, fresh_builders)
-            known_builders |= planned
-            fresh_builders -= planned
-        if state['done'] or model_wake_pending:
-            state['alerts'] = alerts
-            return state, segments
-        elapsed = state['seconds'] - start
+            planned = self.standing.adopt(self.state, self.fresh_builders)
+            self.known_builders |= planned
+            self.fresh_builders -= planned
+
+    def judge(self):
+        """Whether the next decision is due."""
+        state, cadence, waker = self.state, self.cadence, self.waker
+        elapsed = state['seconds'] - self.opened['seconds']
+        builders = {b['id'] for b in state['builders']}
         # Harvesters are still reported in alerts. Informed play waits for the next decision.
-        pending_loss = pending_loss or any(a['event'] == 'refinery_lost'
+        self.pending_loss = self.pending_loss or any(a['event'] == 'refinery_lost'
                      or (waker is None and a['event'] == 'harvester_lost')
-                     or (a['event'] == 'object_lost' and a['id'] in known_builders) for a in state['alerts'])
-        urgent = pending_loss and state['seconds'] >= next_loss
+                     or (a['event'] == 'object_lost' and a['id'] in self.known_builders) for a in state['alerts'])
+        urgent = self.pending_loss and state['seconds'] >= self.next_loss
         idle_builders = {a['id'] for a in state['alerts']
                          if a['event'] in ('builder_idle', 'placement_blocked') or
                          (a['event'] == 'build_finished' and a['id'] in builders)}
@@ -1062,43 +1122,45 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
         suppressed = idle_builders & cadence.blocked
         cadence.suppressed_rejection_wakes += len(suppressed)
         idle_builders.difference_update(suppressed)
-        pending_idle.update(idle_builders)
-        timer = elapsed >= seconds
-        model_due = (wake_policy == 'all' and elapsed >= minimum) or (
-            timer and bool(pending_idle or cadence.rejections))
-        wake = urgent or bool(fresh_builders) or model_due
-        extra = waker.reason(state, opened, elapsed, standing, cadence.reason) if waker is not None and not wake else None
+        self.pending_idle.update(idle_builders)
+        timer = elapsed >= self.seconds
+        model_due = (self.wake_policy == 'all' and elapsed >= self.minimum) or (
+            timer and bool(self.pending_idle or cadence.rejections))
+        wake = not self.due and (urgent or bool(self.fresh_builders) or model_due)
+        extra = (waker.reason(state, self.opened, elapsed, self.standing, cadence.reason)
+                 if waker is not None and not wake and not self.due else None)
         wake = wake or bool(extra)
         if timer:
             cadence.blocked.clear()
         if not wake and (idle_builders or state['alerts']):
             cadence.deferred_nonurgent_wakes += 1
         if wake:
-            if pending_loss:
+            self.due = True
+            if self.pending_loss:
                 cadence.last_loss_notice = state['seconds']
             cadence.urgent = urgent
-            cadence.reason = 'economic_or_producer_loss' if urgent else 'new_producer' if fresh_builders else extra or 'timer'
-        if standing is not None:
-            orders = standing.ready(state)
-            if orders:
-                receipt = game.send_orders(orders)
-                standing.accept(orders, receipt['results'])
-                cadence.record(orders, receipt['results'])
-                pending_idle.difference_update(order['builder'] for order in orders)
-                if reporter is not None:
-                    reporter.ordered(state, orders, receipt['results'])
-                automatic.append(dict(turn_id=state['turn_id'], seconds=state['seconds'],
-                                      orders=orders, results=receipt['results']))
-                if waker is not None and not all(result['ok'] for result in receipt['results']):
-                    wake = True  # Informed seat: a rejected standing order goes back to the model at once.
-                    cadence.urgent, cadence.reason = True, 'standing_rejected'
-                model_wake_pending = wake
-                state = game.get_state()
-                continue
-        if wake:
-            state['alerts'] = alerts
-            return state, segments
+            cadence.reason = ('economic_or_producer_loss' if urgent else 'new_producer' if self.fresh_builders
+                              else extra or 'timer')
 
+    def follow_plans(self):
+        """Give the orders the standing plans have ready; True when there were any."""
+        state, cadence = self.state, self.cadence
+        orders = self.standing.ready(state) if self.standing is not None else []
+        if not orders:
+            return False
+        receipt = self.game.send_orders(orders)
+        self.standing.accept(orders, receipt['results'])
+        cadence.record(orders, receipt['results'])
+        self.pending_idle.difference_update(order['builder'] for order in orders)
+        if self.reporter is not None:
+            self.reporter.ordered(state, orders, receipt['results'])
+        self.automatic.append(dict(turn_id=state['turn_id'], seconds=state['seconds'],
+                                   orders=orders, results=receipt['results']))
+        if self.waker is not None and not all(result['ok'] for result in receipt['results']):
+            self.due = True  # Informed seat: a rejected standing order goes back to the model at once.
+            cadence.urgent, cadence.reason = True, 'standing_rejected'
+        self.state = self.game.get_state()
+        return True
 
 
 from agent_seat_plans import StandingPlan
@@ -1331,6 +1393,22 @@ def main():
         latencies, token_usage = [], Counter()
         usage_turns = 0
         notes_file.write_text(json.dumps(dict(game_id=state['game_id'], notes=notes, previous=previous)) + '\n')
+        live = bool(args.watch) and args.preset != 'none'
+        delays = deque(maxlen=5)  # Live: game seconds from the last questions to their orders.
+
+        def next_window(state):
+            return Window(game, state, *turn_window(args, state, informed=journal is not None), wake_policy=args.wake_policy,
+                          standing=standing, reporter=reporter, cadence=cadence, waker=waker)
+
+        def followed(window):
+            """Count what the standing plans ordered in this window."""
+            nonlocal automatic_count, rejected, native_turns
+            native_turns += window.segments
+            for batch in window.automatic:
+                automatic_count += len(batch['orders'])
+                rejected += sum(not r['ok'] for r in batch['results'])
+                reasons.update(r['reason'] for r in batch['results'] if not r['ok'])
+
         for _ in range(args.max_turns):
             if state['done']:
                 break
@@ -1342,18 +1420,36 @@ def main():
                 orders, metadata = [], dict(engine='control', model=None, reported_model=None, tokens=None,
                                             usage_reported=False, latency_seconds=0.0, notes='')
             else:
+                if live:
+                    args.answer_delay = round(sum(delays) / len(delays)) if delays else 30
                 if intel is not None:
                     window, minimum = turn_window(args, state, informed=True)
+                    if live:  # The next orders come one answer after the next question, and that after this answer.
+                        window, minimum = (max(span, args.answer_delay) + args.answer_delay for span in (window, minimum))
                     intel.pilot_plans = args.standing_context
                     intel.port_previous = previous
                     intel_text = intel.section(state, next_turn=minimum if args.wake_policy == 'all' else window)
                     args.intelligence = driver_notes(state,game) + intel_text + '\n' + journal.view(intel.metrics)
-                try:
-                    args.plan_revision_due = turns % args.plan_refresh_turns == 0
-                    args.recent_rejections = cadence.context()
+                args.plan_revision_due = turns % args.plan_refresh_turns == 0
+                args.recent_rejections = cadence.context()
+                ask = functools.partial(invoke, args, state, game.results, knowledge, notes, previous, journal=journal)
+                if live:
+                    segment, draft = next_window(state), standing.draft() if standing is not None else None
+                    with LiveDecision(functools.partial(ask, standing=draft)) as decision:
+                        segment.think(decision)
+                    if segment.state['done']:  # The game was over before the answer came.
+                        followed(segment)
+                        state = segment.state
+                        break
+                    ask = decision.result
+                    delays.append(segment.state['seconds'] - state['seconds'])
+                else:
                     wall_throttle_seconds += cadence.pace(args.min_decision_wall_seconds)
-                    orders, metadata = invoke(args, state, game.results, knowledge, notes, previous, standing=standing,
-                                              journal=journal)
+                try:
+                    orders, metadata = ask() if live else ask(standing=standing)
+                    if live and standing is not None:
+                        with suppress(ValueError):  # invoke has checked these rows already: a bad one is known.
+                            standing.update(metadata['standing_plan'], state)
                     agent_calls += len(metadata['attempts'])
                     if standing is not None:
                         metadata.pop('standing_plan')
@@ -1363,17 +1459,18 @@ def main():
                     agent_calls += len(getattr(error, 'attempts', []))
                     failure = reply_failure(error, state, game.results)
                     break
+            now = segment.state if live else state  # What the orders find.
             direct_count = len(orders)
-            automatic_orders = standing.ready(state, {o.get('builder') for o in orders}, 64 - direct_count) if standing is not None and direct_count < 64 else []
+            automatic_orders = standing.ready(now, {o.get('builder') for o in orders}, 64 - direct_count) if standing is not None and direct_count < 64 else []
             orders = orders + automatic_orders
             receipts = game.send_orders(orders)
-            reporter.ordered(state, orders, receipts['results'])
+            reporter.ordered(now, orders, receipts['results'])
             cadence.record(orders, receipts['results'], decision=True)
             if standing is not None:
                 standing.accept(automatic_orders, receipts['results'][direct_count:])
                 automatic_count += len(automatic_orders)
-            if args.watch and args.preset != 'none':
-                announce(game, summary(orders, receipts['results'], state), metadata['notes'], picture(orders, receipts['results']))
+            if live:
+                announce(game, summary(orders, receipts['results'], now), metadata['notes'], picture(orders, receipts['results']))
             rejected_turn = sum(not r['ok'] for r in receipts['results'])
             rejected += rejected_turn
             reasons.update(r['reason'] for r in receipts['results'] if not r['ok'])
@@ -1426,32 +1523,23 @@ def main():
                 if still == pending:
                     break  # Unchanged orders failed for unchanged reasons; the next turn lists them again.
                 pending, accepted = still, len(fixed) - len(still)
-            automatic_batches = []
-            if failure is None:
-                window, minimum = turn_window(args, state, informed=journal is not None)
-                next_state, segments = advance_window(game, state, window, minimum,
-                                                       wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches,
-                                                       reporter=reporter, cadence=cadence, waker=waker)
-            else:
-                next_state, segments = state, 0  # The failed fix ends the game without another turn.
-            for batch in automatic_batches:
-                automatic_count += len(batch['orders'])
-                rejected += sum(not r['ok'] for r in batch['results'])
-                reasons.update(r['reason'] for r in batch['results'] if not r['ok'])
-            native_turns += segments
+            if not live:
+                segment = next_window(state)
+            next_state = segment.run() if failure is None else state  # A failed fix ends the game without another turn.
+            followed(segment)
             notes = metadata.pop('notes')
             new_goals = metadata.pop('goals', None)
             if new_goals is not None:
                 goals = new_goals
             previous = dict(turn_id=state['turn_id'], orders=orders, results=receipts['results'])
-            previous['automatic_batches'] = automatic_batches
+            previous['automatic_batches'] = segment.automatic
             if fixes:
                 previous['fixes'] = fixes
             notes_file.write_text(json.dumps(dict(game_id=state['game_id'], notes=notes, previous=previous), indent=2) + '\n')
             entry = dict(game_id=state['game_id'], turn_id=state['turn_id'], cycle=state['cycle'],
-                         seconds=state['seconds'], next_seconds=next_state['seconds'], native_advances=segments,
+                         seconds=state['seconds'], next_seconds=next_state['seconds'], native_advances=segment.segments,
                          orders=orders, results=receipts['results'], rejected_orders=rejected_turn,
-                         automatic_batches=automatic_batches,
+                         automatic_batches=segment.automatic, **(dict(landed_seconds=now['seconds']) if live else {}),
                          alerts=next_state['alerts'], notes=notes,
                          harness_revision=revision, wake_reason=cadence.reason,
                          economy=next_state['economy'], army=next_state['army'], **metadata)
