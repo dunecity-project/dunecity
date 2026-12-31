@@ -250,6 +250,7 @@ The results folder holds `report.md`, `live-turns.jsonl` and `score.json`, as in
 
 - **Every decision is a request to your provider, all game long.** A 20 minute game makes a few dozen requests with a slow model and a few hundred with a fast one.
 - **On a subscription,** this counts against your plan's usage limits like any other use.
+- **On a Google plan,** the AI stops when the plan is used up. Dune City never spends paid Google credits.
 - **On an API key,** the provider bills each request. Check its prices before a long game.
 - **Ollama and LM Studio** cost nothing per request.
 - **What the model receives:** a description of the game and its rules. Dune City never sends your files or other data.

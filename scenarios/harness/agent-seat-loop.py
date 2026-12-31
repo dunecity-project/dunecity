@@ -647,11 +647,15 @@ def observation_view(state, detail):
 
 
 AGY_EFFORT_SUFFIXES = ('-none', '-low', '-medium', '-high', '-xhigh', '-max')
+# A plan stays a plan: Google's paid credits stay off when it is used up. Antigravity's own tools have no part in a reply.
+AGY = ('agy', '--disable-slash-commands', '--output-format', 'json', '--settings', json.dumps(dict(
+    useG1Credits=False, permissions=dict(deny=['read_file(*)', 'write_file(*)', 'edit_file(*)', 'command(*)', 'read_url(*)', 'mcp(*)']))))
 
 
 def engine_command(args, system, prompt, directory, command_input):
     """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
-    on stdin; a model CLI takes the prompt as its last argument; a direct-API engine has no command."""
+    on stdin, and so does Antigravity its prompt; another model CLI takes the prompt as its last argument; a direct-API
+    engine has no command."""
     if args.command:
         return [part.replace('{model}', args.model or '') for part in agent_seat_platform.split(args.command)], command_input(), 'command'
     engine = args.engine
@@ -665,7 +669,7 @@ def engine_command(args, system, prompt, directory, command_input):
         command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
                    '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
     elif engine == 'antigravity':
-        command = ['agy', '--disable-slash-commands', '--output-format', 'json']
+        command = list(AGY)
     else:
         command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
                    '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
@@ -686,11 +690,10 @@ def engine_command(args, system, prompt, directory, command_input):
     if args.model:
         command += ['--model', args.model]
     if engine == 'antigravity':
-        combined = (system + '\n\n' + prompt
-                    + '\n\nReply with ONLY the raw JSON object. No prose, no markdown fences, and do not call any tools.')
-        command += ['-p', combined]
-    else:
-        command.append(system + prompt if engine == 'codex' else prompt)
+        # Windows allows a command line of 32,767 characters, and a prompt is longer.
+        return command, (system + '\n\n' + prompt + '\n\nReply with ONLY the raw JSON object. No prose, no markdown fences, '
+                         'and do not call any tools.'), engine
+    command.append(system + prompt if engine == 'codex' else prompt)
     return command, None, engine
 
 

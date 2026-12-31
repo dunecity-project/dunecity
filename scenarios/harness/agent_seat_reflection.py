@@ -596,7 +596,7 @@ def invoke_reflection(loop, args, debrief, output_dir, logs_root):
         command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
                    '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(logs_root), '--json']
     elif engine == 'antigravity':
-        command = ['agy', '--disable-slash-commands', '--output-format', 'json']
+        command = ['agy', '--disable-slash-commands', '--output-format', 'json', '--settings', '{"useG1Credits":false}']
     else:
         command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools',
                    '--tools', 'read,grep,glob', '--no-session', '--no-context-files',

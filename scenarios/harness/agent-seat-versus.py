@@ -101,7 +101,8 @@ def decode_reply(raw, engine):
             raise RuntimeError('Claude omitted its completion envelope')
         if envelope.get('is_error'):
             raise provider_failure('Claude Code reported an error: ' + str(envelope['result']), _usage(envelope), envelope.get('model'))
-        model = envelope.get('model') or next(iter(envelope.get('modelUsage', {})), None)
+        used = envelope.get('modelUsage') or {}
+        model = envelope.get('model') or max(used, key=lambda name: used[name].get('costUSD') or 0, default=None)
         return _decision(envelope['result'], _usage(envelope), model)
     if engine == 'antigravity':
         try:

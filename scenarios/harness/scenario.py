@@ -694,7 +694,7 @@ def hosted_seat(build, out):
     if (profile / 'replay' / 'auto.rpl').exists():
         raise AssertionError('A game with an agent seat recorded a replay')
     # Guard rail for GitHub #168: Windows caps command lines at 32,767 chars (.cmd at 8,191),
-    # so long Claude and Codex prompts must move off the command line onto a file + stdin.
+    # so long Claude, Codex and Antigravity prompts must move off the command line onto a file + stdin.
     import importlib.util
     import agent_seat_platform
     loop_spec = importlib.util.spec_from_file_location('_scenario_loop', HERE / 'agent-seat-loop.py')
@@ -702,7 +702,7 @@ def hosted_seat(build, out):
     loop_spec.loader.exec_module(loop_mod)
     big_system = 'S' * 40000
     big_prompt = 'P' * 60000
-    for engine in ('claude', 'codex'):
+    for engine in ('claude', 'codex', 'antigravity'):
         call_args = argparse.Namespace(command=None, engine=engine, model='test-model', effort='low')
         cmd, stdin, kind = loop_mod.engine_command(call_args, big_system, big_prompt, out, lambda: '')
         sys_file = out / f'{engine}.system-prompt.txt'
@@ -716,6 +716,9 @@ def hosted_seat(build, out):
                     raise AssertionError('Windows claude system-prompt file missing or mismatched')
                 if win_stdin != big_prompt:
                     raise AssertionError('Windows claude prompt did not move to stdin')
+            elif engine == 'antigravity':
+                if big_system not in win_stdin or big_prompt not in win_stdin:
+                    raise AssertionError('The Antigravity prompt is not on stdin')
             else:
                 if win_cmd[-1] != '-' or win_stdin != big_system + big_prompt:
                     raise AssertionError(f'Windows codex prompt did not move to stdin: tail={win_cmd[-1]!r}')
