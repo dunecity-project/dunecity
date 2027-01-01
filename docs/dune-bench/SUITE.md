@@ -7,12 +7,12 @@ The newest manifest in [benchmarks/dune-bench/](../../benchmarks/dune-bench/) li
 | Game | Map | Opponents | QuantBot in the AI's place |
 |---|---|---|---|
 | `penny-easy` | Habbanya-Penny Revised, 1v1 | 1 Easy | Won after 28:29 |
-| `chvrches-easy` | Sihaya-Chvrches, 1v1 | 1 Easy | Won after 23:08 |
-| `tuono-orac-medium` | Tuono-Orac, 1v1 | 1 Medium | Won after 20:40 |
-| `ferryman-medium` | Sihaya-Ferryman, 1v1 | 1 Medium | Won after 31:24 |
-| `tuono-orac-hard` | Tuono-Orac, 1v1 | 1 Hard | Won after 23:03 |
+| `penny-medium` | Habbanya-Penny Revised, 1v1 | 1 Medium | Won after 28:44 |
+| `penny-hard` | Habbanya-Penny Revised, 1v1 | 1 Hard | Won after 30:42 |
 | `penny-brutal` | Habbanya-Penny Revised, 1v1 | 1 Brutal | Won after 32:11 |
-| `alkozeltser-easy` | Alkozeltser 4, 6 houses, 256x256 | 5 Easy, allied | Won after 69:08 |
+| `tuono-orac-brutal` | Tuono-Orac, 1v1 | 1 Brutal | Won after 23:03 |
+| `ferryman-brutal` | Sihaya-Ferryman, 1v1 | 1 Brutal | Won after 42:58 |
+| `alkozeltser-medium` | Alkozeltser 4, 4 houses, 6 starting places, 256x256 | 3 Medium, allied | Lost after 31:36 |
 | `sardaukar-outpost-brutal` | The Sardaukar Outpost, 2 houses, 4 starting places | 1 Brutal | Won after 54:23 |
 | `all-against-atreides-hard` | All against Atreides, 5 houses | 4 Hard AI Players, allied | Won after 27:40 |
 
@@ -70,6 +70,7 @@ The score of a test is the average over its games, and the leaderboard ranks by 
 
 Results compare only within one suite version. A new version is a new manifest; a published one never changes.
 
+- **1.14.0**: one Easy duel instead of two, and four Brutal games on four maps. New: Habbanya-Penny against Medium and Hard, Tuono-Orac and Sihaya-Ferryman against Brutal, Alkozeltser against three allied Medium opponents. Out: Sihaya-Chvrches, Tuono-Orac against Medium and Hard, Sihaya-Ferryman against Medium, and Alkozeltser against five Easy opponents. The other four games are unchanged.
 - **1.13.0**: the maps people play most, against the QuantBot of game 1.0.910, which is stronger from Medium up. New: Sihaya-Chvrches, Sihaya-Ferryman and The Sardaukar Outpost; Alkozeltser against five allied Easy opponents. Out: Moshpit, Ergsun-Prometh and Tuono-Orac against Brutal.
 - **1.12.0**: nine independent games from easy to hard, as the tests Lite, Medium and one game. Games against Easiest and Easy opponents. Every finished game can be sent by itself.
 - **1.11.0 and older**: other games and settings, among them generated maps and series in which the AI took notes from game to game. Their manifests are in the same folder, and their descriptions in this file's history.

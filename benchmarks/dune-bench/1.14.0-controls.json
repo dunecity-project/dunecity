@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "suite_id": "dune-bench",
+  "suite_version": "1.14.0",
+  "seat_route": "observer",
+  "status": "recorded",
+  "controls": [
+    {
+      "cell_id": "smoke-harkonnen",
+      "outcome": "time_limit",
+      "digest": "6575493023798549009",
+      "cycle": 3750,
+      "sha256": "2a011861ed95f167af3d64b43397771624d3a025db985e3e5c082b62494cfb84",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/smoke-harkonnen.json"
+    },
+    {
+      "cell_id": "smoke-atreides",
+      "outcome": "time_limit",
+      "digest": "7308531049121867284",
+      "cycle": 3750,
+      "sha256": "357413fb2f9866e31991575cf493e419bd3dc5334e32a854ca3cb6189acba45e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/smoke-atreides.json"
+    },
+    {
+      "cell_id": "penny-easy",
+      "outcome": "won",
+      "digest": "6998407072421727541",
+      "cycle": 106833,
+      "sha256": "2ab84646d159b19b64d74c5d9e8fb5dd26b071c8be765480b9b833027f81a0ce",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/penny-easy.json"
+    },
+    {
+      "cell_id": "penny-medium",
+      "outcome": "won",
+      "digest": "6634317467809146094",
+      "cycle": 107752,
+      "sha256": "6caffe6cc0ade7127439c02e8b9cb02386642a9bb74e6ba1b1780df1badb1f12",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/penny-medium.json"
+    },
+    {
+      "cell_id": "penny-hard",
+      "outcome": "won",
+      "digest": "17195512874742208463",
+      "cycle": 115127,
+      "sha256": "0331aa2749946f0c93e05ef777c062f3630a976e94e6f6ee9b3c3228ca96cc13",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/penny-hard.json"
+    },
+    {
+      "cell_id": "penny-brutal",
+      "outcome": "won",
+      "digest": "6722828384785578232",
+      "cycle": 120740,
+      "sha256": "cd2bf24ab0536b8f2eac32288d094acd6825592d1626d2a61863366450a40535",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/penny-brutal.json"
+    },
+    {
+      "cell_id": "tuono-orac-brutal",
+      "outcome": "won",
+      "digest": "13161235406217815891",
+      "cycle": 86495,
+      "sha256": "4d5f6bcc27ee8db8a8daa9f66d8cedffa24884d8d56a15ded62a6f902373ec19",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/tuono-orac-brutal.json"
+    },
+    {
+      "cell_id": "ferryman-brutal",
+      "outcome": "won",
+      "digest": "3765448137367727652",
+      "cycle": 161143,
+      "sha256": "eec311cffaa5c7aae80e40518cc88a8a4bf488e8b50caba706110ad3b15dbf47",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/ferryman-brutal.json"
+    },
+    {
+      "cell_id": "alkozeltser-medium",
+      "outcome": "lost",
+      "digest": "16249291469222550930",
+      "cycle": 118523,
+      "sha256": "a67cef832138aa2406dea2d2dd2ce86b1927772dab82badfc96c219b73183fa2",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/alkozeltser-medium.json"
+    },
+    {
+      "cell_id": "sardaukar-outpost-brutal",
+      "outcome": "won",
+      "digest": "2836460148951809491",
+      "cycle": 203958,
+      "sha256": "295c130d34591114824ed1b738e34d31760b047ff55db92cc68485efbafa3c17",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/sardaukar-outpost-brutal.json"
+    },
+    {
+      "cell_id": "all-against-atreides-hard",
+      "outcome": "won",
+      "digest": "723657139358114689",
+      "cycle": 103784,
+      "sha256": "5f902b064f2ca5b0d6c40c0994d3b9aa72de121d71176f9830b929b117de4392",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.14.0/records/all-against-atreides-hard.json"
+    }
+  ],
+  "description": "QuantBot Brutal alone in the seat of every game of suite 1.14.0, recorded from source c42b53e7f679e411ac2d494f8de1162371e43dd8."
+}
