@@ -23,6 +23,8 @@ Shipping bumps the three version files if needed, commits them, creates `vX.Y.Z`
 and pushes main, staging and the tag together. It refuses a commit whose Linux,
 Windows or browser build already failed on GitHub. It observes CI and both distribution
 workflows, then checks the published downloads and live website. Last it runs `ship-ios.py`.
+If it stops after the tag, run the same command again: it repeats only the jobs that failed
+and goes on from there.
 
 ## iPhone and iPad
 

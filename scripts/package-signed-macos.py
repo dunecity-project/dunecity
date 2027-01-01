@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -17,8 +18,31 @@ import tempfile
 import time
 
 
+# What Apple's tools say when Apple was not reached. Anything else they refuse is final.
+NO_ANSWER = re.compile(r'timed out|connect|offline|HTTPClientError|NSURLError|CloudKit|timestamp', re.I)
+
+
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
+
+
+def ask_apple(*args):
+    """Run a command that needs Apple's servers, and again if they do not answer.
+
+    The Mini signs over a home line that drops new connections for minutes at a time."""
+    for wait in (10, 20, 40, 60, 60, None):
+        result = subprocess.run([str(a) for a in args], capture_output=True, text=True)
+        said = (result.stderr + result.stdout).strip()
+        if not result.returncode or wait is None or not NO_ANSWER.search(said):
+            return result
+        print(f'Apple did not answer ({said[:200]}); trying again in {wait} s', flush=True)
+        time.sleep(wait)
+
+
+def run_with_apple(*args):
+    result = ask_apple(*args)
+    print(result.stdout + result.stderr, end='', flush=True)
+    result.check_returncode()
 
 
 @contextmanager
@@ -41,9 +65,8 @@ def phase(name, output):
 
 
 def notarize(path, profile, keychain, evidence):
-    result = subprocess.run(["xcrun", "notarytool", "submit", str(path), "--keychain-profile", profile,
-                             "--keychain", keychain, "--wait", "--timeout", "20m", "--output-format", "json"],
-                            capture_output=True, text=True)
+    result = ask_apple("xcrun", "notarytool", "submit", path, "--keychain-profile", profile,
+                       "--keychain", keychain, "--wait", "--timeout", "20m", "--output-format", "json")
     evidence.write_text(result.stdout)
     if result.returncode:
         raise RuntimeError("Apple submission did not finish successfully: " + result.stderr.strip()[:500] + ". Inspect " + str(evidence))
@@ -90,18 +113,18 @@ def main():
         with phase('signing', args.output):
             sign = ["codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain,
                     "--options", "runtime", "--timestamp", "--preserve-metadata=entitlements"]
-            for p in sorted(binaries, key=lambda p: len(p.parts), reverse=True): run(*sign, p)
+            for p in sorted(binaries, key=lambda p: len(p.parts), reverse=True): run_with_apple(*sign, p)
             bundles = [p for p in app.rglob("*") if p.is_dir() and not p.is_symlink() and p.suffix in (".app", ".xpc", ".framework")]
-            for p in sorted(bundles, key=lambda p: len(p.parts), reverse=True): run(*sign, p)
-            run(*sign, app)
+            for p in sorted(bundles, key=lambda p: len(p.parts), reverse=True): run_with_apple(*sign, p)
+            run_with_apple(*sign, app)
             run("codesign", "--verify", "--deep", "--strict", app)
         upload = root / "submission.zip"
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, upload)
         with phase('app-notarization', args.output):
             notarize(upload, args.notary_profile, args.notary_keychain, args.output / "app-notarization.json")
         with phase('app-stapling', args.output):
-            run("xcrun", "stapler", "staple", app)
-            run("xcrun", "stapler", "validate", app)
+            run_with_apple("xcrun", "stapler", "staple", app)
+            run_with_apple("xcrun", "stapler", "validate", app)
         # First launch follows stapling: launching accepted code first can put
         # its bundle under App Management and prevent the runner writing a ticket.
         with phase('signed-app-runtime', args.output):
@@ -116,12 +139,12 @@ def main():
         with phase('dmg-creation', args.output):
             run("hdiutil", "create", "-volname", f"Dune City {version}", "-srcfolder", stage, "-format", "UDZO", pending_dmg)
         with phase('dmg-signing', args.output):
-            run("codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain, "--timestamp", pending_dmg)
+            run_with_apple("codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain, "--timestamp", pending_dmg)
         with phase('dmg-notarization', args.output):
             notarize(pending_dmg, args.notary_profile, args.notary_keychain, args.output / "dmg-notarization.json")
         with phase('dmg-stapling', args.output):
-            run("xcrun", "stapler", "staple", pending_dmg)
-            run("xcrun", "stapler", "validate", pending_dmg)
+            run_with_apple("xcrun", "stapler", "staple", pending_dmg)
+            run_with_apple("xcrun", "stapler", "validate", pending_dmg)
         with phase('dmg-verification', args.output):
             run("codesign", "--verify", "--strict", pending_dmg)
             run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", pending_dmg)
