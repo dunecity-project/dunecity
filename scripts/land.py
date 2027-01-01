@@ -17,6 +17,12 @@ BRANCH = 'integrate/feature-batch'
 PUSH = ['git', 'push', '--atomic', 'origin']
 BINARY = ROOT / 'build-int/bin/dunecity.app/Contents/MacOS/dunecity'
 CACHE_TTL_BUDGET_S = 240.0
+# Several GB a day that no later run reads: the test programs and (read-only) mod copies of earlier builds and the AI
+# decision logs of earlier scenario runs, all older than two days. Their other logs, saves and replays stay.
+CLEAN = r'''cd "$1" && {
+    find scenario-probe-cache headless-mod-cache -mindepth 1 -maxdepth 1 -mtime +2 -print0
+    find scenario-results -type d -name ai-decisions -mtime +2 -prune -print0
+} | xargs -0 sh -c 'chmod -R u+w "$@"; rm -rf "$@"' sh'''
 
 def load_previous_metrics():
     try:
@@ -160,7 +166,12 @@ def main():
             if subprocess.run([*wrapper, '-c', 'alias.land-undo=' + undo, 'land-undo', produced, before], cwd=ROOT).returncode:
                 print('Rollback refused or failed; HEAD is no longer owned by this landing.', file=sys.stderr)
         return 1
-    return push(landed)  # Outside the try: a failed push never undoes a landing that passed.
+    pushed = push(landed)  # Outside the try: a failed push never undoes a landing that passed.
+    # Without --wait: when another session has the build tree by now, the next landing clears it. As --git, which
+    # takes the same lock but is not refused on a nearly full disk.
+    subprocess.run(['agent-workspace', 'run', '--project', 'dunecity', '--owner', args.owner, '--git', '--',
+                    'sh', '-c', CLEAN, 'clean', str(ROOT / 'build-int')], cwd=ROOT)
+    return pushed
 
 
 if __name__ == '__main__':
