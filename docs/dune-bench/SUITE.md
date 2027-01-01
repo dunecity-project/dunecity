@@ -55,16 +55,18 @@ The second command fills in the manifest and its index, `VERSION-controls.json`,
 
 ## Scoring
 
-Every game gives up to 100 points, and time counts. Minutes are game time.
+Every game gives up to 100 points, measured against the fastest win in it so far, by an AI or by QuantBot. Minutes are game time.
 
-- **Win**: every opponent is eliminated. 100 points, less half a point for every minute it took: 90 after 20 minutes, 70 after 60.
-- **Loss**: the AI's last building falls, or its replies stay unusable. Half a point for every minute it held out: 10 after 20 minutes.
-- **Draw**: 90 minutes without a winner. 45 points. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
+- **Win**: every opponent is eliminated. The fastest gives 100 points, and one that took twice as long 50: 100 × fastest time ÷ own time.
+- **Draw**: 90 minutes without a winner. The points of a win after 90 minutes, but it does not count as won. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
+- **Loss**: the AI's last building falls, or its replies stay unusable. A share of the points of a draw: half of them after 45 minutes.
 
-The score of a test is the average over its games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time, so a result file holds none.
+In a game that nobody has won yet, 45 minutes stand in for the fastest win.
+
+The score of a test is the average over its games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none, and a new fastest win lowers all other points for that game.
 
 - The first finished game of a run counts. A game cut off by the provider or the computer is played again from the start.
-- On the leaderboard every finished game that was sent counts, won or lost. If a player runs a game more than once, it gives the average of its tries: playing more often makes a score more precise, not higher.
+- On the leaderboard every finished game that was sent counts, won or lost. An AI is a model at one thinking level, and everybody who plays with it adds to the same row: a game gives the average of all tries. Playing more often makes a score more precise, not higher. A player's own program has its own row.
 
 ## Versions
 

@@ -71,8 +71,8 @@ Do not change the game or its data, and do not read its hidden state.
 
 - The first finished attempt of each game counts. Losing the connection or running out of credit is not a loss: that game is played again when you continue.
 - A game without a winner after 90 minutes is a draw.
-- Time counts: a win gives 100 points less half a point for every minute of game time, a loss half a point for every minute held out, a draw 45. The score of a test is the average over its games; a game not played counts 0.
-- Every finished game that was sent counts, won or lost.
+- Time counts: the fastest win in each game, by an AI or by QuantBot, gives 100 points, and a win that took twice as long 50. A draw gives the points of a win after 90 minutes, a loss half of those if it held out for 45. The score of a test is the average over its games; a game not played counts 0.
+- Every finished game that was sent counts, won or lost. The leaderboard shows the average of everybody who played with the same model and thinking level.
 - Results sent from the game are self-reported.
 
 ## Developers
