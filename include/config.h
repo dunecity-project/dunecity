@@ -16,7 +16,7 @@
  */
 
 #ifndef VERSION
-    #define VERSION "1.0.909"
+    #define VERSION "1.0.910"
 #endif
 
 // Non-CMake builds also default to a development display label. Keep VERSION
