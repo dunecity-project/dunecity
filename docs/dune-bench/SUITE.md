@@ -10,13 +10,13 @@ The newest manifest in [benchmarks/dune-bench/](../../benchmarks/dune-bench/) li
 | `penny-medium` | Habbanya-Penny Revised, 1v1 | 1 Medium | Won after 28:44 |
 | `penny-hard` | Habbanya-Penny Revised, 1v1 | 1 Hard | Won after 30:42 |
 | `penny-brutal` | Habbanya-Penny Revised, 1v1 | 1 Brutal | Won after 32:11 |
-| `tuono-orac-brutal` | Tuono-Orac, 1v1 | 1 Brutal | Won after 23:03 |
 | `ferryman-brutal` | Sihaya-Ferryman, 1v1 | 1 Brutal | Won after 42:58 |
-| `alkozeltser-medium` | Alkozeltser 4, 4 houses, 6 starting places, 256x256 | 3 Medium, allied | Lost after 31:36 |
+| `bottleneck-brutal` | Bottle Neck, 1v1, 64x64 | 1 Brutal | Won after 24:08 |
+| `tuono-orac-brutal` | Tuono-Orac, 1v1 | 1 Brutal | Won after 23:03 |
 | `sardaukar-outpost-brutal` | The Sardaukar Outpost, 2 houses, 4 starting places | 1 Brutal | Won after 54:23 |
 | `all-against-atreides-hard` | All against Atreides, 5 houses | 4 Hard AI Players, allied | Won after 27:40 |
 
-**Lite** is the first six, **Medium** all nine. Each of the nine is also a test by itself. **Smoke** is two one-minute games that only check a setup; it has no score.
+**Lite** is the first seven, **Medium** all nine. Each of the nine is also a test by itself. **Smoke** is two one-minute games that only check a setup; it has no score.
 
 Every game uses:
 
@@ -70,6 +70,7 @@ The score of a test is the average over its games, and the leaderboard ranks by 
 
 Results compare only within one suite version. A new version is a new manifest; a published one never changes.
 
+- **1.15.0**: a seventh game in Lite, on a small map. New: Bottle Neck (64x64) against Brutal. Out: Alkozeltser against three allied Medium opponents. The other eight games are unchanged and keep their results. From game 1.0.913 on, the reports tell the AI more about its Carryalls, its attacks and the plans it can still change; results from before that were played without it.
 - **1.14.0**: one Easy duel instead of two, and four Brutal games on four maps. New: Habbanya-Penny against Medium and Hard, Tuono-Orac and Sihaya-Ferryman against Brutal, Alkozeltser against three allied Medium opponents. Out: Sihaya-Chvrches, Tuono-Orac against Medium and Hard, Sihaya-Ferryman against Medium, and Alkozeltser against five Easy opponents. The other four games are unchanged.
 - **1.13.0**: the maps people play most, against the QuantBot of game 1.0.910, which is stronger from Medium up. New: Sihaya-Chvrches, Sihaya-Ferryman and The Sardaukar Outpost; Alkozeltser against five allied Easy opponents. Out: Moshpit, Ergsun-Prometh and Tuono-Orac against Brutal.
 - **1.12.0**: nine independent games from easy to hard, as the tests Lite, Medium and one game. Games against Easiest and Easy opponents. Every finished game can be sent by itself.
