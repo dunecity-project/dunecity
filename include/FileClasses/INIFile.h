@@ -184,6 +184,7 @@ public:
         Section* nextSection;
         Section* prevSection;
         Key* keyRoot;
+        Key* lastKey;   ///< so that reading a section of thousands of keys does not walk them all for each
         bool bWhitespace;
     };
 

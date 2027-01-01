@@ -28,7 +28,7 @@
 #include <players/PlayerFactory.h>
 #include <misc/WebRuntime.h>
 #include <misc/MenuPalette.h>
-#include <misc/fnkdat.h>
+#include <INIMap/UserMaps.h>
 #include <globals.h>
 #include <main.h>
 #include <sand.h>
@@ -101,9 +101,9 @@ GameInitSettings makeInit(const Result& result, const SettingsClass::GameOptions
 }
 
 std::string saveMap(const Result& result) {
-    char directory[FILENAME_MAX];
-    if(fnkdat("maps/multiplayer/", directory, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT) < 0) return {};
-    const std::string path = std::string(directory) + result.name + ".ini";
+    const std::string directory = UserMaps::directory();
+    if(directory.empty()) return {};
+    const std::string path = directory + result.name + ".ini";
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file << result.ini;
     file.close();

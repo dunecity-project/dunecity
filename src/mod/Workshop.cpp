@@ -4,6 +4,7 @@
 #include <mod/Dune2RAssetManager.h>
 #include <mod/ModTransferValidation.h>
 #include <FileClasses/INIFile.h>
+#include <INIMap/UserMaps.h>
 #include <config.h>
 #include <misc/fnkdat.h>
 #include <misc/WebRuntime.h>
@@ -262,7 +263,8 @@ std::string installMap(const Revision& revision) {
     std::string name;
     for(unsigned char c:r.name) name += (c>=32&&c<127&&std::string("<>:\"/\\|?*").find(c)==std::string::npos)?char(c):'_';
     if(name.empty()||!ModTransferValidation::isPortablePathComponent(name)) name="Map";
-    const auto directory=fs::path(userPath("maps/multiplayer"));
+    const auto directory=fs::path(UserMaps::directory());
+    if(directory.empty()) throw std::runtime_error("Cannot open the maps folder.");
     fs::create_directories(directory); // fnkdat creates parents; a fresh profile has no final map folder.
     auto path=directory/(name.substr(0,100)+".ini");
     if(fs::exists(path)) {

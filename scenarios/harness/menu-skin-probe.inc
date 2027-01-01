@@ -4,6 +4,7 @@
 #include <GUI/TextBox.h>
 #include <INIMap/MapCatalogue.h>
 #include <INIMap/MapLibrary.h>
+#include <INIMap/UserMaps.h>
 #include <Menu/CustomGameMenu.h>
 #include <Menu/PlaySetup.h>
 #include <misc/RazorMissionsCampaign.h>
@@ -14,6 +15,8 @@
 
 #include <cstring>
 #include <dlfcn.h>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -521,6 +524,46 @@ int runMenuSkinProbe() {
             chooser.rebuildMapList();
             save(chooser, "missions");
         }
+    }
+
+    // Guard rail for the key list of INI files: keys stay in order when the last one is removed or a section emptied.
+    {
+        INIFile ini(true, "");
+        const auto keys = [&ini]() { std::string names; for(const auto& key : ini.getSection("A")) names += key.getKeyName(); return names; };
+        for(const char* key : {"a", "b", "c"}) ini.setStringValue("A", key, "1");
+        ini.removeKey("A", "c");
+        ini.setStringValue("A", "d", "1");
+        if(keys() != "abd") throw std::runtime_error("INI keys out of order after a removal: " + keys());
+        for(const char* key : {"a", "b", "d"}) ini.removeKey("A", key);
+        ini.setStringValue("A", "e", "1");
+        if(keys() != "e") throw std::runtime_error("INI keys wrong after emptying a section: " + keys());
+    }
+
+    // Guard rail for moving the player's maps into one folder: nothing is lost or overwritten, a map keeps its
+    // revision details, and a second run changes nothing.
+    {
+        namespace fs = std::filesystem;
+        const auto fail = [](const std::string& what) { throw std::runtime_error("My maps: " + what); };
+        const fs::path root = fs::path(std::getenv("SCENARIO_OUT")) / "map-move", old = root / "old", target = root / "My maps";
+        fs::create_directories(old);
+        fs::create_directories(target);
+        const auto put = [](const fs::path& path, const char* text) { std::ofstream(path, std::ios::binary) << text; };
+        const auto has = [](const fs::path& path, const std::string& text) { return fs::exists(path) && readCompleteFile(path.string()) == text; };
+        put(old / "New.ini", "new");        put(old / "New.ini.workshop.ini", "new details");
+        put(old / "Same.ini", "same");      put(target / "Same.ini", "same");      put(target / "Same.ini.workshop.ini", "same details");
+        put(old / "Other.ini", "mine");     put(old / "Other.ini.workshop.ini", "my details");    put(target / "Other.ini", "theirs");
+        put(old / "Half.ini", "half");      put(target / "Half.ini.workshop.ini", "half details");      // stopped in between
+        put(old / "Notes.md", "notes");
+        UserMaps::moveAll(old, target);
+        UserMaps::moveAll(old, target);
+        if(fs::exists(old)) fail("the old folder is still there");
+        if(!has(target / "New.ini", "new") || !has(target / "New.ini.workshop.ini", "new details")) fail("a map or its details are lost");
+        if(!has(target / "Same.ini", "same") || fs::exists(target / "Same (2).ini")) fail("an identical map is doubled");
+        if(!has(target / "Other.ini", "theirs") || !has(target / "Other (2).ini", "mine") || !has(target / "Other (2).ini.workshop.ini", "my details"))
+            fail("a map with a taken name is overwritten or lost");
+        if(!has(target / "Half.ini", "half") || !has(target / "Half.ini.workshop.ini", "half details")) fail("an interrupted move is not finished");
+        if(!has(target / "Notes.md", "notes")) fail("another file is lost");
+        if(UserMaps::directories() != std::vector<std::string>{UserMaps::directory()}) fail("an empty old folder is still listed");
     }
 
     SDL_Log("SCENARIO_PASS: menu_skin_modern");

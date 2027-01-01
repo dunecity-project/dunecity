@@ -31,6 +31,7 @@
 
 #include <INIMap/MapMetadata.h>
 #include <INIMap/MapCatalogue.h>
+#include <INIMap/UserMaps.h>
 #include <dunecity/CityConstants.h>
 
 #include <structures/Wall.h>
@@ -60,6 +61,14 @@
 extern int currentZoomlevel;
 
 namespace {
+
+/// A file in the player's own maps folder, as opposed to an installed map.
+bool isUserMap(const std::string& filepath) {
+    const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
+    for(const auto& directory : UserMaps::directories())
+        if(parent == std::filesystem::weakly_canonical(std::filesystem::path(directory).parent_path())) return true;
+    return false;
+}
 
 bool isThinSpiceTerrain(int terrainType) noexcept {
     return terrainType == Terrain_Spice
@@ -525,15 +534,10 @@ void MapEditor::loadMap(const std::string& filepath) {
     // load map
     loadedINIFile = std::make_unique<INIFile>(filepath, false);
     sourceMapPath = filepath;
-    const auto dirs = MapCatalogue::userDirectories();
-    const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
-    const bool userSP = parent == std::filesystem::weakly_canonical(dirs[0]);
-    const bool userMP = parent == std::filesystem::weakly_canonical(dirs[1]);
-    loadedAsCopy = (!userSP && !userMP) || MapCatalogue::isCommunityMap(filepath);
+    loadedAsCopy = !isUserMap(filepath) || MapCatalogue::isCommunityMap(filepath);
     lastSaveName = filepath;
     if(loadedAsCopy) {
-        const bool multiplayer = userMP || parent.parent_path().filename() == "skirmish";   // maps/skirmish/<collection>/
-        const std::string destination = dirs[multiplayer ? 1 : 0];
+        const std::string destination = UserMaps::directory();
         const std::string stem = getBasename(filepath, true) + " - copy";
         lastSaveName = destination + stem + ".ini";
         for(int suffix = 2; ; ++suffix) {
@@ -621,14 +625,11 @@ void MapEditor::saveMap(const std::string& filepath) {
     if(mapLoadFailed) throw std::runtime_error("This map could not be loaded without data loss. Open another map before saving.");
     if(!MapCatalogue::isMapFile(strToLower(getBasename(filepath, false))))
         throw std::runtime_error("That name is reserved for map revision metadata. Choose another map name.");
-    const auto dirs = MapCatalogue::userDirectories();
-    const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
-    if((parent != std::filesystem::weakly_canonical(dirs[0])
-        && parent != std::filesystem::weakly_canonical(dirs[1]))
+    if(!isUserMap(filepath)
        || MapCatalogue::isCommunityMap(filepath)
        || (loadedAsCopy && std::filesystem::weakly_canonical(filepath) == std::filesystem::weakly_canonical(sourceMapPath)))
-        throw std::runtime_error("Save a copy in SP User Maps or MP User Maps; installed maps are read-only.");
-    std::filesystem::create_directories(parent);
+        throw std::runtime_error("Save a copy in My maps; installed maps are read-only.");
+    std::filesystem::create_directories(std::filesystem::path(filepath).parent_path());
     if(!loadedINIFile) {
         std::string comment = "Created with Dune City " + getDisplayVersion() + " Map Editor.";
         loadedINIFile = std::make_unique<INIFile>(false, comment);

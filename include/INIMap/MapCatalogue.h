@@ -26,15 +26,6 @@
 // structures or units differ - keeps its own row.
 namespace MapCatalogue {
 
-/// Where the player's own maps, editor saves and downloads are kept: single-player, then multiplayer.
-inline std::array<std::string, 2> userDirectories() {
-    std::array<std::string, 2> dirs;
-    char path[FILENAME_MAX];
-    if(fnkdat("maps/singleplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[0] = path;
-    if(fnkdat("maps/multiplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[1] = path;
-    return dirs;
-}
-
 inline bool isMapFile(const std::string& filename) {
     return filename.size() < 13 || filename.substr(filename.size() - 13) != ".workshop.ini";
 }

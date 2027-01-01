@@ -179,6 +179,7 @@ target_sources(dunecity
         INIMap/CampaignMapLibrary.cpp
         INIMap/MapLibrary.cpp
         INIMap/MatchMapExport.cpp
+        INIMap/UserMaps.cpp
 
         # FileClasses
         FileClasses/Animation.cpp

@@ -5,6 +5,7 @@
 #include <GameInitSettings.h>
 #include <House.h>
 #include <INIMap/MapMetadata.h>
+#include <INIMap/UserMaps.h>
 #include <INIMap/ZoneStartLevel.h>
 #include <Map.h>
 #include <ObjectManager.h>
@@ -13,7 +14,6 @@
 #include <globals.h>
 #include <misc/SDL2pp.h>
 #include <misc/WebRuntime.h>
-#include <misc/fnkdat.h>
 #include <mod/ModManager.h>
 #include <mod/Workshop.h>
 #include <sand.h>
@@ -538,9 +538,9 @@ int playerCount(const std::string& data) {
 
 std::string destination(const std::string& mapName, const std::string& data) {
     const std::string name = checkedStem(mapName);
-    const char* directory = playerCount(data) > 1 ? "maps/multiplayer/" : "maps/singleplayer/";
-    char path[FILENAME_MAX];
-    if(fnkdat(directory, path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) < 0)
+    (void)playerCount(data);    // refuses a map without players
+    const std::string path = UserMaps::directory();
+    if(path.empty())
         throw std::runtime_error("The user maps directory could not be created or opened.");
     return (fs::u8path(path) / fs::u8path(name + ".ini")).u8string();
 }

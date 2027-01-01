@@ -16,6 +16,7 @@
  */
 
 #include <FileClasses/INIFile.h>
+#include <vector>
 
 #include <misc/exceptions.h>
 #include <misc/FrameYield.h>
@@ -171,12 +172,12 @@ std::string INIFile::Key::escapeValue(const std::string& value) {
 
 INIFile::Section::Section(const std::string& completeLine, int lineNumber, int sectionstringbegin, int sectionstringlength, bool bWhitespace)
  :  INIFileLine(completeLine, lineNumber), sectionStringBegin(sectionstringbegin), sectionStringLength(sectionstringlength),
-    nextSection(nullptr), prevSection(nullptr), keyRoot(nullptr), bWhitespace(bWhitespace) {
+    nextSection(nullptr), prevSection(nullptr), keyRoot(nullptr), lastKey(nullptr), bWhitespace(bWhitespace) {
 }
 
 INIFile::Section::Section(const std::string& sectionname, bool bWhitespace)
  :  INIFileLine("[" + sectionname + "]", INVALID_LINE), sectionStringBegin(1), sectionStringLength(sectionname.size()),
-    nextSection(nullptr), prevSection(nullptr), keyRoot(nullptr), bWhitespace(bWhitespace) {
+    nextSection(nullptr), prevSection(nullptr), keyRoot(nullptr), lastKey(nullptr), bWhitespace(bWhitespace) {
 }
 
 INIFile::Section::~Section() = default;
@@ -262,9 +263,7 @@ void INIFile::Section::setStringValue(const std::string& key, const std::string&
             }
         } else {
             // Section already has some keys
-            while(pKey->nextKey != nullptr) {
-                pKey = pKey->nextKey;
-            }
+            pKey = lastKey;
 
             if(pKey->nextLine == nullptr) {
                 // no line after this key
@@ -309,15 +308,10 @@ void INIFile::Section::insertKey(Key* newKey) {
         // New root element
         keyRoot = newKey;
     } else {
-        // insert into list
-        Key* curKey = keyRoot;
-        while(curKey->nextKey != nullptr) {
-            curKey = curKey->nextKey;
-        }
-
-        curKey->nextKey = newKey;
-        newKey->prevKey = curKey;
+        lastKey->nextKey = newKey;
+        newKey->prevKey = lastKey;
     }
+    lastKey = newKey;
 }
 
 
@@ -506,6 +500,7 @@ bool INIFile::clearSection(const std::string& sectionname, bool bBlankLineAtSect
 
 
     curSection->keyRoot = nullptr;
+    curSection->lastKey = nullptr;
 
     // now we add one blank line if not last section
     if(bBlankLineAtSectionEnd && (curSection->nextSection != nullptr)) {
@@ -596,6 +591,9 @@ bool INIFile::removeKey(const std::string& sectionname, const std::string& keyna
 
     if(curSection->keyRoot == key) {
         curSection->keyRoot = key->nextKey;
+    }
+    if(curSection->lastKey == key) {
+        curSection->lastKey = key->prevKey;
     }
 
     delete key;
@@ -888,6 +886,9 @@ void INIFile::readfile(SDL_RWops * file) {
     Key* newKey;
 
     bool readfinished = false;
+    // One SDL_RWread per byte made a 300 KB map take about 50 ms; the file is always read to its end.
+    std::vector<unsigned char> buffer(16 * 1024);
+    size_t bufferedBytes = 0, nextByte = 0;
 #ifdef __EMSCRIPTEN__
     Uint32 lastBrowserYield = SDL_GetTicks();
 #endif
@@ -896,15 +897,13 @@ void INIFile::readfile(SDL_RWops * file) {
         lineNum++;
 
 #ifdef __EMSCRIPTEN__
-        // Browser build: parsing a map INI (up to ~3500 lines, read one byte
-        // at a time) is a long synchronous block on the joiner's lobby-entry
+        // Browser build: parsing a map INI (up to ~3500 lines) is a long synchronous block on the joiner's lobby-entry
         // path — the received map is re-parsed from memory inside the
         // CustomGamePlayers constructor, with no frame boundary until it
         // finishes and the main thread wedges. Yield every few dozen lines
         // so input, signaling and the compositor keep flowing during the
-        // parse. Each line is fully consumed before the next one starts and
-        // no file position is cached across the yield (SDL_RWread resumes
-        // from the stream's own state), so the parse is unchanged.
+        // parse. Each line is fully consumed before the next one starts, so
+        // the parse is unchanged.
         // The yield waits until 8 ms of parsing have passed: yielding every 32 lines
         // cost a timer round trip per yield, and opening Custom Game (187 maps,
         // ~3,400 yields) took about a minute.
@@ -918,11 +917,16 @@ void INIFile::readfile(SDL_RWops * file) {
         unsigned char tmp;
 
         while(1) {
-            size_t readbytes = SDL_RWread(file,&tmp,1,1);
-            if(readbytes == 0) {
+            if(nextByte == bufferedBytes) {
+                bufferedBytes = SDL_RWread(file, buffer.data(), 1, buffer.size());
+                nextByte = 0;
+            }
+            if(bufferedBytes == 0) {
                 readfinished = true;
                 break;
-            } else if(tmp == '\n') {
+            }
+            tmp = buffer[nextByte++];
+            if(tmp == '\n') {
                 break;
             } else if(tmp != '\r') {
                 completeLine += tmp;

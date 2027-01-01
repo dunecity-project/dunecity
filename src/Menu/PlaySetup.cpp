@@ -12,6 +12,7 @@
 #include <GUI/MsgBox.h>
 #include <INIMap/MapCatalogue.h>
 #include <INIMap/MapLibrary.h>
+#include <INIMap/UserMaps.h>
 #include <GUI/dune/LoadSaveWindow.h>
 #include <misc/FileSystem.h>
 #include <misc/IMemoryStream.h>
@@ -36,7 +37,7 @@ std::string userDirectory(const char* name) {
 std::vector<std::string> maps() {
     std::vector<std::string> result, directories;
     for(const auto& folder : MapLibrary::bundledFolders()) directories.push_back(folder.path);
-    for(const auto& directory : MapCatalogue::userDirectories()) directories.push_back(directory);
+    for(const auto& directory : UserMaps::directories()) directories.push_back(directory);
     for(const auto& directory : directories) {
         if(directory.empty()) continue;
         for(const auto& file : getFileNamesList(directory, "ini", true))

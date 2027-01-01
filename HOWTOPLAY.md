@@ -300,8 +300,10 @@ missions do not offer it.
   legal tiles that the map loader can represent.
 
 Enter a map name and press **Save**. Replacing an existing file requires
-confirmation. Maps appear under **Custom Game → My maps** and in the map
-editor's user maps.
+confirmation. Maps appear under **Custom Game → My maps** and under **My
+maps** in the map editor. All of them, downloads and generated maps included,
+are files in one folder: `maps/My maps` in the game's data folder (on a Mac
+`~/Library/Application Support/Dune City`).
 The map keeps its gameplay mod dependency, including the Civilization Wars marker.
 
 This is a **new map**, not a resumable save: exact spice amounts, transported

@@ -357,7 +357,7 @@ constexpr std::size_t kMaxReceivedMapSize = 1024 * 1024;
 
 /**
     Validates the filename of a map received with SENDGAMEINFO and produces the name that may
-    be written into the user's maps/multiplayer directory. The name has to be a single portable
+    be written into the user's maps directory. The name has to be a single portable
     path component so it cannot escape that directory, and it must carry the .ini extension the
     map loader expects.
     \param  filename        the filename as received

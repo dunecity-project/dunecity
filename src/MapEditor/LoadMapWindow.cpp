@@ -26,7 +26,6 @@
 #include <GUI/QstBox.h>
 #include <GUI/dune/DuneStyle.h>
 
-#include <misc/fnkdat.h>
 #include <misc/FileSystem.h>
 #include <misc/draw_util.h>
 #include <misc/format.h>
@@ -36,6 +35,7 @@
 #include <INIMap/INIMapPreviewCreator.h>
 #include <INIMap/MapCatalogue.h>
 #include <INIMap/MapLibrary.h>
+#include <INIMap/UserMaps.h>
 #include <INIMap/MapMetadata.h>
 
 #include <globals.h>
@@ -69,17 +69,11 @@ LoadMapWindow::LoadMapWindow(Uint32 color) : Window(0,0,0,0), color(color), load
 
     leftVBox.addWidget(&mapTypeButtonsHBox, 24);
 
-    singleplayerUserMapsButton.setText(_("SP User Maps"));
-    singleplayerUserMapsButton.setTextColor(color);
-    singleplayerUserMapsButton.setToggleButton(true);
-    singleplayerUserMapsButton.setOnClick(std::bind(&LoadMapWindow::onMapTypeChange, this, 0));
-    mapTypeButtonsHBox.addWidget(&singleplayerUserMapsButton);
-
-    multiplayerUserMapsButton.setText(_("MP User Maps"));
-    multiplayerUserMapsButton.setTextColor(color);
-    multiplayerUserMapsButton.setToggleButton(true);
-    multiplayerUserMapsButton.setOnClick(std::bind(&LoadMapWindow::onMapTypeChange, this, 1));
-    mapTypeButtonsHBox.addWidget(&multiplayerUserMapsButton);
+    myMapsButton.setText(_("My maps"));
+    myMapsButton.setTextColor(color);
+    myMapsButton.setToggleButton(true);
+    myMapsButton.setOnClick(std::bind(&LoadMapWindow::onMapTypeChange, this, 0));
+    mapTypeButtonsHBox.addWidget(&myMapsButton);
 
     campaignMapsButton.setText(_("Campaign"));
     campaignMapsButton.setTextColor(color);
@@ -241,13 +235,11 @@ void LoadMapWindow::onLoad() {
 
 void LoadMapWindow::onMapTypeChange(int buttonID)
 {
-    singleplayerUserMapsButton.setToggleState(buttonID == 0);
-    multiplayerUserMapsButton.setToggleState(buttonID == 1);
+    myMapsButton.setToggleState(buttonID == 0);
     campaignMapsButton.setToggleState(buttonID == 2);
     singleplayerMapsButton.setToggleState(buttonID == 3);
     multiplayerMapsButton.setToggleState(buttonID == 4);
     communityMapsButton.setToggleState(buttonID == 5);
-    const auto dirs = MapCatalogue::userDirectories();
     mapList.clearAllEntries();
     entries.clear();
     const auto append = [&](const std::string& directory, bool singleplayer, bool userDirectory) {
@@ -262,17 +254,15 @@ void LoadMapWindow::onMapTypeChange(int buttonID)
         }
     };
     switch(buttonID) {
-        case 0: append(dirs[0], true, true); break;
-        case 1: append(dirs[1], false, true); break;
+        case 0:
+        case 5:
+            for(const auto& directory : UserMaps::directories()) append(directory, false, true);
+            break;
         case 2: append(CampaignMapLibrary::exportMaps(), true, false); break;
         case 3:
         case 4:
             for(const auto& folder : MapLibrary::bundledFolders())
                 if(folder.mission == (buttonID == 3)) append(folder.path, folder.mission, false);
-            break;
-        case 5:
-            append(dirs[0], true, true);
-            append(dirs[1], false, true);
             break;
     }
     loadButton.setEnabled(!entries.empty());

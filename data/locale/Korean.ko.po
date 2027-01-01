@@ -1013,14 +1013,14 @@ msgstr "비어 있음"
 
 #: include/GUI/QstBox.h:129 src/GUI/dune/InGameMenu.cpp:288
 #: src/GUI/dune/InGameMenu.cpp:308 src/GUI/dune/LoadSaveWindow.cpp:160
-#: src/MapEditor/LoadMapWindow.cpp:176
+#: src/MapEditor/LoadMapWindow.cpp:170
 #: src/MapEditor/MapEditorInterface.cpp:1256
 msgid "No"
 msgstr "아니요"
 
 #: include/GUI/QstBox.h:129 src/GUI/dune/InGameMenu.cpp:287
 #: src/GUI/dune/InGameMenu.cpp:307 src/GUI/dune/LoadSaveWindow.cpp:159
-#: src/MapEditor/LoadMapWindow.cpp:175
+#: src/MapEditor/LoadMapWindow.cpp:169
 #: src/MapEditor/MapEditorInterface.cpp:1256
 msgid "Yes"
 msgstr "예"
@@ -1051,7 +1051,7 @@ msgstr "플레이어 자리를 요청하거나 관전자로 지켜봅니다."
 #: src/GUI/dune/RestartDifficultyWindow.cpp:78
 #: src/GUI/dune/SaveMapWindow.cpp:75 src/GUI/dune/SaveMapWindow.cpp:130
 #: src/Game.cpp:5745 src/MapEditor/ChoamWindow.cpp:124
-#: src/MapEditor/LoadMapWindow.cpp:138 src/MapEditor/MapSettingsWindow.cpp:313
+#: src/MapEditor/LoadMapWindow.cpp:132 src/MapEditor/MapSettingsWindow.cpp:313
 #: src/MapEditor/MapSettingsWindow.cpp:399 src/MapEditor/NewMapWindow.cpp:241
 #: src/MapEditor/PlayerSettingsWindow.cpp:170
 #: src/MapEditor/ReinforcementsWindow.cpp:190 src/MapEditor/TeamsWindow.cpp:169
@@ -1392,7 +1392,7 @@ msgid "Dune 2R"
 msgstr "Dune 2R"
 
 #: include/misc/MegaDriveGraphics.h:59 include/misc/MenuPalette.h:21
-#: src/GameInterface.cpp:229 src/INIMap/MapLibrary.cpp:36
+#: src/GameInterface.cpp:229 src/INIMap/MapLibrary.cpp:37
 #: src/Menu/CustomGamePlayers.cpp:767 src/Menu/HouseChoiceMenu.cpp:274
 #: src/Menu/OptionsMenu.cpp:191 src/Menu/OptionsMenu.cpp:341
 #: src/Menu/OptionsMenu.cpp:700 src/Menu/RandomSkirmishMenu.cpp:305
@@ -2618,7 +2618,7 @@ msgstr "맵으로 저장"
 
 #: src/GUI/dune/InGameMenu.cpp:121 src/GUI/dune/InGameMenu.cpp:281
 #: src/Menu/CustomGameMenu.cpp:503 src/Menu/MainMenu.cpp:231
-#: src/Menu/PlaySetup.cpp:79 src/Menu/SinglePlayerMenu.cpp:233
+#: src/Menu/PlaySetup.cpp:80 src/Menu/SinglePlayerMenu.cpp:233
 msgid "Load Game"
 msgstr "게임 불러오기"
 
@@ -2738,8 +2738,8 @@ msgstr "음악 끔"
 msgid "Music on"
 msgstr "음악 켬"
 
-#: src/GUI/dune/LoadSaveWindow.cpp:92 src/MapEditor/LoadMapWindow.cpp:150
-#: src/MapEditor/LoadMapWindow.cpp:301 src/Menu/CustomGameMenu.cpp:321
+#: src/GUI/dune/LoadSaveWindow.cpp:92 src/MapEditor/LoadMapWindow.cpp:144
+#: src/MapEditor/LoadMapWindow.cpp:291 src/Menu/CustomGameMenu.cpp:321
 msgid "Load"
 msgstr "불러오기"
 
@@ -2747,7 +2747,7 @@ msgstr "불러오기"
 msgid "Save"
 msgstr "저장"
 
-#: src/GUI/dune/LoadSaveWindow.cpp:158 src/MapEditor/LoadMapWindow.cpp:174
+#: src/GUI/dune/LoadSaveWindow.cpp:158 src/MapEditor/LoadMapWindow.cpp:168
 #, c-format
 msgid "Do you really want to delete '%s' ?"
 msgstr "정말로 '%s'을(를) 삭제하시겠습니까?"
@@ -3493,52 +3493,53 @@ msgstr "기술 레벨 "
 msgid "House '%s' has been defeated."
 msgstr "'%s' 하우스가 패배했습니다."
 
-#: src/INIMap/MapLibrary.cpp:36
+#: src/INIMap/MapLibrary.cpp:37
 msgid "Arenas"
 msgstr "아레나"
 
-#: src/INIMap/MapLibrary.cpp:36
+#: src/INIMap/MapLibrary.cpp:37
 msgid "City maps"
 msgstr "도시 지도"
 
-#: src/INIMap/MapLibrary.cpp:36 src/MapEditor/LoadMapWindow.cpp:93
+#: src/INIMap/MapLibrary.cpp:37 src/MapEditor/LoadMapWindow.cpp:87
 msgid "Community"
 msgstr "커뮤니티"
 
-#: src/INIMap/MapLibrary.cpp:36
+#: src/INIMap/MapLibrary.cpp:37
 msgid "Tournament duels"
 msgstr "토너먼트 결투"
 
-#: src/INIMap/MapLibrary.cpp:37
+#: src/INIMap/MapLibrary.cpp:38
 msgid "Remastered"
 msgstr "리마스터"
 
-#: src/INIMap/MapLibrary.cpp:190
+#: src/INIMap/MapLibrary.cpp:191
 msgid "Construction yard"
 msgstr "건설소"
 
-#: src/INIMap/MapLibrary.cpp:190
+#: src/INIMap/MapLibrary.cpp:191
 msgid "MCV"
 msgstr "MCV"
 
-#: src/INIMap/MapLibrary.cpp:191
+#: src/INIMap/MapLibrary.cpp:192
 msgid "Built base"
 msgstr "건설된 기지"
 
-#: src/INIMap/MapLibrary.cpp:191
+#: src/INIMap/MapLibrary.cpp:192
 msgid "Built city"
 msgstr "건설된 도시"
 
-#: src/INIMap/MapLibrary.cpp:195
+#: src/INIMap/MapLibrary.cpp:196 src/MapEditor/LoadMapWindow.cpp:72
+#: src/MapEditor/MapEditorInterface.cpp:1267
 msgid "My maps"
 msgstr "내 지도"
 
-#: src/INIMap/MapLibrary.cpp:196 src/Menu/CustomGamePlayers.cpp:111
+#: src/INIMap/MapLibrary.cpp:197 src/Menu/CustomGamePlayers.cpp:111
 #: src/Menu/HouseChoiceMenu.cpp:258
 msgid "Original"
 msgstr "원본"
 
-#: src/INIMap/MapLibrary.cpp:278
+#: src/INIMap/MapLibrary.cpp:279
 msgid "template bases"
 msgstr "템플릿 기지"
 
@@ -3555,75 +3556,67 @@ msgstr "이 유닛들은 스타포트에서 구입할 수 있습니다. 표시�
 msgid "Load Map"
 msgstr "맵 불러오기"
 
-#: src/MapEditor/LoadMapWindow.cpp:72
-msgid "SP User Maps"
-msgstr "싱글 사용자 맵"
-
-#: src/MapEditor/LoadMapWindow.cpp:78
-msgid "MP User Maps"
-msgstr "멀티 사용자 맵"
-
-#: src/MapEditor/LoadMapWindow.cpp:84 src/Menu/HouseChoiceMenu.cpp:103
+#: src/MapEditor/LoadMapWindow.cpp:78 src/Menu/HouseChoiceMenu.cpp:103
 #: src/Menu/HouseChoiceMenu.cpp:244
 msgid "Campaign"
 msgstr "캠페인"
 
-#: src/MapEditor/LoadMapWindow.cpp:91
+#: src/MapEditor/LoadMapWindow.cpp:85
 msgid "Missions"
 msgstr "임무"
 
-#: src/MapEditor/LoadMapWindow.cpp:92
+#: src/MapEditor/LoadMapWindow.cpp:86
 msgid "Skirmish"
 msgstr "스커미시"
 
-#: src/MapEditor/LoadMapWindow.cpp:113 src/Menu/CustomGameMenu.cpp:245
+#: src/MapEditor/LoadMapWindow.cpp:107 src/Menu/CustomGameMenu.cpp:245
 #: src/Menu/CustomGamePlayers.cpp:372
 msgid "Choose map"
 msgstr "맵 선택"
 
-#: src/MapEditor/LoadMapWindow.cpp:120 src/Menu/CivWarsMenu.cpp:101
+#: src/MapEditor/LoadMapWindow.cpp:114 src/Menu/CivWarsMenu.cpp:101
 #: src/Menu/CustomGameMenu.cpp:217 src/Menu/CustomGameMenu.cpp:260
 #: src/Menu/CustomGameMenu.cpp:764 src/Menu/CustomGamePlayers.cpp:447
 #: src/Menu/RandomSkirmishMenu.cpp:243
 msgid "Size"
 msgstr "크기"
 
-#: src/MapEditor/LoadMapWindow.cpp:123 src/Menu/CustomGameMenu.cpp:216
+#: src/MapEditor/LoadMapWindow.cpp:117 src/Menu/CustomGameMenu.cpp:216
 #: src/Menu/CustomGameMenu.cpp:259 src/Menu/CustomGameMenu.cpp:763
 #: src/Menu/CustomGamePlayers.cpp:449 src/Menu/RandomSkirmishMenu.cpp:271
 #: src/Menu/RandomSkirmishMenu.cpp:335
 msgid "Players"
 msgstr "플레이어"
 
-#: src/MapEditor/LoadMapWindow.cpp:126 src/Menu/CustomGameMenu.cpp:261
+#: src/MapEditor/LoadMapWindow.cpp:120 src/Menu/CustomGameMenu.cpp:261
 #: src/Menu/CustomGameMenu.cpp:765 src/Menu/CustomGamePlayers.cpp:451
 #: src/Menu/ModEditorMenu.cpp:59
 msgid "Author"
 msgstr "제작자"
 
-#: src/MapEditor/LoadMapWindow.cpp:129 src/Menu/CustomGameMenu.cpp:265
+#: src/MapEditor/LoadMapWindow.cpp:123 src/Menu/CustomGameMenu.cpp:265
 #: src/Menu/CustomGameMenu.cpp:768 src/Menu/CustomGamePlayers.cpp:453
 msgid "License"
 msgstr "라이선스"
 
-#: src/MapEditor/LoadMapWindow.cpp:283
+#: src/MapEditor/LoadMapWindow.cpp:273
 msgid "No map available"
 msgstr "사용 가능한 맵 없음"
 
-#: src/MapEditor/LoadMapWindow.cpp:301
+#: src/MapEditor/LoadMapWindow.cpp:291
 msgid "Load copy"
 msgstr "사본 불러오기"
 
-#: src/MapEditor/LoadMapWindow.cpp:302
+#: src/MapEditor/LoadMapWindow.cpp:292
 msgid "The original is protected. Save writes a copy to your user maps."
 msgstr "원본은 보호되어 있습니다. 저장하면 사용자 맵에 사본이 만들어집니다."
 
-#: src/MapEditor/LoadMapWindow.cpp:347 src/Menu/CustomGameMenu.cpp:751
+#: src/MapEditor/LoadMapWindow.cpp:337 src/Menu/CustomGameMenu.cpp:751
 #: src/Menu/CustomGamePlayers.cpp:2627
 msgid "Error"
 msgstr "오류"
 
-#: src/MapEditor/MapEditor.cpp:223 src/MapEditor/MapEditorInterface.cpp:120
+#: src/MapEditor/MapEditor.cpp:232 src/MapEditor/MapEditorInterface.cpp:120
 #: src/MapEditor/NewMapWindow.cpp:60
 msgid "New Map"
 msgstr "새 맵"
@@ -3633,7 +3626,7 @@ msgid "Leave Mapeditor"
 msgstr "맵 에디터 나가기"
 
 #: src/MapEditor/MapEditorInterface.cpp:134
-#: src/MapEditor/MapEditorInterface.cpp:1295 src/Menu/CivWarsMenu.cpp:152
+#: src/MapEditor/MapEditorInterface.cpp:1267 src/Menu/CivWarsMenu.cpp:152
 msgid "Save Map"
 msgstr "맵 저장"
 
@@ -3778,14 +3771,6 @@ msgstr "맵 저장 실패: "
 #: src/MapEditor/MapEditorInterface.cpp:1256
 msgid "Do you really want to quit and lose unsaved changes to this map?"
 msgstr "정말 나가서 저장하지 않은 이 맵의 변경을 잃으시겠습니까?"
-
-#: src/MapEditor/MapEditorInterface.cpp:1271
-msgid "SP Maps"
-msgstr "싱글 맵"
-
-#: src/MapEditor/MapEditorInterface.cpp:1275
-msgid "MP Maps"
-msgstr "멀티 맵"
 
 #: src/MapEditor/MapSettingsWindow.cpp:71
 msgid "Picture on winning"
@@ -4822,7 +4807,7 @@ msgid "Start"
 msgstr "시작"
 
 #: src/Menu/CivWarsMenu.cpp:235 src/Menu/CivWarsMenu.cpp:286
-#: src/Menu/CivWarsMenu.cpp:304 src/Menu/PlaySetup.cpp:175
+#: src/Menu/CivWarsMenu.cpp:304 src/Menu/PlaySetup.cpp:176
 msgid "The Civilization Wars mod could not be activated."
 msgstr "문명 전쟁 모드를 활성화하지 못했습니다."
 
@@ -7030,7 +7015,7 @@ msgstr "정보 및 제작진"
 msgid "How to Play"
 msgstr "게임 방법"
 
-#: src/Menu/MainMenu.cpp:118 src/Menu/PlaySetup.cpp:78
+#: src/Menu/MainMenu.cpp:118 src/Menu/PlaySetup.cpp:79
 msgid "Replays"
 msgstr "리플레이"
 
@@ -7990,15 +7975,15 @@ msgstr "%s. 다른 키를 누르세요 (Esc 취소)."
 msgid "Press another key (Esc cancels)."
 msgstr "다른 키를 누르세요 (Esc 취소)."
 
-#: src/Menu/PlaySetup.cpp:80
+#: src/Menu/PlaySetup.cpp:81
 msgid "Online saves"
 msgstr "온라인 세이브"
 
-#: src/Menu/PlaySetup.cpp:80
+#: src/Menu/PlaySetup.cpp:81
 msgid "Saved games"
 msgstr "저장된 게임"
 
-#: src/Menu/PlaySetup.cpp:218
+#: src/Menu/PlaySetup.cpp:219
 msgid "No custom maps found. Create a map in Editors > Map Editor, then return here."
 msgstr "사용자 맵이 없습니다. 에디터 > 맵 에디터에서 맵을 만든 뒤 다시 오세요."
 

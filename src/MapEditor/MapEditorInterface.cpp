@@ -35,7 +35,7 @@
 #include <sand.h>
 #include <ScreenBorder.h>
 
-#include <misc/fnkdat.h>
+#include <INIMap/UserMaps.h>
 #include <misc/FileSystem.h>
 
 #include <ObjectBase.h>
@@ -1262,37 +1262,10 @@ void MapEditorInterface::onQuit() {
 }
 
 void MapEditorInterface::onSave() {
-    std::vector<std::string> mapDirectories;
-    std::vector<std::string> directoryTitles;
-
-    char tmp[FILENAME_MAX];
-    fnkdat("maps/singleplayer/", tmp, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT);
-    mapDirectories.emplace_back(tmp);
-    directoryTitles.push_back(_("SP Maps"));
-
-    fnkdat("maps/multiplayer/", tmp, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT);
-    mapDirectories.emplace_back(tmp);
-    directoryTitles.push_back(_("MP Maps"));
-
     const std::string& lastSaveName = pMapEditor->getLastSaveName();
-    std::string mapname;
-    int lastSaveDirectoryIndex = 0;
-    if(lastSaveName.empty()) {
-        mapname = pMapEditor->generateMapname();
-    } else {
-        mapname = getBasename(lastSaveName, true);
-
-        std::string pathName = getBasename(getDirname(lastSaveName));
-
-        for(int i = 0; i < (int) mapDirectories.size(); i++) {
-            if(getBasename(mapDirectories[i]) == pathName) {
-                lastSaveDirectoryIndex = i;
-                break;
-            }
-        }
-    }
-
-    openWindow(LoadSaveWindow::create(true, _("Save Map"), mapDirectories, directoryTitles, pMapEditor->getMapVersion() < 2 ? "INI" : "ini", lastSaveDirectoryIndex , mapname, color, true));
+    const std::string mapname = lastSaveName.empty() ? pMapEditor->generateMapname() : getBasename(lastSaveName, true);
+    openWindow(LoadSaveWindow::create(true, _("Save Map"), std::vector<std::string>{UserMaps::directory()}, std::vector<std::string>{_("My maps")},
+                                      pMapEditor->getMapVersion() < 2 ? "INI" : "ini", 0, mapname, color, true));
 }
 
 

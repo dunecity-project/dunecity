@@ -5,6 +5,7 @@
 #include <FileClasses/TextManager.h>
 #include <INIMap/CampaignMapLibrary.h>
 #include <INIMap/MapCatalogue.h>
+#include <INIMap/UserMaps.h>
 #include <INIMap/MapMetadata.h>
 #include <Network/ENetHttp.h>
 #include <globals.h>
@@ -320,7 +321,7 @@ std::vector<Map> load() {
     // The player's own maps. A download or an unchanged save of a bundled map is that map, not another one.
     std::vector<Map> own;
     std::vector<MapCatalogue::Copy> copies;
-    for(const auto& directory : MapCatalogue::userDirectories()) {
+    for(const auto& directory : UserMaps::directories()) {
         if(directory.empty()) continue;
         for(const auto& file : getFileNamesList(directory, "ini", true, FileListOrder_Name_CaseInsensitive_Asc)) {
             if(!MapCatalogue::isMapFile(file)) continue;

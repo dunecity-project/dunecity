@@ -367,7 +367,7 @@ def main():
     report_path = arguments.report.resolve() if arguments.report else work / 'report.json'
     reject_aliased_paths(save, output, report_path)
     profile = work / 'profile'
-    staged_output = profile / 'maps/singleplayer' / output.name
+    staged_output = profile / 'maps/My maps' / output.name
     staged_sidecar = Path(str(staged_output) + '.workshop.ini')
     output_sidecar = Path(str(output) + '.workshop.ini')
     reject_aliased_paths(save, staged_output, report_path)

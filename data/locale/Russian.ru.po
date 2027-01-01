@@ -1007,14 +1007,14 @@ msgstr "бесплатно"
 
 #: include/GUI/QstBox.h:129 src/GUI/dune/InGameMenu.cpp:288
 #: src/GUI/dune/InGameMenu.cpp:308 src/GUI/dune/LoadSaveWindow.cpp:160
-#: src/MapEditor/LoadMapWindow.cpp:176
+#: src/MapEditor/LoadMapWindow.cpp:170
 #: src/MapEditor/MapEditorInterface.cpp:1256
 msgid "No"
 msgstr "Нет"
 
 #: include/GUI/QstBox.h:129 src/GUI/dune/InGameMenu.cpp:287
 #: src/GUI/dune/InGameMenu.cpp:307 src/GUI/dune/LoadSaveWindow.cpp:159
-#: src/MapEditor/LoadMapWindow.cpp:175
+#: src/MapEditor/LoadMapWindow.cpp:169
 #: src/MapEditor/MapEditorInterface.cpp:1256
 msgid "Yes"
 msgstr "Да"
@@ -1045,7 +1045,7 @@ msgstr "Запросите слот игрока или наблюдайте з�
 #: src/GUI/dune/RestartDifficultyWindow.cpp:78
 #: src/GUI/dune/SaveMapWindow.cpp:75 src/GUI/dune/SaveMapWindow.cpp:130
 #: src/Game.cpp:5745 src/MapEditor/ChoamWindow.cpp:124
-#: src/MapEditor/LoadMapWindow.cpp:138 src/MapEditor/MapSettingsWindow.cpp:313
+#: src/MapEditor/LoadMapWindow.cpp:132 src/MapEditor/MapSettingsWindow.cpp:313
 #: src/MapEditor/MapSettingsWindow.cpp:399 src/MapEditor/NewMapWindow.cpp:241
 #: src/MapEditor/PlayerSettingsWindow.cpp:170
 #: src/MapEditor/ReinforcementsWindow.cpp:190 src/MapEditor/TeamsWindow.cpp:169
@@ -1386,7 +1386,7 @@ msgid "Dune 2R"
 msgstr "Dune 2R"
 
 #: include/misc/MegaDriveGraphics.h:59 include/misc/MenuPalette.h:21
-#: src/GameInterface.cpp:229 src/INIMap/MapLibrary.cpp:36
+#: src/GameInterface.cpp:229 src/INIMap/MapLibrary.cpp:37
 #: src/Menu/CustomGamePlayers.cpp:767 src/Menu/HouseChoiceMenu.cpp:274
 #: src/Menu/OptionsMenu.cpp:191 src/Menu/OptionsMenu.cpp:341
 #: src/Menu/OptionsMenu.cpp:700 src/Menu/RandomSkirmishMenu.cpp:305
@@ -2614,7 +2614,7 @@ msgstr "Сохранить как карту"
 
 #: src/GUI/dune/InGameMenu.cpp:121 src/GUI/dune/InGameMenu.cpp:281
 #: src/Menu/CustomGameMenu.cpp:503 src/Menu/MainMenu.cpp:231
-#: src/Menu/PlaySetup.cpp:79 src/Menu/SinglePlayerMenu.cpp:233
+#: src/Menu/PlaySetup.cpp:80 src/Menu/SinglePlayerMenu.cpp:233
 msgid "Load Game"
 msgstr "Загрузить игру"
 
@@ -2734,8 +2734,8 @@ msgstr "Музыка выкл."
 msgid "Music on"
 msgstr "Музыка вкл."
 
-#: src/GUI/dune/LoadSaveWindow.cpp:92 src/MapEditor/LoadMapWindow.cpp:150
-#: src/MapEditor/LoadMapWindow.cpp:301 src/Menu/CustomGameMenu.cpp:321
+#: src/GUI/dune/LoadSaveWindow.cpp:92 src/MapEditor/LoadMapWindow.cpp:144
+#: src/MapEditor/LoadMapWindow.cpp:291 src/Menu/CustomGameMenu.cpp:321
 msgid "Load"
 msgstr "Загрузить"
 
@@ -2743,7 +2743,7 @@ msgstr "Загрузить"
 msgid "Save"
 msgstr "Сохранить"
 
-#: src/GUI/dune/LoadSaveWindow.cpp:158 src/MapEditor/LoadMapWindow.cpp:174
+#: src/GUI/dune/LoadSaveWindow.cpp:158 src/MapEditor/LoadMapWindow.cpp:168
 #, c-format
 msgid "Do you really want to delete '%s' ?"
 msgstr "Вы действительно хотите удалить «%s»?"
@@ -3489,52 +3489,53 @@ msgstr "Технический уровень "
 msgid "House '%s' has been defeated."
 msgstr "Дом «%s» потерпел поражение."
 
-#: src/INIMap/MapLibrary.cpp:36
+#: src/INIMap/MapLibrary.cpp:37
 msgid "Arenas"
 msgstr "Арены"
 
-#: src/INIMap/MapLibrary.cpp:36
+#: src/INIMap/MapLibrary.cpp:37
 msgid "City maps"
 msgstr "Городские карты"
 
-#: src/INIMap/MapLibrary.cpp:36 src/MapEditor/LoadMapWindow.cpp:93
+#: src/INIMap/MapLibrary.cpp:37 src/MapEditor/LoadMapWindow.cpp:87
 msgid "Community"
 msgstr "Сообщество"
 
-#: src/INIMap/MapLibrary.cpp:36
+#: src/INIMap/MapLibrary.cpp:37
 msgid "Tournament duels"
 msgstr "Турнирные дуэли"
 
-#: src/INIMap/MapLibrary.cpp:37
+#: src/INIMap/MapLibrary.cpp:38
 msgid "Remastered"
 msgstr "Ремастер"
 
-#: src/INIMap/MapLibrary.cpp:190
+#: src/INIMap/MapLibrary.cpp:191
 msgid "Construction yard"
 msgstr "Строительный двор"
 
-#: src/INIMap/MapLibrary.cpp:190
+#: src/INIMap/MapLibrary.cpp:191
 msgid "MCV"
 msgstr "МСЦ"
 
-#: src/INIMap/MapLibrary.cpp:191
+#: src/INIMap/MapLibrary.cpp:192
 msgid "Built base"
 msgstr "Готовая база"
 
-#: src/INIMap/MapLibrary.cpp:191
+#: src/INIMap/MapLibrary.cpp:192
 msgid "Built city"
 msgstr "Готовый город"
 
-#: src/INIMap/MapLibrary.cpp:195
+#: src/INIMap/MapLibrary.cpp:196 src/MapEditor/LoadMapWindow.cpp:72
+#: src/MapEditor/MapEditorInterface.cpp:1267
 msgid "My maps"
 msgstr "Мои карты"
 
-#: src/INIMap/MapLibrary.cpp:196 src/Menu/CustomGamePlayers.cpp:111
+#: src/INIMap/MapLibrary.cpp:197 src/Menu/CustomGamePlayers.cpp:111
 #: src/Menu/HouseChoiceMenu.cpp:258
 msgid "Original"
 msgstr "Исходный"
 
-#: src/INIMap/MapLibrary.cpp:278
+#: src/INIMap/MapLibrary.cpp:279
 msgid "template bases"
 msgstr "базы по шаблонам"
 
@@ -3551,75 +3552,67 @@ msgstr "Эти юниты доступны в космопорте. Указан
 msgid "Load Map"
 msgstr "Загрузить карту"
 
-#: src/MapEditor/LoadMapWindow.cpp:72
-msgid "SP User Maps"
-msgstr "Свои (один.)"
-
-#: src/MapEditor/LoadMapWindow.cpp:78
-msgid "MP User Maps"
-msgstr "Свои (сеть)"
-
-#: src/MapEditor/LoadMapWindow.cpp:84 src/Menu/HouseChoiceMenu.cpp:103
+#: src/MapEditor/LoadMapWindow.cpp:78 src/Menu/HouseChoiceMenu.cpp:103
 #: src/Menu/HouseChoiceMenu.cpp:244
 msgid "Campaign"
 msgstr "Кампания"
 
-#: src/MapEditor/LoadMapWindow.cpp:91
+#: src/MapEditor/LoadMapWindow.cpp:85
 msgid "Missions"
 msgstr "Миссии"
 
-#: src/MapEditor/LoadMapWindow.cpp:92
+#: src/MapEditor/LoadMapWindow.cpp:86
 msgid "Skirmish"
 msgstr "Схватка"
 
-#: src/MapEditor/LoadMapWindow.cpp:113 src/Menu/CustomGameMenu.cpp:245
+#: src/MapEditor/LoadMapWindow.cpp:107 src/Menu/CustomGameMenu.cpp:245
 #: src/Menu/CustomGamePlayers.cpp:372
 msgid "Choose map"
 msgstr "Выберите карту"
 
-#: src/MapEditor/LoadMapWindow.cpp:120 src/Menu/CivWarsMenu.cpp:101
+#: src/MapEditor/LoadMapWindow.cpp:114 src/Menu/CivWarsMenu.cpp:101
 #: src/Menu/CustomGameMenu.cpp:217 src/Menu/CustomGameMenu.cpp:260
 #: src/Menu/CustomGameMenu.cpp:764 src/Menu/CustomGamePlayers.cpp:447
 #: src/Menu/RandomSkirmishMenu.cpp:243
 msgid "Size"
 msgstr "Размер"
 
-#: src/MapEditor/LoadMapWindow.cpp:123 src/Menu/CustomGameMenu.cpp:216
+#: src/MapEditor/LoadMapWindow.cpp:117 src/Menu/CustomGameMenu.cpp:216
 #: src/Menu/CustomGameMenu.cpp:259 src/Menu/CustomGameMenu.cpp:763
 #: src/Menu/CustomGamePlayers.cpp:449 src/Menu/RandomSkirmishMenu.cpp:271
 #: src/Menu/RandomSkirmishMenu.cpp:335
 msgid "Players"
 msgstr "Игроки"
 
-#: src/MapEditor/LoadMapWindow.cpp:126 src/Menu/CustomGameMenu.cpp:261
+#: src/MapEditor/LoadMapWindow.cpp:120 src/Menu/CustomGameMenu.cpp:261
 #: src/Menu/CustomGameMenu.cpp:765 src/Menu/CustomGamePlayers.cpp:451
 #: src/Menu/ModEditorMenu.cpp:59
 msgid "Author"
 msgstr "Автор"
 
-#: src/MapEditor/LoadMapWindow.cpp:129 src/Menu/CustomGameMenu.cpp:265
+#: src/MapEditor/LoadMapWindow.cpp:123 src/Menu/CustomGameMenu.cpp:265
 #: src/Menu/CustomGameMenu.cpp:768 src/Menu/CustomGamePlayers.cpp:453
 msgid "License"
 msgstr "Лицензия"
 
-#: src/MapEditor/LoadMapWindow.cpp:283
+#: src/MapEditor/LoadMapWindow.cpp:273
 msgid "No map available"
 msgstr "Нет доступных карт"
 
-#: src/MapEditor/LoadMapWindow.cpp:301
+#: src/MapEditor/LoadMapWindow.cpp:291
 msgid "Load copy"
 msgstr "Загрузить копию"
 
-#: src/MapEditor/LoadMapWindow.cpp:302
+#: src/MapEditor/LoadMapWindow.cpp:292
 msgid "The original is protected. Save writes a copy to your user maps."
 msgstr "Оригинал защищён. Сохранение создаст копию в ваших картах."
 
-#: src/MapEditor/LoadMapWindow.cpp:347 src/Menu/CustomGameMenu.cpp:751
+#: src/MapEditor/LoadMapWindow.cpp:337 src/Menu/CustomGameMenu.cpp:751
 #: src/Menu/CustomGamePlayers.cpp:2627
 msgid "Error"
 msgstr "Ошибка"
 
-#: src/MapEditor/MapEditor.cpp:223 src/MapEditor/MapEditorInterface.cpp:120
+#: src/MapEditor/MapEditor.cpp:232 src/MapEditor/MapEditorInterface.cpp:120
 #: src/MapEditor/NewMapWindow.cpp:60
 msgid "New Map"
 msgstr "Новая карта"
@@ -3629,7 +3622,7 @@ msgid "Leave Mapeditor"
 msgstr "Выйти из редактора"
 
 #: src/MapEditor/MapEditorInterface.cpp:134
-#: src/MapEditor/MapEditorInterface.cpp:1295 src/Menu/CivWarsMenu.cpp:152
+#: src/MapEditor/MapEditorInterface.cpp:1267 src/Menu/CivWarsMenu.cpp:152
 msgid "Save Map"
 msgstr "Сохранить карту"
 
@@ -3774,14 +3767,6 @@ msgstr "Не удалось сохранить карту: "
 #: src/MapEditor/MapEditorInterface.cpp:1256
 msgid "Do you really want to quit and lose unsaved changes to this map?"
 msgstr "Вы действительно хотите выйти и потерять несохранённые изменения на этой карте?"
-
-#: src/MapEditor/MapEditorInterface.cpp:1271
-msgid "SP Maps"
-msgstr "Карты (один.)"
-
-#: src/MapEditor/MapEditorInterface.cpp:1275
-msgid "MP Maps"
-msgstr "Карты (сеть)"
 
 #: src/MapEditor/MapSettingsWindow.cpp:71
 msgid "Picture on winning"
@@ -4818,7 +4803,7 @@ msgid "Start"
 msgstr "Старт"
 
 #: src/Menu/CivWarsMenu.cpp:235 src/Menu/CivWarsMenu.cpp:286
-#: src/Menu/CivWarsMenu.cpp:304 src/Menu/PlaySetup.cpp:175
+#: src/Menu/CivWarsMenu.cpp:304 src/Menu/PlaySetup.cpp:176
 msgid "The Civilization Wars mod could not be activated."
 msgstr "Не удалось активировать мод Civilization Wars."
 
@@ -7029,7 +7014,7 @@ msgstr "Об игре и авторах"
 msgid "How to Play"
 msgstr "Как играть"
 
-#: src/Menu/MainMenu.cpp:118 src/Menu/PlaySetup.cpp:78
+#: src/Menu/MainMenu.cpp:118 src/Menu/PlaySetup.cpp:79
 msgid "Replays"
 msgstr "Повторы"
 
@@ -7989,15 +7974,15 @@ msgstr "%s. Нажмите другую клавишу (Esc — отмена)."
 msgid "Press another key (Esc cancels)."
 msgstr "Нажмите другую клавишу (Esc — отмена)."
 
-#: src/Menu/PlaySetup.cpp:80
+#: src/Menu/PlaySetup.cpp:81
 msgid "Online saves"
 msgstr "Сетевые сохранения"
 
-#: src/Menu/PlaySetup.cpp:80
+#: src/Menu/PlaySetup.cpp:81
 msgid "Saved games"
 msgstr "Сохранённые игры"
 
-#: src/Menu/PlaySetup.cpp:218
+#: src/Menu/PlaySetup.cpp:219
 msgid "No custom maps found. Create a map in Editors > Map Editor, then return here."
 msgstr "Пользовательские карты не найдены. Создайте карту в разделе «Редакторы > Редактор карт» и вернитесь сюда."
 

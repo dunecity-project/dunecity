@@ -78,8 +78,7 @@ private:
     TextButton      singleplayerMapsButton;
     TextButton      multiplayerMapsButton;
     TextButton      communityMapsButton;
-    TextButton      singleplayerUserMapsButton;
-    TextButton      multiplayerUserMapsButton;
+    TextButton      myMapsButton;
     TextButton      campaignMapsButton;
     ListBox         mapList;
 
