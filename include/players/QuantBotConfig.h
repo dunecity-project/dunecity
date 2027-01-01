@@ -878,6 +878,10 @@ struct QuantBotConfig {
         /// funded spice policy for workers, production and capacity, not campaigns.
         /// Engine power requirements and the existing mix learning remain unchanged.
         bool fundedClassicProduction;
+        /// Default on: non-city Custom games, Medium and up. A house with fewer than two harvesters per
+        /// refinery rebuilds them first, and beyond that needs only a small guard, not an army worth
+        /// twice its harvesters, to keep growing. Never campaigns, cities or costly-refinery mods.
+        bool economyRecovery;
         /// DuneCity-content Custom games: bounded rocket infantry for aircraft,
         /// armour and escorts, using existing infantry shares/economy reserves.
         /// Default ON at Stefan's direction despite unproven acceptance; see HANDOVER.

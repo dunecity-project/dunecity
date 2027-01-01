@@ -752,6 +752,9 @@ SiloFillPercent=0
 # Fund Custom Brutal powered non-city production with the established spice policy.
 # Campaigns, engine power requirements and unit-mix learning are unchanged.
 FundedClassicProduction=1
+# Non-city Custom games, Medium and up: rebuild to two harvesters per refinery before optional spending,
+# then keep adding harvesters behind a guard worth 1,500. 0: only with an army worth twice the harvesters.
+EconomyRecovery=1
 # DuneCity-content Custom games: WOR rocket infantry for air/armour and army escorts.
 # Six standing; reactive air floor up to18. Infantry strategy retains its existing quota.
 # ON at Stefan's direction despite unproven adoption/Starport acceptance; see HANDOVER.

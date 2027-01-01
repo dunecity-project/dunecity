@@ -12,6 +12,13 @@ inline int vanillaHarvesterCapacity(int configured) {
 inline int vanillaHarvesterTarget(int spice, int competitors, int capacity) {
     return std::clamp(std::max(0, spice) / std::max(1, competitors) / 1500, 0, std::max(0, capacity));
 }
+// EconomyRecovery: a fleet below two workers per processing bay is rebuilt before optional spending,
+// and a guard worth five tanks is army enough to keep investing in workers. The older rule asked for
+// an army worth twice the fleet, which a house whose army keeps dying never reached again.
+inline constexpr int kRecoveryGuardValue = 1500;
+inline int recoveryFleet(int refineries, int workerTarget) {
+    return std::min(std::max(0, workerTarget), std::max(6, 2 * std::max(0, refineries)));
+}
 inline int vanillaYardTarget(int credits, int harvesters) {
     const int economyTarget = std::min(credits / 4000, 1 + std::max(0, harvesters) / 8);
     const int cashTarget = 1 + std::max(0, credits) / 10000;

@@ -93,6 +93,18 @@ def inland_refinery(build, out, *arguments):
         raise AssertionError(f'AI houses without sand in building range never got an income: harvesters {harvesters}')
 
 
+def losing_houses_rebuild(build, out, *arguments):
+    """All against Atreides: four Hard houses keep losing their army to one Brutal house, and must still
+    rebuild their harvesters. Without that they share about 40 after sixteen minutes, with it about 130."""
+    sides = ','.join(f'{house}:{2 if house == 1 else 1}:qBot{"Brutal" if house == 1 else "Hard"}' for house in range(5))
+    text, _ = campaign(build, out, '--scenario', '--local-spectator', '--minutes', '16', '--seed', '1',
+                       '--scenario-sides', sides, '--custom-map',
+                       str(ROOT / 'data/maps/singleplayer/5P - 128x128 - All against Atreides.ini'), *arguments)
+    harvesters = {int(row['house']): int(row['harvesters']) for row in rows(text, 'ELIMINATION_SAMPLE')}
+    if len(harvesters) != 5 or sum(count for house, count in harvesters.items() if house != 1) < 80:
+        raise AssertionError(f'Hard houses that lost their army never rebuilt their economy: harvesters {harvesters}')
+
+
 def turret_upkeep(build, out):
     """Concrete Required campaign with a support partner: every turret an AI places stands on concrete
     (or had its own concrete slab laid on that tile right before combat blew it up mid-build),
@@ -1033,6 +1045,7 @@ def main():
     if args.scenario == 'classic_4ai_skirmish':
         four_ai(build, out / 'skirmish', 'vanilla')
         inland_refinery(build, out / 'inland')
+        losing_houses_rebuild(build, out / 'rebuild')
     elif args.scenario == 'dunecity_4ai_skirmish':
         four_ai(build, out, 'dunecity')
     elif args.scenario == 'determinism_same_seed':

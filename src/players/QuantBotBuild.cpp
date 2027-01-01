@@ -2444,16 +2444,8 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
         && difficulty == Difficulty::Brutal;
     // BrutalCityEconomyOutnumbered: the same rule in DuneCity, counted per enemy alliance so a
     // free-for-all (every house its own team) keeps the step.
-    if (pass.brutalCityEconomy && botConfig().force.brutalCityEconomyOutnumbered) {
-        int ownTeam = 0, largestEnemyTeam = 0;
-        std::map<int, int> enemyTeams;
-        for (int i = 0; i < NUM_HOUSES; ++i)
-            if (const House* other = currentGame->getHouse(i); other && !other->isNatives() && other->isAlive()) {
-                if (other->getTeamID() == getHouse()->getTeamID()) ++ownTeam;
-                else largestEnemyTeam = std::max(largestEnemyTeam, ++enemyTeams[other->getTeamID()]);
-            }
-        if (largestEnemyTeam > ownTeam || outnumberedByEstimate()) pass.brutalCityEconomy = false;
-    }
+    if (pass.brutalCityEconomy && botConfig().force.brutalCityEconomyOutnumbered
+        && (facesLargerEnemyTeam() || outnumberedByEstimate())) pass.brutalCityEconomy = false;
     int ownTeamHouses = 0, enemyHouses = 0;
     if (!pass.brutalCityEconomy && difficulty == Difficulty::Brutal)
         for (int i = 0; i < NUM_HOUSES; ++i)
@@ -2464,10 +2456,35 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
         && !builderOnly() && !campaignPolicyApplies()
         && enemyHouses <= ownTeamHouses && !outnumberedByEstimate());
     pass.openingWorkerFloor = pass.techSavings
-        || (pass.citySimEnabled && gameMode == GameMode::Custom) || pass.brutalEconomy;
+        || (pass.citySimEnabled && gameMode == GameMode::Custom) || pass.brutalEconomy
+        || economyRecoveryActive(pass);
+}
+
+bool QuantBot::economyRecoveryActive(const BuildPass& pass) const {
+    return botConfig().force.economyRecovery && gameMode == GameMode::Custom && !pass.citySimEnabled
+        && !campaignPolicyApplies() && !builderOnly() && !costlyEconomy() && lastCalculatedSpice > 0
+        && pass.vanillaPlan == QuantBotVanillaPolicy::Plan::None
+        // Alone against a larger team a Brutal house needs its army first, or it loses All against Atreides.
+        && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard
+            || (difficulty == Difficulty::Brutal && !facesLargerEnemyTeam()));
+}
+
+bool QuantBot::facesLargerEnemyTeam() const {
+    int ownTeam = 0, largestEnemyTeam = 0;
+    std::map<int, int> enemyTeams;
+    for (int i = 0; i < NUM_HOUSES; ++i)
+        // The Natives are always "alive" but are no enemy house.
+        if (const House* other = currentGame->getHouse(i); other && !other->isNatives() && other->isAlive()) {
+            if (other->getTeamID() == getHouse()->getTeamID()) ++ownTeam;
+            else largestEnemyTeam = std::max(largestEnemyTeam, ++enemyTeams[other->getTeamID()]);
+        }
+    return largestEnemyTeam > ownTeam;
 }
 
 bool QuantBot::openingFleetIncomplete(const BuildPass& pass) const {
+    if (economyRecoveryActive(pass) && !getHouse()->isGroundUnitLimitReached()
+        && pass.itemCount[Unit_Harvester] < DuneCity::recoveryFleet(
+            pass.itemCount[Structure_Refinery], pass.spiceHarvesterTarget)) return true;
     if (pass.cityBoomWorkers > 0)
         return !getHouse()->isGroundUnitLimitReached() && pass.itemCount[Unit_Harvester] < pass.cityBoomWorkers;
     if (pass.cityBoom == CityBoomKind::Reactive) return false;
@@ -3124,6 +3141,8 @@ bool QuantBot::factoryPrefersHarvester(BuildPass& pass, const BuilderBase* facto
         std::min((workers+1)*workerAnnualIncome(pass),refs*pass.bayAnnualIncome),
         currentGame->productionCycles(data[Unit_Harvester][houseID].buildtime),CityEconomyInvestmentPolicy::horizonCycles,
         DuneCity::kCyclesPerMinute)<=data[Unit_Harvester][houseID].price) return false;
+    if (economyRecoveryActive(pass) && workers < pass.spiceHarvesterTarget
+        && (openingFleetIncomplete(pass) || pass.militaryValue >= DuneCity::kRecoveryGuardValue)) return true;
     return CityEconomyInvestmentPolicy::preferFactoryHarvester(pass.itemCount[Unit_Harvester],
         pass.citySimEnabled ? pass.fundedHarvesterTarget : pass.spiceHarvesterTarget,pass.militaryValue,pass.militaryBudget,
         data[Unit_Harvester][houseID].price,canBuildMilitaryVehicle(pass, factory),

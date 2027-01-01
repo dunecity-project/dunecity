@@ -3170,6 +3170,8 @@ private:
     void startTechResearch(BuildPass& pass);
     // Planning helpers shared by the producers and yards (QuantBotBuild.cpp).
     bool openingFleetIncomplete(const BuildPass& pass) const;
+    bool economyRecoveryActive(const BuildPass& pass) const;
+    bool facesLargerEnemyTeam() const;
     bool openingWorkersNeeded(BuildPass& pass);
     int harvesterInvestmentReserve(BuildPass& pass);
     bool campaignEconomySupport() const;
