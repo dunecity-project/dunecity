@@ -21,6 +21,7 @@ The newest manifest in [benchmarks/dune-bench/](../../benchmarks/dune-bench/) li
 Every game uses:
 
 - the Vanilla rules, tech level 8 and the whole map in view;
+- one chat with the AI from start to end: the first message holds the rules and a complete report, each later one what has changed since;
 - 2,000 credits for everybody, except All against Atreides: 100,000 for the AI and 500 for each opponent;
 - QuantBot Brutal as commander of the AI's army and harvesters;
 - a limit of 90 game minutes;
@@ -72,6 +73,7 @@ The score of a test is the average over its games, and the leaderboard ranks by 
 
 Results compare only within one suite version. A new version is a new manifest; a published one never changes.
 
+- **1.16.0**: one chat for the whole game. Until now every question was a new chat, in which the AI got everything again and knew nothing of its earlier answers but its notes, plans and journal. The nine games are those of 1.15.0, but its results were played the old way and do not count here.
 - **1.15.0**: a seventh game in Lite, on a small map. New: Bottle Neck (64x64) against Brutal. Out: Alkozeltser against three allied Medium opponents. The other eight games are unchanged and keep their results. From game 1.0.913 on, the reports tell the AI more about its Carryalls, its attacks and the plans it can still change; results from before that were played without it.
 - **1.14.0**: one Easy duel instead of two, and four Brutal games on four maps. New: Habbanya-Penny against Medium and Hard, Tuono-Orac and Sihaya-Ferryman against Brutal, Alkozeltser against three allied Medium opponents. Out: Sihaya-Chvrches, Tuono-Orac against Medium and Hard, Sihaya-Ferryman against Medium, and Alkozeltser against five Easy opponents. The other four games are unchanged.
 - **1.13.0**: the maps people play most, against the QuantBot of game 1.0.910, which is stronger from Medium up. New: Sihaya-Chvrches, Sihaya-Ferryman and The Sardaukar Outpost; Alkozeltser against five allied Easy opponents. Out: Moshpit, Ergsun-Prometh and Tuono-Orac against Brutal.

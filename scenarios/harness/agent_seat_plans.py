@@ -95,7 +95,8 @@ class StandingPlan:
             raise ValueError('standing plan repeat must be true or false')
         entries = []
         item_count = 0
-        for order in orders:
+        # A Starport's plan dispatches by itself: a step that says so as well is no reason to drop the plan.
+        for order in [order for order in orders if not (isinstance(order, dict) and order.get('op') == 'dispatch')] or orders:
             if not isinstance(order, dict) or order.get('op') not in ('queue', 'plan', 'upgrade'):
                 raise ValueError('standing items must be explicit queue, plan or upgrade orders')
             if order['op'] == 'upgrade':

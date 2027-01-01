@@ -721,14 +721,15 @@ def realtime_seat(build, out):
 
 def hosted_seat(build, out, *, opening=False):
     """The game hosts a configured agent profile: its bridge plays the house's builds while the game runs
-    and reports the game when it ends; a game with an agent seat records no replay."""
+    and reports the game when it ends; a game with an agent seat records no replay. The model is a Claude program
+    that knows only what its chats have told it."""
+    from agent_seat_chat import tidy
     out = out / ('hosted-opening' if opening else 'hosted')
     env = profile_env(out, 'dunecity')
     profile = out / 'profile'
-    command = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
+    model = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
     if opening:
         env['SCENARIO_OPENING'] = '1'
-        command += ' --opening'
     # The menu can only reach this scenario's Claude CLI, never a player's real login.
     cli = profile / 'claude'
     cli.write_text("""#!/bin/sh
@@ -738,13 +739,15 @@ case "$*" in
         if [ -f renewed ]; then echo '{"loggedIn":true,"email":"new@example.org"}'
         else echo '{"loggedIn":true,"email":"old@example.org"}'; fi ;;
     "auth login --claudeai") : > renewed ;;
+    -p*) /bin/rm -f "$SCENARIO_OUT/expired"; exec MODEL "$@" ;;
     *) exit 2 ;;
 esac
-""")
+""".replace('MODEL', model))
     cli.chmod(0o700)
     (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\npath = {profile}\n\n[Agent scenario]\n'
-                                                  f'label = Scenario Agent\nprovider = command\neffort = low\ncommand = {command} {{effort}}\n')
+                                                  'label = Scenario Agent\nprovider = claude\nmodel = scripted\neffort = low\n')
     env['DUNECITY_AGENT_DIR'] = str(HERE)
+    env['CLAUDE_CONFIG_DIR'] = str(profile / 'claude-home')
     env['SCENARIO_OUT'] = str(out)
     binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
     with (out / 'run.log').open('w') as log:
@@ -763,12 +766,28 @@ esac
         raise AssertionError('The hosted seat ignored the reasoning level selected in Random Skirmish')
     if score['activation']['placed_buildings'] <= 0:
         raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
+    if list((profile / 'claude-home' / 'projects').glob('*')):
+        raise AssertionError('The chats of a finished game were not removed')
+    # What the model has put together from a complete report and the changes since must be the game.
+    trace, believed = ([json.loads(line) for line in path.read_text().splitlines()]
+                       for path in (results / 'agent-turns.jsonl', profile / 'claude-home' / 'believed.jsonl'))
+    truth = {row['turn_id']: tidy(row['data']) for row in trace if row['kind'] == 'state'}
+    for state in believed:
+        for name, fields in dict(buildings=('at', 'hp'), builders=('queue', 'upgrade', 'upgrade_cost'),
+                                 enemy_buildings=('at', 'hp')).items():
+            if name in state:
+                rows, known = (sorted([row['id'], *(row[field] for field in fields)] for row in seen[name])
+                               for seen in (truth[state['turn_id']], state))
+                if rows != known:
+                    raise AssertionError(f"The chat's {name} at turn {state['turn_id']} are {known}, in the game {rows}")
+    if not any(state['resumed'] for state in believed) or score['scorecard']['chats'] != (1 if opening else 3):
+        raise AssertionError(f"{len(believed)} answers in {score['scorecard']['chats']} chats")
     if opening:
-        first = json.loads((results / 'live-turns.jsonl').read_text().splitlines()[0])
+        first = json.loads((results / 'model-turns.jsonl').read_text().splitlines()[0])
         if first['results'][1].get('status') != 'queued':
             raise AssertionError('Hosted builder did not receive the informed seat attack order')
         return
-    if '"reason":"too weak' not in (results / 'live-turns.jsonl').read_text():
+    if '"reason":"too weak' not in (results / 'model-turns.jsonl').read_text():
         raise AssertionError('No attack was refused as too weak')
     if (profile / 'replay' / 'auto.rpl').exists():
         raise AssertionError('A game with an agent seat recorded a replay')

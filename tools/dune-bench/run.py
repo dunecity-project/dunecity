@@ -65,7 +65,14 @@ INFORMED = {  # informed cadence: (seat revision, harness description)
         'decision journal the model keeps and reviews against waves launched and the enemy economy, same-turn correction '
         'of rejected orders, and optionally the native control game as a benchmark with its waves and army traded. '
         'Observer route, reply-format-2.')),
+    'informed-v3': (2, (
+        'Informed reference seat (informed-v3): what informed-v2 shows, in one chat with the model for the whole game. The '
+        'chat starts with the prompt, the manual and a complete report; every later message holds only what has changed, and '
+        'the model still has its own earlier answers. A chat that has become long goes on in a new one, with a complete '
+        "report and the model's own notes, goals, standing plans and decisions. A model on the player's own computer is "
+        'asked one complete question at a time. Observer route, reply-format-2.')),
 }
+ONE_CHAT = ('informed-v3',)
 LIVE = (' Live: the game runs in a window at normal speed and does not wait for the model; orders reach it when the reply does, '
         'and rejected ones come back with the next question.')
 REFLECTION = ' After each round the model writes the memory for the next one, from pages on its decisions, QuantBot and losses.'
@@ -312,6 +319,8 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
                 command += ['--prior-memory', str(prior_memory)]
         if cell['cadence'] in INFORMED:
             command += ['--informed', str(INFORMED[cell['cadence']][0]), '--fix-rounds', str(0 if args.watch else INFORMED_FIX_ROUNDS)]
+            if cell['cadence'] in ONE_CHAT:
+                command.append('--chat')
             if benchmark_dir is not None:
                 command += ['--benchmark-dir', str(benchmark_dir)]
     return command
@@ -369,6 +378,8 @@ def harness_digest(cadence):
               if cadence == '5311' else [HARNESS_DIR / 'agent-seat-loop.py', HARNESS_DIR / 'agent-seat-omp.yml'])
     if cadence in INFORMED:
         paths += [HARNESS_DIR / 'agent_seat_informed.py', HARNESS_DIR / 'agent-seat-brief.md']
+    if cadence in ONE_CHAT:
+        paths += [HARNESS_DIR / name for name in ('agent_seat_chat.py', 'agent_seat_api.py', 'agent_seat_chatgpt.py')]
     labels = {}
     for path in paths:
         try:
@@ -408,7 +419,7 @@ def resolved_cell(cell, attempts, control, results):
 
 def save_feedback(cell, directory, attempt, args, runtime):
     """Keep a small private report across --again. Only a newly finished game writes one, never a reused cell."""
-    if cell['cadence'] != 'informed-v2':
+    if INFORMED.get(cell['cadence'], (0,))[0] < 2:
         return
     from agent_seat_informed import MAX_FEEDBACK
     try:

@@ -29,7 +29,7 @@ def retry_delay(header):
 
 def retry_transient(call):
     @wraps(call)
-    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low'):
+    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low', history=None):
         started = time.monotonic()
         retries = []
         waited = 0
@@ -37,7 +37,8 @@ def retry_transient(call):
         trace = Path(raw_path).with_suffix('.transport-retries.json')
         while True:
             try:
-                text, usage, actual, latency = call(self, model, instructions, prompt, timeout, raw_path, game_id, effort)
+                text, usage, actual, latency = call(self, model, instructions, prompt, timeout, raw_path, game_id, effort,
+                                                    history)
             except RuntimeError as error:
                 if not getattr(error, 'retryable', False):
                     raise

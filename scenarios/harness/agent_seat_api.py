@@ -1,14 +1,17 @@
 """Direct model APIs for an agent seat: Anthropic's Messages API and OpenAI's (or any compatible
 endpoint's) Chat Completions, standard library only.
 
-complete() matches agent_seat_minimax.MiniMaxClient.complete: (text, usage, reported model, latency).
+complete() matches agent_seat_minimax.MiniMaxClient.complete: (text, usage, reported model, latency). With
+history, the list of a chat's earlier messages, it goes on with that chat and adds the question and its answer.
 A call, its availability retries included, ends within its timeout or raises subprocess.TimeoutExpired,
 as a model CLI out of time would. The raw response is kept at raw_path. The key never appears in a raw
 file or an error."""
 import http.client
+import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import ssl
 import subprocess
@@ -24,7 +27,8 @@ ANTHROPIC_VERSION = '2023-06-01'
 OPENAI_URL = 'https://api.openai.com/v1'
 KEY_VARIABLES = dict(anthropic='ANTHROPIC_API_KEY', openai='OPENAI_API_KEY')
 OUTPUT_TOKENS = 8192
-THINKING_BUDGET = dict(low=1024, medium=4096, high=16384)
+THINKING_BUDGET = dict(low=1024, medium=4096, high=16384)  # Claude before 4.6.
+THINKING_ROOM = 24_576  # A later Claude decides itself how long it thinks; this is the most it can take.
 RETRY_DELAYS = (1, 2, 4, 8)
 RESPONSE_LIMIT = 8 * 1024 * 1024
 LIST_TIMEOUT = 20
@@ -47,6 +51,7 @@ def error_detail(data, raw):
 class Client:
     """One provider, keyed once; safe to share between planner threads."""
     provider, default_url, endpoint = 'API', None, None
+    chats = True  # Whether it can read a long chat, and its provider keeps what it has read before.
 
     def __init__(self, api_key, base_url=None):
         self._key = api_key or ''
@@ -58,9 +63,14 @@ class Client:
     def redact(self, text):
         return text.replace(self._key, '[redacted]') if self._key else text
 
-    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low'):
+    @staticmethod
+    def exchange(prompt, data, text):
+        """A question and its answer, as the next one in this chat has to repeat them."""
+        return [dict(role='user', content=prompt), dict(role='assistant', content=text if text.strip() else '(no answer)')]
+
+    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low', history=None):
         started = time.monotonic()
-        data, retries = self.call('POST', self.endpoint, self.payload(model, instructions, prompt, effort),
+        data, retries = self.call('POST', self.endpoint, self.payload(model, instructions, prompt, effort, history),
                                   started + timeout, raw_path, f'{self.provider} {model}', timeout)
         usage = self.usage(data)
         if usage is not None and retries:
@@ -72,6 +82,8 @@ class Client:
             error = RuntimeError(f'{self.provider} returned an invalid response envelope')
             error.usage, error.model = usage, reported
             raise error from cause
+        if history is not None:
+            history += self.exchange(prompt, data, text)
         return text, usage, reported, time.monotonic() - started
 
     def call(self, method, path, payload, deadline, raw_path, label, timeout):
@@ -148,6 +160,12 @@ class Client:
         return self.call('GET', path, None, deadline, None, f'{self.provider} model list', LIST_TIMEOUT)[0]
 
 
+def chooses_thinking(model):
+    """Claude 4.6 and later think as long as they see fit, guided by the effort, and refuse a number of tokens."""
+    version = re.search(r'claude-(?:[a-z]+-)?(\d+)(?:-(\d{1,2}))?(?!\d)', model)
+    return version is None or (int(version[1]), int(version[2] or 0)) >= (4, 6)
+
+
 class AnthropicClient(Client):
     provider, default_url, endpoint = 'Anthropic', ANTHROPIC_URL, '/messages'
 
@@ -156,13 +174,28 @@ class AnthropicClient(Client):
                 'content-type': 'application/json', 'user-agent': USER_AGENT}
 
     @staticmethod
-    def payload(model, instructions, prompt, effort):
+    def payload(model, instructions, prompt, effort, history=None):
         body = dict(model=model, max_tokens=OUTPUT_TOKENS, system=instructions,
                     messages=[dict(role='user', content=prompt)])
-        if effort != 'auto':
+        if history is not None:  # The marks make the next question of this chat read all of it from the cache.
+            mark = dict(cache_control=dict(type='ephemeral'))
+            body.update(system=[dict(type='text', text=instructions, **mark)],
+                        messages=[*history, dict(role='user', content=[dict(type='text', text=prompt, **mark)])])
+        if effort != 'auto' and chooses_thinking(model):
+            body.update(max_tokens=THINKING_ROOM + OUTPUT_TOKENS, thinking=dict(type='adaptive'), output_config=dict(effort=effort))
+        elif effort != 'auto':
             budget = THINKING_BUDGET[effort]
             body.update(max_tokens=budget + OUTPUT_TOKENS, thinking=dict(type='enabled', budget_tokens=budget))
         return body
+
+    @staticmethod
+    def exchange(prompt, data, text):
+        """With the answer's thinking unchanged, as Anthropic wants it back. An answer has to end in text."""
+        answer = [block for block in data['content'] if block.get('type') in ('thinking', 'redacted_thinking')
+                  or block.get('type') == 'text' and block['text'].strip()]
+        if not answer or answer[-1]['type'] != 'text':
+            answer = [dict(type='text', text='(no answer)')]
+        return [dict(role='user', content=[dict(type='text', text=prompt)]), dict(role='assistant', content=answer)]
 
     @staticmethod
     def text(data):
@@ -187,11 +220,22 @@ class AnthropicClient(Client):
         return ids
 
 
+def at_home(url):
+    """Whether this address is on the player's own computer or network."""
+    host = urllib.parse.urlsplit(url).hostname or ''
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return '.' not in host or host.endswith(('.local', '.lan', '.ts.net'))
+    return address.is_loopback or address.is_private or address in ipaddress.ip_network('100.64.0.0/10')
+
+
 class OpenAIClient(Client):
     provider, default_url, endpoint = 'OpenAI', OPENAI_URL, '/chat/completions'
 
     def __init__(self, api_key, base_url=None):
         super().__init__(api_key, base_url)
+        self.chats = not at_home(self.base_url)
         if base_url:
             self.provider = urllib.parse.urlsplit(self.base_url).netloc or self.base_url
 
@@ -202,8 +246,9 @@ class OpenAIClient(Client):
         return headers
 
     @staticmethod
-    def payload(model, instructions, prompt, effort):
-        body = dict(model=model, messages=[dict(role='system', content=instructions), dict(role='user', content=prompt)])
+    def payload(model, instructions, prompt, effort, history=None):
+        body = dict(model=model, messages=[dict(role='system', content=instructions), *(history or ()),
+                                           dict(role='user', content=prompt)])
         if effort != 'auto':
             body['reasoning_effort'] = effort
         return body
@@ -263,7 +308,7 @@ class OllamaClient(OpenAIClient):
 
     def __init__(self, api_key, base_url=None):
         super().__init__(api_key, base_url)
-        self.context = 0
+        self.chats, self.context = False, 0
         self.ollama_root = self.base_url[:-3] if self.base_url.endswith('/v1') else self.base_url
 
     def request_url(self, path):
@@ -301,7 +346,7 @@ class OllamaClient(OpenAIClient):
             return None
         return dict(input_tokens=prompt, output_tokens=completion, cache_read_tokens=0, total_tokens=prompt + completion)
 
-    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low'):
+    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low', history=None):
         started = time.monotonic()
         try:
             data, retries = self.call('POST', '/api/chat', self.chat_payload(model, instructions, prompt),

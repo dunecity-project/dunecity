@@ -249,7 +249,8 @@
               "5311",
               "cadence-v2",
               "informed-v1",
-              "informed-v2"
+              "informed-v2",
+              "informed-v3"
             ]
           },
           "expected_control": {

@@ -2635,6 +2635,10 @@ class DecisionJournal:
         return dict(decisions=made, reviews=[review['id'] for review in result['reviews']], problems=result['problems'])
 
     def view(self, metrics):
+        return self.page(metrics, *self.falling_due(metrics))
+
+    def falling_due(self, metrics):
+        """The decisions to judge this turn, and those that were asked about often enough. Once a turn: it counts."""
         now = metrics['seconds']
         due, expired = [], []
         for entry in self.entries.values():
@@ -2649,19 +2653,48 @@ class DecisionJournal:
                 self.write(dict(type='expired', id=entry['id'], seconds=now))
             else:
                 due.append(entry)
+        return sorted(due, key=lambda e: e['check_at'])[:6], expired
+
+    def news(self, metrics, due, expired, since):
+        """What a chat that began at game second `since` has not read yet: it knows its own decisions, not their numbers."""
+        lines, made = [], [entry for entry in self.entries.values() if entry['seconds'] >= since and not entry.get('told')]
+        for entry in made:
+            entry['told'] = True
+        if made:
+            lines.append('Your decisions got these numbers: ' + '; '.join(
+                f"{e['id']} (check {clock(e['check_at'])}) {clip(e['decision'], 60)}" for e in made))
+        if due:
+            lines.append('DUE FOR REVIEW: judge each in "reviews" with numbers:')
+            for entry in due:
+                row = f"- {entry['id']}, made {clock(entry['seconds'])}, check {clock(entry['check_at'])}: "
+                row += (f"{clip(entry['decision'], 120)} Expected: {entry['expect']}" if entry['seconds'] >= since else
+                        f"{entry['decision']} Why: {entry['why']} Assumed: {'; '.join(entry['assumptions'])}. Expected: {entry['expect']}")
+                lines += [row, f"  then: {metrics_text(entry['then'])}"]
+            lines.append(f'  now: {metrics_text(metrics)}')
+        return '\n'.join(lines + self.dropped(expired) + self.complaints())
+
+    @staticmethod
+    def dropped(expired):
+        return ['No longer shown, never reviewed: ' + ', '.join(expired) + '.'] if expired else []
+
+    def complaints(self):
+        return ['Problems in your last reply (your valid orders were played, the parts named here were dropped): '
+                + '; '.join(self.problems[:4])] if self.problems else []
+
+    def page(self, metrics, due, expired):
+        now = metrics['seconds']
         verdicts = Counter(entry['reviews'][-1]['verdict'] for entry in self.entries.values() if entry['reviews'])
         lines = [f'DECISION JOURNAL: {len(self.entries)} decisions; reviewed {sum(verdicts.values())} ('
                  + ', '.join(f'{verdict} {verdicts[verdict]}' for verdict in VERDICTS)
                  + f"); expired unreviewed {sum(entry['expired'] for entry in self.entries.values())}."]
         if due:
             lines.append(f'DUE FOR REVIEW: judge each in "reviews" with numbers (each is shown at most {DUE_SHOWINGS} turns):')
-            for entry in sorted(due, key=lambda e: e['check_at'])[:6]:
+            for entry in due:
                 lines.append(f"- {entry['id']}, made {clock(entry['seconds'])}, check {clock(entry['check_at'])}: {entry['decision']} "
                              f"Why: {entry['why']} Assumed: {'; '.join(entry['assumptions'])}. Expected: {entry['expect']}")
                 lines.append(f"  then: {metrics_text(entry['then'])}")
                 lines.append(f'  now: {metrics_text(metrics)}')
-        if expired:
-            lines.append('No longer shown, never reviewed: ' + ', '.join(expired) + '.')
+        lines += self.dropped(expired)
         pending = [entry for entry in self.entries.values() if not entry['reviews'] and entry['check_at'] > now]
         if pending:
             lines.append('Open: ' + '; '.join(f"{e['id']} (check {clock(e['check_at'])}) {clip(e['decision'], 100)}"
@@ -2671,9 +2704,7 @@ class DecisionJournal:
         if lessons:
             lines.append('Lessons so far: ' + ' | '.join(f"{ident} {review['verdict']}: {clip(review['lesson'], 200)}"
                                                          for ident, review in lessons[-6:]))
-        if self.problems:
-            lines.append('Problems in your last reply (your valid orders were played, the parts named here were dropped): ' + '; '.join(self.problems[:4]))
-        return '\n'.join(lines)
+        return '\n'.join(lines + self.complaints())
 
     def stats(self):
         verdicts = Counter(entry['reviews'][-1]['verdict'] for entry in self.entries.values() if entry['reviews'])

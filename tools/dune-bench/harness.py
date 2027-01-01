@@ -14,8 +14,9 @@ def interrupted(_signal, _frame):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ('5311', 'cadence-v2', 'informed-v1', 'informed-v2'):
-        raise SystemExit('usage: harness.py {5311,cadence-v2,informed-v1,informed-v2} [agent-seat-loop arguments]')
+    cadences = ('5311', 'cadence-v2', 'informed-v1', 'informed-v2', 'informed-v3')
+    if len(sys.argv) < 2 or sys.argv[1] not in cadences:
+        raise SystemExit(f"usage: harness.py {{{','.join(cadences)}}} [agent-seat-loop arguments]")
     signal.signal(signal.SIGTERM, interrupted)
     cadence = sys.argv.pop(1)
     loop = (Path(__file__).parent / 'reference/5311/agent-seat-loop.py' if cadence == '5311'

@@ -133,35 +133,6 @@ class NativeShutdownError(RuntimeError):
         self.final_state = final_state
 
 
-FRAME_WIDTH, FRAME_HEIGHT = 960, 640  # The native spectator capture size, raw RGBA.
-
-
-class FrameTap:
-    """Drains the spectator frames and keeps only the newest; the game blocks on a full pipe."""
-    def __init__(self, read_fd):
-        self.lock = threading.Lock()
-        self.count, self.frame = 0, None
-        threading.Thread(target=self._drain, args=(read_fd,), name='agent-seat-frames', daemon=True).start()
-
-    def _drain(self, read_fd):
-        size = FRAME_WIDTH * FRAME_HEIGHT * 4
-        with open(read_fd, 'rb', buffering=0) as stream:
-            while True:
-                frame = bytearray(size)  # A published frame is never written again.
-                view, got = memoryview(frame), 0
-                while got < size:
-                    read = stream.readinto(view[got:])
-                    if not read:
-                        return
-                    got += read
-                with self.lock:
-                    self.count, self.frame = self.count + 1, frame
-
-    def latest(self):
-        with self.lock:
-            return self.count, self.frame
-
-
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
@@ -169,7 +140,7 @@ class Game:
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
                  opponent_preset='builder', compact_log=False, game_options=None, informed=False,
-                 loss_on_last_building=False, realtime=None, spectate=False, video_stride=None,
+                 loss_on_last_building=False, realtime=None,
                  concrete_first=False, partner_role='both', ai_telemetry=False):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
@@ -235,7 +206,6 @@ class Game:
         self.turn_id = 0
         self.timeout = timeout
         self.closed = False
-        self.frames = None
         self.enemy_classes = enemy_classes  # player classes of the other teams; None on campaign levels
         self.results = Path(results).resolve()
         self.results.mkdir(parents=True, exist_ok=True)
@@ -244,8 +214,7 @@ class Game:
             telemetry_args = () if ai_telemetry or '--no-ai-telemetry' in extra_args else ('--no-ai-telemetry',)
             self.command = [sys.executable, str(ROOT / 'scenarios/harness/run-campaign-balance.py'),
                             '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
-                            '--agent-seat', preset, *(('--viewport', '960x640') if spectate else ('--headless-assets',)),
-                            '--house', house,
+                            '--agent-seat', preset, '--headless-assets', '--house', house,
                             '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
                             '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
                             '--wall-timeout', '0', *telemetry_args, *match_args, *extra_args,
@@ -282,40 +251,25 @@ class Game:
                 self.env['BALANCE_PARTNER_ROLE'] = 'fighter'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
-            for key in ('AGENT_SEAT_REALTIME', 'AGENT_SEAT_VIDEO', 'AGENT_SEAT_VIDEO_FD', 'AGENT_SEAT_VIDEO_STRIDE'):
-                self.env.pop(key, None)
+            self.env.pop('AGENT_SEAT_REALTIME', None)
             if realtime is not None:
                 self.env['AGENT_SEAT_REALTIME'] = str(float(realtime))
-            if video_stride is not None:
-                self.env['AGENT_SEAT_VIDEO_STRIDE'] = str(video_stride)
-            frame_read, frame_fds = None, ()
-            if spectate:
-                frame_read, frame_write = os.pipe()
-                frame_fds = (frame_write,)
-                self.env.update(AGENT_SEAT_VIDEO=f'/dev/fd/{frame_write}', AGENT_SEAT_VIDEO_FD=str(frame_write))
             try:
                 try:
                     self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
-                                                    pass_fds=(native_read, native_write, *log_fds, *frame_fds),
+                                                    pass_fds=(native_read, native_write, *log_fds),
                                                     start_new_session=True)
                 finally:
                     os.close(native_read)
                     os.close(native_write)
-                    for fd in frame_fds:
-                        os.close(fd)
                     if self.trace:
                         self.trace.release_writer()
-                if frame_read is not None:
-                    # The first frame is written before the first state, so draining starts now.
-                    self.frames, frame_read = FrameTap(frame_read), None
                 self.state = self._read()
                 if self.state.get('game_id') != self.game_id:
                     raise RuntimeError('Native game did not acknowledge the requested seat')
                 if realtime is not None and self.request('get_capabilities').get('realtime_speed') != float(realtime):
                     raise RuntimeError('Native probe does not support real-time play')
             except BaseException:
-                if frame_read is not None:
-                    os.close(frame_read)
                 self.close()
                 raise
 
@@ -461,7 +415,6 @@ class AttachedGame:
     The game runs in real time and never waits, so reads have no timeout; when the game goes away a read
     sees end of file and raises GameClosed. There is no process to manage: close() only closes the
     connection, and end_game() hands the house back to the game's own AI, which keeps playing."""
-    frames = None
     process = None
     MESSAGE_LIMIT = 16 * 1024 * 1024
 
@@ -551,17 +504,13 @@ class AttachedGame:
             raise GameClosed()
         self.buffer += chunk
 
-    def idle(self, seconds, wake=None):
-        """Wait between requests for up to seconds, or until the wake socket is readable (then True).
-        The game sends nothing unprompted, so a connection that turns readable here has closed: GameClosed
-        now rather than at the next request. Bytes it did send stay buffered for the next reply."""
+    def idle(self, seconds):
+        """Wait between requests. The game sends nothing unprompted, so a connection that turns readable meanwhile has
+        closed: GameClosed now rather than at the next request. Bytes it did send stay buffered for the next reply."""
         if self.closed:
             raise GameClosed('the agent connection is closed')
-        watched = [self.connection] if wake is None else [self.connection, wake]
-        ready = select.select(watched, [], [], seconds)[0]
-        if self.connection in ready:
+        if select.select([self.connection], [], [], seconds)[0]:
             self._receive()
-        return wake is not None and wake in ready
 
     def announce(self, text, item=None):
         """One line in the game's chat panel; the reply says whether the player can see it."""
@@ -589,6 +538,51 @@ class AttachedGame:
 
     def __exit__(self, *_):
         self.close()
+
+
+class HostedGame(AttachedGame):
+    """AttachedGame for the turn loop that plays the benchmark. This game runs on by itself, so an advance is one look
+    at it, a second on or less: the standing plans follow every look. A look leaves the game's alert window open and has
+    no building sites: snapshot() is the whole state a decision is made on."""
+
+    def __init__(self, *connection):
+        self.told = []  # How often each alert of the open window has happened, as far as it has been passed on.
+        super().__init__(*connection)
+        self.told = self.counts(self.state)
+
+    @staticmethod
+    def counts(state):
+        return [row.get('count', 1) for row in state['alerts']]
+
+    def look(self, state):
+        """This state with only those alerts that no earlier one has passed on."""
+        counts, told = self.counts(state), self.told + [0] * len(state['alerts'])
+        state['alerts'] = [dict(row, count=count - before) if before else row
+                           for row, count, before in zip(state['alerts'], counts, told) if count > before]
+        self.told = counts
+        return state
+
+    def snapshot(self):
+        state = self.look(self.request('get_state'))
+        self.told = []
+        return state
+
+    def get_state(self):
+        """The game as it is now. What has happened since the last look comes with the next one."""
+        return dict(self.peek(), alerts=[])
+
+    def advance(self, seconds=1, thinking=None):
+        speed = (self.state.get('match') or {}).get('realtime_speed') or 1
+        self.idle(max(0.2, min(0.5 if thinking is not None else 1, 1 / speed)))
+        return self.look(self.peek())
+
+    def send_orders(self, orders, **kwargs):
+        try:
+            return super().send_orders(orders, **kwargs)
+        except ValueError as error:
+            if str(error) != 'game has ended':
+                raise
+            return dict(results=[dict(ok=False, reason=str(error)) for _ in orders])
 
 
 HOUSES = ('harkonnen', 'atreides', 'ordos', 'fremen', 'sardaukar', 'mercenary',

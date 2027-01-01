@@ -48,7 +48,6 @@ import getpass
 import importlib.util
 import io
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -67,7 +66,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from agent_seat import AttachedGame, GameClosed  # noqa: E402  (after the harness path is set)
+from agent_seat import GameClosed, HostedGame  # noqa: E402  (after the harness path is set)
 import agent_seat_platform  # noqa: E402
 
 
@@ -135,9 +134,8 @@ CONFIG_NAME = 'Dune City Agents.ini'
 KEYS_NAME = 'Dune City Agent Keys.json'
 PROFILE_ID = re.compile(r'[A-Za-z0-9._-]{1,40}\Z')
 EFFORTS = ('auto', 'low', 'medium', 'high')
-MODES = ('timebox', 'relay')
 RESERVED_LABELS = ('quantbot', 'smartbot', 'ai player', 'campaign ai')  # The game's own AI entries.
-PROFILE_KEYS = ('label', 'provider', 'model', 'effort', 'mode', 'think_seconds', 'poll_seconds', 'base_url', 'command')
+PROFILE_KEYS = ('label', 'provider', 'model', 'effort', 'think_seconds', 'base_url', 'command')
 # Where model programs install themselves (Claude Code, Antigravity, npm, Homebrew): a game started from the
 # Finder or the Start menu may not have them on its PATH.
 EXTRA_PATH = (('~/.local/bin', '~/.local/share/antigravity/bin', '~/AppData/Local/Programs/Antigravity/bin',
@@ -146,7 +144,7 @@ EXTRA_PATH = (('~/.local/bin', '~/.local/share/antigravity/bin', '~/AppData/Loca
                '/usr/bin', '/bin', '/usr/sbin', '/sbin'))
 CLI_BINARIES = {'claude': 'claude', 'codex': 'codex', 'omp': 'omp', 'antigravity': 'agy'}
 KEPT_GAMES = 20  # Result directories kept in agent-games, the current game's among them.
-THINK_SECONDS = 60
+THINK_SECONDS = 120
 TEST_SECONDS = 60
 TEST_GAME = 'dunecity-agent-test'
 SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
@@ -325,13 +323,9 @@ def check(settings):
         problems.append(f"the provider must be one of {', '.join(PROVIDERS)}")
     if settings.get('effort') not in EFFORTS:
         problems.append(f"effort must be one of {', '.join(EFFORTS)}")
-    if settings.get('mode') not in MODES:
-        problems.append(f"mode must be one of {', '.join(MODES)}")
-    think, poll = settings.get('think_seconds'), settings.get('poll_seconds')
+    think = settings.get('think_seconds')
     if think is not None and not 5 <= think <= 300:
         problems.append('think_seconds must be 5..300')
-    if poll is not None and not 0.2 <= poll <= 10:
-        problems.append('poll_seconds must be 0.2..10')
     base_url, command = settings.get('base_url'), settings.get('command')
     if base_url is not None:
         if provider is not None and provider.kind not in API_KINDS:
@@ -371,19 +365,12 @@ def read_profile(pid, values):
 
     provider = text('provider')
     settings = dict(id=pid, label=text('label'), provider=provider, model=text('model', ''),
-                    effort=text('effort', default_effort(PROVIDERS.get(provider))), mode=text('mode', 'timebox'),
-                    think_seconds=None, poll_seconds=None, base_url=text('base_url'), command=text('command'))
+                    effort=text('effort', default_effort(PROVIDERS.get(provider))), think_seconds=None,
+                    base_url=text('base_url'), command=text('command'))
     try:
         settings['think_seconds'] = int(text('think_seconds', str(THINK_SECONDS)))
     except ValueError:
         problems.append('think_seconds must be a whole number of seconds')
-    try:
-        settings['poll_seconds'] = float(text('poll_seconds', '1.0'))
-        if not math.isfinite(settings['poll_seconds']):
-            raise ValueError
-    except ValueError:
-        settings['poll_seconds'] = None
-        problems.append('poll_seconds must be a number of seconds')
     return settings, problems + check(settings)
 
 
@@ -822,7 +809,7 @@ def list_profiles(options):
         lines.append('No AI models yet: add one in the game (main menu, Connect Your AI) or with dunecity-agent add.')
     for settings, problems in rows:
         lines.append(f"{settings['id']}: {settings['label'] or '(no name)'}: {summary(settings)}; effort "
-                     f"{settings['effort']}, {settings['mode']} {settings['think_seconds']} s")
+                     f"{settings['effort']}, {settings['think_seconds']} s to answer")
         lines += [f'  problem: {problem}' for problem in problems]
     report(options, data, '\n'.join(lines))
     return 0
@@ -860,8 +847,7 @@ def add(options):
         raise Problem(f'there is a model {pid} already; --replace overwrites it')
     base_url = server_url(options.base_url)
     settings = dict(id=pid, label=label, provider=provider.id, model=model,
-                    effort=options.effort or default_effort(provider), mode=options.mode,
-                    think_seconds=options.think_seconds, poll_seconds=options.poll_seconds,
+                    effort=options.effort or default_effort(provider), think_seconds=options.think_seconds,
                     base_url=None if base_url == provider.base_url else base_url, command=options.command)
     owner = profiles.label_owner(label, pid)
     problems = check(settings) + ([f'model {owner} is already called {label}: choose another name'] if owner else [])
@@ -881,7 +867,7 @@ def add(options):
     if not options.no_test:
         if not options.json:
             print(f'Asking {label} ({summary(settings)}) one test question ...', flush=True)
-        passed, detail, _ = test_profile(load_live().loop, settings, key, profiles.path.parent)
+        passed, detail, _ = test_profile(load_loop(), settings, key, profiles.path.parent)
         if not passed:
             raise Problem(f'{label} did not answer the test question, so it was not added: {detail}')
         # The question takes up to minutes: read both files again, so a model added meanwhile stays.
@@ -1028,9 +1014,9 @@ def logout(options):
                   'Signed out of ChatGPT on this computer; ChatGPT did not confirm it ended the sign-in.')
 
 
-def load_live():
-    """agent-seat-live.py: the real-time seat (its file name cannot be imported)."""
-    spec = importlib.util.spec_from_file_location('agent_seat_live', HERE / 'agent-seat-live.py')
+def load_loop():
+    """agent-seat-loop.py, which plays every game with a model (its file name cannot be imported)."""
+    spec = importlib.util.spec_from_file_location('agent_seat_loop', HERE / 'agent-seat-loop.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -1101,7 +1087,7 @@ def test(options):
         else:
             if not options.json:
                 print(f"{pid}: asking {settings['label']} ({summary(settings)}) ...", flush=True)
-            loop = loop or load_live().loop
+            loop = loop or load_loop()
             passed, detail, _ = test_profile(loop, settings, keys.find(settings), profiles.path.parent)
         results.append(dict(id=pid, label=settings['label'] if settings else pid, ok=passed, detail=detail))
         if not options.json:
@@ -1145,28 +1131,27 @@ def play(options):
         if provider.direct:
             client = api_client(provider, Keys(profiles.keys_path).find(settings), settings['base_url'],
                                 profiles.path.parent)
-        live = load_live()
+        loop = load_loop()
         token = os.environ.pop('DUNECITY_AGENT_TOKEN', '')  # Model programs this starts need not see it.
         if not token:
             raise Problem('DUNECITY_AGENT_TOKEN is not set: only the game runs play')
-        game = AttachedGame(options.port, token, options.game_id, results)
+        game = HostedGame(options.port, token, options.game_id, results)
     except GameClosed as error:
         print(f'dunecity-agent: {error} before play began', file=sys.stderr)
         return 0
     except (Problem, ValueError, RuntimeError, OSError) as error:
         print(f'dunecity-agent: cannot play: {error}', file=sys.stderr)
         return 1
-    args = live.build_parser().parse_args(['--results', str(results)])
+    args = loop.build_parser().parse_args(['--results', str(results)])
     args.engine, args.model = provider.protocol, settings['model'] or None
     args.effort = options.effort or settings['effort']
     args.command = settings['command'] if provider.kind == 'command' else None
-    args.mode, args.think_seconds, args.poll_seconds = settings['mode'], settings['think_seconds'], settings['poll_seconds']
-    args.strategy, args.api_client = 'standing', client
+    args.agent_timeout, args.api_client = settings['think_seconds'], client
     args.house, args.profile, args.label = options.house, settings['id'], settings['label']
     print(f"{settings['label']} ({settings['id']}: {summary(settings)}) plays {options.house} in game "
           f'{options.game_id}', flush=True)
     try:
-        final = live.play_hosted(args, game)
+        final = loop.play_hosted(args, game)
     except GameClosed as error:  # The game went away before play began.
         print(f'Stopping: {error}.', flush=True)
         return 0
@@ -1179,8 +1164,8 @@ def play(options):
         return 1
     card = final['scorecard']
     print(json.dumps(dict(result=final['result'], outcome=final['outcome'], seconds=final['seconds'],
-                          execution_status=final['execution_status'], decisions=card['decisions'],
-                          timeouts=card['timeouts'], errors=card['errors'], score=str(results / 'score.json')),
+                          execution_status=final['execution_status'], decisions=card['turns'],
+                          agent_calls=card['agent_calls'], chats=card.get('chats'), score=str(results / 'score.json')),
                      separators=(',', ':')), flush=True)
     return 0
 
@@ -1590,7 +1575,7 @@ def bench(options):
             return 0
         if not finished:  # Otherwise only sending the result is left to do.
             print(f"Asking {settings['label']} one test question ...", flush=True)
-            passed, detail, reported = test_profile(load_live().loop, settings, keys.find(settings), profiles.path.parent)
+            passed, detail, reported = test_profile(load_loop(), settings, keys.find(settings), profiles.path.parent)
             if not passed:
                 raise Problem(f"{settings['label']} did not answer: {detail}")
             kind = PROVIDERS[settings['provider']].kind
@@ -1661,10 +1646,8 @@ def parser():
     keys.add_argument('--api-key-stdin', action='store_true', help='save the API key read from standard input')
     keys.add_argument('--api-key-env', metavar='VARIABLE', help='save the API key held in this environment variable')
     item.add_argument('--effort', choices=EFFORTS, help='reasoning effort (default: auto for APIs, low for programs)')
-    item.add_argument('--mode', choices=MODES, default='timebox',
-                      help='timebox: one decision at a time; relay: up to four overlapping planners')
-    item.add_argument('--think-seconds', type=int, default=THINK_SECONDS, help='timebox: the cap on each model call (5..300)')
-    item.add_argument('--poll-seconds', type=float, help='seconds between standing-plan checks (0.2..10, default 1)')
+    item.add_argument('--think-seconds', type=int, default=THINK_SECONDS,
+                      help='in games somebody plays: how long it may take for an answer (5..300)')
     item.add_argument('--replace', action='store_true', help='overwrite the model with this id')
     item.add_argument('--no-test', action='store_true', help='add it without the test question')
     item.set_defaults(run=add)

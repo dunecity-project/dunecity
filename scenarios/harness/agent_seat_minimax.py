@@ -76,10 +76,10 @@ class MiniMaxClient:
         return cls(os.environ.pop('MINIMAX_API_KEY', ''), budget)
 
     @retry_transient
-    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low'):
+    def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low', history=None):
         if model not in PRICES:
             raise ValueError('MiniMax model is not in the owner-approved price table')
-        payload = dict(model=model, messages=[dict(role='system', content=instructions),
+        payload = dict(model=model, messages=[dict(role='system', content=instructions), *(history or ()),
                        dict(role='user', content=prompt)], stream=False, reasoning_split=True,
                        max_completion_tokens=32768 if model == 'MiniMax-M3' else 8192)
         if effort != 'auto':
@@ -142,6 +142,8 @@ class MiniMaxClient:
             # Legacy M3 may return inline thinking even when split was requested.
             if model == 'MiniMax-M3' and '</think>' in text:
                 text = text.partition('</think>')[2].lstrip()
+            if history is not None:
+                history += [dict(role='user', content=prompt), dict(role='assistant', content=text or '(no answer)')]
             return text, usage, actual_model, time.monotonic() - started
         finally:
             if not settled:

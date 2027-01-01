@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Outside-the-LLM turn loop, with explicit CLI or direct-API model calls."""
+"""Outside-the-LLM turn loop, with explicit CLI or direct-API model calls.
+
+One loop for every game a model plays: Dune Bench, paused while the model thinks or live, and a game somebody plays
+with an AI of their own (play_hosted, for dunecity-agent play)."""
 import argparse
 from collections import Counter, deque
 from contextlib import suppress
@@ -11,17 +14,20 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
-from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
+from agent_seat import GameClosed, HostedGame, NativeShutdownError, arguments, game_from_args, request_bytes
+from agent_seat_chat import Chat, new_session
 import agent_seat_platform
 from agent_seat_report import ManagementReport, compact_state, picture, summary
 from agent_seat_plans import StandingPlan, editable_plan_ids, reconcile_yard_edits
 from agent_seat_watch import write_watch_page
 
 HARNESS_REVISION = 'cadence-v2'
+CHAT_REVISION = 'informed-v3'  # The informed seat, asked in one chat for the whole game.
 MAX_ANALYST_BYTES = 4000
 MAX_PRIOR_MEMORY_BYTES = 14000
 # The informed seat reads the last complete JSON object holding this key, so prose around a reply is tolerated.
@@ -188,17 +194,6 @@ Quads at 200 credits each, 11.52s per Quad and 600 spare credits can cover 30s w
 {"orders":[{"op":"queue","builder":98,"item":36}],"standing_plan":[{"builder":98,"orders":[{"op":"queue","item":36,"count":2}]}]}.
 Use live IDs and prices. Count work already in the queue and plan before ordering more.
 """
-
-REALTIME_GUIDANCE = """
-REAL TIME: the game does NOT pause while you think. STATE is a snapshot from when you were called.
-PER-GAME CONTEXT realtime gives the game speed, the decision mode, the snapshot time, your think
-limit and how many planners are deciding at once. Your orders apply when your reply arrives, each
-revalidated against the game as it is then; a reply after the think limit is discarded.
-Prefer orders that stay right when they land late: finite queues, offered sites, repairs.
-Every second you think, the game moves on. In relay mode other planners work from earlier or later
-snapshots: add only what your snapshot shows is missing and never duplicate listed queues or plans.
-"""
-
 
 def opponents(args):
     """Enemy houses of an explicit --scenario-sides roster that names its houses."""
@@ -386,6 +381,7 @@ def end_agent_processes(force=False):
 
 def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     start = time.monotonic()
+    env = None
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if command[0] == 'omp' and clock:
         pace_model_start(clock, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
@@ -395,11 +391,15 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
         agy_cwd = Path(stdout_path).parent / 'agy-cwd'
         agy_cwd.mkdir(parents=True, exist_ok=True)
         cwd = str(agy_cwd)
+    elif command[:3] == ['codex', 'exec', 'resume']:
+        cwd = str(Path(stdout_path).parent)  # It takes no --cd.
+    elif command[0] == 'claude':
+        env = dict(os.environ, DISABLE_AUTO_COMPACT='1')  # A chat ends long before its model is full: see agent_seat_chat.
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
         with AGENT_REGISTRY:
             if AGENTS_ENDED.is_set():
                 raise RuntimeError('The game ended before the agent started')
-            process = subprocess.Popen(agent_seat_platform.command(command), cwd=cwd,
+            process = subprocess.Popen(agent_seat_platform.command(command), cwd=cwd, env=env,
                                        stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr, **agent_seat_platform.NEW_GROUP)
             AGENT_PROCESSES.add(process)
@@ -594,10 +594,10 @@ AGY = ('agy', '--disable-slash-commands', '--output-format', 'json', '--settings
     useG1Credits=False, permissions=dict(deny=['read_file(*)', 'write_file(*)', 'edit_file(*)', 'command(*)', 'read_url(*)', 'mcp(*)']))))
 
 
-def engine_command(args, system, prompt, directory, command_input):
+def engine_command(args, system, prompt, directory, command_input, chat=None):
     """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
     on stdin, and so does Antigravity its prompt; another model CLI takes the prompt as its last argument; a direct-API
-    engine has no command."""
+    engine has no command. Without a chat each question stands alone and leaves nothing behind."""
     effort = getattr(args, 'effort', 'low')
     if args.command:
         command = [part.replace('{effort}', effort).replace('{model}', args.model or '')
@@ -606,19 +606,25 @@ def engine_command(args, system, prompt, directory, command_input):
     engine = args.engine
     if engine in API_ENGINES:
         return None, None, engine
+    session = chat and chat.session
     if engine == 'claude':
         command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
-                   '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
-        command += ['--system-prompt', system]
+                   '--mcp-config', '{"mcpServers":{}}', '--output-format', 'json', '--system-prompt', system]
+        command += (['--no-session-persistence'] if chat is None else ['--resume', session] if session
+                    else ['--session-id', chat.name(new_session())])
+    elif engine == 'codex' and session:
+        command = ['codex', 'exec', 'resume', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--json',
+                   '-c', 'sandbox_mode="read-only"']
     elif engine == 'codex':
-        command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
+        command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', *(('--ephemeral',) if chat is None else ()),
                    '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
     elif engine == 'antigravity':
-        command = list(AGY)
+        command = [*AGY, *(('--conversation', session) if session else ())]
     else:
-        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
-                   '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
-        command += ['--system-prompt', system]
+        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-context-files',
+                   '--no-rules', '--no-skills', '--cwd', str(directory), '--system-prompt', system]
+        command += ['--no-session'] if chat is None else ['--session-dir', str(chat.directory)]
+        command += ['--continue'] if chat is not None and not chat.opening else []
     if effort != 'auto':
         if engine == 'omp':
             command += ['--thinking', effort]
@@ -633,11 +639,14 @@ def engine_command(args, system, prompt, directory, command_input):
                 command += ['--effort', effort]
     if args.model:
         command += ['--model', args.model]
+    opening = chat is None or chat.opening
     if engine == 'antigravity':
         # Windows allows a command line of 32,767 characters, and a prompt is longer.
-        return command, (system + '\n\n' + prompt + '\n\nReply with ONLY the raw JSON object. No prose, no markdown fences, '
-                         'and do not call any tools.'), engine
-    command.append(system + prompt if engine == 'codex' else prompt)
+        return command, ((system + '\n\n' if opening else '') + prompt + '\n\nReply with ONLY the raw JSON object. No prose, no '
+                         'markdown fences, and do not call any tools.'), engine
+    if session and engine == 'codex':
+        command.append(session)
+    command.append(system + prompt if engine == 'codex' and opening else prompt)
     return command, None, engine
 
 
@@ -690,14 +699,20 @@ def prepare_builder(args, game, benchmark=None):
 
 
 def prepare_turn(args, game, state, previous, next_turn):
-    intel = args.intel
+    intel, journal, chat = args.intel, args.journal, getattr(args, 'chat', None)
     intel.pilot_plans, intel.port_previous = args.standing_context, previous
     text = intel.section(state, next_turn=next_turn)
-    args.intelligence = driver_notes(state, game) + text + '\n' + args.journal.view(intel.metrics)
+    args.reading = driver_notes(state, game) + text
+    judged = journal.falling_due(intel.metrics)
+    args.intelligence = args.reading + '\n' + journal.page(intel.metrics, *judged)
+    args.news = journal.news(intel.metrics, *judged, chat.opened) if chat is not None else ''
     return text
 
 
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
+    """Ask for one decision: (orders, what else the reply holds). A reply that is no decision is asked for once more.
+    With args.chat the question is the next message of that chat, and only a new chat is sent everything."""
+    chat = getattr(args, 'chat', None)
     informed = getattr(args, 'informed', False)
     fix = getattr(args, 'order_fix', None) if informed else None
     raw_state = dict(planning_view(state, args))
@@ -740,20 +755,19 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
     if previous and previous.get('skipped_yard_edits'):
         context['skipped_yard_edits'] = previous['skipped_yard_edits']
-    if getattr(args, 'realtime', None):
-        context['realtime'] = args.realtime
     if getattr(args, 'answer_delay', None) is not None:
         context['answer_delay_seconds'] = args.answer_delay
     if report:
         context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
     guidance = getattr(args, 'planning_guidance', 'tuned')
-    lead = ''
-    if informed:
-        if fix:
-            lead = 'FIX REQUEST (same paused turn; answer it first):\n' + json.dumps(fix, separators=(',', ':')) + '\n'
-        lead += args.intelligence + '\n'
-    prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
-        'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
+    fixing = ('FIX REQUEST (same paused turn; answer it first):\n' + json.dumps(fix, separators=(',', ':')) + '\n') if fix else ''
+    management = ('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else ''
+
+    def complete(context, seen):
+        return (fixing + (args.intelligence + '\n' if informed else '') + management
+                + 'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':'))
+                + '\nSTATE:\n' + json.dumps(seen, separators=(',', ':')))
+
     instructions = INSTRUCTIONS
     if guidance == 'tuned':
         instructions += (PLANNING_GUIDANCE if raw_state.get('match', {}).get('deadline_seconds') is not None
@@ -764,7 +778,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         instructions += STANDING_GUIDANCE
         if informed > 1:
             instructions += DEPLOYMENT_GUIDANCE
-    if raw_state.get('mcvs'):
+    if raw_state.get('mcvs') or chat is not None:  # A chat is told its rules once.
         instructions += ('\nOwned mcvs are mobile constructors, not production buildings. '
                          'When can_deploy is true, issue a direct {"op":"deploy","unit":id} order to create a native Construction Yard. '
                          'QuantBot retains MCV movement; deployment belongs to you. Never use enemy_mcvs ids.')
@@ -774,18 +788,18 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                      'an unchanged failed order: inspect current ownership, funds, health, repairing status '
                      'and prerequisites. Wait for a meaningful change or the next timer; [] is valid. '
                      'Combat-unit losses alone do not require another economic decision.\n')
-    if getattr(args, 'realtime', None):
-        instructions += REALTIME_GUIDANCE
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
-        instructions = informed_instructions(instructions, args.informed, live=bool(getattr(args, 'watch', None)
-                                                   or getattr(args, 'realtime', None)), fog=state.get('fog', False))
+        instructions = informed_instructions(instructions, args.informed, live=getattr(args, 'live', False),
+                                             fog=state.get('fog', False))
         if args.informed > 1 and guidance == "tuned":
             instructions += "\n" + MILITARY_GUIDANCE
         if mobile_orders(state):
             instructions = correct_authority(instructions) + driver_instructions()
         system = instructions + '\n\n' + args.brief
+    if chat is not None:
+        system += chat.rules
 
     def command_input():
         extra = dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed else {}
@@ -795,11 +809,11 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         return json.dumps(dict(extra, management_report=report, **seen,
                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
 
-    command, stdin, engine = engine_command(args, system, prompt, directory, command_input)
     effort = getattr(args, 'effort', 'low')
     turn = state['turn_id']
     tag = f".fix{fix['batch']}" if fix else ''
     attempts, side, unusable = [], [], False
+    correction, suffix = '', tag
 
     def side_problem(message):
         """An informed game plays the orders of a reply with a bad side field, and names the field next turn."""
@@ -807,24 +821,58 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             raise DecisionFormatError(message, usage, actual_model)
         side.append(message)
 
-    for attempt in range(2):
-        suffix = tag + ('' if attempt == 0 else '.format-retry')
-        started, latency = time.monotonic(), None
+    def receipt(usage, reply):
+        """The tokens of this answer. Its chat then goes on from this question and this answer."""
+        nonlocal answered
+        answered = True
+        if chat is None:
+            return usage
+        usage = chat.spent(usage)
+        counts = token_counts(usage)
+        chat.answered(prompt, reply, counts and counts['total'])
+        return usage
+
+    while True:
+        if chat is None:
+            prompt, opening = complete(context, visible_state) + correction, True
+        elif correction and not chat.opening and not chat.single:
+            prompt, opening = chat.correction(correction.strip()), False
+        else:
+            text = (args.reading + '\n' if informed else '') + management
+            news = fixing or (args.news if informed else '')
+            prompt = chat.message(system, text, news, context, visible_state, complete) + correction
+            opening = chat.opening
+        if args.command and correction:
+            context['format_correction'] = correction.strip()
+        command, stdin, engine = engine_command(args, system, prompt, directory, command_input,
+                                                None if chat is None or chat.single else chat)
+        started, latency, answered = time.monotonic(), None, False
         try:
             raw_path = directory / f'turn-{turn}{suffix}.agent.json'
-            if informed:
+            if informed or chat is not None:
                 from agent_seat_informed import save_prompt
                 save_prompt(directory / f'turn-{turn}{suffix}.prompt.json.gz', dict(
-                    engine=engine, turn_id=turn, attempt=attempt, brief_sha256=args.brief_sha256, instructions=instructions,
+                    engine=engine, turn_id=turn, attempt=len(attempts), brief_sha256=getattr(args, 'brief_sha256', None),
+                    **({} if chat is None else dict(chat=chat.number, message=chat.messages + 1)),
+                    **(dict(instructions=instructions + (chat.rules if chat is not None else '')) if opening else {}),
                     input=stdin if stdin is not None else prompt if engine in API_ENGINES else command[-1]))
             if engine in API_ENGINES:
                 text, usage, actual_model, latency = args.api_client.complete(
-                    args.model, system, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
+                    args.model, system, prompt, args.agent_timeout, raw_path, state['game_id'], effort,
+                    **({} if chat is None or chat.single else dict(history=chat.history)))
+                usage = receipt(usage, text)
                 response = parse_decision(text, usage, actual_model)
             else:
                 raw, latency = run_cli(command, stdin, raw_path, directory / f'turn-{turn}{suffix}.agent.stderr',
                                        args.agent_timeout, engine)
-                response, usage, actual_model = decode_reply(raw, engine)
+                if chat is not None:
+                    chat.received(raw)
+                try:
+                    response, usage, actual_model = decode_reply(raw, engine)
+                except DecisionFormatError as error:
+                    error.usage = receipt(error.usage, raw)
+                    raise
+                usage = receipt(usage, raw)
             for key in ('game_id', 'turn_id'):  # A small model copies the example's own word.
                 if response.get(key) == 'COPY_EXACTLY':
                     response[key] = state[key]
@@ -867,36 +915,35 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 except ValueError as error:
                     side_problem(str(error))
             args.unusable = 0
-        except DecisionFormatError as error:
-            attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
-                                 error=str(error)))
-            missed = getattr(args, 'unusable', 0) + (fix is None)
-            if attempt and journal is not None and missed < MAX_UNUSABLE:
-                args.unusable, unusable = missed, True
-                response, usage, actual_model = dict(orders=[]), error.usage, error.model
-                next_notes, goals, side = notes, None, [f'no usable reply, so no orders were given: {error}']
-                break
-            if attempt or getattr(args, 'realtime', None):  # Real time has no spare turn for a format retry.
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            wrong, late = isinstance(error, DecisionFormatError), isinstance(error, subprocess.TimeoutExpired)
+            said = f'no reply within {args.agent_timeout} s' if late else str(error)
+            attempts.append(dict(latency_seconds=latency if latency is not None else time.monotonic() - started,
+                                 tokens=getattr(error, 'usage', None), reported_model=getattr(error, 'model', None), error=said))
+            if wrong:
+                if chat is not None and not answered:
+                    chat.end()
+                if not correction:
+                    correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + said +
+                                  '. Send the whole decision again for this same state: one JSON object with "orders" '
+                                  'and the other fields, and ' +
+                                  json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
+                                  '. No explanation or Markdown.')
+                    suffix = tag + '.format-retry'
+                    continue
+            elif chat is not None and chat.failed(error):
+                suffix += '.new-chat'  # The chat did not go on, so the same question opens a new one.
+                continue
+            # A benchmark game stops when its model cannot be reached, and nothing is ever paid for instead. A game somebody
+            # plays goes on. Too many bad answers in a row end both.
+            missed = 0 if late else getattr(args, 'unusable', 0) + (fix is None)
+            if missed >= MAX_UNUSABLE or not (getattr(args, 'hosted', False) or wrong and journal is not None):
                 error.attempts = attempts
                 raise
-            correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + str(error) +
-                          '. Send the whole decision again for this same state: one JSON object with "orders" '
-                          'and the other fields, and ' +
-                          json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
-                          '. No explanation or Markdown.')
-            if engine in API_ENGINES:
-                prompt += correction
-            elif stdin is None:
-                command[-1] += correction
-            else:
-                context['format_correction'] = correction.strip()
-                stdin = command_input()
-            continue
-        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-            attempts.append(dict(latency_seconds=latency if latency is not None else time.monotonic() - started,
-                                 tokens=getattr(error, 'usage', None), reported_model=getattr(error, 'model', None), error=str(error)))
-            error.attempts = attempts
-            raise  # Infrastructure errors are not retried and never trigger a paid fallback.
+            args.unusable, unusable = missed, True
+            response, usage, actual_model = dict(orders=[]), getattr(error, 'usage', None), getattr(error, 'model', None)
+            next_notes, goals, side = notes, None, [f'no usable reply, so no orders were given: {said}']
+            break
         attempts.append(dict(latency_seconds=latency, tokens=usage, reported_model=actual_model))
         break
     metadata = dict(engine=engine, model=args.model, reported_model=actual_model,
@@ -905,14 +952,16 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     latency_seconds=sum(a['latency_seconds'] for a in attempts),
                     state_bytes_before=len(raw_payload.encode()), state_bytes=len(payload.encode()),
                     prompt_bytes_before=len(system.encode()) + len(raw_prompt.encode()),
-                    prompt_bytes=len(system.encode()) + len(prompt.encode()),
-                    report_bytes=len(report.encode()), goals=goals, notes=next_notes)
+                    prompt_bytes=(len(system.encode()) if opening else 0) + len(prompt.encode()),
+                    report_bytes=len(report.encode()), goals=goals, notes=next_notes, unusable=unusable)
     if journal is not None:
         checked = journal.validate(response, now=state['seconds'], deadline=state['match'].get('deadline_seconds'),
                                    required=fix is None and not unusable)
-        metadata.update(journal=dict(checked, problems=side + checked['problems']), unusable=unusable)
+        metadata['journal'] = dict(checked, problems=side + checked['problems'])
+    if chat is not None:
+        metadata.update(chat=chat.number, message=chat.messages)
     if informed and args.informed > 1:
-        metadata['feedback'] = response.get('feedback')  # main() takes it out again: it goes to feedback.jsonl only.
+        metadata['feedback'] = response.get('feedback')  # The seat takes it out again: it goes to feedback.jsonl only.
     return response['orders'], metadata
 
 
@@ -1035,6 +1084,18 @@ class LiveDecision:
             self.thread.join(3)
 
 
+def role(state):
+    """What the player lets the AI of a house do: 'Off', 'Fighter', or to build as well. A benchmark game has no such switch."""
+    return (state.get('partner') or {}).get('role')
+
+
+def builds(state):
+    return role(state) not in ('Off', 'Fighter')
+
+
+FIGHTER_SECONDS = 30  # Game seconds between the decisions of an AI that only sends the army: that changes slowly.
+
+
 class Window:
     """The game between two decisions: it runs the standing plans and coalesces routine events and rejected-order noise,
     until the next decision is due by the clock or by an event."""
@@ -1044,6 +1105,7 @@ class Window:
         self.standing, self.reporter, self.waker = standing, reporter, waker
         self.cadence = cadence if cadence is not None else DecisionCadence()
         self.state = self.opened = state
+        self.role = role(state)
         self.known_builders, self.fresh_builders = {b['id'] for b in state['builders']}, set()
         self.alerts, self.automatic, self.pending_idle, self.segments = [], [], set(), 0
         self.due = self.pending_loss = False
@@ -1076,25 +1138,31 @@ class Window:
                 ordered = self.follow_plans()
         if ordered and not self.state['done']:
             self.advance(1)
+        if isinstance(self.game, HostedGame) and not self.state['done']:
+            self.seen(self.game.snapshot())
         self.state['alerts'] = self.alerts
         return self.state
 
     def advance(self, duration, **live):
         try:
-            self.state = self.game.advance(duration, **live)
+            state = self.game.advance(duration, **live)
         except ValueError as error:
             # Selling or demolishing the last building can end a paused game inside send_orders.
             if str(error) != 'game has ended':
                 raise
-            self.state = self.game.get_state()
-            if not self.state['done']:
+            state = self.game.get_state()
+            if not state['done']:
                 raise
         self.segments += 1
-        self.alerts.extend(self.state['alerts'])
-        self.fresh_builders = {b['id'] for b in self.state['builders']} - self.known_builders
+        self.seen(state)
+
+    def seen(self, state):
+        self.state = state
+        self.alerts.extend(state['alerts'])
+        self.fresh_builders = {b['id'] for b in state['builders']} - self.known_builders
         if self.standing is not None and self.fresh_builders:
             # A factory whose type already has a plan starts on it and needs no call.
-            planned = self.standing.adopt(self.state, self.fresh_builders)
+            planned = self.standing.adopt(state, self.fresh_builders)
             self.known_builders |= planned
             self.fresh_builders -= planned
 
@@ -1102,6 +1170,13 @@ class Window:
         """Whether the next decision is due."""
         state, cadence, waker = self.state, self.cadence, self.waker
         elapsed = state['seconds'] - self.opened['seconds']
+        if role(state) != self.role or not builds(state):
+            # The player has changed what the AI does, or it only sends the army: then it waits for units to send.
+            changed = role(state) != self.role
+            units = 'free_army' in state and state['free_army']['units'] and elapsed >= self.minimum
+            if not self.due and (changed or units):
+                self.due, cadence.urgent, cadence.reason = True, False, 'role' if changed else 'timer'
+            return
         builders = {b['id'] for b in state['builders']}
         # Harvesters are still reported in alerts. Informed play waits for the next decision.
         self.pending_loss = self.pending_loss or any(a['event'] == 'refinery_lost'
@@ -1140,7 +1215,7 @@ class Window:
     def follow_plans(self):
         """Give the orders the standing plans have ready; True when there were any."""
         state, cadence = self.state, self.cadence
-        orders = self.standing.ready(state) if self.standing is not None else []
+        orders = self.standing.ready(state) if self.standing is not None and builds(state) else []
         if not orders:
             return False
         receipt = self.game.send_orders(orders)
@@ -1158,16 +1233,391 @@ class Window:
         return True
 
 
-def announce(game, orders, notes, item):
+def taken_sites(orders, plan, seen, now):
+    """Take out of a live answer what a standing plan has started on the same site while the model was thinking; how many."""
+    def plots(state):
+        return {(row['item'], *row['at']) for rows in [state['buildings'], *(b['queue'] for b in state['builders'])]
+                for row in rows if row.get('at')}
+
+    started = plots(now) - plots(seen)
+    taken = 0
+    for batch in [orders, *(row['orders'] for row in plan or () if isinstance(row, dict) and isinstance(row.get('orders'), list))]:
+        keep = [order for order in batch if not (
+            isinstance(order, dict) and order.get('op') in ('plan', 'place', 'build') and isinstance(order.get('at'), list)
+            and (order.get('item'), *order['at']) in started)] if started else batch
+        taken += len(batch) - len(keep)
+        batch[:] = keep
+    return taken
+
+
+def announce(game, orders, notes, item, length=300):
     """A decision for the person watching the match: what the model ordered, then its own notes."""
     for text, row in ((orders, dict(item=item) if item is not None else {}), (notes, {})):
         text = ' '.join(str(text or '').encode('ascii', 'ignore').decode().split())
         if text:
-            game.request('announce', text=text if len(text) <= 300 else text[:297].rsplit(' ', 1)[0] + '...', **row)
+            game.request('announce', text=text if len(text) <= length else text[:length - 3].rsplit(' ', 1)[0] + '...', **row)
 
 
-def main():
-    global TOLERANT_JSON_KEY
+RESULTS = dict(won='win', lost='loss', time_limit='draw')  # A hosted game's outcomes in a player's words.
+CHAT_LINE = 96  # Characters of one line in the chat panel of a game somebody plays.
+
+
+class Seat:
+    """One game: the model decides, its standing plans fill in, and the game goes on to the next decision. The benchmark
+    waits for every answer. A live game, which somebody watches or plays, does not."""
+
+    def __init__(self, args, game, setup, *, benchmark=None, knowledge=''):
+        self.args, self.game, self.setup, self.benchmark, self.knowledge = args, game, setup, benchmark, knowledge
+        self.control, self.hosted = args.preset == 'none', isinstance(game, HostedGame)
+        self.live = args.live = not self.control and (self.hosted or bool(args.watch))
+        args.hosted = self.hosted
+        self.chat = args.chat = (Chat(args.engine, args.model, game.results, client=getattr(args, 'api_client', None))
+                                 if args.one_chat and not args.command and not self.control else None)
+        self.initial = game.state
+        self.state = game.snapshot() if self.hosted else self.initial
+        self.informed, self.waker = args.informed, None
+        self.intel, self.journal, self.critiques = (getattr(args, name, None) for name in ('intel', 'journal', 'critiques'))
+        if self.informed:
+            from agent_seat_informed import Waker
+            self.waker = Waker()
+        self.reporter, self.cadence = ManagementReport(self.initial), DecisionCadence()
+        self.standing = StandingPlan() if 'standing' in args.strategy else None
+        self.notes, self.goals, self.previous = '', [], None
+        self.turns = self.native_turns = self.agent_calls = self.automatic = self.rejected = self.reported_turns = 0
+        self.reasons, self.tokens, self.latencies, self.throttled = Counter(), Counter(), [], 0.0
+        self.delays = deque(maxlen=5)  # Live: game seconds from the last questions to their orders.
+        self.failure = None
+        self.log, self.report_file = game.results / 'model-turns.jsonl', game.results / 'report.md'
+        self.log.write_text('')
+        self.report_file.write_text('# Game management report\n\n')
+        self.notes_file = args.notes_file or game.results / 'notes.json'
+        self.save_notes()
+
+    def save_notes(self, **style):
+        self.notes_file.write_text(json.dumps(dict(game_id=self.state['game_id'], notes=self.notes, previous=self.previous),
+                                              **style) + '\n')
+
+    def report(self, text):
+        with self.report_file.open('a') as file:
+            file.write(text + '\n')
+
+    def play(self):
+        """Until the game is over, or the model no longer answers."""
+        while self.turns < self.args.max_turns and not self.state['done'] and self.failure is None:
+            if builds(self.state) or self.state.get('free_army', {}).get('units'):
+                self.turn()
+            else:  # The player has switched the AI off, or it has nothing to send.
+                window = self.window(self.state)
+                self.state = window.run()
+                self.followed(window)
+
+    def window(self, state):
+        seconds, minimum = turn_window(self.args, state, informed=self.journal is not None)
+        if 'free_army' in state:
+            minimum = FIGHTER_SECONDS if state['free_army']['units'] else 0
+        return Window(self.game, state, seconds, minimum, wake_policy=self.args.wake_policy, standing=self.standing,
+                      reporter=self.reporter, cadence=self.cadence, waker=self.waker)
+
+    def followed(self, window):
+        """Count what the standing plans ordered in this window."""
+        self.native_turns += window.segments
+        for batch in window.automatic:
+            self.automatic += len(batch['orders'])
+            self.refused(batch['results'])
+
+    def refused(self, results):
+        reasons = [result['reason'] for result in results if not result['ok']]
+        self.rejected += len(reasons)
+        self.reasons.update(reasons)
+        return len(reasons)
+
+    def ask(self, state, notes, standing, journal):
+        """A question on this state: (orders, what else the answer holds)."""
+        try:
+            answer = invoke(self.args, state, self.game.results, self.knowledge, notes, self.previous,
+                            standing=standing, journal=journal)
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            self.agent_calls += len(getattr(error, 'attempts', []))
+            raise
+        self.agent_calls += len(answer[1]['attempts'])
+        return answer
+
+    def turn(self):
+        """One decision, and the game up to the next one."""
+        args, game, cadence, state = self.args, self.game, self.cadence, self.state
+        fights = 'free_army' in state  # It only sends the army: nothing to build, so no plans and no journal.
+        standing, journal = (None, None) if fights else (self.standing, self.journal)
+        args.informed = 0 if fights else self.informed
+        args.standing_context = standing.context() if standing is not None else []
+        args.current_report = self.reporter.render(state, self.notes, args.standing_context, self.goals)
+        self.report(args.current_report)
+        segment, now, plan = None, state, None  # now is what the orders find.
+        if self.control:
+            orders, metadata = [], dict(engine='control', model=None, reported_model=None, tokens=None,
+                                        usage_reported=False, latency_seconds=0.0, notes='')
+        else:
+            if self.live:
+                args.answer_delay = round(sum(self.delays) / len(self.delays)) if self.delays else 30
+            if journal is not None:
+                window, minimum = turn_window(args, state, informed=True)
+                if self.live:  # The next orders come one answer after the next question, and that after this answer.
+                    window, minimum = (max(span, args.answer_delay) + args.answer_delay for span in (window, minimum))
+                text = prepare_turn(args, game, state, self.previous, minimum if args.wake_policy == 'all' else window)
+            args.plan_revision_due = self.turns % args.plan_refresh_turns == 0
+            args.recent_rejections = cadence.context()
+            try:
+                if self.live:
+                    segment, draft = self.window(state), standing.draft() if standing is not None else None
+                    with LiveDecision(functools.partial(self.ask, state, self.notes, draft, journal)) as decision:
+                        segment.think(decision)
+                    now = segment.state
+                    if now['done']:  # The game was over before the answer came.
+                        self.followed(segment)
+                        self.state = now
+                        return
+                    orders, metadata = decision.result()
+                    self.delays.append(now['seconds'] - state['seconds'])
+                else:
+                    self.throttled += cadence.pace(args.min_decision_wall_seconds)
+                    orders, metadata = self.ask(state, self.notes, standing, journal)
+            except GameClosed:
+                raise
+            except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                self.failure = reply_failure(error, state, game.results)
+                return
+            plan = metadata.pop('standing_plan')
+            if self.live and (self.hosted or self.chat is not None):
+                metadata['sites_already_started'] = taken_sites(orders, plan, state, now)
+            if self.live and standing is not None:
+                with suppress(ValueError):  # invoke has checked these rows already: a bad one is known.
+                    standing.update(plan, state)
+            self.learned(metadata, state, journal)
+        skipped = reconcile_yard_edits(orders, state, now)
+        if skipped:
+            metadata['skipped_yard_edits'] = skipped
+        direct = len(orders)
+        automatic = (standing.ready(now, {o.get('builder') for o in orders}, 64 - direct)
+                     if standing is not None and direct < 64 and builds(now) else [])
+        orders = orders + automatic
+        results = game.send_orders(orders)['results']
+        self.reporter.ordered(now, orders, results)
+        cadence.record(orders, results, decision=True)
+        if standing is not None:
+            standing.bind_deployments(plan, state, orders, results)
+            standing.accept(automatic, results[direct:])
+            self.automatic += len(automatic)
+        said = summary(orders, results, now) if self.live else ''
+        if self.live:
+            self.announce(said, metadata, picture(orders, results))
+        rejected = self.refused(results)
+        fixes = []
+        if journal is not None and args.fix_rounds:
+            pending = [dict(order=order, reason=result['reason'])
+                       for order, result in zip(orders[:direct], results[:direct]) if not result['ok']]
+            state, refused = self.fix(state, pending, direct - len(pending), text, metadata, fixes)
+            rejected += refused
+        if not self.live:
+            segment = self.window(state)
+        after = segment.run() if self.failure is None else state  # A failed fix ends the game without another turn.
+        self.followed(segment)
+        self.notes, goals = metadata.pop('notes'), metadata.pop('goals', None)
+        self.goals = self.goals if goals is None else goals
+        self.previous = dict(turn_id=state['turn_id'], orders=orders, results=results)
+        if skipped:
+            self.previous['skipped_yard_edits'] = skipped
+        self.previous['automatic_batches'] = segment.automatic
+        if fixes:
+            self.previous['fixes'] = fixes
+        self.save_notes(indent=2)
+        entry = dict(game_id=state['game_id'], turn_id=state['turn_id'], cycle=state['cycle'],
+                     seconds=state['seconds'], next_seconds=after['seconds'], native_advances=segment.segments,
+                     orders=orders, results=results, rejected_orders=rejected,
+                     automatic_batches=segment.automatic, **(dict(landed_seconds=now['seconds']) if self.live else {}),
+                     alerts=after['alerts'], notes=self.notes,
+                     harness_revision=self.setup['harness_revision'], wake_reason=cadence.reason,
+                     economy=after['economy'], army=after['army'], **metadata)
+        entry['management_report'] = args.current_report
+        entry['goals'] = self.goals
+        if journal is not None:
+            entry['fixes'] = fixes
+        line = json.dumps(entry, separators=(',', ':'))
+        with self.log.open('a') as log:
+            log.write(line + '\n')
+        self.turns += 1
+        self.latencies.append(metadata['latency_seconds'])
+        self.reported_turns += self.spent(metadata.get('attempts', [metadata]))
+        if metadata['reported_model']:
+            self.setup['reported_model'] = metadata['reported_model']
+        print(line if not self.hosted else
+              f"{state['seconds']:.0f} s, answered at {now['seconds']:.0f} s: {said or 'no new orders'}", flush=True)
+        self.state = after
+
+    def learned(self, metadata, state, journal, **fix):
+        """Keep an answer's journal rows and its remark about the interface."""
+        remark = metadata.pop('feedback', None)
+        if self.critiques is not None and remark is not None:
+            self.critiques.add(remark, turn=state['turn_id'], seconds=state['seconds'])
+        if journal is not None:
+            metadata['journal'] = journal.commit(metadata['journal'], turn=state['turn_id'], metrics=self.intel.metrics, **fix)
+
+    def fix(self, state, pending, accepted, text, metadata, fixes):
+        """Rejected orders go back to the model on the same paused turn: time does not move until it answers. Adds to the
+        turn's metadata and fixes; returns the state after them and how many more orders were rejected."""
+        args, game, more = self.args, self.game, 0
+        while pending and len(fixes) < args.fix_rounds:
+            state = game.get_state()
+            args.order_fix = dict(batch=len(fixes) + 1, rejected=pending, accepted_orders=accepted,
+                                  note='Accepted orders already ran. Return corrected orders for the rejected ones only, or [] to drop them.')
+            if self.chat is None:
+                args.intelligence = text
+            args.standing_context = self.standing.context() if self.standing is not None else []
+            args.recent_rejections = self.cadence.context()
+            try:
+                fixed, extra = self.ask(state, metadata['notes'], self.standing, self.journal)
+            except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                self.failure = reply_failure(error, state, game.results)
+                break
+            finally:
+                args.order_fix = None
+            if self.standing is not None:
+                extra.pop('standing_plan')
+            self.learned(extra, state, self.journal, fix=True)
+            record = dict(batch=len(fixes) + 1, rejected=pending, orders=fixed,
+                          skipped_yard_edits=reconcile_yard_edits(fixed, state, state), journal=extra['journal'],
+                          latency_seconds=extra['latency_seconds'], attempts=extra['attempts'])
+            fixes.append(record)
+            metadata['attempts'] += extra['attempts']
+            metadata['latency_seconds'] += extra['latency_seconds']
+            metadata['notes'] = extra['notes']
+            if extra['goals'] is not None:
+                metadata['goals'] = extra['goals']
+            if extra['unusable']:
+                continue  # Ask again.
+            if not fixed:
+                break
+            record['results'] = results = game.send_orders(fixed, batch=record['batch'])['results']
+            self.reporter.ordered(state, fixed, results)
+            self.cadence.record(fixed, results, decision=True)
+            more += self.refused(results)
+            still = [dict(order=order, reason=result['reason'])
+                     for order, result in zip(fixed, results) if not result['ok']]
+            if still == pending:
+                break  # Unchanged orders failed for unchanged reasons; the next turn lists them again.
+            pending, accepted = still, len(fixed) - len(still)
+        return state, more
+
+    def announce(self, said, metadata, item):
+        """Tell the people in a live game what has been decided. Somebody who plays it gets one short line, or none."""
+        if not self.hosted:
+            announce(self.game, said, metadata['notes'], item)
+            return
+        if metadata.get('unusable'):
+            print(metadata['attempts'][-1]['error'], flush=True)
+            said, item = 'no usable answer this time', None
+        announce(self.game, said, None, item, CHAT_LINE)
+
+    def spent(self, attempts):
+        """Add up the tokens; whether any of these calls reported them."""
+        counts = [count for count in (token_counts(attempt['tokens']) for attempt in attempts) if count is not None]
+        for count in counts:
+            self.tokens.update(count)
+        return bool(counts)
+
+    def close(self):
+        if self.chat is not None:
+            self.chat.close()
+
+    def finish(self, interrupted=False):
+        """End the game and write down how it went: score.json, last and whole. A game that went away ends with the last
+        state seen."""
+        args, game, reporter, intel, journal = self.args, self.game, self.reporter, self.intel, self.journal
+        final = game.state
+        if not interrupted:
+            try:
+                final = game.end_game()
+            except NativeShutdownError as error:
+                final = error.final_state
+                final['native_shutdown_failure'] = dict(message=str(error), returncode=game.process.returncode)
+            except GameClosed:
+                interrupted = True
+        self.report(reporter.render(final, self.notes, self.standing.context() if self.standing is not None else [],
+                                    self.goals, final=True))
+        start, end, failure = self.initial['economy'], final['economy'], self.failure
+        elapsed = final['seconds'] - self.initial['seconds']
+        final['run'], final['agent_notes'] = self.setup, self.notes
+        final['execution_status'] = 'interrupted' if interrupted else 'failed' if failure else 'completed'
+        if self.hosted:
+            final['result'] = RESULTS.get(final['outcome'], final['outcome'])
+        if failure:
+            final['failure'] = failure
+            self.spent(failure['attempts'])
+        income = end['spice_delivered'] - start['spice_delivered'] + end['tax_received'] - start['tax_received']
+        idle = final['production_time']
+        idle_seconds = sum(row['idle_seconds'] for row in idle.values())
+        available_seconds = sum(row['available_seconds'] for row in idle.values())
+        turns, latencies, cadence = self.turns, sorted(self.latencies), self.cadence
+        final['scorecard'] = dict(turns=turns, native_turns=self.native_turns, agent_calls=self.agent_calls, game_seconds=elapsed,
+                                 **({} if self.chat is None else dict(chats=self.chat.number)),
+                                 automatic_orders=self.automatic,
+                                 rejected_orders=self.rejected, rejection_reasons=dict(self.reasons),
+                                 repeat_rejected_orders=cadence.repeat_rejected_orders,
+                                 repeat_rejection_decisions=cadence.repeat_rejection_decisions,
+                                 suppressed_rejection_wakes=cadence.suppressed_rejection_wakes,
+                                 deferred_nonurgent_wakes=cadence.deferred_nonurgent_wakes,
+                                 wall_throttle_seconds=self.throttled,
+                                 producer_idle_measurement='native_cycle_observer_left_endpoint',
+                                 latency_mean_seconds=sum(latencies) / turns if turns else None,
+                                 latency_p50_seconds=(latencies[(turns - 1) // 2] + latencies[turns // 2]) / 2 if turns else None,
+                                 latency_p95_seconds=latencies[math.ceil(turns * .95) - 1] if turns else None,
+                                 tokens=dict(self.tokens) if self.tokens else None, usage_reported_turns=self.reported_turns,
+                                 producer_idle_seconds=idle_seconds, producer_available_seconds=available_seconds,
+                                 producer_idle_fraction=idle_seconds / available_seconds if available_seconds else None,
+                                 producers=dict(idle), income_per_game_minute=income * 60 / elapsed if elapsed else None,
+                                 credits_start=start['credits'], credits_end=end['credits'],
+                                 spice_income=end['spice_delivered'] - start['spice_delivered'],
+                                 tax_income=end['tax_received'] - start['tax_received'],
+                                 spent=end['spent_total'] - start['spent_total'],
+                                 military_spent=end['military_spent'] - start['military_spent'],
+                                 army_value_built=end['army_value_built'], army_value_lost=end['army_value_lost'],
+                                 harvesters_start=start['harvesters'], harvesters_end=end['harvesters'],
+                                 refineries_start=start['refineries'], refineries_end=end['refineries'],
+                                 zones_end=end.get('city', {}).get('zones'),
+                                 buildings_placed=final['activation']['placed_buildings'],
+                                 storage_lost=end['storage_lost'] - start['storage_lost'], fighting=reporter.metrics)
+        if journal is not None:
+            import agent_seat_informed as info
+            intel.section(final)
+            final['decision_journal'] = journal.stats()
+            result = 'reply_failure' if failure and failure.get('type') == 'DecisionFormatError' else final.get('outcome')
+            header = ((f'Round {args.round} of {args.total_rounds}. ' if args.round else '')
+                      + f"Outcome: {result} at {info.clock(final['seconds'])}. "
+                      + f'Final numbers: {info.metrics_text(intel.metrics)}.')
+            if not failure and result == 'time_limit':
+                ranking = info.draw_standings(final, intel.catalog)
+                if ranking:
+                    final['draw_standings'] = ranking
+                    header += '\n\n' + info.draw_text(ranking)
+                    self.report('\n' + info.draw_text(ranking))
+            (game.results / 'decision-summary.md').write_text(journal.summary(header, intel.metrics), encoding='utf-8')
+            comparison = (self.benchmark.comparison(intel.own_points) if self.benchmark is not None
+                          else dict(agent=intel.own_points))
+            (game.results / 'benchmark.json').write_text(json.dumps(comparison, indent=2) + '\n', encoding='utf-8')
+            if self.informed > 1:
+                heading = f'# Army combat in round {args.round}' if args.round else '# Army combat'
+                (game.results / 'combat.md').write_text(intel.combat_page(final, heading), encoding='utf-8')
+        self.report(f"Execution: {final['execution_status']}; agent CLI calls {self.agent_calls}; decisions {turns}; "
+                    f"tokens {self.tokens.get('total', 'unreported')}; producer idle "
+                    f"{idle_seconds:.1f}/{available_seconds:.1f}s.")
+        # Publish a terminal score only after the native recording is complete and flushed.
+        game.close()
+        score = game.results / 'score.json'
+        score.with_name('.score.json.tmp').write_text(json.dumps(final, indent=2) + '\n')
+        os.replace(score.with_name('.score.json.tmp'), score)
+        return final
+
+
+def build_parser():
+    """This script's options. dunecity-agent play starts from their defaults."""
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
     parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'antigravity', 'minimax', 'anthropic', 'openai', 'chatgpt'), default='omp')
@@ -1225,7 +1675,16 @@ def main():
                         help='Informed seat: native control results shown each turn as the benchmark')
     parser.add_argument('--fix-rounds', type=int, default=3,
                         help='Informed seat: same-turn fix requests after rejected orders (0..8)')
+    parser.add_argument('--chat', dest='one_chat', action='store_true',
+                        help='Ask in one chat for the whole game: everything once, then only what has changed; '
+                             'without it each question stands alone')
     parser.set_defaults(minutes=20)
+    return parser
+
+
+def main():
+    global TOLERANT_JSON_KEY
+    parser = build_parser()
     args = parser.parse_args()
     if args.dataset is True:
         args.dataset = args.results / 'dataset'
@@ -1293,13 +1752,15 @@ def main():
         parser.error('--benchmark-dir requires --informed')
     if not 0 <= args.fix_rounds <= 8:
         parser.error('--fix-rounds must be 0..8')
+    if args.one_chat and args.informed != 2:
+        parser.error('--chat requires --informed 2')
     prior_memory_text = read_prior_memory(args.prior_memory) if args.prior_memory else ''
     args.prior_rounds = json.loads(args.prior_rounds_json.read_text(encoding='utf-8')) if args.prior_rounds_json else None
     args.results.mkdir(parents=True, exist_ok=True)
     revision, benchmark = HARNESS_REVISION, None
     if args.informed:
         import agent_seat_informed as seat_informed
-        revision, TOLERANT_JSON_KEY = f'informed-v{args.informed}', 'turn_id'
+        revision, TOLERANT_JSON_KEY = CHAT_REVISION if args.one_chat else f'informed-v{args.informed}', 'turn_id'
         benchmark = seat_informed.Benchmark.load(args.benchmark_dir, args.informed) if args.benchmark_dir else None
     setup = dict(engine='control' if args.preset == 'none' else 'command' if args.command else args.engine,
                  model=args.model, seed=args.seed, level=args.level, mod=args.mod, fog=args.fog,
@@ -1340,14 +1801,11 @@ def main():
     setup['loop_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     setup.update(strategy=args.strategy, wake_policy=args.wake_policy, plan_refresh_turns=args.plan_refresh_turns,
                  concurrency_limit=int(os.environ.get('AGENT_SEAT_CONCURRENCY_LIMIT', '1')))
-    with game_from_args(args) as game, (game.results / 'model-turns.jsonl').open('w') as log:
-        initial = state = game.state
-        setup.update(game_id=initial['game_id'], house=initial['house'])
-        intel = journal = waker = critiques = None
+    with game_from_args(args) as game:
+        setup.update(game_id=game.state['game_id'], house=game.state['house'])
         if args.informed:
             prepare_builder(args, game, benchmark)
             setup['informed'].update(brief_bytes=len(args.brief.encode('utf-8')), brief_sha256=args.brief_sha256)
-            intel, journal, critiques, waker = args.intel, args.journal, args.critiques, seat_informed.Waker()
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         if prior_memory_text:
             knowledge = prior_memory_text
@@ -1359,283 +1817,12 @@ def main():
         if brief:
             (args.results / 'analyst-brief-input.txt').write_text(brief)
             knowledge += '\n\nAnalyst findings (observed cohorts; candidate guidance, separate from curator hypotheses):\n' + brief
-        notes_file = args.notes_file or game.results / 'notes.json'
-        notes, previous = '', None
-        goals = []
-        reporter = ManagementReport(initial)
-        report_file = game.results / 'report.md'
-        report_file.write_text('# Game management report\n\n')
-        standing = StandingPlan() if 'standing' in args.strategy else None
-        cadence = DecisionCadence()
-        wall_throttle_seconds = 0.0
-        automatic_count = 0
-        rejected = turns = native_turns = agent_calls = 0
-        failure = None
-        reasons = Counter()
-        latencies, token_usage = [], Counter()
-        usage_turns = 0
-        notes_file.write_text(json.dumps(dict(game_id=state['game_id'], notes=notes, previous=previous)) + '\n')
-        live = bool(args.watch) and args.preset != 'none'
-        delays = deque(maxlen=5)  # Live: game seconds from the last questions to their orders.
-
-        def next_window(state):
-            return Window(game, state, *turn_window(args, state, informed=journal is not None), wake_policy=args.wake_policy,
-                          standing=standing, reporter=reporter, cadence=cadence, waker=waker)
-
-        def followed(window):
-            """Count what the standing plans ordered in this window."""
-            nonlocal automatic_count, rejected, native_turns
-            native_turns += window.segments
-            for batch in window.automatic:
-                automatic_count += len(batch['orders'])
-                rejected += sum(not r['ok'] for r in batch['results'])
-                reasons.update(r['reason'] for r in batch['results'] if not r['ok'])
-
-        for _ in range(args.max_turns):
-            if state['done']:
-                break
-            args.standing_context = standing.context() if standing is not None else []
-            args.current_report = reporter.render(state, notes, args.standing_context, goals)
-            with report_file.open('a') as report_log:
-                report_log.write(args.current_report + '\n')
-            deployment_plan = None
-            if args.preset == 'none':
-                orders, metadata = [], dict(engine='control', model=None, reported_model=None, tokens=None,
-                                            usage_reported=False, latency_seconds=0.0, notes='')
-            else:
-                if live:
-                    args.answer_delay = round(sum(delays) / len(delays)) if delays else 30
-                if intel is not None:
-                    window, minimum = turn_window(args, state, informed=True)
-                    if live:  # The next orders come one answer after the next question, and that after this answer.
-                        window, minimum = (max(span, args.answer_delay) + args.answer_delay for span in (window, minimum))
-                    intel_text = prepare_turn(args, game, state, previous,
-                                              minimum if args.wake_policy == 'all' else window)
-                args.plan_revision_due = turns % args.plan_refresh_turns == 0
-                args.recent_rejections = cadence.context()
-                ask = functools.partial(invoke, args, state, game.results, knowledge, notes, previous, journal=journal)
-                if live:
-                    segment, draft = next_window(state), standing.draft() if standing is not None else None
-                    with LiveDecision(functools.partial(ask, standing=draft)) as decision:
-                        segment.think(decision)
-                    if segment.state['done']:  # The game was over before the answer came.
-                        followed(segment)
-                        state = segment.state
-                        break
-                    ask = decision.result
-                    delays.append(segment.state['seconds'] - state['seconds'])
-                else:
-                    wall_throttle_seconds += cadence.pace(args.min_decision_wall_seconds)
-                try:
-                    orders, metadata = ask() if live else ask(standing=standing)
-                    if live and standing is not None:
-                        with suppress(ValueError):  # invoke has checked these rows already: a bad one is known.
-                            standing.update(metadata['standing_plan'], state)
-                    agent_calls += len(metadata['attempts'])
-                    critique = metadata.pop('feedback', None)
-                    if critiques is not None and critique is not None:
-                        critiques.add(critique, turn=state['turn_id'], seconds=state['seconds'])
-                    deployment_plan = metadata.pop('standing_plan', None)
-                    if journal is not None:
-                        metadata['journal'] = journal.commit(metadata['journal'], turn=state['turn_id'], metrics=intel.metrics)
-                except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                    agent_calls += len(getattr(error, 'attempts', []))
-                    failure = reply_failure(error, state, game.results)
-                    break
-            now = segment.state if live else state  # What the orders find.
-            skipped = reconcile_yard_edits(orders, state, now)
-            if skipped:
-                metadata['skipped_yard_edits'] = skipped
-            direct_count = len(orders)
-            automatic_orders = standing.ready(now, {o.get('builder') for o in orders}, 64 - direct_count) if standing is not None and direct_count < 64 else []
-            orders = orders + automatic_orders
-            receipts = game.send_orders(orders)
-            reporter.ordered(now, orders, receipts['results'])
-            cadence.record(orders, receipts['results'], decision=True)
-            if standing is not None:
-                standing.bind_deployments(deployment_plan, state, orders, receipts['results'])
-                standing.accept(automatic_orders, receipts['results'][direct_count:])
-                automatic_count += len(automatic_orders)
-            if live:
-                announce(game, summary(orders, receipts['results'], now), metadata['notes'], picture(orders, receipts['results']))
-            rejected_turn = sum(not r['ok'] for r in receipts['results'])
-            rejected += rejected_turn
-            reasons.update(r['reason'] for r in receipts['results'] if not r['ok'])
-            fixes = []
-            pending = [dict(order=order, reason=result['reason']) for order, result
-                       in zip(orders[:direct_count], receipts['results'][:direct_count]) if not result['ok']]
-            accepted = direct_count - len(pending)
-            while journal is not None and pending and len(fixes) < args.fix_rounds:
-                # Rejected orders go back to the model on the same paused turn; time does not move until it answers.
-                state = game.get_state()
-                args.order_fix = dict(batch=len(fixes) + 1, rejected=pending, accepted_orders=accepted,
-                                      note='Accepted orders already ran. Return corrected orders for the rejected ones only, or [] to drop them.')
-                args.intelligence = intel_text
-                args.standing_context = standing.context() if standing is not None else []
-                args.recent_rejections = cadence.context()
-                try:
-                    fixed, extra = invoke(args, state, game.results, knowledge, metadata['notes'], previous,
-                                          standing=standing, journal=journal)
-                except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                    agent_calls += len(getattr(error, 'attempts', []))
-                    failure = reply_failure(error, state, game.results)
-                    break
-                finally:
-                    args.order_fix = None
-                agent_calls += len(extra['attempts'])
-                if critiques is not None and extra.get('feedback') is not None:
-                    critiques.add(extra['feedback'], turn=state['turn_id'], seconds=state['seconds'])
-                if standing is not None:
-                    extra.pop('standing_plan')
-                skipped_fix = reconcile_yard_edits(fixed, state, state)
-                record = dict(batch=len(fixes) + 1, rejected=pending, orders=fixed,
-                              skipped_yard_edits=skipped_fix,
-                              journal=journal.commit(extra['journal'], turn=state['turn_id'], metrics=intel.metrics, fix=True),
-                              latency_seconds=extra['latency_seconds'], attempts=extra['attempts'])
-                fixes.append(record)
-                metadata['attempts'] += extra['attempts']
-                metadata['latency_seconds'] += extra['latency_seconds']
-                metadata['notes'] = extra['notes']
-                if extra['goals'] is not None:
-                    metadata['goals'] = extra['goals']
-                if extra['unusable']:
-                    continue  # Ask again.
-                if not fixed:
-                    break
-                receipt = game.send_orders(fixed, batch=record['batch'])
-                record['results'] = receipt['results']
-                reporter.ordered(state, fixed, receipt['results'])
-                cadence.record(fixed, receipt['results'], decision=True)
-                still = [dict(order=order, reason=result['reason'])
-                         for order, result in zip(fixed, receipt['results']) if not result['ok']]
-                rejected_turn += len(still)
-                rejected += len(still)
-                reasons.update(row['reason'] for row in still)
-                if still == pending:
-                    break  # Unchanged orders failed for unchanged reasons; the next turn lists them again.
-                pending, accepted = still, len(fixed) - len(still)
-            if not live:
-                segment = next_window(state)
-            next_state = segment.run() if failure is None else state  # A failed fix ends the game without another turn.
-            followed(segment)
-            notes = metadata.pop('notes')
-            new_goals = metadata.pop('goals', None)
-            if new_goals is not None:
-                goals = new_goals
-            previous = dict(turn_id=state['turn_id'], orders=orders, results=receipts['results'])
-            if skipped:
-                previous['skipped_yard_edits'] = skipped
-            previous['automatic_batches'] = segment.automatic
-            if fixes:
-                previous['fixes'] = fixes
-            notes_file.write_text(json.dumps(dict(game_id=state['game_id'], notes=notes, previous=previous), indent=2) + '\n')
-            entry = dict(game_id=state['game_id'], turn_id=state['turn_id'], cycle=state['cycle'],
-                         seconds=state['seconds'], next_seconds=next_state['seconds'], native_advances=segment.segments,
-                         orders=orders, results=receipts['results'], rejected_orders=rejected_turn,
-                         automatic_batches=segment.automatic, **(dict(landed_seconds=now['seconds']) if live else {}),
-                         alerts=next_state['alerts'], notes=notes,
-                         harness_revision=revision, wake_reason=cadence.reason,
-                         economy=next_state['economy'], army=next_state['army'], **metadata)
-            entry['management_report'] = args.current_report
-            entry['goals'] = goals
-            if journal is not None:
-                entry['fixes'] = fixes
-            log.write(json.dumps(entry, separators=(',', ':')) + '\n')
-            log.flush()
-            turns += 1
-            latencies.append(metadata['latency_seconds'])
-            reported = False
-            for attempt in metadata.get('attempts', [metadata]):
-                counts = token_counts(attempt['tokens'])
-                if counts is not None:
-                    token_usage.update(counts)
-                    reported = True
-            usage_turns += reported
-            if metadata['reported_model']:
-                setup['reported_model'] = metadata['reported_model']
-            print(json.dumps(entry, separators=(',', ':')), flush=True)
-            state = next_state
-            if failure:
-                break
+        seat = Seat(args, game, setup, benchmark=benchmark, knowledge=knowledge)
         try:
-            final = game.end_game()
-        except NativeShutdownError as error:
-            final = error.final_state
-            final['native_shutdown_failure'] = dict(message=str(error), returncode=game.process.returncode)
-        end_report = reporter.render(final, notes, standing.context() if standing is not None else [], goals, final=True)
-        with report_file.open('a') as report_log:
-            report_log.write(end_report + '\n')
-        start, end = initial['economy'], final['economy']
-        elapsed = final['seconds'] - initial['seconds']
-        final['run'], final['agent_notes'] = setup, notes
-        final['execution_status'] = 'failed' if failure else 'completed'
-        if failure:
-            final['failure'] = failure
-            for attempt in failure['attempts']:
-                counts = token_counts(attempt['tokens'])
-                if counts is not None:
-                    token_usage.update(counts)
-        income = end['spice_delivered'] - start['spice_delivered'] + end['tax_received'] - start['tax_received']
-        idle = final['production_time']
-        idle_seconds = sum(row['idle_seconds'] for row in idle.values())
-        available_seconds = sum(row['available_seconds'] for row in idle.values())
-        ordered_latencies = sorted(latencies)
-        final['scorecard'] = dict(turns=turns, native_turns=native_turns, agent_calls=agent_calls, game_seconds=elapsed,
-                                 automatic_orders=automatic_count,
-                                 rejected_orders=rejected, rejection_reasons=dict(reasons),
-                                 repeat_rejected_orders=cadence.repeat_rejected_orders,
-                                 repeat_rejection_decisions=cadence.repeat_rejection_decisions,
-                                 suppressed_rejection_wakes=cadence.suppressed_rejection_wakes,
-                                 deferred_nonurgent_wakes=cadence.deferred_nonurgent_wakes,
-                                 wall_throttle_seconds=wall_throttle_seconds,
-                                 producer_idle_measurement='native_cycle_observer_left_endpoint',
-                                 latency_mean_seconds=sum(latencies) / turns if turns else None,
-                                 latency_p50_seconds=(ordered_latencies[(turns - 1) // 2] + ordered_latencies[turns // 2]) / 2 if turns else None,
-                                 latency_p95_seconds=ordered_latencies[math.ceil(turns * .95) - 1] if turns else None,
-                                 tokens=dict(token_usage) if token_usage else None, usage_reported_turns=usage_turns,
-                                 producer_idle_seconds=idle_seconds, producer_available_seconds=available_seconds,
-                                 producer_idle_fraction=idle_seconds / available_seconds if available_seconds else None,
-                                 producers=dict(idle), income_per_game_minute=income * 60 / elapsed if elapsed else None,
-                                 credits_start=start['credits'], credits_end=end['credits'],
-                                 spice_income=end['spice_delivered'] - start['spice_delivered'],
-                                 tax_income=end['tax_received'] - start['tax_received'],
-                                 spent=end['spent_total'] - start['spent_total'],
-                                 military_spent=end['military_spent'] - start['military_spent'],
-                                 army_value_built=end['army_value_built'], army_value_lost=end['army_value_lost'],
-                                 harvesters_start=start['harvesters'], harvesters_end=end['harvesters'],
-                                 refineries_start=start['refineries'], refineries_end=end['refineries'],
-                                 zones_end=end.get('city', {}).get('zones'),
-                                 buildings_placed=final['activation']['placed_buildings'],
-                                 storage_lost=end['storage_lost'] - start['storage_lost'])
-        final['scorecard']['fighting'] = reporter.metrics
-        if journal is not None:
-            intel.section(final)
-            final['decision_journal'] = journal.stats()
-            result = 'reply_failure' if failure and failure.get('type') == 'DecisionFormatError' else final.get('outcome')
-            header = ((f'Round {args.round} of {args.total_rounds}. ' if args.round else '')
-                      + f"Outcome: {result} at {seat_informed.clock(final['seconds'])}. "
-                      + f'Final numbers: {seat_informed.metrics_text(intel.metrics)}.')
-            if not failure and result == 'time_limit':
-                ranking = seat_informed.draw_standings(final, intel.catalog)
-                if ranking:
-                    final['draw_standings'] = ranking
-                    standing = seat_informed.draw_text(ranking)
-                    header += '\n\n' + standing
-                    with report_file.open('a') as report_log:
-                        report_log.write('\n' + standing + '\n')
-            (game.results / 'decision-summary.md').write_text(journal.summary(header, intel.metrics), encoding='utf-8')
-            comparison = benchmark.comparison(intel.own_points) if benchmark is not None else dict(agent=intel.own_points)
-            (game.results / 'benchmark.json').write_text(json.dumps(comparison, indent=2) + '\n', encoding='utf-8')
-            if args.informed > 1:
-                heading = f'# Army combat in round {args.round}' if args.round else '# Army combat'
-                (game.results / 'combat.md').write_text(intel.combat_page(final, heading), encoding='utf-8')
-        with report_file.open('a') as report_log:
-            report_log.write(f"Execution: {final['execution_status']}; agent CLI calls {agent_calls}; decisions {turns}; "
-                             f"tokens {token_usage.get('total', 'unreported')}; producer idle "
-                             f"{idle_seconds:.1f}/{available_seconds:.1f}s.\n")
-        # Publish a terminal score only after the native recording is complete and flushed.
-        game.close()
-        (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+            seat.play()
+            final, failure = seat.finish(), seat.failure
+        finally:
+            seat.close()
         if args.watch_page:
             write_watch_page(game.results)
     if args.lesson_command:
@@ -1649,6 +1836,52 @@ def main():
     if failure:
         print(json.dumps(dict(failed=failure)), file=sys.stderr)
     return 1 if failure else 0
+
+
+class Hangup:
+    """The game stops its agent with SIGTERM when it goes away. While the seat plays, that raises GameClosed in this
+    thread, as the end of the connection would. Afterwards it is ignored, so that the result is always written."""
+    def __init__(self):
+        self.armed = True
+        signal.signal(signal.SIGTERM, self.received)
+
+    def received(self, *_):
+        if self.armed:
+            self.armed = False
+            raise GameClosed('the game stopped the agent')
+
+
+def play_hosted(args, game):
+    """dunecity-agent play: one house of a game somebody plays, until that game ends or goes away. args are this script's
+    defaults with the profile's engine, model, effort, command, agent_timeout, api_client, profile and label; game is a
+    HostedGame. It is asked, and keeps its chat, as in the benchmark. Returns the final state."""
+    args.informed, args.one_chat, args.fix_rounds, args.max_turns = 2, True, 0, math.inf
+    args.min_decision_seconds = args.seconds
+    os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
+    prepare_builder(args, game)
+    engine = 'command' if args.command else args.engine
+    setup = dict(harness='dunecity-agent', harness_revision=CHAT_REVISION, hosted=True, game_id=game.game_id, house=args.house,
+                 profile=args.profile, label=args.label, engine=engine, model=args.model, effort=args.effort,
+                 speed=game.capabilities['realtime_speed'], game_speed_ms=game.capabilities.get('game_speed_ms'),
+                 think_limit_seconds=args.agent_timeout, strategy=args.strategy, plan_refresh_turns=args.plan_refresh_turns,
+                 brief_sha256=args.brief_sha256, loop_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+    seat, hangup, interrupted = Seat(args, game, setup), Hangup(), False
+    try:
+        try:
+            seat.play()
+        except GameClosed as error:
+            interrupted = True
+            print(f'Stopping: {error}.', flush=True)
+        finally:
+            hangup.armed = False
+        if seat.failure:
+            print(f"Stopped after {MAX_UNUSABLE} failed replies; the last: {seat.failure['type']}: {seat.failure['message']}",
+                  flush=True)
+            with suppress(ValueError, GameClosed):  # Only the chat line is lost.
+                game.announce(f'stopped after {MAX_UNUSABLE} failed replies; QuantBot plays on')
+        return seat.finish(interrupted)
+    finally:
+        seat.close()
 
 
 if __name__ == '__main__':

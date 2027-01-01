@@ -3,7 +3,8 @@
 macOS and Linux lock with flock and end a process group with SIGTERM, then SIGKILL. Windows has
 neither: it locks a byte with msvcrt.locking and ends a process tree with taskkill, which cannot ask
 politely, so a request to stop ends the tree at once. Windows also caps a command line at 32,767
-characters (and .cmd launchers at 8,191), so long CLI prompts move to a file and standard input.
+characters (and .cmd launchers at 8,191) and Linux one argument at 131,072 bytes, so long CLI prompts
+move to a file and standard input.
 """
 import contextlib
 import errno
@@ -18,6 +19,7 @@ WINDOWS = os.name == 'nt'
 # Popen arguments for a child that gets its own process group, so end() reaches what it starts too.
 NEW_GROUP = (dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if WINDOWS
              else dict(start_new_session=True))
+ARGUMENT_BYTES = 100_000  # The longest argument of a command, well under what Linux takes.
 # The same for a child that outlives this process and the game (Windows: outside the game's job).
 DETACHED = dict(creationflags=NEW_GROUP['creationflags'] | subprocess.CREATE_BREAKAWAY_FROM_JOB) if WINDOWS else NEW_GROUP
 
@@ -95,15 +97,15 @@ def command(words):
 
 @contextlib.contextmanager
 def long_arguments(engine, words, stdin, system_path, *, windows=None):
-    """Keep long prompts off the command line on Windows (CreateProcessW caps it at 32,767 chars and
-    .cmd launchers at 8,191).
+    """Keep long prompts off the command line: all of them on Windows (CreateProcessW caps it at 32,767 chars
+    and .cmd launchers at 8,191), elsewhere those of ARGUMENT_BYTES or more.
 
     For claude, moves --system-prompt text into system_path (--system-prompt-file) and moves the
     trailing prompt onto stdin. For codex, replaces the trailing prompt with '-' and moves it onto
     stdin. Removes any temporary system-prompt file when the block exits.
     """
-    use_windows = WINDOWS if windows is None else windows
-    if not use_windows or stdin is not None or len(words) < 2:
+    short = not (WINDOWS if windows is None else windows) and all(len(word.encode()) < ARGUMENT_BYTES for word in words)
+    if short or stdin is not None or len(words) < 2:
         yield list(words), stdin
         return
     call = list(words)

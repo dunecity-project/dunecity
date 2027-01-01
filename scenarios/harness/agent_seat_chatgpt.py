@@ -573,8 +573,8 @@ class PlanClient(Client):
         self.account = account
 
     @staticmethod
-    def payload(model, instructions, prompt, effort):
-        body = dict(model=model, instructions=instructions, input=[dict(role='user', content=prompt)],
+    def payload(model, instructions, prompt, effort, history=None):
+        body = dict(model=model, instructions=instructions, input=[*(history or ()), dict(role='user', content=prompt)],
                     store=False, stream=True)
         if effort != 'auto':
             body['reasoning'] = dict(effort=effort)

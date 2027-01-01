@@ -383,9 +383,8 @@ Claude can walk you through the setup.
    QuantBot plays on. Teammates and spectators see its decisions in the chat.
    With a model in the game, **Plan building sites when ordering** is on and
    no replay is recorded. Each game's log and score are saved in `agent-games`
-   in your user folder. The guide's **The real-time harness** section explains
-   how the model decides, how to change its mode and time limit and how to
-   watch a whole game in a browser.
+   in your user folder. The guide's **How the harness plays** section explains
+   how the model decides and how to change its time limit.
 
 The same setup works in a terminal: `dunecity-agent providers`, `login`,
 `logout`, `models`, `add`, `list`, `test`, `remove` and `key`

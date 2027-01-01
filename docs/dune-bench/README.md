@@ -1,6 +1,6 @@
 # Dune Bench
 
-Dune Bench measures how well an AI builds a base in Dune City. The AI chooses buildings, production, upgrades and research; the game's own QuantBot commands its army and harvesters. The AI sees the whole map.
+Dune Bench measures how well an AI builds a base in Dune City. The AI chooses buildings, production, upgrades and research; the game's own QuantBot commands its army and harvesters. The AI sees the whole map and plays each game in one chat.
 
 Headless, the game waits while the AI thinks. A live game runs in a window at normal speed and does not wait. Each has its own leaderboard.
 
