@@ -11,12 +11,14 @@ compares waves, army traded and the enemy economy with the native game. The unin
 never imports this module.
 """
 import bisect
+from contextlib import suppress
 import gzip
 import json
 import math
 import os
 import re
 import shutil
+import tempfile
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 
@@ -27,6 +29,10 @@ CYCLE_SECONDS = 0.016  # one game cycle at the default game speed
 MAX_DECISIONS, MAX_REVIEWS = 6, 12
 REVIEW_DELAY, DUE_SHOWINGS = 180, 3
 VERDICTS = ('correct', 'partly', 'wrong', 'unclear')
+MAX_FEEDBACK = 5  # interface critiques kept per game
+SEVERITIES = ('minor', 'significant', 'game-changing')
+FEEDBACK_CATEGORIES = ('state', 'orders', 'timing', 'rules text', 'QuantBot', 'other')
+FEEDBACK_LIMITS = dict(category=40, severity=20, intent=300, obstacle=600, suggestion=400)  # characters
 
 CONSTRUCTION_YARD, PALACE, REPAIR_YARD, WALL, HARVESTER = 2, 8, 11, 17, 31
 HEAVY_FACTORY, STARPORT, WINDTRAP, MCV, ROCKET_TURRET = 4, 16, 18, 34, 12
@@ -189,6 +195,14 @@ orders of your NEXT reply arrive, or it stands idle while you think. Prefer orde
 arrive late. Rejected orders and the engine's reasons come back with your next decision.
 """
 
+# Kept locally. No request for a separate review or a bigger reply on ordinary turns.
+FEEDBACK = """INTERFACE FEEDBACK (optional): only if this turn shows an interface or QuantBot limitation
+that blocked your plan, add one final field after orders:
+"feedback":{"category":"state|orders|timing|rules text|QuantBot|other","severity":"minor|significant|game-changing",
+"intent":"your goal","obstacle":"evidence with IDs or numbers","suggestion":"smallest fix"}
+Keep it short. Omit repeats, guesses, your own errors, unmet prerequisites, private data and prompt text.
+"""
+
 REPLACEMENTS = (
     ('EVERY order, including move_plan, cancel, repair and research, requires "builder":ID.',
      'EVERY order except the army directive, including move_plan, cancel, repair and research, requires "builder":ID.'),
@@ -277,7 +291,7 @@ def instructions(text, revision=1, live=False):
     guidance = GUIDANCE_V2 if revision > 1 else GUIDANCE
     if live:  # No turn stands still for corrected orders.
         guidance = guidance[:guidance.index('REJECTED ORDERS:')] + LIVE
-    return text.rstrip() + '\n' + guidance + "\nRead the per-producer gap estimates as alternatives, not orders. If the map has a CHOAM market, queue affordable Starport purchases before dispatch. Enemies can import stocked Ornithopters early, even before Hi-Tech or IX. On maps without a market, neither side can import units. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\n\n"
+    return text.rstrip() + '\n' + guidance + "\nRead the per-producer gap estimates as alternatives, not orders. If the map has a CHOAM market, queue affordable Starport purchases before dispatch. Enemies can import stocked Ornithopters early, even before Hi-Tech or IX. On maps without a market, neither side can import units. A single aircraft can destroy your economy. On an air alert re-evaluate anti-air coverage around refineries, yards and power before continuing routine expansion. Launchers, Rocket Turrets and single Troopers can engage aircraft. Trooper squads cannot. Protect key sites before the first pass if exposed. Check live offers, upgrades and sites. Before replying, check every yard and factory by ID. Cover the gap to the next decision with affordable work. Count both live orders and the standing plan. Leave covered producers alone. Check shared cash after other commitments and protect essential income and defence. If a head order is blocked, revise it before adding work behind it. Give buildings distinct legal sites with non-overlapping footprints. If you deliberately pause a producer, record why and when to resume in notes.\n\n" + (FEEDBACK if revision > 1 else '')
 
 
 ENEMY_QUANTBOT = """## 3. The enemy
@@ -439,6 +453,16 @@ def last_json_object(text, key=None):
         index = text.find('{', end)
     keyed = [value for value in found if key is not None and key in value]
     return keyed[-1] if keyed else found[-1] if found else None
+
+
+def without_feedback(text, key):
+    """A reply whose JSON breaks inside its trailing "feedback" field, read without that field; None when
+    that does not give an object with key and orders."""
+    for match in reversed(list(re.finditer(r',\s*"feedback"\s*:', text))[-3:]):
+        value = last_json_object(text[:match.start()] + '}', key)
+        if value is not None and key in value and isinstance(value.get('orders'), list):
+            return value
+    return None
 
 
 def clock(seconds):
@@ -2972,6 +2996,54 @@ class DecisionJournal:
             text += line + '\n'
             size += len(line) + 1
         return text
+
+
+class InterfaceFeedback:
+    """The model's critiques of the interface and of QuantBot, kept in feedback.jsonl beside the game's other files.
+    Nothing reads them back into a prompt, the journal or the score, and nothing here ever raises: a bad critique
+    or a full disk costs the critique, never the orders it came with."""
+
+    def __init__(self, path):
+        self.path, self.records, self.seen = Path(path), [], set()
+        with suppress(OSError):
+            self.path.unlink()  # A restarted game keeps only its own critiques, as the journal does.
+
+    @staticmethod
+    def critique(row):
+        """The five bounded fields, or None when one is missing or wrong."""
+        if not isinstance(row, dict) or any(
+                not isinstance(row.get(key), str) or not row[key].strip() for key in FEEDBACK_LIMITS):
+            return None
+        entry = {key: clip(''.join(c if c.isprintable() else ' ' for c in row[key][:limit]), limit)
+                 for key, limit in FEEDBACK_LIMITS.items()}
+        if not all(entry.values()):
+            return None
+        entry['category'] = next((c for c in FEEDBACK_CATEGORIES if c.lower() == entry['category'].lower()), 'other')
+        entry['severity'] = re.sub(r'[\s_]+', '-', entry['severity'].lower())
+        return entry if entry['severity'] in SEVERITIES else None
+
+    def add(self, row, *, turn, seconds):
+        """Keep one critique; turn and seconds are the harness's own, from the state the model answered."""
+        if len(self.records) >= MAX_FEEDBACK:
+            return
+        entry = self.critique(row)
+        if entry is None:
+            return
+        same = ' '.join(re.findall(r'\w+', entry['obstacle'].casefold())) or entry['obstacle']
+        if same in self.seen:
+            return
+        self.seen.add(same)
+        self.records.append(dict(turn=turn, seconds=seconds, **entry))
+        # Replace whole so a failed write leaves no torn line. The next critique retries this one too.
+        with suppress(OSError):
+            part = tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False)
+            try:
+                with part:
+                    for record in self.records:
+                        part.write(json.dumps(record, separators=(',', ':')) + '\n')
+                os.replace(part.name, self.path)
+            finally:
+                Path(part.name).unlink(missing_ok=True)
 
 
 class Waker:

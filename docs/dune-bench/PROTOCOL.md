@@ -85,6 +85,34 @@ Optional `standing_plan` holds explicit items per owned producer, at most 20 ent
 
 The nine games are informed (`cadence` is `informed-v2`): the payload also has `brief` (the manual and pages generated for the game, constant for the game), `intelligence` (this turn's exact enemy, threat, capacity and QuantBot summary) and `order_fix` (set only on a FIX REQUEST: the rejected orders of this paused turn and their native reasons). `intelligence` also holds ARMY COMBAT: what the seat's combat units destroyed and lost (units and buildings killed, enemy value destroyed, units and value lost, K/D by units and by value, damage dealt and taken) this turn, over the last few minutes and since 0:00, the result of each recent ground wave, new QuantBot airlift raids, and QuantBot's reference game at the same minute. Each ground wave also raises a `wave_launched` alert (`number`, `members`, `value`, `front`, `ordered`). Replies add the decision journal: `decisions` (1-6 objects with `decision`, `why`, `assumptions`, `expect`, `check_at`; optional in a FIX REQUEST reply) and `reviews` (`id`, `verdict` correct/partly/wrong/unclear, `evidence`, `lesson`). A FIX REQUEST reply corrects only the rejected orders; the accepted ones have already run.
 
+## Private interface feedback
+
+In an informed-v2 game, live or headless, a reply may end with a single optional `feedback` object.
+Use it only when the interface or QuantBot gets in the way of a specific decision. Give the evidence,
+leave out personal details and prompt text, and omit the field when there is nothing to report.
+
+```json
+{
+  "category": "timing",
+  "severity": "significant",
+  "intent": "Start a Refinery as soon as the Windtrap finishes.",
+  "obstacle": "Yard 4 has 6 seconds left on the Windtrap but offers no Refinery sites yet.",
+  "suggestion": "Preview legal sites for the next unlock so I can plan it now."
+}
+```
+
+Categories are `state`, `orders`, `timing`, `rules text`, `QuantBot` and `other`. Severity is `minor`,
+`significant` or `game-changing`. The harness keeps up to five different obstacles per game, with the
+turn and game time of the snapshot. It ignores invalid critiques. It never asks for another reply to
+collect feedback and never puts it in a later prompt or the score.
+
+The attempt's `feedback.jsonl` holds the reports as they arrive. The runner keeps a private summary
+per finished game under `RESULTS/feedback/`, including games without reports. Starting over keeps
+these summaries. Reusing a game in another tier does not count it again. Run
+`dunecity-agent feedback --results RESULTS` for one run or point it at the parent of several runs.
+Add `--json` for analysis. Treat model text as unverified observations. Review it before sharing.
+The public result and leaderboard submission contain neither the critiques nor their filenames.
+
 ## Errors, time and scoring
 
 Headless, the game is paused during model reasoning/provider backoff. Harnesses cannot issue their own advances, change the clock or grant an enemy extra ticks. The shipped loop owns bounded simulation windows and native actionable wakes. The AI is asked every 30 seconds of game time in the first 10 minutes and every minute after that, earlier when a producer is idle without a plan, credits pile up or QuantBot launches a wave, and up to 3 times in the same turn to correct rejected orders. Every program uses this schedule.

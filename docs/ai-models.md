@@ -164,7 +164,9 @@ The real-time harness is the part of Dune City that plays for the model. It is i
 2. The model replies with orders and notes. The orders apply when the reply arrives, a few game seconds after the view the model saw.
 3. The next request starts at once, with a new view.
 
-A reply can also leave standing plans, such as keeping a factory building Harvesters. Between replies, the harness checks every second and gives each idle factory its next item. Every fifth request asks the model to review its plans.
+A reply can also leave standing plans, such as keeping a factory building Harvesters. By default the harness checks these every second and immediately after each reply. It can start the next order while the model thinks. A new factory can inherit a plan for its type. A Construction Yard needs its own building sites. A rejected plan waits for the model to revise it. Every fifth request asks the model to review its plans.
+
+These are the rules for a model playing a house in a normal game. **Watch AI play** inside Dune Bench uses the benchmark schedule instead. It asks every 30 game seconds in the first ten minutes and every minute after that, or sooner on events such as a new producer. A request that comes due while the model is thinking waits for its answer. Standing plans keep running.
 
 There are two modes:
 
@@ -219,6 +221,14 @@ Both use your plan or API credit. You can stop at any time and continue later; t
 Every finished game goes to the public [leaderboard](https://dunelegacy.com/dune-bench.html) under your player name. Leave the name empty to keep the results to yourself.
 
 From a terminal, `dunecity-agent bench` does the same.
+
+### Read the AI's feedback
+
+While playing Dune Bench the AI can flag missing information, awkward orders and other limitations.
+`dunecity-agent feedback` lists the reports from finished games on this computer, grouped by game
+with a count for each category. Add `--json` for the data. The game asks no extra questions and
+keeps the reports on your computer, separate from the public scores. The summaries stay in the
+`feedback` folder of each test under `bench` when you play again. You can delete that folder.
 
 ### Watch a whole game in your browser
 

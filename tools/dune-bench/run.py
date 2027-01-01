@@ -406,6 +406,30 @@ def resolved_cell(cell, attempts, control, results):
                 **(dict(draw=dict(place=standings['rank'], houses=len(standings['houses']))) if standings else {}))
 
 
+def save_feedback(cell, directory, attempt, args, runtime):
+    """Keep a small private report across --again. Only a newly finished game writes one, never a reused cell."""
+    if cell['cadence'] != 'informed-v2':
+        return
+    from agent_seat_informed import MAX_FEEDBACK
+    try:
+        path = directory / 'feedback.jsonl'
+        feedback = []
+        if path.is_file():
+            with path.open(encoding='utf-8') as records:
+                for line in records:
+                    feedback.append(json.loads(line))
+                    if len(feedback) == MAX_FEEDBACK:
+                        break
+        game = dict(suite=args.suite_version, version=runtime['version'], cell=cell['id'],
+                    map=cell['map'].get('name', cell['id']), model=args.model, effort=args.effort,
+                    reported_models=attempt['reported_model_ids'], engine=args.engine,
+                    live=bool(args.watch), started_at=attempt['started_at'], outcome=attempt['outcome'])
+        # Keep zero-report games too, so we can tell how often a limitation was reported.
+        atomic_json(args.results / 'feedback' / (object_digest(game) + '.json'), dict(game, feedback=feedback))
+    except (OSError, ValueError, RecursionError) as error:
+        print(f"{cell['id']}: could not save private feedback ({type(error).__name__})", file=sys.stderr)
+
+
 def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None, multi_map=False):
     if STOP.is_set():
         return None
@@ -461,6 +485,7 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
             attempts.append(attempt)
             atomic_json(journal, attempts)
             if outcome:
+                save_feedback(cell, directory, attempt, args, runtime)
                 return resolved_cell(cell, attempts, control, results)
             if stopped:
                 continue  # The game an earlier run was playing when it was stopped: play it now.
@@ -828,6 +853,7 @@ def main():
     manifest_path = (BENCHMARKS_DIR / (args.suite_version + '.json')
                      if args.suite == 'dune-bench' else Path(args.suite).resolve())
     manifest = load(manifest_path)
+    args.suite_version = manifest['suite_version']
     if args.validate_result:
         validate_manifest(manifest)
         checked = load(args.validate_result)

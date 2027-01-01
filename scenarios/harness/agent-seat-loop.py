@@ -544,8 +544,12 @@ def decision_json(text):
     """Unwrap one Markdown JSON fence, not prose or a guessed JSON substring (informed: the last keyed object)."""
     text = text.strip()
     if TOLERANT_JSON_KEY is not None:
-        from agent_seat_informed import last_json_object
+        from agent_seat_informed import last_json_object, without_feedback
         value = last_json_object(text, TOLERANT_JSON_KEY)
+        # A command's {"decision":{...}} wrapper has no turn_id of its own and is whole.
+        if TOLERANT_JSON_KEY == 'turn_id' and (value is None or (
+                TOLERANT_JSON_KEY not in value and not isinstance(value.get('decision'), dict))):
+            value = without_feedback(text, TOLERANT_JSON_KEY) or value
         if value is None:
             raise ValueError('reply contains no complete JSON object')
         return value
@@ -935,6 +939,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         checked = journal.validate(response, now=state['seconds'], deadline=args.minutes * 60,
                                    required=fix is None and not unusable)
         metadata.update(journal=dict(checked, problems=side + checked['problems']), unusable=unusable)
+    if informed and args.informed > 1:
+        metadata['feedback'] = response.get('feedback')  # main() takes it out again: it goes to feedback.jsonl only.
     return response['orders'], metadata
 
 
@@ -1102,7 +1108,15 @@ class Window:
         return self.state
 
     def advance(self, duration, **live):
-        self.state = self.game.advance(duration, **live)
+        try:
+            self.state = self.game.advance(duration, **live)
+        except ValueError as error:
+            # Selling or demolishing the last building can end a paused game inside send_orders.
+            if str(error) != 'game has ended':
+                raise
+            self.state = self.game.get_state()
+            if not self.state['done']:
+                raise
         self.segments += 1
         self.alerts.extend(self.state['alerts'])
         self.fresh_builders = {b['id'] for b in self.state['builders']} - self.known_builders
@@ -1360,7 +1374,7 @@ def main():
     with game_from_args(args) as game, (game.results / 'model-turns.jsonl').open('w') as log:
         initial = state = game.state
         setup.update(game_id=initial['game_id'], house=initial['house'])
-        intel = journal = waker = None
+        intel = journal = waker = critiques = None
         if args.informed:
             catalog = game.request('get_catalog')
             catalog['no_market'] = bool(args.custom_map and args.mod == 'vanilla'
@@ -1375,6 +1389,8 @@ def main():
             setup['informed'].update(brief_bytes=len(args.brief.encode('utf-8')), brief_sha256=args.brief_sha256)
             intel, waker = seat_informed.Intelligence(catalog, benchmark, args.informed), seat_informed.Waker()
             journal = seat_informed.DecisionJournal(game.results / 'decision-journal.jsonl')
+            if args.informed > 1:
+                critiques = seat_informed.InterfaceFeedback(game.results / 'feedback.jsonl')
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         if prior_memory_text:
             knowledge = prior_memory_text
@@ -1460,6 +1476,9 @@ def main():
                         with suppress(ValueError):  # invoke has checked these rows already: a bad one is known.
                             standing.update(metadata['standing_plan'], state)
                     agent_calls += len(metadata['attempts'])
+                    critique = metadata.pop('feedback', None)
+                    if critiques is not None and critique is not None:
+                        critiques.add(critique, turn=state['turn_id'], seconds=state['seconds'])
                     if standing is not None:
                         metadata.pop('standing_plan')
                     if journal is not None:
@@ -1505,6 +1524,8 @@ def main():
                 finally:
                     args.order_fix = None
                 agent_calls += len(extra['attempts'])
+                if critiques is not None and extra.get('feedback') is not None:
+                    critiques.add(extra['feedback'], turn=state['turn_id'], seconds=state['seconds'])
                 if standing is not None:
                     extra.pop('standing_plan')
                 record = dict(batch=len(fixes) + 1, rejected=pending, orders=fixed,

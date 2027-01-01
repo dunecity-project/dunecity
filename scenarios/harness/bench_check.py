@@ -110,6 +110,26 @@ def check(packaged, out):
     stopped = json.loads(bench('--tier', background, '--live', '--stop'))
     if stopped['state'] != 'stopped' or stopped['window'] or stopped.get('message'):
         raise AssertionError(f'Stop did not end the live benchmark cleanly: {stopped}')
+    # Finish a real game quickly. A broken optional critique must not cost the initial deploy.
+    # The final turn's report must stay out of the public result when the last building falls.
+    player.write_text('''import json, sys
+s = json.load(sys.stdin)
+orders = [dict(op="deploy", unit=m["id"]) for m in s.get("mcvs", []) if m["can_deploy"]]
+orders += [dict(op="demolish", builder=b["id"]) for b in s.get("builders", [])]
+feedback = dict(category="orders", severity="minor", intent="Select a target",
+                obstacle="private scenario marker", suggestion="Offer a target")
+if "INTERFACE FEEDBACK" not in s.get("decision_context", {}).get("instructions", ""):
+    feedback = None
+print(json.dumps(dict(game_id=s.get("game_id"), turn_id=s.get("turn_id"), orders=orders,
+                      feedback=[] if not s.get("builders") else feedback)))
+''', encoding='utf-8')
+    bench('--tier', background, '--name', '', '--again')
+    private = json.loads(subprocess.check_output([str(launcher), 'feedback', '--config', str(config), '--json']))
+    public = (config.parent / f'bench/scenario-{background}/result.json').read_text(encoding='utf-8')
+    if (private['categories'] != {'orders': 1} or private['reports'][0]['outcome'] != 'lost'
+            or private['reports'][0]['feedback'][0]['obstacle'] != 'private scenario marker'
+            or 'private scenario marker' in public or 'feedback.jsonl' in public):
+        raise AssertionError(f'Wrong private feedback or public result: {private}')
     digests = {cell['cell_id']: cell['control']['digest'] for cell in result['cells']}
     print(f'Dune Bench works on {result["game"]["platform"]} in {time.monotonic() - started:.0f} s: {digests}')
 

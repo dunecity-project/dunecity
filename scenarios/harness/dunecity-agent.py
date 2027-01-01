@@ -13,6 +13,7 @@ production and research in real time while QuantBot moves its army.
   dunecity-agent list                          the models the game offers
   dunecity-agent test [ID ...]                 ask each for one trivial decision again
   dunecity-agent bench                         benchmark an AI and put the result on the leaderboard
+  dunecity-agent feedback                      read private AI feedback from finished benchmarks
   dunecity-agent remove ID                     remove one
   dunecity-agent key PROVIDER                  save or replace a provider's API key, or --remove it
 
@@ -1415,6 +1416,37 @@ def bench_running(options, pid, tests):
                  if bench_status(options, pid, name, live)['state'] == 'running'), None)
 
 
+def bench_feedback(options):
+    """Summarise the local reports, counting each category at most once per game."""
+    root = options.results or Path(options.config).parent / 'bench'
+    games = []
+    for pattern in ('feedback/*.json', '*/feedback/*.json'):
+        for path in root.glob(pattern):
+            report = read_json(path)
+            if isinstance(report, dict) and isinstance(report.get('feedback'), list):
+                games.append(report)
+    games.sort(key=lambda game: game['started_at'], reverse=True)
+    categories = {}
+    for game in games:
+        for category in sorted({item['category'] for item in game['feedback']}):
+            categories[category] = categories.get(category, 0) + 1
+    reports = [game for game in games if game['feedback']]
+    if options.json:
+        print(json.dumps(dict(games=len(games), reporting=len(reports), categories=categories, reports=reports)))
+        return
+    print(f"{len(reports)} of {len(games)} finished games reported limitations.")
+    for category, count in sorted(categories.items(), key=lambda pair: (-pair[1], pair[0])):
+        print(f"  {category}: {count} game(s)")
+    for game in reports:
+        mode = 'live' if game['live'] else 'headless'
+        print(f"\n{game['started_at']}  {game['model']} ({game['effort']})  {game['cell']}  {mode}  "
+              f"{game['outcome']}  Dune City {game['version']} / Bench {game['suite']}")
+        for item in game['feedback']:
+            minutes, seconds = divmod(int(item['seconds']), 60)
+            print(f"  {minutes}:{seconds:02d}  {item['category']} ({item['severity']})")
+            print(f"    Wanted: {item['intent']}\n    Blocked by: {item['obstacle']}\n    Suggestion: {item['suggestion']}")
+
+
 def bench_submit(directory, name):
     """Send the finished games of a result to the public leaderboard. Sending them twice is harmless."""
     result = read_json(directory / 'result.json')
@@ -1637,6 +1669,9 @@ def parser():
     item = commands.add_parser('test', parents=[common], help='one trivial decision from each model (or the ones named)')
     item.add_argument('ids', nargs='*', metavar='ID')
     item.set_defaults(run=test)
+    item = commands.add_parser('feedback', parents=[common], help='read private AI feedback across finished Dune Bench games')
+    item.add_argument('--results', type=Path, help='a benchmark result directory or its parent (default: all installed runs)')
+    item.set_defaults(run=bench_feedback)
     item = commands.add_parser('bench', parents=[common], help='benchmark an AI and put the result on the leaderboard')
     item.add_argument('--agent', metavar='ID', help='a saved model (default: asks)')
     item.add_argument('--provider', choices=PROVIDERS, metavar='PROVIDER', help='with --model: an AI not saved yet')
