@@ -66,13 +66,19 @@ class AppStoreConnect:
 
     def call(self, method, path, body=None, **query):
         url = 'https://api.appstoreconnect.apple.com/v1/' + path + ('?' + urllib.parse.urlencode(query) if query else '')
-        request = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None,
-                                         headers={'Authorization': 'Bearer ' + self.token(), 'Content-Type': 'application/json'})
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                return json.loads(response.read() or b'{}')
-        except urllib.error.HTTPError as error:
-            raise RuntimeError(f'App Store Connect {method} {path}: {error.code} {error.read().decode()[:600]}') from error
+        for wait in (10, 20, 40, 60, 60, None):   # the home line drops new connections for minutes at a time
+            request = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None,
+                                             headers={'Authorization': 'Bearer ' + self.token(), 'Content-Type': 'application/json'})
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    return json.loads(response.read() or b'{}')
+            except urllib.error.HTTPError as error:
+                raise RuntimeError(f'App Store Connect {method} {path}: {error.code} {error.read().decode()[:600]}') from error
+            except OSError as error:
+                if wait is None:
+                    raise
+                print(f'App Store Connect did not answer ({error}); trying again in {wait} s')
+                time.sleep(wait)
 
     def build(self, version):
         """The newest build of this version, or None."""

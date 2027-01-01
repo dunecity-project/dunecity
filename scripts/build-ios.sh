@@ -205,9 +205,18 @@ EOF
 	<key>testFlightInternalTestingOnly</key><$INTERNAL_TESTING/>
 </dict></plist>
 EOF
-    xcodebuild -exportArchive -archivePath "$ARCHIVE" \
-        -exportOptionsPlist "$BUILD_DIR/appstore/ExportOptions.plist" \
-        -exportPath "$BUILD_DIR/appstore" -allowProvisioningUpdates
+    # Only signing and upload need Apple, and the home line drops new connections for minutes at a
+    # time: a timeout gets more tries, any other failure ends it.
+    for TRY in 1 2 3 4 5 6; do
+        EXPORTED=0
+        xcodebuild -exportArchive -archivePath "$ARCHIVE" \
+            -exportOptionsPlist "$BUILD_DIR/appstore/ExportOptions.plist" \
+            -exportPath "$BUILD_DIR/appstore" -allowProvisioningUpdates 2>&1 | tee "$BUILD_DIR/appstore/export.log" || EXPORTED=$?
+        [[ "$EXPORTED" -ne 0 ]] || break
+        [[ "$TRY" -lt 6 ]] && grep -qi 'timed out\|connection was lost' "$BUILD_DIR/appstore/export.log" || exit "$EXPORTED"
+        echo "Apple did not answer; trying again in half a minute."
+        sleep 30
+    done
     if [[ "$INTERNAL_STAGING" -eq 1 ]]; then
         grep -qx 'DUNECITY_RELEASE_BUILD:BOOL=OFF' "$BUILD_DIR/CMakeCache.txt"
         shopt -s nullglob
