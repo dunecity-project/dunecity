@@ -217,6 +217,7 @@ protected:
     virtual bool usesGreenPowerAnimation() const { return false; }
     virtual bool defersOwnerFlag() const { return false; }
     void drawOwnerFlag() const;
+    int landingPadFrame(int frame);
     /**
         Used for updating things that are specific to that particular structure. Is called from
         StructureBase::update() before the check if this structure is still alive.
@@ -256,6 +257,7 @@ protected:
     Uint32  enhancedVisualStateStartMs = 0;
     Uint32  enhancedPlacementStartMs = std::numeric_limits<Uint32>::max();
     mutable Uint8 lastVisibleSiloStage = 0;
+    Uint32  landingLightsStart = std::numeric_limits<Uint32>::max();    ///< Game cycle the pad was first drawn waiting
 
     uint8_t cityOccupancy_ = 0; ///< City sim level for non-zone city-role structures (0=vacant)
 

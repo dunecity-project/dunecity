@@ -123,20 +123,44 @@ inline void check() {
     }
     settings.video.graphicsStyle = oldStyle;
 
-    // Capture the landing lights while a delivery and a harvester are inbound.
+    // While a delivery and a harvester are inbound, both pads step through the ROM's lamps: all, centre, sides, dark.
     auto* pad = dynamic_cast<Refinery*>(build(Structure_Refinery, 36, 36));
     require(pad != nullptr, "Missing landing pad");
     pad->book();
     port->doPlaceOrder();
     settings.video.graphicsStyle = GRAPHICS_STYLE_MEGADRIVE;
     screenborder->setNewScreenCenter(Coord(39, 37) * TILESIZE);
-    for(int phase = 0; phase < 3; ++phase) {
-        for(int i = 0; i < 9; ++i) game->updateGameState();
+    std::vector<sdl2::surface_ptr> lights;
+    for(int phase = 0; phase < 4; ++phase) {
+        for(int i = 0; i < 42; ++i) game->updateGameState();       // 40 of the ROM's 60 frames a second
         game->drawScreen();
-        auto image = renderReadSurface(renderer);
+        lights.push_back(renderReadSurface(renderer));
         const auto file = std::string(std::getenv("SCENARIO_OUT")) + "/razor-pads-" + std::to_string(phase) + ".png";
-        require(image && SavePNG(image.get(), file.c_str()) == 0, "Landing pad capture failed");
+        require(lights.back() && SavePNG(lights.back().get(), file.c_str()) == 0, "Landing pad capture failed");
     }
+    // Pixels of a part of a building's picture (32 to the tile) that are not as on the dark pad.
+    const int zoomedTile = world2zoomedWorld(TILESIZE);
+    const auto lit = [&](const StructureBase* building, int phase, const SDL_Rect& part) {
+        const int left = screenborder->world2screenX(building->getLocation().x * TILESIZE);
+        const int top = screenborder->world2screenY(building->getLocation().y * TILESIZE);
+        int count = 0;
+        for(int y = part.y * zoomedTile / 32; y < (part.y + part.h) * zoomedTile / 32; ++y) {
+            for(int x = part.x * zoomedTile / 32; x < (part.x + part.w) * zoomedTile / 32; ++x) {
+                count += getPixel(lights[phase].get(), left + x, top + y) != getPixel(lights[3].get(), left + x, top + y);
+            }
+        }
+        return count;
+    };
+    const SDL_Rect refineryPad{64, 24, 32, 40}, refineryCorner{64, 24, 8, 8}, portPad{56, 56, 40, 40}, portCorner{56, 56, 8, 8};
+    SDL_Log("RAZOR_PADS: refinery %d %d %d starport %d %d %d", lit(pad, 0, refineryPad), lit(pad, 1, refineryPad),
+            lit(pad, 2, refineryPad), lit(port, 0, portPad), lit(port, 1, portPad), lit(port, 2, portPad));
+    require(lit(pad, 0, refineryCorner) > 0 && lit(pad, 1, refineryCorner) == 0 && lit(pad, 2, refineryCorner) > 0
+            && lit(pad, 1, refineryPad) > 0
+            && lit(pad, 0, refineryPad) == lit(pad, 1, refineryPad) + lit(pad, 2, refineryPad),
+            "The Refinery's landing lights are not the ROM's");
+    require(lit(port, 0, portCorner) > 0 && lit(port, 1, portCorner) == 0 && lit(port, 2, portCorner) == 0
+            && lit(port, 1, portPad) > lit(port, 2, portPad) && lit(port, 2, portPad) > 0,
+            "The Starport's landing lights are not the ROM's");
     settings.video.graphicsStyle = oldStyle;
 
     // Witness the player's MCV placement on the mixer, not just the config entry.

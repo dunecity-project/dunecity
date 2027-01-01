@@ -916,11 +916,13 @@ def export_sprites(rom: Rom, out: Path, art: Art = RAZOR_ART) -> None:
     worm = [222, 221, 218, 219, 220, 219, 218, 221, 222, 213]    # last: the idle worm's sprite, not open jaws
     sheet("sandworm", [[pixels(*load(sid), house=False)] for sid in worm], 48)
 
+    lights = megadrive_importer().landing_lights(rom.data)
     for name, (wide, high, frames, idle) in art.buildings.items():
         img = Image.new("P", (frames * wide * 32, high * 32), 0)
         img.putpalette(palette)
         for frame in range(frames):
             for cell, number in enumerate(BUILDING_SITES[wide, high] if frame < 2 else idle):
+                number = lights.get(number, {}).get(frame, number)
                 for k in range(16):
                     word = rom.u16(rom.at(METATILES) + number * 32 + 2 * k)
                     raw = tiles[word & 0x7FF]

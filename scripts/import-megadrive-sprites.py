@@ -12,6 +12,7 @@ Usage:
 """
 
 import argparse
+import re
 import struct
 import sys
 from pathlib import Path
@@ -104,6 +105,20 @@ def export_house_lamp(raw: bytes, palette: list[int], path: Path) -> None:
                 if value:
                     lamp.putpixel((frame * 16 + x, y), 64 + value - 13 if value >= 13 else value)
     lamp.save(path, optimize=True)
+
+
+def landing_lights(rom: bytes) -> dict[int, dict[int, int]]:
+    """Metatile of a dark landing pad -> our sheet frame -> the same pad with its lamps lit.
+
+    While a delivery is due, the ROM steps the Refinery's and the Starport's pads through this table (Razor: 0x8612 and
+    0x84200): dark, every lamp, the centre, the sides and corners. Each step takes 40 video frames. Ours are the
+    buildings' waiting frames 4..7, of which the last one stays dark.
+    """
+    pads = (266, 269, 259, 260, 262, 263)
+    table = re.search(b"".join(re.escape(struct.pack(">H", pad)) + b"(.{6})" + re.escape(bytes(8)) for pad in pads), rom, re.S)
+    if table is None:
+        raise SystemExit("Could not locate the landing lights of the Refinery and the Starport")
+    return {pad: dict(enumerate(struct.unpack(">3H", lit), 4)) for pad, lit in zip(pads, table.groups())}
 
 
 def detect_rom_layout(rom: bytes) -> dict:
@@ -550,6 +565,7 @@ def main() -> None:
         ("silo.png",              25, 2, 2,  4),
         ("radar.png",             26, 2, 2,  6),
     ]
+    lights = landing_lights(rom)
     for fname, set_id, tw, th, dc_frames in building_specs:
         tids = groups[set_id]
         per_frame = tw * th
@@ -564,6 +580,8 @@ def main() -> None:
             else:
                 src_f = md_frames - 1
                 chunk = tids[src_f * per_frame:(src_f + 1) * per_frame]
+                if fname in ("starport.png", "refinery.png"):
+                    chunk = [lights.get(mid, {}).get(f, mid) for mid in chunk]
             fx0 = f * tw * 32
             for idx_cell, mid in enumerate(chunk):
                 cx = (idx_cell % tw) * 32
