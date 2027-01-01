@@ -27,6 +27,7 @@ A changed game is a new suite version. A published manifest never changes.
 - accepts only the current suite version, by the manifest's SHA-256;
 - lists every finished game once, however often it is sent, under the newest player name;
 - lists live games on a leaderboard of their own;
+- gives each game points for its outcome and time, and ranks by the average over a test ([Scoring](SUITE.md#scoring));
 - keeps the player name, model, thinking effort, whether it is a player's own program, whether it was live, the game version, and each game's outcome, time, place, requests, cost and start. Nothing else is stored;
 - refuses a result in which every game is a reply failure.
 

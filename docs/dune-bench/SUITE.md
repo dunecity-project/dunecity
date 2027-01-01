@@ -55,9 +55,16 @@ The second command fills in the manifest and its index, `VERSION-controls.json`,
 
 ## Scoring
 
-- **Win**: every opponent is eliminated. **Loss**: the AI's last building falls, or its replies stay unusable. **Draw**: 90 minutes without a winner. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
+Every game gives up to 100 points, and time counts. Minutes are game time.
+
+- **Win**: every opponent is eliminated. 100 points, less half a point for every minute it took: 90 after 20 minutes, 70 after 60.
+- **Loss**: the AI's last building falls, or its replies stay unusable. Half a point for every minute it held out: 10 after 20 minutes.
+- **Draw**: 90 minutes without a winner. 45 points. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
+
+The score of a test is the average over its games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time, so a result file holds none.
+
 - The first finished game of a run counts. A game cut off by the provider or the computer is played again from the start.
-- On the leaderboard every finished game that was sent counts, won or lost. Playing a game more often makes its score more precise, not higher: it is the share of tries that were won. The ranking adds these up, so winning all of Medium once scores 9 of 9.
+- On the leaderboard every finished game that was sent counts, won or lost. If a player runs a game more than once, it gives the average of its tries: playing more often makes a score more precise, not higher.
 
 ## Versions
 

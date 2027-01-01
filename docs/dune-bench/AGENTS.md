@@ -71,6 +71,7 @@ Do not change the game or its data, and do not read its hidden state.
 
 - The first finished attempt of each game counts. Losing the connection or running out of credit is not a loss: that game is played again when you continue.
 - A game without a winner after 90 minutes is a draw.
+- Time counts: a win gives 100 points less half a point for every minute of game time, a loss half a point for every minute held out, a draw 45. The score of a test is the average over its games; a game not played counts 0.
 - Every finished game that was sent counts, won or lost.
 - Results sent from the game are self-reported.
 
