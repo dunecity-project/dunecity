@@ -8,6 +8,7 @@
 #include <GameInitSettings.h>
 #include <House.h>
 #include <Menu/AIModelsMenu.h>
+#include <Menu/RandomSkirmishMenu.h>
 #include <misc/draw_util.h>
 #include <misc/fnkdat.h>
 #include <mod/ModManager.h>
@@ -101,11 +102,30 @@ int runHostedAgentProbe() {
     const auto& profiles = AgentSeat::profiles();
     require(profiles.size() == 1 && profiles.front().id == "scenario" && profiles.front().label == "Scenario Agent",
             "Dune City Agents.ini did not yield the scenario profile");
-    const std::string agentClass = AgentSeat::playerClass("scenario");
+    std::string agentClass = AgentSeat::playerClass("scenario");
     const auto* choice = PlayerFactory::getByPlayerClass(agentClass);
-    require(choice && choice->getPlayerClass() == agentClass && choice->getName() == "Scenario Agent",
+    require(choice && choice->isLocalOnly() && choice->getName() == "Scenario Agent",
             "The profile is not an AI player choice");
     require(offered(true) && !offered(false), "Local games must offer the profile and network games must not");
+    // Follow Connect Your AI -> Watch it. Play the game below with the class chosen by the menu.
+    {
+        RandomSkirmishMenu skirmish;
+        require(skirmish.seatAI(agentClass, true), "Cannot watch the model in Random Skirmish");
+        auto& effort = skirmish.spectateAI.difficultyBox;
+        require(effort.isEnabled() && effort.getSelectedEntry() == "Low" && effort.getNumEntries() == 4,
+                "The difficulty box did not offer reasoning starting at the profile's Low");
+        for(int i = 0; i < effort.getNumEntries(); ++i)
+            if(effort.getEntry(i) == "High") effort.setSelectedItem(i, true);
+        agentClass = skirmish.readParams().spectateClass;
+        require(skirmish.seatAI(agentClass, true) && effort.getSelectedEntry() == "High",
+                "Random Skirmish lost the selected reasoning level");
+        if(const char* dir = std::getenv("SCENARIO_OUT")) {
+            effort.onOpenListBoxButton();
+            skirmish.draw();
+            if(auto img = renderReadSurface(renderer))
+                SavePNG(img.get(), (std::string(dir) + "/reasoning.png").c_str());
+        }
+    }
     const auto* removed = PlayerFactory::getByPlayerClass(AgentSeat::playerClass("removed"));
     require(removed && removed->getPlayerClass() == "qBotHard", "A removed profile does not load as QuantBot Hard");
 

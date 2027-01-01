@@ -70,7 +70,9 @@ add_test(NAME agent_seat
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" agent_seat
         --build-dir "${CMAKE_BINARY_DIR}"
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/agent_seat")
-set_tests_properties(agent_seat PROPERTIES LABELS scenario TIMEOUT 300)
+# This scenario links both the headless and hosted games before running the packaged benchmark.
+# Leave room for those links instead of competing with three other linkers on a cold build.
+set_tests_properties(agent_seat PROPERTIES LABELS scenario TIMEOUT 300 PROCESSORS 3)
 
 add_test(NAME dunecity_sit
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dunecity_sit

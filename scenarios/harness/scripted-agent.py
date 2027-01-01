@@ -25,5 +25,7 @@ elif state.get('mcvs'):
     plans = [dict(mcv=mcv['id'], orders=[dict(op='upgrade', to=1), dict(op='plan', item=18, at=winds[0]),
                                          dict(op='plan', item=18, at=winds[1]),
                                          dict(op='plan', item=10, at=refinery)])]
+if sys.argv[-1:] != ['high']:
+    raise SystemExit('The menu-selected reasoning level never reached the decision command')
 malformed = [dict(builder=1), dict(op='repair', builder=[1, 2]), dict(op='deploy', unit=[3])]
 print(json.dumps(dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=orders + malformed, standing_plan=plans)))

@@ -712,7 +712,7 @@ esac
 """)
     cli.chmod(0o700)
     (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\npath = {profile}\n\n[Agent scenario]\n'
-                                                  f'label = Scenario Agent\nprovider = command\ncommand = {command}\n')
+                                                  f'label = Scenario Agent\nprovider = command\neffort = low\ncommand = {command} {{effort}}\n')
     env['DUNECITY_AGENT_DIR'] = str(HERE)
     env['SCENARIO_OUT'] = str(out)
     binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
@@ -728,6 +728,8 @@ esac
     if 'Traceback' in (results / 'bridge.log').read_text(errors='replace'):
         raise AssertionError(f'The bridge failed: {results / "bridge.log"}')
     score = json.loads(reports[0].read_text())
+    if score['run']['effort'] != 'high':
+        raise AssertionError('The hosted seat ignored the reasoning level selected in Random Skirmish')
     if score['activation']['placed_buildings'] <= 0:
         raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
     if opening:

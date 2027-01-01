@@ -1157,7 +1157,8 @@ def play(options):
         print(f'dunecity-agent: cannot play: {error}', file=sys.stderr)
         return 1
     args = live.build_parser().parse_args(['--results', str(results)])
-    args.engine, args.model, args.effort = provider.protocol, settings['model'] or None, settings['effort']
+    args.engine, args.model = provider.protocol, settings['model'] or None
+    args.effort = options.effort or settings['effort']
     args.command = settings['command'] if provider.kind == 'command' else None
     args.mode, args.think_seconds, args.poll_seconds = settings['mode'], settings['think_seconds'], settings['poll_seconds']
     args.strategy, args.api_client = 'standing', client
@@ -1655,7 +1656,7 @@ def parser():
     item.add_argument('--id', help='letters, digits, dots, dashes or underscores (default: from the name)')
     item.add_argument('--base-url', help="local and server providers: the server's URL, e.g. http://localhost:11434/v1")
     item.add_argument('--command', help="the command provider: a decision command reading the state on standard "
-                                        "input and writing the decision JSON; '{model}' expands")
+                                        "input and writing the decision JSON; '{model}' and '{effort}' expand")
     keys = item.add_mutually_exclusive_group()
     keys.add_argument('--api-key-stdin', action='store_true', help='save the API key read from standard input')
     keys.add_argument('--api-key-env', metavar='VARIABLE', help='save the API key held in this environment variable')
@@ -1710,6 +1711,7 @@ def parser():
     item.set_defaults(run=logout)
     item = commands.add_parser('play', parents=[common], help='(run by the game) play one house of a running game')
     item.add_argument('--profile', required=True)
+    item.add_argument('--effort', choices=EFFORTS, help='reasoning for this house only (default: saved profile)')
     item.add_argument('--house', required=True)
     item.add_argument('--game-id', required=True)
     item.add_argument('--results', required=True, type=Path)

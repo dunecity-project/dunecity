@@ -594,8 +594,11 @@ def engine_command(args, system, prompt, directory, command_input):
     """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
     on stdin, and so does Antigravity its prompt; another model CLI takes the prompt as its last argument; a direct-API
     engine has no command."""
+    effort = getattr(args, 'effort', 'low')
     if args.command:
-        return [part.replace('{model}', args.model or '') for part in agent_seat_platform.split(args.command)], command_input(), 'command'
+        command = [part.replace('{effort}', effort).replace('{model}', args.model or '')
+                   for part in agent_seat_platform.split(args.command)]
+        return command, command_input(), 'command'
     engine = args.engine
     if engine in API_ENGINES:
         return None, None, engine
@@ -612,7 +615,6 @@ def engine_command(args, system, prompt, directory, command_input):
         command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
                    '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
         command += ['--system-prompt', system]
-    effort = getattr(args, 'effort', 'low')
     if effort != 'auto':
         if engine == 'omp':
             command += ['--thinking', effort]

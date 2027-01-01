@@ -818,7 +818,8 @@ void INIMapLoader::loadHouses()
             std::string difficulty;
             for(const auto& info : resolvedHouseInfo.playerInfoList) {
                 const auto* data = PlayerFactory::getByPlayerClass(info.playerClass);
-                if(data != nullptr && !data->getDifficulty().empty()) { difficulty = data->getDifficulty(); break; }
+                // A local model's reasoning level must never scale campaign credits.
+                if(data != nullptr && !data->isLocalOnly() && !data->getDifficulty().empty()) { difficulty = data->getDifficulty(); break; }
             }
             const int permille = MissionObjectivePolicy::enemyStrengthPermille(*inifile.get(), difficulty);
             if(permille != 1000) {

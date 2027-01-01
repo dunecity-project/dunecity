@@ -3301,6 +3301,21 @@ static bool validProfile(const Profile& profile) {
     const std::string label=lowered(profile.label);
     return label!="quantbot" && label!="smartbot" && label!="ai player" && label!="campaign ai";
 }
+// Match dunecity-agent.py's default_effort for older profiles without an explicit effort.
+static std::string profileEffort(const INIFile& ini, const std::string& section) {
+    const auto provider=ini.getStringValue(section,"provider");
+    if(provider=="ollama" || (provider=="command" && ini.getStringValue(section,"command").find("{effort}")==std::string::npos))
+        return {};
+    if(provider=="antigravity") {
+        // agy rejects --effort on model ids that already specify it.
+        const auto model=lowered(ini.getStringValue(section,"model"));
+        if(model.find("orchestrator")!=std::string::npos) return {};
+        for(const std::string suffix:{"-none","-low","-medium","-high","-xhigh","-max"})
+            if(model.size()>=suffix.size() && model.compare(model.size()-suffix.size(),suffix.size(),suffix)==0) return {};
+    }
+    const bool low=provider=="chatgpt" || provider=="claude" || provider=="codex" || provider=="omp" || provider=="command";
+    return ini.getStringValue(section,"effort",low ? "low" : "auto");
+}
 // Dune City Agents.ini: [General] python and path, and one [Agent <id>] per profile.
 static Config readConfig() {
     Config result;
@@ -3314,7 +3329,7 @@ static Config readConfig() {
     for(auto section=ini.begin();section!=ini.end();++section) {
         const std::string name=section->getSectionName();
         if(name.size()<7 || lowered(name.substr(0,6))!="agent ") continue;
-        Profile profile{name.substr(6),ini.getStringValue(name,"label")};
+        Profile profile{name.substr(6),ini.getStringValue(name,"label"),profileEffort(ini,name)};
         if(!validProfile(profile) || !labels.insert(lowered(profile.label)).second) {
             SDL_Log("Agent seat: skipping [%s] in %s: it needs an id of letters, digits, '.', '_' or '-'"
                     " and its own label of 1..32 characters", name.c_str(), result.file.c_str());
@@ -3332,11 +3347,15 @@ static Config& storedConfig() {
 static const Config& config() { return storedConfig(); }
 const std::vector<Profile>& profiles() { return config().profiles; }
 void reloadProfiles() { storedConfig()=readConfig(); }
-static const Profile* profileOf(const Player& player) {
+static const Profile* profileOf(const Player& player, std::string* effort=nullptr) {
     const std::string playerclass=player.getPlayerclass();
     if(!isAgentClass(playerclass)) return nullptr;
-    for(const auto& profile:profiles())
-        if(playerClass(profile.id)==playerclass || playerClass(profile.id,AIRole::Fighter)==playerclass) return &profile;
+    const auto start=playerclass.find(':')+1, end=playerclass.find(':',start);
+    const auto id=playerclass.substr(start,end-start);
+    for(const auto& profile:profiles()) if(profile.id==id) {
+        if(effort) *effort=end==std::string::npos ? profile.effort : playerclass.substr(end+1);
+        return &profile;
+    }
     return nullptr;
 }
 bool hostsAgents(const Game& game) {
@@ -3421,7 +3440,7 @@ static void release(Bridge& bridge) {
     bridge.process.stopLater(10000,30000);
 }
 
-static void startSeat(Game& game, House& house, const Profile& profile) {
+static void startSeat(Game& game, House& house, const Profile& profile, const std::string& effort) {
     const auto houseID=static_cast<HOUSETYPE>(house.getHouseID());
     const std::string houseName=getHouseNameByNumber(houseID);
     auto bridge=std::make_unique<Bridge>();
@@ -3439,6 +3458,7 @@ static void startSeat(Game& game, House& house, const Profile& profile) {
     std::vector<std::string> argv=harnessArguments("play");
     argv.insert(argv.end(),{"--profile",profile.id,"--house",houseName,"--game-id",options.gameID,
         "--results",bridge->results,"--port",std::to_string(bridge->channel->port())});
+    if(!effort.empty()) argv.insert(argv.end(),{"--effort",effort});
     auto environment=bridgeEnvironment(config().path);
     environment.set.emplace_back("DUNECITY_AGENT_TOKEN",bridge->channel->token());
     bridge->process=System::Process::start(argv,environment,bridge->results,{},bridge->results+"/bridge.log");
@@ -3455,7 +3475,8 @@ void startSeats(Game& game) {
         if(!house) continue;
         for(const auto& player:house->getPlayerList()) {
             if(!isAgentClass(player->getPlayerclass())) continue;
-            const Profile* profile=profileOf(*player);
+            std::string effort;
+            const Profile* profile=profileOf(*player,&effort);
             if(!profile) {
                 tell(game,player->getPlayername()+" has no profile in Dune City Agents.ini; QuantBot plays it");
                 continue;
@@ -3470,7 +3491,7 @@ void startSeats(Game& game) {
                 Access::planBuildingSites(game); planned=true;
                 tell(game,"Plan Building Sites is on for this game: the agents need it");
             }
-            try { startSeat(game,*house,*profile); }
+            try { startSeat(game,*house,*profile,effort); }
             catch(const std::exception& error) {
                 tell(game,profile->label+" did not start ("+error.what()+"); QuantBot plays it");
             }

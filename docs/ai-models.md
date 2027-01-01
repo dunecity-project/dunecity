@@ -136,6 +136,8 @@ The quickest way: on the **CONNECT YOUR AI** screen, select the model under **Yo
 
 For the first two, **Random Skirmish** opens with the model in place and one enemy; change anything there, then start.
 
+The **Difficulty** box beside a model sets its **reasoning** for that seat. It starts at the saved setting. Try **Low** for live play. **Medium** and **High** can take longer while the game keeps moving. **Auto** leaves the choice to the provider. Some models control their own reasoning or only accept Auto. Changing a seat leaves the saved model, Dune Bench and QuantBot's difficulty alone.
+
 Or pick the model by its name wherever the game lets you choose an AI:
 
 - **Campaigns** (offline only): under **AI partner**, with the role next to it. As **Both** the model builds in your own house. As **Fighter** you build and the model decides when and where the army attacks. The **AI** button in the sidebar switches between the two at any time, **AI: None** stops the model.
@@ -200,7 +202,7 @@ Each model has these settings in `Dune City Agents.ini`:
 | `mode` | `timebox` or `relay` | `timebox` |
 | `think_seconds` | the time limit in timebox mode, 5 to 300 seconds | `60` |
 | `poll_seconds` | how often standing plans are checked, 0.2 to 10 seconds | `1` |
-| `effort` | how hard the model thinks: `auto`, `low`, `medium` or `high` | `auto` for API keys and servers, `low` for subscriptions, Codex and OMP |
+| `effort` | how hard the model thinks: `auto`, `low`, `medium` or `high` | `auto` for API keys, servers and Antigravity, `low` for ChatGPT, Claude, Codex and OMP |
 
 The **CONNECT YOUR AI** screen adds models with these defaults. To change a model, edit its lines in `Dune City Agents.ini` and restart Dune City. Or replace it with `dunecity-agent`, set up as in [Set up from a terminal or with a coding agent](#set-up-from-a-terminal-or-with-a-coding-agent):
 
@@ -309,6 +311,7 @@ A=/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent
 - `--json` prints one JSON object. A failure prints `{"error": "..."}`. The exit status is 0 when the command worked and 1 when it did not.
 - A key never goes on the command line. Use `--api-key-stdin`, which reads it from a pipe or asks for it without showing it, or `--api-key-env VARIABLE`.
 - `dunecity-agent --help` and `dunecity-agent COMMAND --help` list every option, such as `--effort`, `--mode` and `--think-seconds`.
+- For a custom decision command, include `{effort}` in its arguments to receive the seat's reasoning level and enable the selector.
 - Restart Dune City if it is running. The game reads changes made here when it starts.
 
 ## Files
