@@ -90,6 +90,7 @@ private:
     void refundLostStructure(int itemID);
     void queueRebuild(int itemID, const Coord& location);
     bool canRebuildNow(const RebuildQueueEntry& entry) const;
+    void clearSite(const RebuildQueueEntry& entry) const;
     int pickRebuildEntry(const ConstructionYard* pConstYard) const;
 
     void updateStructures();

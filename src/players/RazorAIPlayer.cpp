@@ -28,7 +28,7 @@
 namespace {
 
 constexpr Uint32 kUpdateInterval = 30;      // ROM Structure_Loop 0x1e (30-tick) cadence
-constexpr Uint32 kPlaceFallbackWait = 180;  // ~3 s before looking for an alternate site
+constexpr Uint32 kPlaceFallbackWait = 180;  // ~3 s before looking for an alternate site, or building over our own units
 constexpr Uint32 kPlaceCancelWait = 600;    // ~10 s before cancelling an unplaceable item
 
 int octileDistance(const Coord& a, const Coord& b) {
@@ -529,6 +529,7 @@ bool RazorAIPlayer::findSlabToLay(const ConstructionYard* pConstYard, const Coor
     if(!pos.isValid()) return false;
     const House* house = getHouse();
     const Coord size = getStructureSize(itemID);
+    const bool ignoreUnits = buildsOnlyMissionSites();      // they do not stop the building either (clearSite)
 
     Coord firstUnconcreted = Coord::Invalid();
     for(int dy = 0; dy < size.y && !firstUnconcreted.isValid(); ++dy) {
@@ -555,7 +556,7 @@ bool RazorAIPlayer::findSlabToLay(const ConstructionYard* pConstYard, const Coor
                 if(!getMap().getTile(sx + dx, sy + dy)->isConcrete()) ++unconcreted;
             }
         }
-        if(unconcreted >= 2 && getMap().okayToPlaceStructure(sx, sy, 2, 2, false, house)) {
+        if(unconcreted >= 2 && getMap().okayToPlaceStructure(sx, sy, 2, 2, false, house, ignoreUnits)) {
             outSlabID = Structure_Slab4;
             outSlabPos = Coord(sx, sy);
             return true;
@@ -563,7 +564,7 @@ bool RazorAIPlayer::findSlabToLay(const ConstructionYard* pConstYard, const Coor
     }
 
     if(pConstYard->isAvailableToBuild(Structure_Slab1)
-       && getMap().okayToPlaceStructure(firstUnconcreted.x, firstUnconcreted.y, 1, 1, false, house)) {
+       && getMap().okayToPlaceStructure(firstUnconcreted.x, firstUnconcreted.y, 1, 1, false, house, ignoreUnits)) {
         outSlabID = Structure_Slab1;
         outSlabPos = firstUnconcreted;
         return true;
@@ -572,18 +573,35 @@ bool RazorAIPlayer::findSlabToLay(const ConstructionYard* pConstYard, const Coor
     return false;
 }
 
-/// The whole site is ours to build on, apart from units of our own, which can move.
+/// ROM 0x9B00: a computer's site check looks at the ground alone. Units and walls, whoever owns them, do not
+/// stop it (clearSite); another building does.
 bool RazorAIPlayer::canRebuildNow(const RebuildQueueEntry& entry) const {
     if(entry.itemID == ItemID_Invalid || !entry.location.isValid()) return false;
     const Coord size = getStructureSize(entry.itemID);
-    if(!getMap().okayToPlaceStructure(entry.location.x, entry.location.y, size.x, size.y, false, getHouse(), true)) return false;
+    bool inReach = false;
     for(int y = entry.location.y; y < entry.location.y + size.y; ++y) {
         for(int x = entry.location.x; x < entry.location.x + size.x; ++x) {
-            const ObjectBase* blocker = getMap().getTile(x, y)->getGroundObject();
-            if(blocker != nullptr && blocker->getOwner() != getHouse()) return false;
+            if(!getMap().tileExists(x, y) || !getMap().isBuildableRock(x, y)) return false;
+            const Tile* tile = getMap().getTile(x, y);
+            if(tile->hasCityZone()
+               || (tile->hasAStructure() && tile->getGroundObject()->getItemID() != Structure_Wall)) return false;
+            inReach = inReach || getMap().isWithinBuildRange(x, y, getHouse());
         }
     }
-    return true;
+    return inReach;
+}
+
+/// ROM 0x9480: what stands where a computer's building goes up is gone; units leave without a wreck or a crew.
+void RazorAIPlayer::clearSite(const RebuildQueueEntry& entry) const {
+    const Coord size = getStructureSize(entry.itemID);
+    for(int y = entry.location.y; y < entry.location.y + size.y; ++y) {
+        for(int x = entry.location.x; x < entry.location.x + size.x; ++x) {
+            while(ObjectBase* object = currentGameMap->getTile(x, y)->getGroundObject()) {
+                if(object->isAUnit()) object->setVisible(VIS_ALL, false);
+                object->destroy();
+            }
+        }
+    }
 }
 
 /// ROM 0x12FBE: scan the 50-slot rebuild queue with Refinery > Heavy Factory > FIFO priority.
@@ -651,38 +669,43 @@ void RazorAIPlayer::placeOnMissionSite(const ConstructionYard* pConstYard) {
         return;
     }
 
-    auto blocked = rebuildQueue.end();
-    for(auto it = rebuildQueue.begin(); it != rebuildQueue.end(); ++it) {
-        if(it->itemID != static_cast<Sint32>(itemID) || !canRebuildNow(*it)) continue;
-        // Forget the entry first: placing may finish the mission or tell us about other buildings.
-        const RebuildQueueEntry entry = *it;
-        const Coord size = getStructureSize(entry.itemID);
-        if(getMap().okayToPlaceStructure(entry.location.x, entry.location.y, size.x, size.y, false, getHouse())
-           && doPlaceStructure(pConstYard, entry.location.x, entry.location.y)) {
-            for(auto placed = rebuildQueue.begin(); placed != rebuildQueue.end(); ++placed) {
-                if(placed->itemID == entry.itemID && placed->location == entry.location) {
-                    rebuildQueue.erase(placed);
-                    break;
-                }
-            }
-            finish();
-            return;
-        }
-        if(blocked == rebuildQueue.end()) blocked = it;
-    }
-
-    if(blocked == rebuildQueue.end()) {
+    const auto site = std::find_if(rebuildQueue.begin(), rebuildQueue.end(), [&](const RebuildQueueEntry& queued) {
+        return queued.itemID == static_cast<Sint32>(itemID) && canRebuildNow(queued);
+    });
+    if(site == rebuildQueue.end()) {
         doCancelItem(pConstYard, itemID);
         finish();
         return;
     }
-    doMoveOwnUnitsOffPlot(pConstYard, itemID, blocked->location.x, blocked->location.y);
-    placeWaitCycles += kUpdateInterval;
-    if(placeWaitCycles >= kPlaceCancelWait) {
-        std::rotate(blocked, blocked + 1, rebuildQueue.end());      // another site first
-        doCancelItem(pConstYard, itemID);
-        finish();
+
+    // A copy: clearing the site and placing tell us about other buildings, which changes the queue.
+    const RebuildQueueEntry entry = *site;
+    const Coord size = getStructureSize(entry.itemID);
+    if(placeWaitCycles < kPlaceFallbackWait) {
+        for(int y = entry.location.y; y < entry.location.y + size.y; ++y) {
+            for(int x = entry.location.x; x < entry.location.x + size.x; ++x) {
+                const ObjectBase* object = getMap().getTile(x, y)->getGroundObject();
+                if(object == nullptr || !object->isAUnit() || object->getOwner() != getHouse()) continue;
+                // Our own units get the chance to drive off first.
+                doMoveOwnUnitsOffPlot(pConstYard, itemID, entry.location.x, entry.location.y);
+                placeWaitCycles += kUpdateInterval;
+                return;
+            }
+        }
     }
+
+    clearSite(entry);
+    if(doPlaceStructure(pConstYard, entry.location.x, entry.location.y)) {
+        for(auto placed = rebuildQueue.begin(); placed != rebuildQueue.end(); ++placed) {
+            if(placed->itemID == entry.itemID && placed->location == entry.location) {
+                rebuildQueue.erase(placed);
+                break;
+            }
+        }
+    } else {
+        doCancelItem(pConstYard, itemID);
+    }
+    finish();
 }
 
 void RazorAIPlayer::updateConstructionYard(const ConstructionYard* pConstYard) {

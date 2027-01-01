@@ -796,8 +796,9 @@ void InfantryBase::destroy() {
     if(currentGameMap->tileExists(location) && isVisible()) {
         Tile* pTile = currentGameMap->getTile(location);
         // A Mega Drive squad leaves one body per man; its picture, not its item, says whether it is a squad.
-        const int bodies = currentGame->usesRazorUnitRules()
-            && (graphicID == ObjPic_Infantry || graphicID == ObjPic_Troopers || graphicID == ObjPic_GasInfantry) ? 3 : 1;
+        // Its Saboteur blows himself to pieces, also when he is run over.
+        const int bodies = !currentGame->usesRazorUnitRules() ? 1 : itemID == Unit_Saboteur ? 0
+            : (graphicID == ObjPic_Infantry || graphicID == ObjPic_Troopers || graphicID == ObjPic_GasInfantry) ? 3 : 1;
 
         if(pTile->hasANonInfantryGroundObject() == true) {
             if(pTile->getNonInfantryGroundObject()->isAUnit()) {

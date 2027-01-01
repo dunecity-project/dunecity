@@ -44,6 +44,17 @@ inline void check() {
         require(!spice->isSpice(), "Impact did not remove thin spice");
     }
 
+    // The shot that clears a tile thins the thick spice beside it, so sand never lies next to thick spice.
+    for(int y = 15; y <= 21; ++y) for(int x = 17; x <= 23; ++x) currentGameMap->getTile(x, y)->setSpice(RANDOMTHICKSPICEMIN * 6);
+    for(int shot = 0; shot < 2; ++shot)
+        (new Bullet(gunner->getObjectID(), &impact, &impact, Bullet_ShellMedium, 20, false, nullptr))->destroy();
+    for(const Coord& beside : {Coord(19, 18), Coord(21, 18), Coord(20, 17), Coord(20, 19)})
+        require(currentGameMap->getTile(beside)->isSpice() && !currentGameMap->getTile(beside)->isThickSpice(),
+                "Thick spice is left standing beside a hole a shot made");
+    require(!spice->isSpice() && currentGameMap->getTile(22, 18)->isThickSpice() && currentGameMap->getTile(21, 17)->isThickSpice(),
+            "A shot cleared more spice than it should");
+    for(int y = 15; y <= 21; ++y) for(int x = 17; x <= 23; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+
     // A tank shell that misses leaves a crater, as a rocket does; a slab it hits leaves bare rock.
     {
         auto* ground = currentGameMap->getTile(20, 18);
@@ -94,6 +105,19 @@ inline void check() {
         infantry->destroy();
         require(tile->getDeadUnits().size() == before + 3,
                 "Infantry corpse count differs from squad membership");
+    }
+
+    // A Saboteur's charge goes off however he dies, shot or run over, and leaves no body.
+    for(const bool runOver : {false, true}) {
+        auto* saboteur = place(*game, HOUSE_HARKONNEN, Unit_Saboteur, {26, 24});
+        UnitBase* tank = runOver ? place(*game, HOUSE_ATREIDES, Unit_Tank, {26, 24}) : nullptr;
+        const auto* tile = currentGameMap->getTile(26, 24);
+        const auto bodies = tile->getDeadUnits().size();
+        const auto blasts = game->getExplosionList().size();
+        saboteur->destroy();
+        require(game->getExplosionList().size() == blasts + 1, "A killed Saboteur did not blow up");
+        require(tile->getDeadUnits().size() == bodies, "A Saboteur that blew up left a body");
+        if(tank) { tank->setVisible(VIS_ALL, false); tank->destroy(); }
     }
 
     // C8: Fedaykin capture a fully healthy building and leave no standing unit.

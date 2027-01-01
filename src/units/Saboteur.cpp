@@ -423,7 +423,8 @@ void Saboteur::showTargetToOwner(const Coord& targetTile) {
 }
 
 bool Saboteur::fallsWhenDestroyed() const {
-    return keepsOwnHunt() && !detonated;
+    // In the Mega Drive hacks his charge goes off however he dies, and nothing is left of him.
+    return keepsOwnHunt() && !detonated && !currentGame->usesRazorUnitRules();
 }
 
 void Saboteur::takeNearerTargetWhenSeen() {
@@ -495,8 +496,8 @@ void Saboteur::destroy()
     Uint32 explosionID = currentGame->randomGen.getRandOf({Explosion_Medium1, Explosion_Medium2});
     // With the rule on only the charge going off is a blast. A Saboteur that was shot blew up in
     // the same way, which looked as if it had sabotaged nothing at all; it now falls like any
-    // foot soldier (InfantryBase::destroy).
-    if(detonated) {
+    // foot soldier (InfantryBase::destroy). The Mega Drive hacks have one blast for both.
+    if(detonated || currentGame->usesRazorUnitRules()) {
         // Its charge going off is a building-sized blast, as Dune II's saboteur explosion is; a
         // medium blast was the same small flash as any light unit dying, and could not be told
         // from one (Stefan, 2026-11-27: the blast was not to be seen). Same random draw as before.

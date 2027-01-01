@@ -45,7 +45,7 @@ SoundPlayer::SoundPlayer() {
     Mix_GroupChannels( 2,  3, static_cast<int>(ChannelGroup::UI));
     Mix_GroupChannels( 4,  5, static_cast<int>(ChannelGroup::Credits));
     Mix_GroupChannels( 6,  8, static_cast<int>(ChannelGroup::Explosion));
-    Mix_GroupChannels( 9, 10, static_cast<int>(ChannelGroup::ExplosionStructure));
+    Mix_GroupChannel ( 9,     static_cast<int>(ChannelGroup::ExplosionStructure));    // one at a time, see playChunk()
     Mix_GroupChannels(11, 13, static_cast<int>(ChannelGroup::Gun));
     Mix_GroupChannels(14, 16, static_cast<int>(ChannelGroup::Rocket));
     Mix_GroupChannels(17, 18, static_cast<int>(ChannelGroup::Scream));
@@ -130,7 +130,14 @@ bool SoundPlayer::playModImpactSoundAt(Uint32 bulletID, Uint32 shooterItemID, co
 }
 
 int SoundPlayer::playChunk(Mix_Chunk* chunk, ChannelGroup group, int volume) {
-    const int channel = Mix_PlayChannel(Mix_GroupAvailable(static_cast<int>(group)), chunk, 0);
+    int free = Mix_GroupAvailable(static_cast<int>(group));
+    if(free == -1 && group == ChannelGroup::ExplosionStructure) {
+        // On -1 the mixer takes any spare channel, and a base going down piled up six crashes. The latest one
+        // takes over instead, unless the one playing is nearer and so louder.
+        free = Mix_GroupOldest(static_cast<int>(group));
+        if(free != -1 && Mix_Volume(free, -1) > volume) return -1;
+    }
+    const int channel = Mix_PlayChannel(free, chunk, 0);
     if(channel != -1) {
         Mix_Volume(channel, volume);
     }

@@ -120,12 +120,14 @@ inline void checkMissionSites() {
     }
     require(lost.size() >= 3 && taken != nullptr, "RAZOR_F04 fixture lacks buildings to lose");
     const int takenItem = taken->getItemID();
-    const Coord takenAt = taken->getLocation(), parkedAt = lost.front()->getLocation();
+    const Coord takenAt = taken->getLocation(), parkedAt = lost[0]->getLocation(), walledAt = lost[1]->getLocation();
     for(StructureBase* s : lost) s->destroy();
     taken->destroy();
     require(human->placeStructure(NONE_ID, takenItem, takenAt.x, takenAt.y, true, true) != nullptr, "Could not hand the building over");
 
+    // The player's tank on one of the sites and his walls on another do not keep the computer from rebuilding there.
     Uint32 parked = RazorCombatProbe::place(*game, HOUSE_FREMEN, Unit_Tank, parkedAt)->getObjectID();
+    require(human->placeStructure(NONE_ID, Structure_Wall, walledAt.x, walledAt.y, true, true) != nullptr, "Could not wall off a site");
     std::set<std::tuple<int, int, int>> extra;
     size_t rebuilt = 0;
     for(int cycle = 0; cycle < 30000; ++cycle) {
@@ -133,10 +135,7 @@ inline void checkMissionSites() {
             enemy->storedCredits = 3000;
             for(StructureBase* s : structureList) s->setHealth(s->getMaxHealth());
             clearUnits(nullptr, enemy);
-            if(auto* tank = game->getObjectManager().getObject(parked)) {
-                tank->setHealth(tank->getMaxHealth());
-                if(cycle >= 8000) tank->destroy();
-            }
+            if(auto* tank = game->getObjectManager().getObject(parked)) tank->setHealth(tank->getMaxHealth());
         }
         game->updateGameState();
         if(cycle % 50 != 0) continue;
@@ -145,7 +144,14 @@ inline void checkMissionSites() {
         for(const auto& site : now) if(!authored.count(site)) extra.insert(site);
     }
     for(const auto& [item, x, y] : extra) SDL_Log("RAZOR_SITES: extra %s at %d,%d", resolveItemName(item).c_str(), x, y);
-    SDL_Log("RAZOR_SITES: authored=%zu lost=%zu standing=%zu extra=%zu", authored.size(), lost.size() + 1, rebuilt, extra.size());
+    const auto restored = [&](const Coord& at) {
+        const auto* object = currentGameMap->getTile(at)->getGroundObject();
+        return object && object->isAStructure() && object->getItemID() != Structure_Wall && object->getOwner() == enemy;
+    };
+    SDL_Log("RAZOR_SITES: authored=%zu lost=%zu standing=%zu extra=%zu tank_site=%d wall_site=%d", authored.size(), lost.size() + 1,
+            rebuilt, extra.size(), restored(parkedAt), restored(walledAt));
+    require(restored(parkedAt) && !game->getObjectManager().getObject(parked), "A parked tank keeps the campaign AI from rebuilding");
+    require(restored(walledAt), "A wall keeps the campaign AI from rebuilding");
     require(extra.empty(), "The campaign AI put up a building the mission does not have");
     require(rebuilt == authored.size() - 1, "The campaign AI did not rebuild what it lost");
     game.reset(); currentGame = nullptr;

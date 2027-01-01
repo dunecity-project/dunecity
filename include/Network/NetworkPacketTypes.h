@@ -790,7 +790,9 @@
 // 276: DuneCity 1.0.913. Mega Drive hacks: worm speed, craters from tank shells and none from a lost slab, capture and
 //      sabotage without firing, units stop at full range, worms resist gas, and the campaign AI builds only on the
 //      mission's own sites. Other mods play as before. No save change.
-#define NETWORK_PROTOCOL_VERSION            276
+// 277: Mega Drive hacks: a Saboteur blows up however he dies, a shot that clears spice thins the thick spice beside it,
+//      and the campaign AI builds over units and walls on its sites. Other mods play as before. No save change.
+#define NETWORK_PROTOCOL_VERSION            277
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

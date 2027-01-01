@@ -928,8 +928,19 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
         if(currentGameMap->tileExists(tilePos)) {
             Tile* tile = currentGameMap->getTile(tilePos);
             if(tile->isSpice()) {
-                // One density step: thick spice becomes thin, thin spice becomes sand.
-                tile->setSpice(tile->isThickSpice() ? RANDOMTHICKSPICEMIN * 6 - 1 : 0);
+                // One density step: thick spice becomes thin, thin spice becomes sand. As in the ROM, the thick
+                // spice beside a tile that goes becomes thin with it, so that a hole never borders on thick spice.
+                constexpr int thin = RANDOMTHICKSPICEMIN * 6 - 1;
+                if(tile->isThickSpice()) {
+                    tile->setSpice(thin);
+                } else {
+                    for(const Coord& offset : {Coord(1, 0), Coord(-1, 0), Coord(0, 1), Coord(0, -1)}) {
+                        const Coord beside = tilePos + offset;
+                        if(currentGameMap->tileExists(beside) && currentGameMap->getTile(beside)->isThickSpice())
+                            currentGameMap->getTile(beside)->setSpice(thin);
+                    }
+                    tile->setSpice(0);
+                }
             }
         }
     }
