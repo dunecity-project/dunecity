@@ -14,7 +14,7 @@
     "p2pkit": "git+https://github.com/QuixThe2nd/p2pkit.git#257f3c8eb0c0cf373298225e54c8d09d2f896a42"
   },
   "devDependencies": {
-    "ws": "^8.18.0"
+    "ws": "8.23.4"
   },
   "license": "UNLICENSED"
 }
