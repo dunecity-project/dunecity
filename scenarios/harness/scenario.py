@@ -287,6 +287,8 @@ def informed_seat(build, out):
             raise AssertionError(f'Informed brief lacks {missing}')
         # The hosted brief every player's model gets: a line for each item, and each producer's levels.
         hosted, house = informed.build_brief(catalog, game.state, deadline=None, revision=2), catalog['seat_house']
+        if 'one per five harvesters' not in hosted or 'two per Repair Yard' not in hosted:
+            raise AssertionError('Hosted builders lack the Carryall sizing rule')
         tech = next(h for h in catalog['houses'] if h['seat'])['tech_level']
         unexplained = [item['name'] for item in catalog['items'] if house in item['houses']
                        and f"- {item['name']} (item {item['id']}): " not in hosted]
@@ -358,6 +360,10 @@ def informed_seat(build, out):
             raise AssertionError(f"The army combat record is missing: {management.get('army_record')}")
         intel = informed.Intelligence(catalog, revision=2)
         section = intel.section(state)
+        transport = state['fleet']['transport']
+        if (f"QuantBot baseline {transport['baseline']} " not in section or 'Unassigned pickups' not in section
+                or f"Carryalls: {transport['owned']} owned" not in section):
+            raise AssertionError(f'The builder lacks transport demand or supply: {section}')
         if 'ARMY COMBAT' not in section or 'NEW wave 1 at ' not in section:
             raise AssertionError(f'Intelligence does not report the army combat and the new wave:\n{section}')
         state = game.advance(30)
@@ -1046,6 +1052,14 @@ def bench_log_budget(build, out):
         raise AssertionError(f'Agent seat wrote raw events.jsonl by default: {raw_telemetry}')
     if final['economy'].get('spent_total', 0) <= 0:
         raise AssertionError(f"Economy ledger spent_total missing without events.jsonl: {final['economy']}")
+    transport = final['fleet']['transport']
+    harvesters = final['economy']['harvesters']
+    yards = sum(b['item'] == informed.REPAIR_YARD for b in final['buildings'])
+    lifts = (harvesters + 4) // 5
+    repairs = min(2 * yards, (transport['combat_vehicles'] + 19) // 20)
+    if (not harvesters or transport['harvest_baseline'] != lifts or transport['baseline'] != lifts + repairs
+            or not 0 <= transport['busy'] <= transport['owned']):
+        raise AssertionError(f'Invalid Carryall capacity for {harvesters} harvesters and {yards} yards: {transport}')
 
     # 2. Compact turns.jsonl.gz invariants and size budget.
     trace = out / 'turns.jsonl.gz'

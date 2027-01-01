@@ -33,6 +33,7 @@
 #include <structures/StarPort.h>
 #include <units/HarvesterHelpers.h>
 #include <units/Carryall.h>
+#include <units/GroundUnit.h>
 #include <units/MCV.h>
 #include <players/CombatPowerPolicy.h>
 #include <players/CombatReward.h>
@@ -1486,6 +1487,37 @@ class Access::Session : private SeatAudit {
                     largest=std::max(largest,game.objectData.data[item][house.getHouseID()].price);
         return partner->planningMilitaryBudget(partner->militaryUnitValue(),house.getCredits(),largest);
     }
+    Json transportState() const {
+        int owned=0, busy=0, vehicles=0, harvestersWaiting=0, othersWaiting=0;
+        for(const auto* unit:unitList) {
+            if(unit->getOwner()!=&house || unit->getHealth()<=0) continue;
+            if(isCarryallUnit(unit->getItemID())) {
+                // Match GroundUnit::findFreeCarrier. Delivery flights leave after dropping cargo.
+                const auto* carrier=static_cast<const Carryall*>(unit);
+                if(!carrier->isActive() || !currentGameMap->tileExists(carrier->getLocation())
+                   || carrier->isDropOfferer() || !carrier->isOwnedCarrier()) continue;
+                ++owned;
+                if(carrier->isBooked()) ++busy;
+                continue;
+            }
+            if(!unit->isAGroundUnit() || unit->isInfantry() || unit->getItemID()==Unit_Saboteur) continue;
+            if(unit->canAttack() && unit->getItemID()!=Unit_Sandworm) ++vehicles;
+            const auto* ground=static_cast<const GroundUnit*>(unit);
+            if(unit->isActive() && (unit->getAttackMode()==CARRYALLREQUESTED || ground->isAwaitingPickup())
+               && !ground->hasBookedCarrier()) {
+                if(isHarvesterLikeObject(unit)) ++harvestersWaiting;
+                else ++othersWaiting;
+            }
+        }
+        const int workers=house.getNumHarvesters();
+        Json result=Json::object();
+        result["owned"]=owned; result["busy"]=busy;
+        result["waiting_harvesters"]=harvestersWaiting; result["waiting_other"]=othersWaiting;
+        result["combat_vehicles"]=vehicles;
+        result["harvest_baseline"]=QuantBotBuildPolicy::carryallTarget(workers,0,0);
+        result["baseline"]=QuantBotBuildPolicy::carryallTarget(workers,vehicles,house.getNumItems(Structure_RepairYard));
+        return result;
+    }
     Json fleetState() const {
         const auto& observation=DuneCityAudit::fleet;
         const auto& fleet=observation.houses[house.getHouseID()];
@@ -1507,6 +1539,7 @@ class Access::Session : private SeatAudit {
         r["open_trips"]=open; r["open_trip_seconds"]=exposure; r["awaiting_first_unload"]=unstarted;
         r["bay_seconds"]=fleet.bayCycles*dt; r["occupied_bay_seconds"]=fleet.occupiedCycles*dt;
         r["unloading_bay_seconds"]=fleet.unloadingCycles*dt;
+        if(informedRevision>1) r["transport"]=transportState();
         return r;
     }
     std::string blockedReason(const ConstructionYard* yard,const ProductionQueueItem& plan) const {

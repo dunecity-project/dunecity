@@ -46,6 +46,7 @@ FACTORIES = {7: 'Light', 4: 'Heavy', 5: 'Hi-Tech', 16: 'Starport', 1: 'Barracks'
 TURRETS = {3: 'Gun', 12: 'Rocket'}
 ORNITHOPTERS = {35, 80}  # Unit_Ornithopter and Unit_EliteOrnithopter in include/data.h
 CARRYALL = 27
+TRANSPORTS = {CARRYALL, 66}  # also Chemical Carryall
 VEHICLES = {28, 29, 33, 36, 39, 40, 41, 42, 43}  # ground combat vehicles, the units a Repair Yard repairs
 NONCOMBAT = {27, 30, 31, 34, 38, 50, 51}  # Carryall, Frigate, Harvester, MCV, Sandworm, ambient aircraft
 SANDWORM = 38
@@ -230,7 +231,6 @@ QUANTBOT_BUILD = """**How QuantBot builds when it holds this seat.** In the nati
 - Heavy Factories: 1 + spendable credits / 4,000, where spendable credits are your credits less `committed_credits` (the unpaid cost of queued orders), or two more than it has while three in four are busy and it holds 8,000 spendable credits or more; held to max(harvesters / 3, 1 + (spendable credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. It adds none while its army is worth the budget its build pass plans against (`partner.planning_budget`) or more; on Brutal with a unit-count override that budget rolls above the army. Each is upgraded to level 3 before it builds combat units.
 - Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice, and each new refinery brings one harvester. Its factories build a harvester only while its army is worth at least twice what its harvesters cost, queued ones included (equal on Brutal when its team is not outnumbered), or while it has fewer than two harvesters or its army has reached `partner.planning_budget`; otherwise they build combat units, so its first army grows with its economy.
 - Repair Yards: one early, then one per 25 combat units.
-- Carryalls: one per five harvesters plus one per 20 combat vehicles, rounding each up. The second part is capped at two per Repair Yard. They come from a High Tech Factory or a Starport.
 - When starting credits are limited, QuantBot usually upgrades the yard to level 1, builds one Windtrap and up to four Refineries, then saves for a Starport before factories. It can import several Harvesters and a Carryall in one dispatch if cash and stock allow. It then adds a Light Factory, Outpost, Repair Yard and Heavy Factory. With ample starting credits it can prioritise factories and additional yards. Check the reference opening for this map when available.
 - Upgrades: Construction Yard to 1 at once, because its 2x2 slabs lay four tiles in the time of one 1x1 slab, which saves time on larger foundations, and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
 - Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army, so these starting shares are not what it ends up building: the benchmark page gives what the native control actually built of each type, its shares of army value and the units each type killed, and combat.md sets them beside your own types. Launchers get at least 20% while enemy aircraft are visible. `partner.unit_mix` gives the shares its code sets now from your own units' results (`target_bps` per type), and INTELLIGENCE's UNIT TYPES block compares them with your army. Each factory builds the affordable type furthest below its share of army value plus spendable credits; when none is below, the type least over its share once this unit is counted, so the mix never idles a factory.
@@ -623,6 +623,13 @@ def wave_table(waves, final):
     return rows
 
 
+def owned_carryalls(state):
+    transport = (state.get('fleet') or {}).get('transport')
+    if transport is not None:
+        return transport['owned']
+    return ((state.get('army') or {}).get(str(CARRYALL)) or {}).get('count', 0)
+
+
 def series_point(state):
     """One benchmark observation; the same fields for the control game and the agent."""
     economy = state['economy']
@@ -643,7 +650,7 @@ def series_point(state):
         buildings=sum(built.values()), construction_yards=built[CONSTRUCTION_YARD],
         heavy_factories=len(heavy), heavy_factories_l3=sum(level >= 3 for level in heavy), windtraps=built[WINDTRAP],
         factories=sum(built[item] for item in FACTORIES), turrets=sum(built[item] for item in TURRETS),
-        repair_yards=built[REPAIR_YARD], carryalls=((state.get('army') or {}).get(str(CARRYALL)) or {}).get('count', 0),
+        repair_yards=built[REPAIR_YARD], carryalls=owned_carryalls(state),
         enemy_buildings=sum(enemy_built.values()),
         enemy_army_value=enemy, enemy_harvesters=(enemy_army.get(str(HARVESTER)) or {}).get('count', 0),
         enemy_refineries=sum(enemy_built[item] for item in REFINERIES),
@@ -1348,6 +1355,12 @@ def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=
             pages.insert(0, manual_text(revision, manual, catalog, benchmark).rstrip())
     pages.extend([tech_page(catalog, house), enemy_page(catalog)])
     if revision > 1:
+        sources = 'Hi-Tech Factory' if catalog.get('no_market') else 'Hi-Tech Factory or Starport stock'
+        pages.append("Carryalls shorten long harvester trips to spice and back and fly damaged vehicles to Repair Yards. "
+                     "QuantBot's baseline uses one per five harvesters plus one per 20 combat vehicles, rounding each "
+                     "group up and capping the vehicle share at two per Repair Yard. Compare with actual use. "
+                     "Unassigned pickups count explicit requests only. With no carriers, units may drive without "
+                     f"requesting one. Check {sources} for availability.")
         repair = next((i for i in catalog['items'] if i['id'] == REPAIR_YARD), None)
         products = [i['houses'][house] for i in catalog['items'] if not i['structure'] and house in i['houses']]
         if repair and house in repair['houses'] and products and not any(
@@ -1678,8 +1691,9 @@ class Intelligence:
         power = state['economy'].get('power')
         text = 'Capacity: ' + ('; '.join(parts) or 'no producers') + f'; Repair Yards {built[REPAIR_YARD]}'
         army = state.get('army') or {}
-        carryalls = (army.get(str(CARRYALL)) or {}).get('count', 0)
-        if self.revision > 1:
+        carryalls = owned_carryalls(state)
+        transport = (state.get('fleet') or {}).get('transport') if self.revision > 1 else None
+        if self.revision > 1 and not transport:
             text += f'; Carryalls {carryalls}'
         if isinstance(power, list) and len(power) == 2:
             text += f'; power {number(power[0])} produced vs {number(power[1])} needed'
@@ -1688,7 +1702,23 @@ class Intelligence:
         if self.revision > 1 and state['seconds'] >= 480 and vehicles >= 8 and not (built[REPAIR_YARD] and carryalls):
             text += (f' Your {vehicles} combat vehicles get no repairs: you own no Repair Yard.' if not built[REPAIR_YARD] else
                      ' No Carryall. Damaged vehicles have to drive to the yard and the automatic repair check below 50% health is off.')
-        return [text]
+        if not transport:
+            return [text]
+        # Starport queues retain the paid basket until delivery. A basket still needs dispatch.
+        pending = Counter()
+        for b in builders:
+            source = ('factory' if b['item'] != STARPORT else
+                      'basket' if b.get('shipment_awaits_dispatch') else 'dispatched')
+            pending[source] += sum(q['item'] in TRANSPORTS for q in b.get('queue', ()))
+        baseline, harvest = transport['baseline'], transport['harvest_baseline']
+        short = max(0, baseline - carryalls - pending['factory'] - pending['dispatched'])
+        return [text, (
+            f"Carryalls: {carryalls} owned (delivery flights excluded), {transport['busy']} booked or carrying, "
+            f"{pending['factory']} queued, {pending['dispatched']} dispatched, {pending['basket']} awaiting dispatch. "
+            f"Unassigned pickups: {transport['waiting_harvesters']} harvesters, {transport['waiting_other']} other. "
+            f"QuantBot baseline {baseline} ({harvest} for {state['economy']['harvesters']} harvesters + "
+            f"{baseline - harvest} for {transport['combat_vehicles']} combat vehicles). "
+            f"Short by {short} after queued and dispatched orders.")]
 
     def port_receipts(self, state):
         active = [b for b in state['builders'] if b['item']==STARPORT]
