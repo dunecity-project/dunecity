@@ -34,12 +34,14 @@ class Access;
 /// One [Agent <id>] section of Dune City Agents.ini: an AI player entry named `label`.
 struct Profile {
     std::string id, label;
+    std::string effort;  ///< Saved reasoning level, empty when the model controls its own reasoning.
 };
 
-/// The player classes of a profile's two AI entries, Both and Fighter. Saves keep them; where the
+/// A profile's Both and Fighter classes. An explicit effort follows a colon (not legal in an id).
+/// Unsuffixed classes, including old saves, keep the profile's setting. Where the
 /// profile is missing the house loads as QuantBot Hard with the same role (PlayerFactory::getByPlayerClass).
-inline std::string playerClass(const std::string& id, AIRole role = AIRole::Both) {
-    return (role == AIRole::Fighter ? "llmAgentFighter:" : "llmAgent:") + id;
+inline std::string playerClass(const std::string& id, AIRole role = AIRole::Both, const std::string& effort = {}) {
+    return (role == AIRole::Fighter ? "llmAgentFighter:" : "llmAgent:") + id + (effort.empty() ? "" : ":" + effort);
 }
 inline bool isAgentFighter(const std::string& playerClass) { return playerClass.compare(0, 16, "llmAgentFighter:") == 0; }
 inline bool isAgentClass(const std::string& playerClass) {

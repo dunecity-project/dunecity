@@ -71,7 +71,7 @@ public:
         Updating guard(updating);
         showRole = show;
         roleBox.setVisible(show);
-        refill(difficultyBox.getSelectedEntry(), selectedRole());
+        refill(currentDifficulty(), selectedRole());
     }
 
     void setOnChange(std::function<void(bool interactive)> callback) { onChange = std::move(callback); }
@@ -103,7 +103,7 @@ public:
         Updating guard(updating);
         aiBox.setSelectedItem(static_cast<int>(specials.size() + (it - families.begin())));
         refill(data->getDifficulty(), data->getRole());
-        return getPlayerClass() == playerclass;
+        return getPlayerClass() == playerclass || (data->isLocalOnly() && getPlayerClass() == data->getPlayerClass());
     }
 
     bool isSpecialSelected() const {
@@ -178,15 +178,25 @@ private:
     }
 
     /// Rebuilds the difficulty and role boxes for the selected AI, keeping the wanted values if offered.
-    void refill(const std::string& wantedDifficulty, AIRole wantedRole) {
+    void refill(const std::string& wantedDifficulty, AIRole wantedRole, bool changedFamily = false) {
         const std::string family = selectedFamily();
         difficulties = family.empty() ? std::vector<std::string>() : PlayerFactory::getDifficulties(family);
+        const auto* first = difficulties.empty() ? nullptr : PlayerFactory::find(family, difficulties.front(), AIRole::Both);
+        const bool model = first && first->isLocalOnly();
+        // "Medium" means different things for a bot and a model. Each model starts at its own saved effort.
+        const bool reset = changedFamily && (model || showingModel);
+        if(model && !showingModel) botTooltip = difficultyBox.getTooltipText();
+        if(model) difficultyBox.setTooltipText(difficulties.size() > 1
+            ? _("Reasoning level. Low is faster for live play. Auto uses the model default.")
+            : _("This model controls its own reasoning."));
+        else if(showingModel) difficultyBox.setTooltipText(botTooltip);
+        showingModel = model;
         difficultyBox.clearAllEntries();
         for(size_t i = 0; i < difficulties.size(); i++)
             difficultyBox.addEntry(difficulties[i].empty() ? std::string("-") : _(difficulties[i]), static_cast<int>(i));
         if(difficulties.empty()) difficultyBox.addEntry("-", 0);
         const auto difficulty = std::find(difficulties.begin(), difficulties.end(), wantedDifficulty);
-        difficultyBox.setSelectedItem(difficulty != difficulties.end() ? static_cast<int>(difficulty - difficulties.begin()) : 0);
+        difficultyBox.setSelectedItem(!reset && difficulty != difficulties.end() ? static_cast<int>(difficulty - difficulties.begin()) : 0);
         difficultyBox.setEnabled(enabled && difficulties.size() > 1);
         refillRoles(wantedRole);
     }
@@ -205,7 +215,7 @@ private:
     void onAIChanged(bool interactive) {
         {
             Updating guard(updating);
-            refill(currentDifficulty(), selectedRole());
+            refill(currentDifficulty(), selectedRole(), true);
         }
         notify(interactive);
     }
@@ -227,6 +237,8 @@ private:
     std::vector<std::string> difficulties;
     std::vector<AIRole> roles;
     bool showRole = true;
+    bool showingModel = false;
+    std::string botTooltip;
     bool enabled = true;
     bool updating = false;
     std::function<void(bool)> onChange;

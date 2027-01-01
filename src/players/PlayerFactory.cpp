@@ -25,6 +25,7 @@
 #include <players/QuantBot.h>
 #include <mod/ModManager.h>
 
+#include <cctype>
 #include <tuple>
 #include <utility>
 
@@ -149,17 +150,23 @@ void PlayerFactory::registerAllPlayers() {
             "Razor AI", difficulty, AIRole::Both);
     }
 
-    // Agent profiles (players/AgentSeat.h): two entries per [Agent <id>] of Dune City Agents.ini,
-    // named by its label: a QuantBot Hard whose building a model plays while the game runs, and a
-    // Fighter whose attacks it orders ("llmAgentFighter:<id>").
-    // Appended after every lobby index and local-only, so network lobbies never send one and
-    // NETWORK_PROTOCOL_VERSION is unchanged. The class string is "llmAgent:<id>".
-    for(const auto& profile : AgentSeat::profiles()) for(const AIRole role : {AIRole::Both, AIRole::Fighter}) {
-        playerDataList.emplace_back(AgentSeat::playerClass(profile.id, role),
+    // Local-only classes come after all network indices. The first choice follows the saved profile.
+    // Reasoning affects the model only, never the QuantBot that handles the rest of the house.
+    const auto addAgent = [](const AgentSeat::Profile& profile, AIRole role, const std::string& effort) {
+        std::string level = effort;
+        if(!level.empty()) level.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(level.front())));
+        playerDataList.emplace_back(AgentSeat::playerClass(profile.id, role, effort),
             role == AIRole::Both ? profile.label : profile.label + " (" + aiRoleName(role) + ")",
             [role](House* house, const std::string& playername) { return std::make_unique<QuantBot>(house, playername, QuantBot::Difficulty::Hard, role); },
             [](InputStream& inputStream, House* house) { return std::make_unique<QuantBot>(inputStream, house); },
-            profile.label, "", role, true);
+            profile.label, level, role, true);
+    };
+    for(const auto& profile : AgentSeat::profiles()) for(const AIRole role : {AIRole::Both, AIRole::Fighter}) {
+        addAgent(profile, role, profile.effort);
+        if(!profile.effort.empty()) {
+            for(const auto* effort : {"auto", "low", "medium", "high"})
+                if(profile.effort != effort) addAgent(profile, role, effort);
+        }
     }
 }
 

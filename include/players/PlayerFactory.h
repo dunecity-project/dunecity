@@ -111,15 +111,8 @@ public:
     }
 
     static const PlayerData* getByPlayerClass(const std::string& playerclass) {
-        if(playerDataList.empty()) {
-            registerAllPlayers();
-        }
-
-        for(auto& player_data : playerDataList) {
-            if(player_data.getPlayerClass() == playerclass) {
-                return &player_data;
-            }
-        }
+        const int index = getIndexByPlayerClass(playerclass);
+        if(index >= 0) return &playerDataList[index];
 
         // A retired class (old save, replay or setting) resolves to its replacement. Its entry
         // carries the replacement's class string, so a loaded or created player saves as that.
@@ -143,8 +136,12 @@ public:
             registerAllPlayers();
         }
 
+        // Old saves and Connect Your AI name just the profile. Its first registered level
+        // is the profile default. New games keep their explicit level if that default changes.
+        const std::string prefix = AgentSeat::isAgentClass(playerclass) ? playerclass + ":" : "";
         for(unsigned int i = 0; i < playerDataList.size(); i++) {
-            if(playerDataList[i].getPlayerClass() == playerclass) {
+            const auto& name = playerDataList[i].getPlayerClass();
+            if(name == playerclass || (!prefix.empty() && name.compare(0, prefix.size(), prefix) == 0)) {
                 return i;
             }
         }

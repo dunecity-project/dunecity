@@ -272,7 +272,7 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
                         "1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose "
                         "a provider and paste its API key. Pick a model, then Test and add.\n"
                         "2. Play: select your model on the left and press Play to watch it or play against it. Custom "
-                        "Game, Random Skirmish and Civilization Wars offer it as a player too.\n"
+                        "Game, Random Skirmish and Civilization Wars offer it too. Difficulty sets its reasoning level.\n"
                         "3. Dune Bench tests how well it plays: press Play, then Headless (no window, and the game waits "
                         "while the AI thinks) or Watch AI play (in a window at normal speed). Finished games go on the "
                         "public leaderboard."));
