@@ -534,6 +534,10 @@ void AIModelsMenu::finish() {
         const AgentSeat::Json reply = AgentSeat::Json::parse(finished->output());
         if(reply.has("error")) {
             showStatus(reply.at("error").text(), true);
+            // A subscription may have expired since the form loaded. Keep the error and the draft.
+            const Provider* provider = selectedProvider();
+            if((step == Step::Add || step == Step::Models) && provider && provider->kind == "subscription")
+                start(Step::Refresh, "list", {}, {}, {});
         } else if(finished->status() != 0 && step != Step::Test) {
             problem = failure(*finished, {});
         } else {
@@ -604,7 +608,10 @@ void AIModelsMenu::answered(Step step, const AgentSeat::Json& reply) {
             const AgentSeat::Json& result = results.front();
             const std::string label = result.at("label").text(), detail = optionalText(result, "detail");
             if(flag(result, "ok")) showStatus(fmt::sprintf(_("%s works: %s."), label, detail), false);
-            else showStatus(fmt::sprintf(_("%s did not answer: %s"), label, detail), true);
+            else {
+                showStatus(fmt::sprintf(_("%s did not answer: %s"), label, detail), true);
+                start(Step::Refresh, "list", {}, {}, {});
+            }
             break;
         }
         case Step::Remove: {
@@ -623,8 +630,9 @@ void AIModelsMenu::answered(Step step, const AgentSeat::Json& reply) {
             const Agent* agent = selectedAgent();
             const std::string selected = agent != nullptr ? agent->id : std::string();
             showAgents(std::move(saved), selected);
-            showProviders(std::move(offered));
-            onProviderChange();
+            // A fixed model list is independent of the account. Keep the player's model and name.
+            if(showProviders(std::move(offered)) && !selectedProvider()->listsModels) showProviderState();
+            else onProviderChange();
             // Listing the models shows its own progress.
             if(!call) showStatus(optionalText(reply, "detail"), false);
             const std::string welcome = optionalText(reply, "welcome");

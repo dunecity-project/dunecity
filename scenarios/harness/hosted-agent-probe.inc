@@ -59,6 +59,45 @@ double millisecondsSince(std::chrono::steady_clock::time_point start) {
 
 int runHostedAgentProbe() {
     using namespace HostedAgentProbe;
+    // Connect Your AI must let a player renew even when Claude reports an existing account.
+    {
+        AIModelsMenu menu;
+        const auto wait = [&] {
+            const auto start = std::chrono::steady_clock::now();
+            while(menu.call) {
+                require(millisecondsSince(start) < 15000, "Connect Your AI timed out");
+                menu.update();
+                SDL_Delay(5);
+            }
+        };
+        wait();
+        for(std::size_t i = 0; i < menu.providers.size(); ++i)
+            if(menu.providers[i].id == "claude") menu.providerDropDown.setSelectedItem(static_cast<int>(i), true);
+        menu.update();
+        auto& login = menu.accountButtons.front();
+        require(menu.hintText.getText().find("old@example.org") != std::string::npos
+                && login.getParent() && login.isEnabled() && login.getText() == "Sign in again",
+                "A signed-in Claude account has no way to sign in again");
+        menu.modelTextBox.setText("sonnet");
+        menu.nameTextBox.setText("My Sonnet", true);
+        if(const char* shotDir = std::getenv("SCENARIO_OUT"); shotDir && *shotDir) {
+            menu.draw();
+            if(auto img = renderReadSurface(renderer))
+                SavePNG(img.get(), (std::string(shotDir) + "/connect-ai.png").c_str());
+        }
+        login.handleMouseLeft(5, 5, true);
+        login.handleMouseLeft(5, 5, false);
+        wait();
+        require(menu.hintText.getText().find("new@example.org") != std::string::npos
+                && menu.modelTextBox.getText() == "sonnet" && menu.nameTextBox.getText() == "My Sonnet",
+                "Renewal lost the account, model or name");
+        std::ofstream("expired").close();
+        menu.onAdd();
+        wait();
+        require(!menu.selectedProvider()->ready && login.getText() == "Sign in"
+                && menu.statusText.getText().find("not signed in") != std::string::npos,
+                "Failed Test and add left a stale Claude account on screen");
+    }
     const auto& profiles = AgentSeat::profiles();
     require(profiles.size() == 1 && profiles.front().id == "scenario" && profiles.front().label == "Scenario Agent",
             "Dune City Agents.ini did not yield the scenario profile");

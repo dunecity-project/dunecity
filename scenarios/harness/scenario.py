@@ -695,9 +695,23 @@ def hosted_seat(build, out):
     env = profile_env(out, 'dunecity')
     profile = out / 'profile'
     command = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
-    (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\n\n[Agent scenario]\n'
+    # The menu can only reach this scenario's Claude CLI, never a player's real login.
+    cli = profile / 'claude'
+    cli.write_text("""#!/bin/sh
+case "$*" in
+    "auth status --json")
+        if [ -f expired ]; then echo '{"loggedIn":false}'; exit 1; fi
+        if [ -f renewed ]; then echo '{"loggedIn":true,"email":"new@example.org"}'
+        else echo '{"loggedIn":true,"email":"old@example.org"}'; fi ;;
+    "auth login --claudeai") : > renewed ;;
+    *) exit 2 ;;
+esac
+""")
+    cli.chmod(0o700)
+    (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\npath = {profile}\n\n[Agent scenario]\n'
                                                   f'label = Scenario Agent\nprovider = command\ncommand = {command}\n')
     env['DUNECITY_AGENT_DIR'] = str(HERE)
+    env['SCENARIO_OUT'] = str(out)
     binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
     with (out / 'run.log').open('w') as log:
         subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env,

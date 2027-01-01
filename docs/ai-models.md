@@ -59,7 +59,7 @@ Plays on your Claude plan through Claude Code. Your plan must include Claude Cod
 2. Click **Sign in**. Claude's sign-in opens in your browser. Finish it there within 5 minutes.
 3. Pick **haiku**, **sonnet** or **opus**. Haiku answers fastest. Opus thinks longest.
 
-Claude Code keeps its own sign-in. Dune City never sees your Claude password.
+If the test fails and your account is already shown, click **Sign in again**, finish in your browser and retry the test. Your model and name stay in place. Claude Code keeps its own sign-in. Dune City never sees your Claude password.
 
 ### ChatGPT subscription
 
@@ -347,7 +347,7 @@ An optional `[General]` section takes two settings:
 | **Could not run the AI setup:** (Windows) | Check that `agent\python\python.exe` is beside the game. Reinstall the game if that folder is missing. |
 | **dunecity-agent needs Python 3.9 or newer** | Install a newer Python and set `python =` to it, as above. |
 | **Get Claude Code**, or **Claude Code is not installed** | Install Claude Code, then click **Back** and open **Connect Your AI** again. |
-| **Claude Code is not signed in** | Choose **Claude subscription** and click **Sign in**. |
+| **Claude Code is not signed in** | Choose **Claude subscription** and click **Sign in** or **Sign in again**. |
 | **Get Antigravity**, or **Antigravity is not installed** | Install Antigravity, then click **Back** and open **Connect Your AI** again. |
 | **Antigravity is not signed in** | Choose **Google Antigravity** and click **Sign in**. |
 | **not signed in with ChatGPT**, or **Dune City may not use your ChatGPT plan** | Choose **ChatGPT subscription**, click **Continue with ChatGPT** and allow Dune City to use your plan. |

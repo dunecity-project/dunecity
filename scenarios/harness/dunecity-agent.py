@@ -592,12 +592,13 @@ def sign_in_state(provider, directory):
         status = claude_status()
         if status is None or not status['loggedIn']:
             # A report Claude Code could not give keeps no model from playing.
-            return dict(ready=status is None, problem='Claude Code is not signed in: Sign in on the Connect Your AI screen',
+            return dict(ready=status is None, problem='Claude Code is not signed in. Choose Claude subscription and click Sign in.',
                         hint="Plays on your Claude plan through Claude Code: Sign in opens Claude's sign-in in your "
                              'browser.', buttons=[sign_in('Sign in')])
         email = status.get('email') if isinstance(status.get('email'), str) else None
-        return dict(ready=True, problem=None, buttons=[], hint=f'Plays through Claude Code, signed in as {email}.' if email
-                    else 'Plays through Claude Code, on the account it is signed in to.')
+        # A local account can outlive its session. Always offer Claude Code's browser login.
+        return dict(ready=True, problem=None, buttons=[sign_in('Sign in again')],
+                    hint=f'Claude Code account: {email}' if email else 'Using your Claude Code account.')
     if provider.id == 'antigravity':
         if program_path(provider) is None:
             return dict(ready=False, problem='Antigravity is not installed: Get Antigravity on the Connect Your AI screen',
