@@ -162,9 +162,11 @@ The real-time harness is the part of Dune City that plays for the model. It is i
 
 1. The harness sends the model a fresh view of the game: the house's buildings, credits and power, what it can build and what it can see of the enemy. The model also has a brief read from the game being played: the rules, what every building and unit is for, what each factory upgrade level unlocks and the tech tree.
 2. The model replies with orders and notes. The orders apply when the reply arrives, a few game seconds after the view the model saw.
-3. The next request starts at once, with a new view.
+3. Timebox usually asks again immediately. During the first two game minutes, a single busy yard with enough work can run on its plan. The harness asks again with about 15 seconds of work left, earlier for slow replies, and at least every 30 game seconds if the model is available. A blocked site brings the next request forward.
 
 A reply can also leave standing plans, such as keeping a factory building Harvesters. By default the harness checks these every second and immediately after each reply. It can start the next order while the model thinks. A new factory can inherit a plan for its type. A Construction Yard needs its own building sites. A rejected plan waits for the model to revise it. Every fifth request asks the model to review its plans.
+
+The model can include a build order when it deploys an MCV. It sees possible sites for the new yard's buildings, including some that still need another building or upgrade. For example, it can order the yard to upgrade, then build a Windtrap and two Refineries. The yard waits for each step to unlock. The game checks the chosen site again before starting construction. Only the yard that MCV creates gets the plan.
 
 These are the rules for a model playing a house in a normal game. **Watch AI play** inside Dune Bench uses the benchmark schedule instead. It asks every 30 game seconds in the first ten minutes and every minute after that, or sooner on events such as a new producer. A request that comes due while the model is thinking waits for its answer. Standing plans keep running.
 

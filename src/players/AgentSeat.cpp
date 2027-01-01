@@ -1118,18 +1118,18 @@ class Access::Session : private SeatAudit {
             return CityPlacementPolicy::footprintDistance(p.x,p.y,size.x,size.y,lot.at.x,lot.at.y,lot.size.x,lot.size.y)
                 <=DuneCity::kPollutionRadius; });
     }
-    Json refinerySites(const ConstructionYard* yard, Uint32 item) const {
+    template<class Legal> Json refinerySites(Coord base, Uint32 item, Legal&& legal) const {
         constexpr int reach=32, nearSpice=16;
         const std::vector<int>& field=spiceDistances();
         const int width=currentGameMap->getSizeX(), height=currentGameMap->getSizeY();
-        const Coord size=getStructureSize(item), base=yard->getLocation();
+        const Coord size=getStructureSize(item);
         struct Candidate { int score; Coord at; };
         std::vector<Candidate> candidates;
         for(int y=std::max(0,base.y-reach);y<=std::min(height-size.y,base.y+reach);++y)
             for(int x=std::max(0,base.x-reach);x<=std::min(width-size.x,base.x+reach);++x) {
                 int spice=INT_MAX;
                 for(int ty=y;ty<y+size.y;++ty) for(int tx=x;tx<x+size.x;++tx) spice=std::min(spice,field[size_t(ty)*width+tx]);
-                if(spice>nearSpice || !site(yard,item,Coord(x,y))) continue;
+                if(spice>nearSpice || !legal(Coord(x,y))) continue;
                 int touching=0;
                 for(int ty=y-1;ty<=y+size.y;++ty) for(int tx=x-1;tx<=x+size.x;++tx)
                     if((ty<y || ty>=y+size.y || tx<x || tx>=x+size.x) && currentGameMap->tileExists(tx,ty)
@@ -1163,7 +1163,7 @@ class Access::Session : private SeatAudit {
     // passed over fill the list after that.
     Json sites(const ConstructionYard* yard, Uint32 item) const {
         if((informedRevision>1 || realtime>0) && RefineryPlacement::refinery(item)) {
-            Json ranked=refinerySites(yard,item);
+            Json ranked=refinerySites(yard->getLocation(),item,[&](Coord p){ return site(yard,item,p); });
             if(!ranked.items().empty()) return ranked;
         }
         Json out=Json::array(); const Coord size=getStructureSize(item);
@@ -1213,6 +1213,44 @@ class Access::Session : private SeatAudit {
         if(!currentGameMap->tileExists(at.x,at.y) || !mcv->canDeploy(at.x,at.y)) return false;
         const auto* tile=currentGameMap->getTile(at.x,at.y);
         return tile->isExploredByHouse(house.getHouseID()) && !tile->isMountain() && !tile->hasAStructure();
+    }
+    // Advisory only. Treat the MCV's future yard as another reserved footprint and
+    // bypass just the unlock check. The real order still goes through site() at execution.
+    Json futureSites(Coord base, int techHouse, const ConstructionYard* yard=nullptr) const {
+        Json rows=Json::array();
+        auto plots=ConstructionYard::reservedFootprints(&house);
+        if(!yard) plots.push_back(ConstructionYard::plannedPlot(Structure_ConstructionYard,base.x,base.y));
+        for(const auto item:{Structure_WindTrap,Structure_Refinery,Structure_LightFactory,Structure_Radar,
+                             Structure_Barracks,Structure_HeavyFactory}) {
+            const auto& data=game.objectData.data[item][techHouse];
+            if(!data.enabled || data.techLevel<0 || data.techLevel>house.getTechLevel()
+               || data.builder!=Structure_ConstructionYard || (yard && yard->mayReserveItem(item))) continue;
+            const Coord size=getStructureSize(item);
+            const bool fog=game.getGameInitSettings().getGameOptions().fogOfWar;
+            const auto legal=[&](Coord p) {
+                if(fog) for(int y=p.y;y<p.y+size.y;++y) for(int x=p.x;x<p.x+size.x;++x) {
+                    const auto* tile=currentGameMap->getTile(x,y);
+                    if(!tile->isExploredByHouse(house.getHouseID()) || tile->isFoggedByHouse(house.getHouseID())) return false;
+                }
+                return PlacementReservation::validate(ConstructionYard::plannedPlot(item,p.x,p.y),
+                    ConstructionYard::plotTilesUsable(item,p.x,p.y),
+                    [&](int x,int y){ return currentGameMap->isWithinBuildRange(x,y,&house); },plots,BUILDRANGE)
+                    ==PlacementReservation::Verdict::Valid && cityFrontage(item,p)
+                    && (!partner || !partner->rocketTurretRangeBans(p,size,item));
+            };
+            Json row=Json::object(), choices=Json::array(), needs=Json::array();
+            if(item==Structure_Refinery && !fog) choices=refinerySites(base,item,legal);
+            if(choices.items().empty())
+                for(const auto p:siteSearch(base,size,7,6,legal)) choices.push(point(p));
+            if(choices.items().empty()) continue;
+            for(size_t i=0;i<data.prerequisiteStructuresSet.size();++i)
+                if(data.prerequisiteStructuresSet[i]) needs.push(int(i));
+            row["item"]=int(item); row["name"]=getItemNameByID(item); row["size"]=point(size);
+            row["cost"]=int(data.price); row["prerequisites"]=std::move(needs);
+            row["upgrade_level"]=int(data.upgradeLevel); row["sites"]=std::move(choices);
+            rows.push(std::move(row));
+        }
+        return rows;
     }
     // get_sites: legal sites in square rings around a point, none overlapping an earlier one.
     template<class Legal> std::vector<Coord> siteSearch(Coord near, Coord size, int radius, size_t limit, Legal&& legal) const {
@@ -1715,7 +1753,7 @@ class Access::Session : private SeatAudit {
     std::string seatID() const {
         return versus ? gameID+"-h"+std::to_string(house.getHouseID()) : gameID;
     }
-    Json seatState(const std::string& digest) const {
+    Json seatState(const std::string& digest, bool preview=false) const {
         Json s=Json::object(); s["schema"]=1; s["game_id"]=seatID(); s["turn_id"]=turn;
         s["cycle"]=game.getGameCycleCount(); s["seconds"]=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
         const std::string result=outcome();
@@ -1884,17 +1922,21 @@ class Access::Session : private SeatAudit {
                 o["prerequisites"]=requires;
                 if(yard) {
                     o["sites"]=sites(yard,item.itemID);
-                    if(scriptedRusher) o["size"]=point(getStructureSize(item.itemID));
+                    if(scriptedRusher || seatOptions.hosted) o["size"]=point(getStructureSize(item.itemID));
                 }
                 options.push(std::move(o));
             }
+            if(yard && preview) r["future_sites"]=futureSites(yard->getLocation(),yard->getTechnologyHouseID(),yard);
             r["options"]=options; builders.push(std::move(r));
         }
         for(const auto* u:unitList) {
             if(u->getItemID()==Unit_MCV && u->getOwner()
                && (u->getOwner()==&house || (u->getOwner()->getTeamID()!=house.getTeamID() && visible(u)))) {
                 Json mobile=row(u);
-                mobile["can_deploy"]=u->isActive() && static_cast<const MCV*>(u)->canDeploy();
+                const bool deployable=u->isActive() && static_cast<const MCV*>(u)->canDeploy();
+                mobile["can_deploy"]=deployable;
+                if(preview && deployable && u->getOwner()==&house)
+                    mobile["future_sites"]=futureSites(u->getLocation(),u->getProductionHouseID());
                 if(fighterPartner && u->getOwner()==&house && !u->isActive()) mobile["inside"]=true;
                 if(const auto pending=pendingDeploys.find(u->getObjectID()); pending!=pendingDeploys.end()) mobile["deploy_at"]=point(pending->second.at);
                 (u->getOwner()==&house ? mcvs : enemyMcvs).push(std::move(mobile));
@@ -2120,9 +2162,9 @@ class Access::Session : private SeatAudit {
         result["rules"]=std::move(rules); result["houses"]=std::move(houses); result["items"]=std::move(items);
         return result;
     }
-    Json state() const {
+    Json state(bool preview=false) const {
         const std::string digest=seatOptions.hosted ? std::string() : std::to_string(worldDigest(game));
-        if(!versus) return seatState(digest);
+        if(!versus) return seatState(digest,preview);
         Json s=Json::object(); s["schema"]=1; s["mode"]="versus";
         s["game_id"]=gameID; s["turn_id"]=turn; s["cycle"]=game.getGameCycleCount();
         s["seconds"]=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
@@ -2339,9 +2381,18 @@ class Access::Session : private SeatAudit {
                 }
                 if(!mcv->canDeploy()) throw std::runtime_error("MCV cannot deploy at its current native position");
                 const int before=house.getNumItems(Structure_ConstructionYard);
+                const Coord deployedAt=mcv->getLocation();
                 command(CMD_MCV_DEPLOY,mcv->getObjectID());
                 if(house.getNumItems(Structure_ConstructionYard)!=before+1)
                     throw std::runtime_error("engine refused MCV deployment");
+                if(seatOptions.hosted) {
+                    for(const auto* building:structureList)
+                        if(building->getOwner()==&house && building->getItemID()==Structure_ConstructionYard
+                           && building->getLocation()==deployedAt) {
+                            r["yard"]=building->getObjectID();
+                            break;
+                        }
+                }
                 ++placed; r["ok"]=true; return r;
             }
             if(op=="city_set_tax_rate") {
@@ -2670,7 +2721,7 @@ class Access::Session : private SeatAudit {
                 peek=*flag;
             }
             ++turn; snapshotCycles[turn]=cycle;
-            Json response=state();
+            Json response=state(seatOptions.hosted && !peek);
             if(peek) {
                 // A peek leaves the alert window open for the next full snapshot.
                 Json row=Json::object(); row["cycle"]=cycle; row["seconds"]=response.at("seconds"); record("peek",row);

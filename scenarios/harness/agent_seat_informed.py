@@ -1386,6 +1386,7 @@ class HostedEconomy:
         house = catalog['seat_house']
         rows = {item['id']: item['houses'][house] for item in catalog['items'] if house in item['houses']}
         self.harvester_price = (rows.get(HARVESTER) or {}).get('price')
+        self.build_seconds = {item: row['build_seconds'] for item, row in rows.items() if row.get('build_seconds')}
         self.power = {item: row['power'] for item, row in rows.items() if row.get('power')}  # negative: made
         self.capacity = {item: row['capacity'] for item, row in rows.items() if row.get('capacity')}
         self.mcv_level = (rows.get(MCV) or {}).get('upgrade_level')
@@ -1511,14 +1512,15 @@ class HostedEconomy:
                          'for a refund.')
         return lines
 
-    @staticmethod
-    def work_seconds(builder, orders=()):
+    def work_seconds(self, builder, orders=()):
         """Build seconds a producer has left: the unfunded part of each queue entry plus planned orders."""
         speed = builder.get('build_speed') or 1
         seconds = {o['item']: o['base_seconds'] / speed for o in builder.get('options') or () if o.get('base_seconds')}
         work = sum(seconds.get(entry['item'], 0) * max(0.0, 1 - (entry.get('funded_credits') or 0) / entry['cost'])
                    for entry in builder.get('queue') or () if entry.get('cost'))
-        return work + sum(seconds.get(order.get('item'), 0) * order.get('count', 1) for order in orders)
+        # A conditional Refinery can be on the plan before it is on the yard's build list.
+        return work + sum(seconds.get(order.get('item'), self.build_seconds.get(order.get('item'), 0) / speed)
+                          * order.get('count', 1) for order in orders)
 
     def mcv_text(self, builders, state):
         """How the seat gets another Construction Yard: the MCV on offer, else the Heavy Factory upgrade it needs."""

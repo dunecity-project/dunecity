@@ -3,7 +3,7 @@
 
 Decision modes (--mode):
   timebox  one model call at a time, each capped at --think-seconds of wall time (30 or 60);
-           the next call starts on a fresh snapshot as soon as the previous one lands.
+           the next call starts on a fresh snapshot once the opening yard needs a refill.
   relay    a new call starts every --relay-interval seconds on a fresh snapshot, with up to
            --max-agents deciding at once; each may think for interval x max-agents seconds.
 Orders apply at whatever cycle it is when the reply arrives. The native trace keeps each batch's
@@ -213,6 +213,7 @@ class Seat:
         self.notes, self.previous, self.goals = '', None, []
         self.running, self.started = {}, 0
         self.next_attack = 0  # The game second of a Fighter's next decision.
+        self.last_request = None
         self.count = Counter(dict.fromkeys(COUNTS, 0))
         self.reasons, self.tokens = Counter(), Counter()
         self.thinks, self.lags = [], []
@@ -267,14 +268,33 @@ class Seat:
         except BlockingIOError:
             pass
 
+    def opening_covered(self, state):
+        """Only pace a hosted Timebox opening with one busy yard. Polling never sleeps through a plan."""
+        if (self.args.mode != 'timebox' or self.standing is None or not getattr(self.args, 'economy', None)
+                or self.last_request is None or state['seconds'] >= 120 or state['seconds'] - self.last_request >= 30
+                or len(state['builders']) != 1 or state.get('mcvs') or not builds(state)
+                or any(a['event'] in ('placement_blocked', 'object_lost', 'refinery_lost', 'harvester_lost')
+                       for a in state.get('alerts', ()))):
+            return False
+        yard = state['builders'][0]
+        if (yard['item'] != 2 or yard['idle'] or yard.get('hold') or yard['id'] in self.standing.blocked
+                or any(job.get('blocked') for job in yard['queue'])):
+            return False
+        plan = self.standing.rows(self.standing.pending.get(yard['id'], ()))
+        lead = max(15, (percentile(self.lags[-10:], .95) or 0) + 2 * self.args.speed * self.args.poll_seconds)
+        return self.args.economy.work_seconds(yard, plan) > lead
+
     def start(self):
         seen = self.game.state  # poll() has just refreshed it.
+        if self.opening_covered(seen):
+            return
         if 'free_army' in seen and (not seen['free_army']['units'] or seen['seconds'] < self.next_attack):
             return  # A Fighter has nothing to decide without a free unit, and its army changes slowly.
         snapshot = self.game.get_state()
         if snapshot['done'] or snapshot['partner'].get('role') == 'Off':
             return
         self.next_attack = snapshot['seconds'] + FIGHTER_SECONDS
+        self.last_request = snapshot['seconds']
         self.started += 1
         call = argparse.Namespace(**vars(self.args))
         call.agent_timeout = self.think
@@ -337,7 +357,9 @@ class Seat:
         results = receipt['results']
         self.failed_in_row = 0
         if self.standing is not None:
-            self.standing.update(plan, snapshot)
+            deployments = {o['unit']: r['yard'] for o, r in zip(orders, results)
+                           if o.get('op') == 'deploy' and r['ok'] and 'yard' in r}
+            self.standing.update(plan, snapshot, deployments=deployments)
         self.reporter.ordered(before, orders, results)
         self.cadence.record(orders, results, decision=True)
         self.tally(results)
@@ -381,6 +403,8 @@ class Seat:
                     self.count['automatic_orders'] += len(orders)
                     self.write(dict(kind='standing', cycle=receipt['applied_cycle'], seconds=state['seconds'],
                                     orders=orders, results=results))
+                    if not self.running and self.args.mode == 'timebox' and state['seconds'] < 120:
+                        state = self.game.peek()  # Measure coverage after this order, not on the idle yard.
         now = time.monotonic()
         self.feed.update(phase='playing', seconds=state['seconds'], credits=state['economy']['credits'],
                          thinking=[dict(agent=job['agent'], saw=job['state']['seconds'], elapsed=now - job['began'])

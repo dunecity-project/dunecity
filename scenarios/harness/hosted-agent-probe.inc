@@ -115,10 +115,8 @@ int runHostedAgentProbe() {
     settings.gameOptions.gameSpeed = GAMESPEED_MIN;  // eight times normal speed, the seat's real time
     std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTechLevel=8\n[MAP]\nSizeX=32\nSizeY=32\n";
     for(int y = 0; y < 32; ++y) { char row[16]; std::snprintf(row, sizeof(row), "%03d=", y); map += row + std::string(32, '%') + "\n"; }
-    // The agent's house starts with its Construction Yard, as in a real game: a house with nothing at the
-    // seat's start has lost.
-    map += "[STRUCTURES]\nID000=Atreides,Const Yard,256,132\n";  // (4, 4)
     map += "[Harkonnen]\nCredits=5000\n[Atreides]\nCredits=5000\n[UNITS]\nID001=Harkonnen,MCV,256,1023,64,Guard\n";
+    map += "ID002=Atreides,MCV,256,132,64,Guard\n";  // (4, 4)
     GameInitSettings init("hosted-agent.ini", map, true, options);
     init.randomSeed = 42;
     GameInitSettings::HouseInfo human(HOUSE_HARKONNEN, 1);
@@ -151,12 +149,14 @@ int runHostedAgentProbe() {
         AgentSeat::serviceFrame(*game);
         SDL_Delay(1);
     };
-    while(agent->getNumItems(Structure_WindTrap) == 0) {
-        require(millisecondsSince(started) < 90000, "The agent placed no Windtrap in 90 seconds (12 game minutes)");
+    // Only the deployment reply gives building instructions. Its plan must survive both unlocks.
+    while(agent->getNumItems(Structure_Refinery) == 0) {
+        require(millisecondsSince(started) < 90000, "Deployment plan never reached the Refinery");
         frame();
     }
     // While the seat plays, QuantBot's own build orders are blocked: the Windtrap is the agent's.
-    require(AgentSeat::ownsBuild(seat), "The seat stopped before its Windtrap appeared; QuantBot built it");
+    require(AgentSeat::ownsBuild(seat) && agent->getNumItems(Structure_WindTrap) == 1,
+            "The agent must build its own Windtrap and Refinery");
     SDL_Log("HOSTED_AGENT_BUILDING: cycle=%u wall_ms=%.0f", game->getGameCycleCount(), millisecondsSince(started));
 
     // With the role on None it can finish what it started, but nothing new for a game minute.

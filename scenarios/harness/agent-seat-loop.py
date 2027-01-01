@@ -127,6 +127,20 @@ game time to choose investments that can repay and field an army before that dea
 
 # A game a player started (dunecity-agent play): named opponents and no deadline. The game's own
 # pages (agent_seat_informed.hosted_brief) follow these instructions in the system prompt.
+DEPLOYMENT_GUIDANCE = """
+LIVE OPENING: send the build order WITH deployment in your first reply. Example (replace U, X, Y,
+A and B with numbers from STATE):
+{"orders":[{"op":"deploy","unit":U}],"standing_plan":[{"mcv":U,"orders":[
+{"op":"upgrade","to":1},{"op":"plan","item":18,"at":[X,Y]},{"op":"plan","item":10,"at":[A,B]}]}]}.
+Use your own sequence and sites. Plan several funded steps, including further Refineries if useful.
+mcvs[].future_sites previews sites around that MCV's future yard. builders[].future_sites previews
+locked buildings for an existing yard (use builder ID). Different items' sites can overlap. Check size
+and use distinct footprints. Use previews only in standing_plan. Include prerequisite steps yourself.
+The yard waits for each upgrade to finish and each item to unlock, then rechecks the exact site.
+If using a yard upgrade for 2x2 concrete, put it BEFORE the building in the plan. Ordering both
+directly can reserve four single slabs. Do not repeat work in queues or outstanding standing plans.
+"""
+
 HOSTED_GUIDANCE = """
 Win the game by defeating every house in match.opponents, as match.objective says. There is no
 time limit and the game never waits for you: choose investments that repay and field an army that wins.
@@ -793,6 +807,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         instructions += DEEP_QUEUE_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('standing', 'deep-standing'):
         instructions += STANDING_GUIDANCE
+        if guidance == 'hosted' and not fighter:
+            instructions += DEPLOYMENT_GUIDANCE
     if raw_state.get('mcvs'):
         instructions += ('\nOwned mcvs are mobile constructors, not production buildings. '
                          'When can_deploy is true, issue a direct {"op":"deploy","unit":id} order to create a native Construction Yard. '
@@ -892,6 +908,10 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             if standing is not None:
                 try:
                     standing.update(response.get('standing_plan'), state)
+                    for row in response.get('standing_plan') or ():
+                        if 'mcv' in row and not any(o.get('op') == 'deploy' and o.get('unit') == row['mcv']
+                                                    for o in response['orders']):
+                            raise ValueError('an MCV plan needs its matching deploy order in this reply')
                 except ValueError as error:
                     side_problem(str(error))
             args.unusable = 0

@@ -2,7 +2,7 @@
 from collections import Counter, deque
 
 STARPORT = 16
-# Producers whose plan can be written before they exist. A Construction Yard needs sites, so it always asks.
+# Reusable factory templates. An MCV plan instead follows one successful deployment.
 PLANNABLE = {1: 'Barracks', 4: 'Heavy Factory', 5: 'Hi-Tech', 7: 'Light Factory', STARPORT: 'Starport', 19: 'WOR'}
 UPGRADE_LEVELS = range(1, 4)
 MOST_ITEMS, MOST_STEPS = 40, 20  # In one producer's plan: units and buildings; orders.
@@ -63,15 +63,32 @@ class StandingPlan:
             entries.append([command, count, count])
         return entries
 
-    def update(self, rows, state):
+    def update(self, rows, state, *, deployments=None):
         """Take the agent's rows. A bad row is refused and named in the ValueError; the good ones still count."""
         if rows is None:
             return
         if not isinstance(rows, list) or len(rows) > 64:
             raise ValueError('standing_plan must contain at most 64 producer plans')
         owned = {b['id'] for b in state['builders']}
+        mobile = {m['id'] for m in state.get('mcvs', ()) if m.get('can_deploy') and 'future_sites' in m}
         seen, refused = set(), []
         for row in rows:
+            if isinstance(row, dict) and 'mcv' in row:
+                unit = row['mcv']
+                try:
+                    if (type(unit) is not int or unit not in mobile or ('mcv', unit) in seen or
+                            'new' in row or 'builder' in row or row.get('repeat')):
+                        raise ValueError('use one non-repeating plan per deployable MCV')
+                    entries = self.parse(row, unit)
+                    if any(cmd['op'] == 'queue' or 'max_price' in cmd for cmd, _, _ in entries):
+                        raise ValueError('MCV plans contain only upgrade and plan steps')
+                    seen.add(('mcv', unit))
+                    # A draft has no receipts. A failed or stale deployment never leaves a template.
+                    if deployments and unit in deployments:
+                        self.assign(deployments[unit], entries, False)
+                except ValueError as error:
+                    refused.append(f'MCV plan: {error}')
+                continue
             new = isinstance(row, dict) and 'new' in row and 'builder' not in row
             target = row.get('new' if new else 'builder') if isinstance(row, dict) else None
             try:
