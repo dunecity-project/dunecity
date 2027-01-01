@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Land a revision, build it, run the complete game scenario suite and push the result to main."""
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -44,6 +45,17 @@ def git(*args):
 def is_ancestor(old, new):
     return subprocess.run(['git', 'merge-base', '--is-ancestor', old, new], cwd=ROOT).returncode == 0
 
+def queue():
+    """Landings run one after the other. A commit that reaches staging during another landing's tests fails both."""
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE.parent / 'landing.lock', 'a')  # Free again when this process ends; its children do not inherit it.
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print('Another landing is running; this one starts when it is done', flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
 def push(sha):
     """main and staging always name the same landed commit, so main never falls behind."""
     command = [*PUSH, f'{sha}:refs/heads/main', f'{sha}:refs/heads/{BRANCH}']
@@ -60,6 +72,7 @@ def main():
     parser.add_argument('--owner', default=os.environ.get('AGENT_WORKSPACE_OWNER', f'land:{os.getpid()}'))
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
+    lock = None if args.dry_run else queue()  # Held until the push is done.
     if git('branch', '--show-current') != BRANCH:
         parser.error(f'Run from staging on {BRANCH}: {ROOT}')
     if git('status', '--porcelain'):

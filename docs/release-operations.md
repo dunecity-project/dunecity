@@ -13,6 +13,7 @@ commit only while HEAD still belongs to that landing. Success atomically records
 its SHA in `~/.local/state/dunecity-pipeline/last-good.json`, then pushes that commit
 to `main` and `integrate/feature-batch` together, so GitHub builds every platform
 before a release is tagged. When main moved on GitHub, `land.py origin/main` takes it in.
+Landings queue: one that starts while another runs waits until that one has pushed or failed.
 Use `--owner OWNER` to identify the landing and `--dry-run` to print its plan.
 
 `ship-release.py` defaults to a dry run. It refuses dirty staging or a HEAD that
