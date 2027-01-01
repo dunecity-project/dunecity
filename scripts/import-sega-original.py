@@ -12,7 +12,7 @@ Writes:
   - include/units/SegaOriginalMovementRomData.h
   - include/misc/SegaOriginalTerrainRomData.h
   - include/players/SegaOriginalAIRomData.h
-  - imported_sprites/megadrive/original/{metatiles.png, harvester_sand.png, icon_*.png}
+  - imported_sprites/megadrive/original/{metatiles.png, harvester_sand.png, tank_gun.png, siegetank_gun.png, icon_*.png}
 
 Usage:
     uv run --no-project --with pillow python3 scripts/import-sega-original.py "/path/to/Dune_The_Battle_for_Arrakis.bin"
@@ -550,7 +550,7 @@ def load_1993_tiles_and_palette(rom: OriginalRom) -> tuple[dict[int, bytes], lis
 
 
 def export_original_art(rom: OriginalRom, out: Path) -> None:
-    """Export 1993 metatiles.png, harvester_sand.png, and build icons into imported_sprites/megadrive/original/."""
+    """Export 1993 metatiles.png, harvester_sand.png, tank turrets and build icons into imported_sprites/megadrive/original/."""
     out.mkdir(parents=True, exist_ok=True)
     tiles, palette = load_1993_tiles_and_palette(rom)
 
@@ -576,16 +576,8 @@ def export_original_art(rom: OriginalRom, out: Path) -> None:
     # 2. 3-frame harvester_sand.png (ROM 0x641EE, sprites 223..225)
     sprite_table = rom.layout["sprite_table"]
 
-    def draw_dust(layer: int, angle: int) -> dict[tuple[int, int], int]:
-        sid = 223 + layer
-        source = rom.u32(sprite_table + 8 * sid)
-        at = rom.u32(HARVEST_DUST + 32 * layer + 4 * ((2 - angle) % 8)) & 0xFFFFFF
-        pieces = [struct.unpack(">hhhHHh", rom.bytes(at + 2 + 12 * k, 12)) for k in range(rom.u16(at) + 1)]
-        own: dict[int, bytes] = {}
-        if source >> 31 == 1:
-            cols, high = (pieces[0][3] >> 10 & 3) + 1, (pieces[0][3] >> 8 & 3) + 1
-            raw = rom.bytes(source & 0xFFFFFF, cols * high * 32)
-            own = {(pieces[0][4] & 0x7FF) + t: raw[t * 32:(t + 1) * 32] for t in range(cols * high)}
+    def draw(pieces: list[tuple], own: dict[int, bytes], house: bool) -> dict[tuple[int, int], int]:
+        """Colour index per (x, y) from the sprite's centre; the first piece is on top."""
         shown: dict[tuple[int, int], int] = {}
         for _, _, py, size, tile, px in reversed(pieces):
             cols, high = (size >> 10 & 3) + 1, (size >> 8 & 3) + 1
@@ -599,8 +591,20 @@ def export_original_art(rom: OriginalRom, out: Path) -> None:
                         continue
                     value = raw[sy % 8 * 4 + (sx % 8 >> 1)] >> (0 if sx & 1 else 4) & 15
                     if value:
-                        shown[px + x, py + y] = line * 16 + value
+                        shown[px + x, py + y] = 64 + value - 13 if house and value >= 13 else line * 16 + value
         return shown
+
+    def draw_dust(layer: int, angle: int) -> dict[tuple[int, int], int]:
+        sid = 223 + layer
+        source = rom.u32(sprite_table + 8 * sid)
+        at = rom.u32(HARVEST_DUST + 32 * layer + 4 * ((2 - angle) % 8)) & 0xFFFFFF
+        pieces = [struct.unpack(">hhhHHh", rom.bytes(at + 2 + 12 * k, 12)) for k in range(rom.u16(at) + 1)]
+        own: dict[int, bytes] = {}
+        if source >> 31 == 1:
+            cols, high = (pieces[0][3] >> 10 & 3) + 1, (pieces[0][3] >> 8 & 3) + 1
+            raw = rom.bytes(source & 0xFFFFFF, cols * high * 32)
+            own = {(pieces[0][4] & 0x7FF) + t: raw[t * 32:(t + 1) * 32] for t in range(cols * high)}
+        return draw(pieces, own, False)
 
     dust_grid = [[draw_dust(layer, angle) for angle in range(8)] for layer in range(3)]
     reach = max((max(-x, x + 1, -y, y + 1) for row in dust_grid for c in row for x, y in c), default=16)
@@ -613,7 +617,19 @@ def export_original_art(rom: OriginalRom, out: Path) -> None:
                 dust_img.putpixel((c * cell + cell // 2 + x, r * cell + cell // 2 + y), value)
     dust_img.save(out / "harvester_sand.png", optimize=True)
 
-    # 3. Build menu icons (ROM 0x6E840 structures, 0x70CA4 units; palette rule verified at 0x08276..0x082C4)
+    # 3. Turrets of the two tanks: 64 frames each of body octant * 8 + turret octant, piece 0 is the turret. The frames
+    # of both tanks come first, then the same again as the gun goes off: the second row of a hack's turret sheet.
+    for block, name in enumerate(("tank_gun", "siegetank_gun")):
+        gun = Image.new("P", (8 * 32, 2 * 32), 0)
+        gun.putpalette(palette)
+        for shot in range(2):
+            for angle in range(8):
+                at = rom.layout["tank_frames"] + ((block + 2 * shot) * 64 + (2 - angle) % 8 * 9) * 26
+                for (x, y), value in draw([struct.unpack(">hhhHHh", rom.bytes(at + 2, 12))], {}, True).items():
+                    gun.putpixel((angle * 32 + 16 + x, shot * 32 + 16 + y), value)
+        gun.save(out / f"{name}.png", optimize=True)
+
+    # 4. Build menu icons (ROM 0x6E840 structures, 0x70CA4 units; palette rule verified at 0x08276..0x082C4)
     unit_icon_names = {
         0: "carryall", 1: "ornithopter", 2: "infantry", 3: "troopers", 4: "soldier", 5: "trooper",
         6: "saboteur", 7: "launcher", 8: "deviator", 9: "tank", 10: "siegetank", 11: "devastator",

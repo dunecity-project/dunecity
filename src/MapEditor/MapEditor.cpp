@@ -2537,6 +2537,16 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
             case Unit_ChemicalSiegeTank: objectPicBase = ObjPic_Siegetank_Base; objectPicGun = ObjPic_ChemicalSiegeTankGunTornie; gunOffset = siegeTankTurretOffset; break;
         }
 
+        // The Mega Drive sheets have the turret in its place on the hull, and a launcher or Sonic Tank in one piece.
+        if(GFXManager::usesMegaDriveSprites()) {
+            if(objectPicGun == ObjPic_Siegetank_Gun) {
+                gunOffset = tankTurretOffset;
+            } else if(objectPicGun == ObjPic_Launcher_Gun || objectPicGun == ObjPic_Sonictank_Gun) {
+                objectPicBase = objectPicGun;
+                objectPicGun = -1;
+            }
+        }
+
         SDL_Texture* pObjectSprite = pGFXManager->getZoomedObjPic(objectPicBase, unit.house, currentZoomlevel);
 
         int angle = unit.angle / (NUM_ANGLES/framesX);
@@ -2556,7 +2566,7 @@ void MapEditor::drawMap(ScreenBorder* pScreenborder, bool bCompleteMap) {
         if(objectPicGun >= 0) {
             SDL_Texture* pGunSprite = pGFXManager->getZoomedObjPic(objectPicGun, objectPicGunHouse, currentZoomlevel);
 
-            // The Razor mod's tank turrets have a second row, the recoil.
+            // The Mega Drive hacks' tank turrets have a second row, the recoil.
             const bool recoilRow = GFXManager::usesRazorSheets()
                 && (objectPicGun == ObjPic_Tank_Gun || objectPicGun == ObjPic_Siegetank_Gun || objectPicGun == ObjPic_Devastator_Gun
                     || objectPicGun == ObjPic_FlameTankGunTornie || objectPicGun == ObjPic_EliteSiegeTankGunTornie

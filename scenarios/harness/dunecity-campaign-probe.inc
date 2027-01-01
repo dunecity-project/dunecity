@@ -1426,6 +1426,7 @@ int runDuneCityCampaignProbe() {
                     "A loaded Sega campaign did not open on Mega Drive graphics, or kept them afterwards");
             settings.video.graphicsStyle = styleBefore;
         }
+        RazorCombatProbe::tankArt(out);
         require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod) && usualSounds(),
                 "The hack's sounds or music stayed after leaving the Razor mod");
     }

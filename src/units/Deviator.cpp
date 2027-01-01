@@ -75,7 +75,8 @@ void Deviator::refreshGraphics() {
 
 void Deviator::blitToScreen()
 {
-    if(GFXManager::usesRazorSheets()) {
+    // The Mega Drive sheets have the whole vehicle; the Tornie mods keep their own launcher on the tank's hull.
+    if(GFXManager::usesRazorSheets() || (GFXManager::usesMegaDriveSprites() && gunGraphicID == ObjPic_Launcher_Gun)) {
         blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }
