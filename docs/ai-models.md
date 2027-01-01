@@ -154,9 +154,9 @@ During the game:
 - **Plan building sites when ordering** is switched on, and no replay is recorded.
 - Each game's log and score are saved in the `agent-games` folder in your user folder. The last 20 games are kept.
 
-## The real-time harness
+## How the harness plays in real time
 
-The real-time harness is the part of Dune City that plays for the model. It is installed with the game, in the `agent` folder with `dunecity-agent`, and the game starts it for each house a model plays. The game keeps running while the model thinks.
+Live games and headless Dune Bench games use the same informed-v2 builder. Both send the model a game brief, map intelligence, production and combat reports, standing plans, a decision journal and the results of earlier orders. Fog limits the report to information the house can see. A reference run is included only when a benchmark provides one. In live games the clock keeps running while the model thinks.
 
 ### How it decides
 
@@ -166,7 +166,11 @@ The real-time harness is the part of Dune City that plays for the model. It is i
 
 A reply can also leave standing plans, such as keeping a factory building Harvesters. By default the harness checks these every second and immediately after each reply. It can start the next order while the model thinks. A new factory can inherit a plan for its type. A Construction Yard needs its own building sites. A rejected plan waits for the model to revise it. Every fifth request asks the model to review its plans.
 
-The model can include a build order when it deploys an MCV. It sees possible sites for the new yard's buildings, including some that still need another building or upgrade. For example, it can order the yard to upgrade, then build a Windtrap and two Refineries. The yard waits for each step to unlock. The game checks the chosen site again before starting construction. Only the yard that MCV creates gets the plan.
+The model can include a build order when it deploys an MCV. It sees possible sites for the new yard's buildings, including some that still need another building or upgrade. For example, it can order the yard to upgrade, then build a Windtrap and two Refineries. Only the yard that MCV creates gets the plan.
+
+The game checks each chosen site and queues unlocked buildings behind work already underway. Locked steps wait in the harness until their prerequisites are met. At higher game speeds the harness checks pending yard plans up to five times per second. If a reply repeats a building already started at the same site while the model was thinking, the harness drops the duplicate and keeps the later steps.
+
+QuantBot can hold automatic ground attacks until a Repair Yard stands. Each turn, `attack_status` reports the last hold reason, missing prerequisites, and whether a yard is planned, queued, blocked or built. The model can request a wave with `{"op":"army","command":"attack"}` before the yard is built. QuantBot checks for available units, a target and a route, handles the fighting and reports the outcome in `partner.army_directive.last_result`.
 
 These are the rules for a model playing a house in a normal game. **Watch AI play** inside Dune Bench uses the benchmark schedule instead. It asks every 30 game seconds in the first ten minutes and every minute after that, or sooner on events such as a new producer. A request that comes due while the model is thinking waits for its answer. Standing plans keep running.
 

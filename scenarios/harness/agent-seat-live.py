@@ -19,6 +19,8 @@ Example, from the staging checkout:
   python3 scenarios/harness/agent-seat-live.py --results /tmp/live-relay --mode relay
 """
 import argparse
+from contextlib import suppress
+from copy import deepcopy
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import hashlib
@@ -201,6 +203,35 @@ def builds(state):
     return state['partner'].get('role') not in ('Off', 'Fighter')
 
 
+def plots(state):
+    """Exact owned buildings and reservations. A foundation is distinct from its building."""
+    return {(entry['item'], *entry['at']) for rows in [state['buildings'], *(b['queue'] for b in state['builders'])]
+            for entry in rows if entry.get('at')}
+
+
+def reconcile_sites(orders, plan, snapshot, current):
+    """While the planner was thinking, a standing order or another planner may have taken its exact site."""
+    started = plots(current) - plots(snapshot)
+    if not started:
+        return 0
+
+    def keep(order):
+        if not isinstance(order, dict):
+            return True
+        at = order.get('at')
+        return not (order.get('op') in ('plan', 'place', 'build') and type(order.get('item')) is int
+                    and isinstance(at, list) and len(at) == 2 and all(type(i) is int for i in at)
+                    and (order['item'], *at) in started)
+
+    removed = 0
+    plans = plan if isinstance(plan, list) else []
+    for batch in [orders, *(p['orders'] for p in plans if isinstance(p, dict) and isinstance(p.get('orders'), list))]:
+        length = len(batch)
+        batch[:] = [order for order in batch if keep(order)]
+        removed += length - len(batch)
+    return removed
+
+
 class Seat:
     """One real-time game. Planners think on snapshots in worker threads; only this thread talks to the game."""
     def __init__(self, args, game, feed, pool, log, think):
@@ -236,9 +267,16 @@ class Seat:
                 return
             now = time.monotonic()
             if now >= next_poll:
-                if self.poll()['done']:
+                state = self.poll()
+                if state['done']:
                     return
                 next_poll = now + self.args.poll_seconds
+                # One wall second at top speed costs eight game seconds. Check pending yard
+                # work more often at fast speeds, without starting a planner for each check.
+                if (self.standing is not None and self.args.informed and builds(state)
+                        and any(b['item'] == 2 and self.standing.pending.get(b['id'])
+                                and b['id'] not in self.standing.blocked for b in state['builders'])):
+                    next_poll = min(next_poll, now + max(.2, 1 / self.args.speed))
             if relay and now >= next_start:
                 if len(self.running) < self.args.max_agents:
                     self.start()
@@ -269,8 +307,8 @@ class Seat:
             pass
 
     def opening_covered(self, state):
-        """Only pace a hosted Timebox opening with one busy yard. Polling never sleeps through a plan."""
-        if (self.args.mode != 'timebox' or self.standing is None or not getattr(self.args, 'economy', None)
+        """Only pace a Timebox opening with one busy yard. Polling never sleeps through a plan."""
+        if (self.args.mode != 'timebox' or self.standing is None or not self.args.informed
                 or self.last_request is None or state['seconds'] >= 120 or state['seconds'] - self.last_request >= 30
                 or len(state['builders']) != 1 or state.get('mcvs') or not builds(state)
                 or any(a['event'] in ('placement_blocked', 'object_lost', 'refinery_lost', 'harvester_lost')
@@ -282,7 +320,7 @@ class Seat:
             return False
         plan = self.standing.rows(self.standing.pending.get(yard['id'], ()))
         lead = max(15, (percentile(self.lags[-10:], .95) or 0) + 2 * self.args.speed * self.args.poll_seconds)
-        return self.args.economy.work_seconds(yard, plan) > lead
+        return self.args.intel.work_seconds(yard, plan) > lead
 
     def start(self):
         seen = self.game.state  # poll() has just refreshed it.
@@ -302,20 +340,22 @@ class Seat:
                              think_limit_seconds=self.think, planners_deciding=len(self.running) + 1)
         call.standing_context = self.standing.context() if self.standing is not None else []
         call.current_report = self.reporter.render(snapshot, self.notes, call.standing_context, self.goals)
-        economy = getattr(self.args, 'economy', None)  # hosted seats: the ECONOMY CHECK leads the prompt
-        if economy is not None:
-            lag = mean(self.lags[-5:])
-            gap = self.args.relay_interval * self.args.speed if self.args.mode == 'relay' else lag
-            call.economy_check = economy.render(snapshot, lag, gap, call.standing_context)
+        if 'free_army' in snapshot:
+            call.informed = 0
+        if call.informed:
+            call.answer_delay = round(mean(self.lags[-5:]) or 10 * call.speed, 1)
+            gap = call.relay_interval * call.speed if call.mode == 'relay' else call.answer_delay
+            loop.prepare_turn(call, self.game, snapshot, self.previous, round(call.answer_delay + gap))
         with self.report_file.open('a') as report:
-            report.write(getattr(call, 'economy_check', '') + call.current_report + '\n')
+            report.write(getattr(call, 'intelligence', '') + call.current_report + '\n')
         call.recent_rejections = self.cadence.context()
         call.plan_revision_due = (self.started - 1) % PLAN_REFRESH_DECISIONS == 0
         # The worker validates the reply's standing plan on a scratch plan; the real one changes on landing.
         scratch = self.standing.draft() if self.standing is not None else None
         future = self.pool.submit(loop.invoke, call, snapshot, self.game.results, '', self.notes, self.previous,
-                                  standing=scratch)
+                                  standing=scratch, journal=deepcopy(call.journal) if call.informed else None)
         self.running[future] = dict(agent=self.started, state=snapshot, began=time.monotonic(),
+                                    metrics=call.intel.metrics if call.informed else None,
                                     deciding=len(self.running) + 1)
         if self.wake is not None:
             future.add_done_callback(self.woken)
@@ -345,7 +385,15 @@ class Seat:
             return
         self.spent(metadata['attempts'])
         plan, notes, goals = metadata.pop('standing_plan'), metadata.pop('notes'), metadata.pop('goals')
+        critique = metadata.pop('feedback', None)
+        if critique is not None:
+            self.args.critiques.add(critique, turn=snapshot['turn_id'], seconds=snapshot['seconds'])
+        if 'journal' in metadata:
+            metadata['journal'] = self.args.journal.commit(metadata['journal'], turn=snapshot['turn_id'],
+                                                           metrics=job['metrics'])
         before = self.game.peek()  # The game as the orders find it, for the management report.
+        if self.args.informed and builds(snapshot) and builds(before):
+            row['sites_already_started'] = reconcile_sites(orders, plan, snapshot, before)
         try:
             receipt = self.game.send_orders(orders, turn_id=snapshot['turn_id'])
         except ValueError as error:
@@ -357,9 +405,9 @@ class Seat:
         results = receipt['results']
         self.failed_in_row = 0
         if self.standing is not None:
-            deployments = {o['unit']: r['yard'] for o, r in zip(orders, results)
-                           if o.get('op') == 'deploy' and r['ok'] and 'yard' in r}
-            self.standing.update(plan, snapshot, deployments=deployments)
+            with suppress(ValueError):  # invoke recorded invalid rows in the journal.
+                self.standing.update(plan, snapshot)
+            self.standing.bind_deployments(plan, snapshot, orders, results)
         self.reporter.ordered(before, orders, results)
         self.cadence.record(orders, results, decision=True)
         self.tally(results)
@@ -381,8 +429,9 @@ class Seat:
             self.announce(text, picture(orders, results), kind='landed', notes=notes[:300] or None)
 
     def poll(self):
-        """The current game: start idle producers' standing plans and refresh the spectator status."""
+        """Feed eligible sites to the native yard queue, start idle factories and refresh the spectator."""
         state = self.game.peek()
+        self.args.speed = state.get('match', {}).get('realtime_speed', self.args.speed)
         if self.standing is not None and not state['done'] and builds(state):
             builders = {builder['id'] for builder in state['builders']}
             self.standing.adopt(state, builders - self.builders if self.builders is not None else ())
@@ -585,14 +634,9 @@ def play_hosted(args, game):
     The game names the opponents and has no deadline; nothing is rendered or served. Returns the final
     state; score.json, live-turns.jsonl and report.md land in game.results."""
     args.spectate, args.announce, args.management_report = False, True, True
-    args.observation_detail, args.planning_guidance = 6, 'hosted'
+    args.observation_detail, args.planning_guidance, args.informed = 6, 'tuned', 2
     args.speed = float(game.capabilities['realtime_speed'])
-    from agent_seat_informed import HostedEconomy, armed_aircraft, hosted_brief
-    catalog = game.request('get_catalog')
-    args.brief = hosted_brief(catalog)  # Every decision's system prompt ends with it.
-    args.aircraft = armed_aircraft(catalog)
-    args.economy = HostedEconomy(catalog)
-    (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
+    loop.prepare_builder(args, game)
     os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
     relay = args.mode == 'relay'
     think = args.relay_interval * args.max_agents if relay else args.think_seconds
@@ -603,8 +647,8 @@ def play_hosted(args, game):
                  agent='command' if args.command else f'{args.engine} {args.model or "default model"}',
                  engine='command' if args.command else args.engine, model=args.model, effort=args.effort,
                  strategy=args.strategy, poll_seconds=args.poll_seconds, plan_refresh_decisions=PLAN_REFRESH_DECISIONS,
-                 observation_detail=6, planning_guidance='hosted', management_report=True,
-                 brief_sha256=hashlib.sha256(args.brief.encode('utf-8')).hexdigest(),
+                 observation_detail=6, planning_guidance='tuned', informed='informed-v2', management_report=True,
+                 brief_sha256=args.brief_sha256,
                  live_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                  loop_sha256=hashlib.sha256((HERE / 'agent-seat-loop.py').read_bytes()).hexdigest())
     hangup = Hangup()
@@ -628,8 +672,9 @@ def play_hosted(args, game):
 def main():
     parser = build_parser()
     args = parser.parse_args()
-    if args.preset != 'builder' or args.informed:
-        parser.error('real time plays the plain builder seat: --preset builder without --informed')
+    if args.preset != 'builder' or args.informed == 1:
+        parser.error('real time uses the informed-v2 builder seat')
+    args.informed, args.observer = 2, True
     if not 5 <= args.think_seconds <= 300:
         parser.error('--think-seconds must be 5..300')
     if not 5 <= args.relay_interval <= 600:
@@ -677,6 +722,8 @@ def main():
     stride = max(1, round(CYCLES_PER_SECOND * args.speed / args.fps))
     with loop.game_from_args(args, realtime=args.speed, spectate=args.spectate,
                              video_stride=stride if args.spectate else None) as game:
+        loop.prepare_builder(args, game)
+        setup.update(informed='informed-v2', brief_sha256=args.brief_sha256)
         feed.frames = game.frames
         setup.update(game_id=game.state['game_id'], video_stride_cycles=stride if args.spectate else None)
         seat, final = run(args, game, feed, think)

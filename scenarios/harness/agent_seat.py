@@ -190,8 +190,8 @@ class Game:
             raise ValueError('The fighter partner needs the single observer builder seat')
         if realtime is not None and not 0.25 <= realtime <= 8:
             raise ValueError('Real-time speed must be 0.25..8')
-        if realtime is not None and (versus or informed):
-            raise ValueError('Real time needs the single builder seat, not versus or informed')
+        if realtime is not None and (versus or informed == 1):
+            raise ValueError('Real time needs a single builder seat with plain or informed-v2 orders')
         if versus:
             if not (skirmish or custom_map) or scenario_sides:
                 raise ValueError('Versus requires a two-house skirmish or custom map without a roster override')

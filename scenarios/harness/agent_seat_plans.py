@@ -134,7 +134,20 @@ class StandingPlan:
         self.adopted += len(taken)
         return taken
 
+    def bind_deployments(self, plan, state, orders, results):
+        """Bind only the MCV rows whose matching deployment returned a native yard ID."""
+        if not isinstance(plan, list):
+            return
+        yards = {o['unit']: r['yard'] for o, r in zip(orders, results)
+                 if o.get('op') == 'deploy' and r['ok'] and 'yard' in r}
+        if yards:
+            try:
+                self.update([p for p in plan if isinstance(p, dict) and 'mcv' in p], state, deployments=yards)
+            except ValueError:
+                pass  # Already reported by invoke. update applies the valid rows.
+
     def ready(self, state, excluded=(), limit=64):
+        queue_yards = 'unit_results' in state
         owned = {b['id']: b for b in state['builders']}
         for builder in list(self.pending):
             if builder not in owned:
@@ -152,7 +165,13 @@ class StandingPlan:
             if builder in excluded or builder in self.blocked or not entries or builder not in owned:
                 continue
             producer = owned[builder]
-            if not producer['idle']:
+            # In informed-v2 a plan can reserve its next site behind existing construction.
+            # Never look past an upgrade (foundation sizes depend on it), hold or blocked job.
+            if queue_yards and producer['item'] == 2:
+                if (producer.get('upgrading') or producer.get('hold') or any(q.get('blocked') for q in producer['queue'])
+                        or (not producer['idle'] and entries[0][0]['op'] != 'plan')):
+                    continue
+            elif not producer['idle']:
                 continue
             # An upgrade step ends at its level, or where this producer has no further upgrade.
             while entries and entries[0][0]['op'] == 'upgrade' and self.upgraded(entries[0][0], producer, state):

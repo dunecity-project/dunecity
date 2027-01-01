@@ -125,98 +125,18 @@ Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use r
 game time to choose investments that can repay and field an army before that deadline.
 """ + ECONOMY_GUIDANCE
 
-# A game a player started (dunecity-agent play): named opponents and no deadline. The game's own
-# pages (agent_seat_informed.hosted_brief) follow these instructions in the system prompt.
 DEPLOYMENT_GUIDANCE = """
-LIVE OPENING: send the build order WITH deployment in your first reply. Example (replace U, X, Y,
-A and B with numbers from STATE):
-{"orders":[{"op":"deploy","unit":U}],"standing_plan":[{"mcv":U,"orders":[
-{"op":"upgrade","to":1},{"op":"plan","item":18,"at":[X,Y]},{"op":"plan","item":10,"at":[A,B]}]}]}.
-Use your own sequence and sites. Plan several funded steps, including further Refineries if useful.
+A deploy order {"op":"deploy","unit":U} can include a conditional plan in the same reply:
+"standing_plan":[{"mcv":U,"orders":[{"op":"plan","item":ITEM,"at":[X,Y]},...]}].
 mcvs[].future_sites previews sites around that MCV's future yard. builders[].future_sites previews
 locked buildings for an existing yard (use builder ID). Different items' sites can overlap. Check size
 and use distinct footprints. Use previews only in standing_plan. Include prerequisite steps yourself.
 The yard waits for each upgrade to finish and each item to unlock, then rechecks the exact site.
+It queues legal buildings behind the one being built. Only locked steps stay in the harness.
+Keep enough work for the game speed. At 8x, ten seconds spent thinking cost 80 game seconds.
 If using a yard upgrade for 2x2 concrete, put it BEFORE the building in the plan. Ordering both
 directly can reserve four single slabs. Do not repeat work in queues or outstanding standing plans.
 """
-
-HOSTED_GUIDANCE = """
-Win the game by defeating every house in match.opponents, as match.objective says. There is no
-time limit and the game never waits for you: choose investments that repay and field an army that wins.
-You are the house's only builder. QuantBot drives harvesters, moves and fights with the army, repairs
-buildings an enemy damages, sends damaged vehicles to a Repair Yard and fires the Palace. It never
-builds, upgrades or queues anything: "defence" in partner.ownership means its units fight off attacks.
-Turrets, the Repair Yard, upgrades and every other building exist only if you order them.
-ECONOMY decides this game. QuantBot at Hard and Brutal out-produces its enemies: it spends its first
-credits on Refineries and city zones, its producers never wait for orders, and its growing income
-buys more Refineries, Construction Yards, factories and zones until its city's tax adds thousands of
-credits a minute after about 20 minutes and its army outnumbers yours many times over. Each turn
-opens with an ECONOMY CHECK computed from STATE: your Harvesters, Refineries, Construction Yards,
-factories, army and city beside the enemy's in sight, what a Harvester and a zone earn and repay,
-power, your first Rocket Turrets and storage, a yard held up by a finished building it cannot place,
-waiting credits, the Heavy Factories an income above your factories' spending would keep building,
-producers beside what QuantBot's own rules would run, and the producers whose work runs out before
-your next orders land.
-QuantBot Hard's own opening from 2,000 credits: a Windtrap, three Refineries by 2 minutes, two more
-Windtraps, two Construction Yard upgrades by 3 minutes, four zones, an Outpost and two Rocket Turrets
-by 5 minutes, five Refineries by 6 minutes, a Police Station, eight Refineries by about 8 minutes,
-then the Light and Heavy Factories, an MCV at about 10 minutes and only then the Repair Yard; its
-starting army and the turrets defend it meanwhile. Brutal opens the same way and owns twelve
-Refineries by 10 minutes. Out-produce it:
-- Refineries first. Each brings a free Harvester, the cheapest income you can buy. From the first
-  Windtrap on, plan Refineries at their offered sites, which rank nearest spice first, several in a
-  turn, and keep adding them until you own as many as the enemy.
-- City from about 3 minutes: zones pay tax. Place Residential, Commercial and Industrial zones (items
-  20, 21 and 22: 100 credits, 2x2) at their offered sites, about two Residential to each Commercial
-  and Industrial, and a Police Station (item 26) once four zones stand. Every building placed gets a
-  ring of road, so zones placed side by side share one network. Refineries, factories, the Repair
-  Yard and Industrial zones pollute the ground within five tiles, where Residential and Commercial
-  zones grow slowly or not at all. Offered sites keep the two more than five tiles apart where they
-  can, as QuantBot's own placement does; keep them apart when you choose a site yourself.
-  Every zone loses population whenever your buildings need more power than you make, and zones draw
-  more as they grow: order the power the CHECK asks for before other buildings. Add zones each turn
-  while the CHECK shows city demand, and the civic building it names when demand is capped.
-  QuantBot's city is where its late production comes from: in test games Hard placed about 30 zones
-  between 15 and 20 minutes and 40 more by 25, and its tax rose from about 250 to 4,400 a minute.
-- The Heavy Factory builds Harvesters: keep about three per Refinery while spice per harvester-minute
-  holds up. A Harvester repays its price within minutes; QuantBot Hard and Brutal grow to dozens.
-- Expand: an MCV (Heavy Factory level 1) deploys another Construction Yard, another building lane
-  with room for Refineries and zones by fresh spice. QuantBot drives your MCV to an open site; deploy
-  it there once can_deploy is true. In test games QuantBot Hard built MCVs at about 10, 13 and 18
-  minutes and Brutal at about 17, 18 and 22, four yards in all.
-- Spend what comes in: banked credits build nothing and full storage throws spice away. Once your
-  income exceeds what your factories can spend, add Heavy Factories before credits pile up: the CHECK
-  says how many your income would keep building, and how many Heavy Factories and Construction Yards
-  QuantBot's own rules would run with your credits.
-- Give each producer queued or planned work that lasts until your next orders land, as the ECONOMY
-  CHECK measures.
-- Army: in test games Hard attacked from about 11 minutes and Brutal from about 20, each wave larger
-  than the last. Keep your army worth at least the enemy's in sight and at least twice what your
-  Harvesters cost (QuantBot's own rule), and grow it as income grows; the CHECK compares the armies.
-Options list what a producer can make NOW. The pages below say what every building and unit is for,
-what each producer upgrade level unlocks in this game, and the full tech tree: an item needs every
-building in Requires, house tech level Tech and its producer upgraded to level Upgrade.
-{"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true. The
-producer's own queue waits while it upgrades, which is soon repaid when the level unlocks what you need.
-Where concrete is required, Construction Yard level 1 unlocks the 2x2 slab (Slab4, item 15): the yard
-can lay four tiles in one step for the same price per tile. An early upgrade saves about 11 seconds
-per Refinery on bare rock with automatic concrete and full funding. Level 2 unlocks the Rocket Turret
-(R-Turret, item 12, tech level 6); QuantBot Hard and Brutal own two by 5 minutes. Heavy Factory levels
-unlock the MCV, Launcher and Siege Tank. Buy an upgrade that unlocks an item you need: the advice below
-against upgrading idle factories does not cover it.
-At tech level 5 and above QuantBot keeps your army at home while you own no Repair Yard (Repair, item
-11; hold reason repair_prerequisite). Once one stands, QuantBot sends the army at the enemy base as
-soon as it judges it ready, and an attack at parity into turrets throws it away. Build the Repair Yard
-once your army is worth about twice the enemy army in sight, as the ECONOMY CHECK compares them.
-Only Rocket Turrets, Launchers and Troopers can hit aircraft; enemy Ornithopters strike a base
-without them unopposed. By 5 minutes, and at once when the enemy has a Hi-Tech Factory, prepare before
-they come: take a Construction Yard to level 2, then put Rocket Turrets by your yards, refineries and
-factories, and keep some Launchers in the army. When a
-turn opens with ENEMY AIRCRAFT IN SIGHT, order what you still lack of this first.
-A Harkonnen or Sardaukar Palace fires the Death Hand, a missile that wrecks everything within
-about two tiles of where it lands: keep your yards, factories and refineries apart.
-""" + ECONOMY_GUIDANCE
 
 DEEP_QUEUE_GUIDANCE = """
 Target: no producer idle through lack of agent orders. Plan several legal non-overlapping
@@ -349,7 +269,7 @@ def planning_view(state, args):
         view['economy'] = {key: value for key, value in view['economy'].items()
                            if key not in ('mean_income_per_minute', 'harvester_seconds', 'spice_per_harvester_minute')}
         return view
-    if getattr(args, 'planning_guidance', 'tuned') == 'hosted':
+    if state.get('match', {}).get('hosted'):
         return view  # The hosting game's own match block names the opponents and has no deadline.
     view = dict(view)
     deadline = args.minutes * 60
@@ -742,6 +662,35 @@ per-game notes file, which returns next turn. Be brief: a late answer is a worse
 MAX_UNUSABLE = 3  # Informed games: this many turns in a row without a usable reply end the game.
 
 
+def prepare_builder(args, game, benchmark=None):
+    """One game brief, analytical history, journal and feedback stream per informed builder."""
+    global TOLERANT_JSON_KEY
+    import agent_seat_informed as info
+    TOLERANT_JSON_KEY = 'turn_id'
+    initial = game.state
+    catalog = game.request('get_catalog')
+    catalog['no_market'] = bool(getattr(args, 'custom_map', None) and args.mod == 'vanilla'
+                                and not catalog.get('rules', {}).get('city_effects')
+                                and info.no_market(args.custom_map))
+    deadline = None if initial.get('match', {}).get('hosted') else args.minutes * 60
+    args.brief = info.build_brief(catalog, initial, deadline=deadline, benchmark=benchmark, revision=args.informed)
+    if mobile_orders(initial):
+        args.brief = correct_authority(args.brief)
+    (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
+    args.brief_sha256 = hashlib.sha256(args.brief.encode('utf-8')).hexdigest()
+    args.intel = info.Intelligence(catalog, benchmark, args.informed)
+    args.journal = info.DecisionJournal(game.results / 'decision-journal.jsonl')
+    args.critiques = info.InterfaceFeedback(game.results / 'feedback.jsonl') if args.informed > 1 else None
+
+
+def prepare_turn(args, game, state, previous, next_turn):
+    intel = args.intel
+    intel.pilot_plans, intel.port_previous = args.standing_context, previous
+    text = intel.section(state, next_turn=next_turn)
+    args.intelligence = driver_notes(state, game) + text + '\n' + args.journal.view(intel.metrics)
+    return text
+
+
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
     informed = getattr(args, 'informed', False)
     fix = getattr(args, 'order_fix', None) if informed else None
@@ -760,7 +709,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         if 'spice_cells' in raw_state and not raw_state.get('fog'):
             from agent_seat_informed import nearest_spice
             raw_state['spice_patches'] = nearest_spice(raw_state)
-        for key in ('enemy_buildings', 'enemy_units', 'own_units', 'spice_cells'):
+        if informed > 1:
+            raw_state['attack_status'] = args.intel.attack_status(state, args.standing_context)
+        for key in (('spice_cells',) if raw_state.get('fog') else ('enemy_buildings', 'enemy_units', 'own_units', 'spice_cells')):
             raw_state.pop(key, None)  # INTELLIGENCE and the brief summarise them exactly.
     raw_payload = json.dumps(raw_state, separators=(',', ':'))
     context = dict(notes=notes, previous=previous, play_knowledge=knowledge,
@@ -790,24 +741,17 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         if fix:
             lead = 'FIX REQUEST (same paused turn; answer it first):\n' + json.dumps(fix, separators=(',', ':')) + '\n'
         lead += args.intelligence + '\n'
-    elif guidance == 'hosted':
-        aircraft = [f"{row['count']} {row['name']}" for key, row in raw_state['enemy_army'].items()
-                    if key in getattr(args, 'aircraft', ())]
-        if aircraft:
-            lead = 'ENEMY AIRCRAFT IN SIGHT: ' + ', '.join(aircraft) + '.\n'
-        lead += getattr(args, 'economy_check', '') if not fighter else ''
     prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
         'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS
     if guidance == 'tuned':
-        instructions += PLANNING_GUIDANCE
-    elif guidance == 'hosted':
-        instructions += HOSTED_GUIDANCE
+        instructions += (PLANNING_GUIDANCE if raw_state.get('match', {}).get('deadline_seconds') is not None
+                         else '\nPlay to win according to match.objective. There is no time limit.\n' + ECONOMY_GUIDANCE)
     if getattr(args, 'strategy', 'direct') in ('deep', 'deep-standing'):
         instructions += DEEP_QUEUE_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('standing', 'deep-standing'):
         instructions += STANDING_GUIDANCE
-        if guidance == 'hosted' and not fighter:
+        if informed > 1:
             instructions += DEPLOYMENT_GUIDANCE
     if raw_state.get('mcvs'):
         instructions += ('\nOwned mcvs are mobile constructors, not production buildings. '
@@ -824,19 +768,16 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
-        instructions = informed_instructions(instructions, args.informed, live=bool(getattr(args, 'watch', None)))
+        instructions = informed_instructions(instructions, args.informed, live=bool(getattr(args, 'watch', None)
+                                                   or getattr(args, 'realtime', None)), fog=state.get('fog', False))
         if args.informed > 1 and guidance == "tuned":
             instructions += "\n" + MILITARY_GUIDANCE
         if mobile_orders(state):
             instructions = correct_authority(instructions) + driver_instructions()
         system = instructions + '\n\n' + args.brief
-    elif guidance == 'hosted':
-        system = instructions + '\n\n' + args.brief  # The game's own pages (play_hosted).
 
     def command_input():
-        # A program reads fields, not the text that tells a model which producers are idle and what is in the bank.
-        extra = (dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed
-                 else dict(brief=args.brief) if guidance == 'hosted' else {})
+        extra = dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed else {}
         seen = visible_state if visible_state is raw_state else dict(
             visible_state, economy=dict(visible_state['economy'], credits=raw_state['economy']['credits']),
             builders=[dict(row, idle=source['idle']) for row, source in zip(visible_state['builders'], raw_state['builders'])])
@@ -956,7 +897,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     prompt_bytes=len(system.encode()) + len(prompt.encode()),
                     report_bytes=len(report.encode()), goals=goals, notes=next_notes)
     if journal is not None:
-        checked = journal.validate(response, now=state['seconds'], deadline=args.minutes * 60,
+        checked = journal.validate(response, now=state['seconds'], deadline=state['match'].get('deadline_seconds'),
                                    required=fix is None and not unusable)
         metadata.update(journal=dict(checked, problems=side + checked['problems']), unusable=unusable)
     if informed and args.informed > 1:
@@ -1396,21 +1337,9 @@ def main():
         setup.update(game_id=initial['game_id'], house=initial['house'])
         intel = journal = waker = critiques = None
         if args.informed:
-            catalog = game.request('get_catalog')
-            catalog['no_market'] = bool(args.custom_map and args.mod == 'vanilla'
-                                        and not catalog.get('rules', {}).get('city_effects')
-                                        and seat_informed.no_market(args.custom_map))
-            args.brief = seat_informed.build_brief(catalog, initial, deadline=args.minutes * 60, benchmark=benchmark,
-                                                   revision=args.informed)
-            if mobile_orders(initial):
-                args.brief = correct_authority(args.brief)
-            (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
-            args.brief_sha256 = hashlib.sha256(args.brief.encode('utf-8')).hexdigest()
+            prepare_builder(args, game, benchmark)
             setup['informed'].update(brief_bytes=len(args.brief.encode('utf-8')), brief_sha256=args.brief_sha256)
-            intel, waker = seat_informed.Intelligence(catalog, benchmark, args.informed), seat_informed.Waker()
-            journal = seat_informed.DecisionJournal(game.results / 'decision-journal.jsonl')
-            if args.informed > 1:
-                critiques = seat_informed.InterfaceFeedback(game.results / 'feedback.jsonl')
+            intel, journal, critiques, waker = args.intel, args.journal, args.critiques, seat_informed.Waker()
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         if prior_memory_text:
             knowledge = prior_memory_text
@@ -1461,6 +1390,7 @@ def main():
             args.current_report = reporter.render(state, notes, args.standing_context, goals)
             with report_file.open('a') as report_log:
                 report_log.write(args.current_report + '\n')
+            deployment_plan = None
             if args.preset == 'none':
                 orders, metadata = [], dict(engine='control', model=None, reported_model=None, tokens=None,
                                             usage_reported=False, latency_seconds=0.0, notes='')
@@ -1471,10 +1401,8 @@ def main():
                     window, minimum = turn_window(args, state, informed=True)
                     if live:  # The next orders come one answer after the next question, and that after this answer.
                         window, minimum = (max(span, args.answer_delay) + args.answer_delay for span in (window, minimum))
-                    intel.pilot_plans = args.standing_context
-                    intel.port_previous = previous
-                    intel_text = intel.section(state, next_turn=minimum if args.wake_policy == 'all' else window)
-                    args.intelligence = driver_notes(state,game) + intel_text + '\n' + journal.view(intel.metrics)
+                    intel_text = prepare_turn(args, game, state, previous,
+                                              minimum if args.wake_policy == 'all' else window)
                 args.plan_revision_due = turns % args.plan_refresh_turns == 0
                 args.recent_rejections = cadence.context()
                 ask = functools.partial(invoke, args, state, game.results, knowledge, notes, previous, journal=journal)
@@ -1499,8 +1427,7 @@ def main():
                     critique = metadata.pop('feedback', None)
                     if critiques is not None and critique is not None:
                         critiques.add(critique, turn=state['turn_id'], seconds=state['seconds'])
-                    if standing is not None:
-                        metadata.pop('standing_plan')
+                    deployment_plan = metadata.pop('standing_plan', None)
                     if journal is not None:
                         metadata['journal'] = journal.commit(metadata['journal'], turn=state['turn_id'], metrics=intel.metrics)
                 except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
@@ -1515,6 +1442,7 @@ def main():
             reporter.ordered(now, orders, receipts['results'])
             cadence.record(orders, receipts['results'], decision=True)
             if standing is not None:
+                standing.bind_deployments(deployment_plan, state, orders, receipts['results'])
                 standing.accept(automatic_orders, receipts['results'][direct_count:])
                 automatic_count += len(automatic_orders)
             if live:
@@ -1673,7 +1601,7 @@ def main():
                       + f"Outcome: {result} at {seat_informed.clock(final['seconds'])}. "
                       + f'Final numbers: {seat_informed.metrics_text(intel.metrics)}.')
             if not failure and result == 'time_limit':
-                ranking = seat_informed.draw_standings(final, catalog)
+                ranking = seat_informed.draw_standings(final, intel.catalog)
                 if ranking:
                     final['draw_standings'] = ranking
                     standing = seat_informed.draw_text(ranking)

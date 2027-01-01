@@ -1221,7 +1221,7 @@ class Access::Session : private SeatAudit {
         auto plots=ConstructionYard::reservedFootprints(&house);
         if(!yard) plots.push_back(ConstructionYard::plannedPlot(Structure_ConstructionYard,base.x,base.y));
         for(const auto item:{Structure_WindTrap,Structure_Refinery,Structure_LightFactory,Structure_Radar,
-                             Structure_Barracks,Structure_HeavyFactory}) {
+                             Structure_Barracks,Structure_HeavyFactory,Structure_RepairYard}) {
             const auto& data=game.objectData.data[item][techHouse];
             if(!data.enabled || data.techLevel<0 || data.techLevel>house.getTechLevel()
                || data.builder!=Structure_ConstructionYard || (yard && yard->mayReserveItem(item))) continue;
@@ -1762,6 +1762,7 @@ class Access::Session : private SeatAudit {
         Json match=Json::object();
         if(seatOptions.hosted) {
             match["deadline_seconds"]=Json(); match["remaining_seconds"]=Json(); match["hosted"]=true;
+            match["realtime_speed"]=GAMESPEED_DEFAULT/double(game.getGameSpeed());
             match["objective"]=objective();
             Json opponents=Json::array(), allies=Json::array();
             for(const House* other:playingHouses(game)) if(other!=&house) {
@@ -1922,7 +1923,7 @@ class Access::Session : private SeatAudit {
                 o["prerequisites"]=requires;
                 if(yard) {
                     o["sites"]=sites(yard,item.itemID);
-                    if(scriptedRusher || seatOptions.hosted) o["size"]=point(getStructureSize(item.itemID));
+                    if(scriptedRusher || informedRevision>1) o["size"]=point(getStructureSize(item.itemID));
                 }
                 options.push(std::move(o));
             }
@@ -2164,7 +2165,7 @@ class Access::Session : private SeatAudit {
     }
     Json state(bool preview=false) const {
         const std::string digest=seatOptions.hosted ? std::string() : std::to_string(worldDigest(game));
-        if(!versus) return seatState(digest,preview);
+        if(!versus) return seatState(digest,preview || (informedRevision>1 && realtime<=0));
         Json s=Json::object(); s["schema"]=1; s["mode"]="versus";
         s["game_id"]=gameID; s["turn_id"]=turn; s["cycle"]=game.getGameCycleCount();
         s["seconds"]=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
@@ -2385,7 +2386,7 @@ class Access::Session : private SeatAudit {
                 command(CMD_MCV_DEPLOY,mcv->getObjectID());
                 if(house.getNumItems(Structure_ConstructionYard)!=before+1)
                     throw std::runtime_error("engine refused MCV deployment");
-                if(seatOptions.hosted) {
+                if(informedRevision>1) {
                     for(const auto* building:structureList)
                         if(building->getOwner()==&house && building->getItemID()==Structure_ConstructionYard
                            && building->getLocation()==deployedAt) {
@@ -2721,7 +2722,7 @@ class Access::Session : private SeatAudit {
                 peek=*flag;
             }
             ++turn; snapshotCycles[turn]=cycle;
-            Json response=state(seatOptions.hosted && !peek);
+            Json response=state(informedRevision>1 && !peek);
             if(peek) {
                 // A peek leaves the alert window open for the next full snapshot.
                 Json row=Json::object(); row["cycle"]=cycle; row["seconds"]=response.at("seconds"); record("peek",row);
@@ -2824,11 +2825,11 @@ public:
         agentBuild=preset=="builder" || (scriptedRusher && !scriptedCohortUnits);
         informedRevision=options.informed; informed=informedRevision>0;
         fighterPartner=partner->fighterOnly() && observer && agentBuild && !scriptedRusher && !versus && !secondary && !options.hosted;
-        if(informed && (versus || secondary || !observer || scriptedRusher || !agentBuild))
+        if(informed && (versus || secondary || (!observer && !options.hosted) || scriptedRusher || !agentBuild))
             throw std::runtime_error("informed army directives need the single observer builder seat");
         if(lossOnLastBuilding && (versus || secondary)) throw std::runtime_error("the last-building loss rule needs a single seat");
-        if(realtime>0 && (versus || informed || secondary))
-            throw std::runtime_error("real time needs the single builder seat, not versus or informed");
+        if(realtime>0 && (versus || informedRevision==1 || secondary))
+            throw std::runtime_error("real time needs a single builder seat with plain or informed-v2 orders");
         realtimeSeat=agentBuild && realtime>0;
         if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
@@ -3427,7 +3428,7 @@ static void startSeat(Game& game, House& house, const Profile& profile) {
     bridge->label=profile.label;
     bridge->results=resultsDirectory(houseName,profile.id);
     Options options;
-    options.hosted=true; options.preset="builder"; options.label=profile.label;
+    options.hosted=true; options.preset="builder"; options.label=profile.label; options.informed=2;
     options.realtime=GAMESPEED_DEFAULT/double(game.getGameSpeed());
     options.gameID=std::to_string(game.getGameInitSettings().getRandomSeed())+"-h"+std::to_string(house.getHouseID());
     options.logPath=bridge->results+"/agent-turns.jsonl";

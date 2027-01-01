@@ -115,8 +115,10 @@ int runHostedAgentProbe() {
     settings.gameOptions.gameSpeed = GAMESPEED_MIN;  // eight times normal speed, the seat's real time
     std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTechLevel=8\n[MAP]\nSizeX=32\nSizeY=32\n";
     for(int y = 0; y < 32; ++y) { char row[16]; std::snprintf(row, sizeof(row), "%03d=", y); map += row + std::string(32, '%') + "\n"; }
+    const bool opening = std::getenv("SCENARIO_OPENING") != nullptr;
+    if(!opening) map += "[STRUCTURES]\nID000=Atreides,Const Yard,256,132\n";
     map += "[Harkonnen]\nCredits=5000\n[Atreides]\nCredits=5000\n[UNITS]\nID001=Harkonnen,MCV,256,1023,64,Guard\n";
-    map += "ID002=Atreides,MCV,256,132,64,Guard\n";  // (4, 4)
+    if(opening) map += "ID002=Atreides,MCV,256,132,64,Guard\n";  // (4, 4)
     GameInitSettings init("hosted-agent.ini", map, true, options);
     init.randomSeed = 42;
     GameInitSettings::HouseInfo human(HOUSE_HARKONNEN, 1);
@@ -149,14 +151,41 @@ int runHostedAgentProbe() {
         AgentSeat::serviceFrame(*game);
         SDL_Delay(1);
     };
-    // Only the deployment reply gives building instructions. Its plan must survive both unlocks.
-    while(agent->getNumItems(Structure_Refinery) == 0) {
-        require(millisecondsSince(started) < 90000, "Deployment plan never reached the Refinery");
+    const auto finish = [&] {
+        game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.
+        const auto ended = std::chrono::steady_clock::now();
+        while(!reported()) {
+            require(millisecondsSince(ended) < 30000, "The bridge wrote no score.json within 30 seconds of the game's end");
+            AgentSeat::serviceFrame(*game);
+            SDL_Delay(5);
+        }
+        game.reset(); currentGame = nullptr; pLocalHouse = nullptr; pLocalPlayer = nullptr;
+    };
+    if(opening) {
+        // Only the deployment reply gives building instructions. Its plan must survive both unlocks.
+        bool queuedTogether = false;
+        while(agent->getNumItems(Structure_Refinery) == 0) {
+            require(millisecondsSince(started) < 90000, "Deployment plan never reached the Refinery");
+            frame();
+            for(const auto* structure : structureList)
+                if(const auto* yard = dynamic_cast<const BuilderBase*>(structure);
+                   yard && yard->getOwner() == agent && yard->getItemID() == Structure_ConstructionYard)
+                    queuedTogether |= std::count_if(yard->getProductionQueue().begin(), yard->getProductionQueue().end(),
+                        [](const auto& order) { return order.itemID == Structure_WindTrap; }) >= 2;
+        }
+        // While the seat plays, QuantBot's own build orders are blocked: the Windtrap is the agent's.
+        require(queuedTogether && AgentSeat::ownsBuild(seat) && agent->getNumItems(Structure_WindTrap) == 2,
+                "The yard must queue both Windtraps together and build the conditional Refinery");
+        finish();
+        SDL_Log("SCENARIO_PASS: hosted_opening");
+        return MENU_QUIT_DEFAULT;
+    }
+    while(agent->getNumItems(Structure_WindTrap) == 0) {
+        require(millisecondsSince(started) < 90000, "The agent placed no Windtrap in 90 seconds (12 game minutes)");
         frame();
     }
     // While the seat plays, QuantBot's own build orders are blocked: the Windtrap is the agent's.
-    require(AgentSeat::ownsBuild(seat) && agent->getNumItems(Structure_WindTrap) == 1,
-            "The agent must build its own Windtrap and Refinery");
+    require(AgentSeat::ownsBuild(seat), "The seat stopped before its Windtrap appeared; QuantBot built it");
     SDL_Log("HOSTED_AGENT_BUILDING: cycle=%u wall_ms=%.0f", game->getGameCycleCount(), millisecondsSince(started));
 
     // With the role on None it can finish what it started, but nothing new for a game minute.
@@ -206,14 +235,7 @@ int runHostedAgentProbe() {
         require(near * 2 >= all, "The Quads attacked without waiting for the tanks");
     }
 
-    game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.
-    const auto ended = std::chrono::steady_clock::now();
-    while(!reported()) {
-        require(millisecondsSince(ended) < 30000, "The bridge wrote no score.json within 30 seconds of the game's end");
-        AgentSeat::serviceFrame(*game);
-        SDL_Delay(5);
-    }
-    game.reset(); currentGame = nullptr; pLocalHouse = nullptr; pLocalPlayer = nullptr;
+    finish();
 
     // Verify DuneBenchMenu loads multiple configured agents without "missing field: message",
     // lets the player switch between agents, disables Run for unconfigured/broken agents, and draws cleanly.

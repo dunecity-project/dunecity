@@ -286,7 +286,7 @@ def informed_seat(build, out):
         if missing:
             raise AssertionError(f'Informed brief lacks {missing}')
         # The hosted brief every player's model gets: a line for each item, and each producer's levels.
-        hosted, house = informed.hosted_brief(catalog), catalog['seat_house']
+        hosted, house = informed.build_brief(catalog, game.state, deadline=None, revision=2), catalog['seat_house']
         tech = next(h for h in catalog['houses'] if h['seat'])['tech_level']
         unexplained = [item['name'] for item in catalog['items'] if house in item['houses']
                        and f"- {item['name']} (item {item['id']}): " not in hosted]
@@ -688,13 +688,16 @@ def realtime_seat(build, out):
     (out / 'realtime' / 'summary.json').write_text(json.dumps(dict(final, lag_cycles=lags), indent=2) + '\n')
 
 
-def hosted_seat(build, out):
+def hosted_seat(build, out, *, opening=False):
     """The game hosts a configured agent profile: its bridge plays the house's builds while the game runs
     and reports the game when it ends; a game with an agent seat records no replay."""
-    out = out / 'hosted'
+    out = out / ('hosted-opening' if opening else 'hosted')
     env = profile_env(out, 'dunecity')
     profile = out / 'profile'
     command = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
+    if opening:
+        env['SCENARIO_OPENING'] = '1'
+        command += ' --opening'
     # The menu can only reach this scenario's Claude CLI, never a player's real login.
     cli = profile / 'claude'
     cli.write_text("""#!/bin/sh
@@ -727,6 +730,11 @@ esac
     score = json.loads(reports[0].read_text())
     if score['activation']['placed_buildings'] <= 0:
         raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
+    if opening:
+        first = json.loads((results / 'live-turns.jsonl').read_text().splitlines()[0])
+        if first['results'][1].get('status') != 'queued':
+            raise AssertionError('Hosted builder did not receive the informed seat attack order')
+        return
     if '"reason":"too weak' not in (results / 'live-turns.jsonl').read_text():
         raise AssertionError('No attack was refused as too weak')
     if (profile / 'replay' / 'auto.rpl').exists():
@@ -1093,6 +1101,7 @@ def main():
         last_building_loss(build, out)
         fighter_desk(build, out)
         realtime_seat(build, out)
+        hosted_seat(build, out, opening=True)
         hosted_seat(build, out)
         import bench_check
         (out / 'bench').mkdir()
