@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+BRANCH = 'integrate/feature-batch'
 BUNDLE = 'net.dunecity.DuneCity'
 APP = '6828374570'
 PUBLIC_GROUP = 'Public'   # the internal group "Team" gets every build by itself, without review
@@ -33,11 +34,22 @@ def output(*command, **options):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, **options).stdout
 
 
-def heavy(*command):
-    """Run under the machine's one build lock."""
+# Another task may land while the phone is tested or a build waits for the lock. So every build takes the release out
+# of Git itself, and staging is back on its branch before the lock is free again.
+ON_TAG = f'''
+[ "$(git branch --show-current)" = {BRANCH} ] && [ -z "$(git status --porcelain)" ] ||
+    {{ echo "Staging must be clean and on {BRANCH}" >&2; exit 1; }}
+trap 'git checkout --quiet {BRANCH}' EXIT
+git checkout --quiet --detach "$0"
+"$@"
+'''
+
+
+def heavy(version, *command):
+    """Run on the release's source, under the machine's one build lock."""
     print(shlex.join(command), flush=True)
     subprocess.run(['agent-workspace', 'run', '--project', 'dunecity', '--owner', f'ship-ios:{os.getpid()}', '--wait', '--',
-                    *command], cwd=ROOT, check=True)
+                    'bash', '-euc', ON_TAG, f'v{version}', *command], cwd=ROOT, check=True)
 
 
 class AppStoreConnect:
@@ -157,7 +169,7 @@ def test_on_phone(version):
     sys.path.insert(0, str(ROOT / 'scripts'))
     device = __import__('test-ios-phone').connected_iphone()
     identity, profile = development_signing(device)
-    heavy('bash', 'scripts/build-ios.sh', '--device', '--release-build', '--identity', identity, '--profile', profile)
+    heavy(version, 'bash', 'scripts/build-ios.sh', '--device', '--release-build', '--identity', identity, '--profile', profile)
     subprocess.run([sys.executable, 'scripts/test-ios-phone.py', '--device', device, '--app', 'build-ios-device/bin/dunecity.app',
                     '--output', str(SHOTS / f'ios-{version}')], cwd=ROOT, check=True)
 
@@ -176,12 +188,8 @@ def main():
     if store.build(args.version) or (UPLOADED.exists() and UPLOADED.read_text().strip() == args.version):
         print(f'{args.version} was already uploaded; not uploading it again')
     else:
-        def head(ref):
-            return output('git', 'rev-parse', ref, cwd=ROOT, text=True).strip()
-        if head('HEAD') != head(f'v{args.version}^{{commit}}') or output('git', 'status', '--porcelain', cwd=ROOT):
-            raise RuntimeError(f'Needs a clean checkout of v{args.version}')
         test_on_phone(args.version)
-        heavy('bash', 'scripts/build-ios.sh', '--testflight')
+        heavy(args.version, 'bash', 'scripts/build-ios.sh', '--testflight')
         UPLOADED.write_text(args.version + '\n')
     store.give_to_testers(store.wait_until_processed(args.version), notes)
 

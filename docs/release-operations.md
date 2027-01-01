@@ -32,6 +32,7 @@ and goes on from there.
 the iPhone wired to it (`scripts/test-ios-phone.py`), uploads it to TestFlight, fills in "What to Test"
 from the release notes, adds the Public group and submits it for Apple's beta review. A failed phone
 test uploads nothing. A failure here leaves the other platforms released; run the command again.
+Each build takes the tag out of Git under the build lock and then puts staging back, so other tasks can land meanwhile.
 
 The phone must be wired, unlocked and set never to lock (Settings, Display & Brightness, Auto-Lock).
 The test starts the game, sends it to the background and back, closes and reopens it, plays a match
