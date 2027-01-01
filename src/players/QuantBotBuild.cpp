@@ -3141,7 +3141,7 @@ bool QuantBot::factoryPrefersHarvester(BuildPass& pass, const BuilderBase* facto
         std::min((workers+1)*workerAnnualIncome(pass),refs*pass.bayAnnualIncome),
         currentGame->productionCycles(data[Unit_Harvester][houseID].buildtime),CityEconomyInvestmentPolicy::horizonCycles,
         DuneCity::kCyclesPerMinute)<=data[Unit_Harvester][houseID].price) return false;
-    if (economyRecoveryActive(pass) && workers < pass.spiceHarvesterTarget
+    if (economyRecoveryActive(pass) && workers < std::min(pass.spiceHarvesterTarget, DuneCity::kRecoveryFleetLimit)
         && (openingFleetIncomplete(pass) || pass.militaryValue >= DuneCity::kRecoveryGuardValue)) return true;
     return CityEconomyInvestmentPolicy::preferFactoryHarvester(pass.itemCount[Unit_Harvester],
         pass.citySimEnabled ? pass.fundedHarvesterTarget : pass.spiceHarvesterTarget,pass.militaryValue,pass.militaryBudget,

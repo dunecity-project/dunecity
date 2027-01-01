@@ -610,6 +610,7 @@ QuantBotConfig::QuantBotConfig() {
     force.siloFillPercent = 0;
     force.fundedClassicProduction = true;
     force.economyRecovery = true;
+    force.cashFactories = true;
     force.trooperSupport = true; // Provisional shared-candidate ON; outcome gate decides the final default.
     force.zoneGarrison = false;  // Stefan, 2026-11-27: "AI can also garasion its own buildings defensively"
     // Stefan, 2026-11-27: "try behaviour where the ai tries capuring undefended buildings or mass
@@ -1227,6 +1228,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setIntValue("Force Concentration", "SiloFillPercent", force.siloFillPercent);
         iniFile.setBoolValue("Force Concentration", "FundedClassicProduction", force.fundedClassicProduction);
         iniFile.setBoolValue("Force Concentration", "EconomyRecovery", force.economyRecovery);
+        iniFile.setBoolValue("Force Concentration", "CashFactories", force.cashFactories);
         iniFile.setBoolValue("Force Concentration", "TrooperSupport", force.trooperSupport);
         iniFile.setBoolValue("Force Concentration", "ZoneGarrison", force.zoneGarrison);
         iniFile.setBoolValue("Force Concentration", "ZoneCaptureRaid", force.zoneCaptureRaid);
@@ -1703,6 +1705,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     if (siloFill == 0 || siloFill == 80 || siloFill == 90) force.siloFillPercent = siloFill;
     force.fundedClassicProduction = iniFile.getBoolValue("Force Concentration", "FundedClassicProduction", force.fundedClassicProduction);
     force.economyRecovery = iniFile.getBoolValue("Force Concentration", "EconomyRecovery", force.economyRecovery);
+    force.cashFactories = iniFile.getBoolValue("Force Concentration", "CashFactories", force.cashFactories);
     force.trooperSupport = iniFile.getBoolValue("Force Concentration", "TrooperSupport", force.trooperSupport);
     force.zoneGarrison = iniFile.getBoolValue("Force Concentration", "ZoneGarrison", force.zoneGarrison);
     force.zoneCaptureRaid = iniFile.getBoolValue("Force Concentration", "ZoneCaptureRaid", force.zoneCaptureRaid);
@@ -2571,6 +2574,7 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.siloFillPercent) addNamed("siloFillPercent", force.siloFillPercent);
     addNamed("fundedClassicProduction", force.fundedClassicProduction);
     addNamed("economyRecovery", force.economyRecovery);
+    addNamed("cashFactories", force.cashFactories);
     addNamed("trooperSupport", force.trooperSupport);
     if (force.zoneGarrison) addNamed("zoneGarrison", force.zoneGarrison);
     if (force.zoneCaptureRaid) addNamed("zoneCaptureRaid", force.zoneCaptureRaid);

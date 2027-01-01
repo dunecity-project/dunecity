@@ -16,6 +16,9 @@ inline int vanillaHarvesterTarget(int spice, int competitors, int capacity) {
 // and a guard worth five tanks is army enough to keep investing in workers. The older rule asked for
 // an army worth twice the fleet, which a house whose army keeps dying never reached again.
 inline constexpr int kRecoveryGuardValue = 1500;
+// Past this fleet the army balance decides again: Brutal wants 100 workers, and a guard of 1,500 until then
+// left its extra factories on harvesters while a Hard house, full at 40, built tanks and beat it.
+inline constexpr int kRecoveryFleetLimit = 40;
 inline int recoveryFleet(int refineries, int workerTarget) {
     return std::min(std::max(0, workerTarget), std::max(6, 2 * std::max(0, refineries)));
 }

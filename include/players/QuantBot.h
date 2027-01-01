@@ -3171,6 +3171,7 @@ private:
     // Planning helpers shared by the producers and yards (QuantBotBuild.cpp).
     bool openingFleetIncomplete(const BuildPass& pass) const;
     bool economyRecoveryActive(const BuildPass& pass) const;
+    bool cashFactoryDue(BuildPass& pass, const BuilderBase* yard);
     bool facesLargerEnemyTeam() const;
     bool openingWorkersNeeded(BuildPass& pass);
     int harvesterInvestmentReserve(BuildPass& pass);

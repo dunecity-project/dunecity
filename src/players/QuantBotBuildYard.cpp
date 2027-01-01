@@ -664,6 +664,13 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             if (yardTurn.skipRemainingStructureLogic) break;
         }
     }
+    // Idle money is a production shortage. A silo would only hold more of it, and with one yard an endless
+    // run of silos kept the second factory from being built.
+    if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
+        && cashFactoryDue(pass, turn.pBuilder)) {
+        yardTurn.itemID = Structure_HeavyFactory; yardTurn.structureRule = "cash_factory_expansion";
+        yardTurn.skipRemainingStructureLogic = true;
+    }
     // Power recovery and a present air threat keep priority. Storage consumes
     // only its own price, leaving useful army/defence/city spending available.
     if ((botConfig().force.storageCapacity || pass.techSavings)
@@ -2789,6 +2796,28 @@ void QuantBot::selectCrimeService(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         .set("selected",selected).set("item",int(yardTurn.itemID)).set("price",price)
         .set("spendable",pass.money).set("projected_cash",pass.cashFlow.projectedCash)
         .set("saving",yardTurn.serviceSavingHold));
+}
+
+// CashFactories: another Heavy Factory while the money for it and its tanks lies idle. The target grows by
+// one for every 4,000 spare credits, within what the harvesters support. One yard stays free for the rest.
+// Idle money is the whole test: a new factory that is still upgrading is not busy, but no reason to wait.
+bool QuantBot::cashFactoryDue(BuildPass& pass, const BuilderBase* yard) {
+    const int factories = getHouse()->getNumItems(Structure_HeavyFactory);
+    const int planned = pass.itemCount[Structure_HeavyFactory];
+    return botConfig().force.cashFactories && gameMode == GameMode::Custom && pass.vanillaEconomy
+        && !campaignPolicyApplies() && !builderOnly() && !costlyEconomy()
+        && factories > 0 && planned - factories < std::max(1, getHouse()->getNumItems(Structure_ConstructionYard) - 1)
+        && !openingWorkersNeeded(pass)
+        && pass.militaryValue < pass.militaryBudget && !getHouse()->isGroundUnitLimitReached()
+        && planned < DuneCity::vanillaFactoryTarget(
+            QuantBotBuildPolicy::desiredHeavyFactories(false, 0, pass.money, factories,
+                pass.activeHeavyFactoryCount, recentFactoryLossCount()), getAIHarvesterCount(), pass.money)
+        && (!pass.sharedSpending || pass.fundedCityProduction
+            || std::any_of(pass.capitalCandidates.begin(), pass.capitalCandidates.end(), [&](const auto& c) {
+                return c.builder == yard->getObjectID() && c.item == Structure_HeavyFactory && c.score > 0;
+            }))
+        && campaignAvailableToBuild(yard, Structure_HeavyFactory)
+        && findPlaceLocation(Structure_HeavyFactory).isValid();
 }
 
 void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn) {

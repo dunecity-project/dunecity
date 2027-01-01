@@ -105,6 +105,18 @@ def losing_houses_rebuild(build, out, *arguments):
         raise AssertionError(f'Hard houses that lost their army never rebuilt their economy: harvesters {harvesters}')
 
 
+def idle_money_builds_factories(build, out, *arguments):
+    """Hard against Hard on Snake Pass: a house with money lying idle must add vehicle factories, not an endless
+    run of silos. Without that the two share 5 factories of any kind after 21 minutes, with it more than 10."""
+    text, _ = campaign(build, out, '--scenario', '--local-spectator', '--minutes', '21', '--seed', '1',
+                       '--scenario-sides', '0:1:qBotHard,1:2:qBotHard', '--custom-map',
+                       str(ROOT / 'data/maps/skirmish/Classic/4P - 128x128 - Snake Pass.ini'), *arguments)
+    last = {int(row['house']): row for row in rows(text, 'ELIMINATION_SAMPLE')}
+    state = {house: dict(factories=int(row['factories']), credits=int(row['credits'])) for house, row in last.items()}
+    if len(state) != 2 or sum(house['factories'] for house in state.values()) < 8:
+        raise AssertionError(f'Rich AI houses never added factories: {state}')
+
+
 def turret_upkeep(build, out):
     """Concrete Required campaign with a support partner: every turret an AI places stands on concrete
     (or had its own concrete slab laid on that tile right before combat blew it up mid-build),
@@ -1046,6 +1058,7 @@ def main():
         four_ai(build, out / 'skirmish', 'vanilla')
         inland_refinery(build, out / 'inland')
         losing_houses_rebuild(build, out / 'rebuild')
+        idle_money_builds_factories(build, out / 'factories')
     elif args.scenario == 'dunecity_4ai_skirmish':
         four_ai(build, out, 'dunecity')
     elif args.scenario == 'determinism_same_seed':

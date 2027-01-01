@@ -755,6 +755,9 @@ FundedClassicProduction=1
 # Non-city Custom games, Medium and up: rebuild to two harvesters per refinery before optional spending,
 # then keep adding harvesters behind a guard worth 1,500. 0: only with an army worth twice the harvesters.
 EconomyRecovery=1
+# Non-city Custom games: while 4,000 credits per extra Heavy Factory lie idle, build that factory before
+# another silo. 0: silos first, factories from 20,000 credits.
+CashFactories=1
 # DuneCity-content Custom games: WOR rocket infantry for air/armour and army escorts.
 # Six standing; reactive air floor up to18. Infantry strategy retains its existing quota.
 # ON at Stefan's direction despite unproven adoption/Starport acceptance; see HANDOVER.

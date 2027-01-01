@@ -882,6 +882,9 @@ struct QuantBotConfig {
         /// refinery rebuilds them first, and beyond that needs only a small guard, not an army worth
         /// twice its harvesters, to keep growing. Never campaigns, cities or costly-refinery mods.
         bool economyRecovery;
+        /// Default on: non-city Custom games. While money lies idle, the next Heavy Factory comes before
+        /// another silo. Never campaigns, cities or costly-refinery mods.
+        bool cashFactories;
         /// DuneCity-content Custom games: bounded rocket infantry for aircraft,
         /// armour and escorts, using existing infantry shares/economy reserves.
         /// Default ON at Stefan's direction despite unproven acceptance; see HANDOVER.

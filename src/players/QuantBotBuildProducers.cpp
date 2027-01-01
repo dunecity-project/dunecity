@@ -84,7 +84,9 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     if (recoverBuilderConstruction(pass, turn)) return;
     // Storage overflow must reach the real founded queue before optional tech/pacing holds.
     // A paid colony job and already accepted construction retain their ownership above.
+    // A funded Heavy Factory goes first: it turns the overflow into an army (cashFactoryDue).
     if (storageOverflowRecovery && turn.pBuilder->getItemID() == Structure_ConstructionYard
+        && !cashFactoryDue(pass, turn.pBuilder)
         && storageExpansionItem(pass, turn.pBuilder) == Structure_Silo
         && queueFoundedStructure(pass, turn, Structure_Silo, __LINE__, "storage_overflow_recovery")) {
         ++pass.itemCount[Structure_Silo];
