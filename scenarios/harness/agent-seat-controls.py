@@ -64,7 +64,7 @@ def parity_case(build, results, probe_args, *, custom=False):
     kwargs = dict(preset='none', opponent_preset='none', minutes=30, seed=43, house='atreides',
                   partner_difficulty='hard', enemy_difficulty='hard', extra_args=probe_args)
     if custom:
-        kwargs['custom_map'] = ROOT / 'data/maps/singleplayer/2P - 64x64 - Duality.ini'
+        kwargs['custom_map'] = ROOT / 'data/maps/skirmish/Classic/2P - 64x64 - Duality.ini'
     else:
         kwargs['skirmish'] = FIXTURE
     with digest_interval(), VersusGame(build, results / name, **kwargs) as game:

@@ -87,7 +87,7 @@ def inland_refinery(build, out, *arguments):
     build its Refinery and have a harvester within five minutes."""
     text, _ = campaign(build, out, '--scenario', '--local-spectator', '--minutes', '5', '--seed', '43',
                        '--scenario-sides', SIDES, '--custom-map',
-                       str(ROOT / 'data/maps/multiplayer/4P - 128x128 - Moshpit with Garbages.ini'), *arguments)
+                       str(ROOT / 'data/maps/skirmish/Classic/4P - 128x128 - Moshpit with Garbages.ini'), *arguments)
     harvesters = {int(row['house']): int(row['harvesters']) for row in rows(text, 'ELIMINATION_SAMPLE')}
     if len(harvesters) != 4 or not all(harvesters.values()):
         raise AssertionError(f'AI houses without sand in building range never got an income: harvesters {harvesters}')
@@ -99,7 +99,7 @@ def losing_houses_rebuild(build, out, *arguments):
     sides = ','.join(f'{house}:{2 if house == 1 else 1}:qBot{"Brutal" if house == 1 else "Hard"}' for house in range(5))
     text, _ = campaign(build, out, '--scenario', '--local-spectator', '--minutes', '16', '--seed', '1',
                        '--scenario-sides', sides, '--custom-map',
-                       str(ROOT / 'data/maps/singleplayer/5P - 128x128 - All against Atreides.ini'), *arguments)
+                       str(ROOT / 'data/maps/skirmish/Classic/5P - 128x128 - All against Atreides.ini'), *arguments)
     harvesters = {int(row['house']): int(row['harvesters']) for row in rows(text, 'ELIMINATION_SAMPLE')}
     if len(harvesters) != 5 or sum(count for house, count in harvesters.items() if house != 1) < 80:
         raise AssertionError(f'Hard houses that lost their army never rebuilt their economy: harvesters {harvesters}')
@@ -832,7 +832,7 @@ def street_fight_map(build, out):
     layered Rocket Turrets, Repair Yard, and no Airports or Palaces."""
     from agent_seat import Game
 
-    map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
+    map_path = ROOT / 'data/maps/skirmish/City maps/4P - 64x64 - 2v2 - Street Fight.ini'
     sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard,3:1:qBotHard'
     expected_starport = {27, 28, 29, 31, 32, 33, 34, 35, 36, 39, 40, 41, 42, 43, 44, 46, 47}
     opts = out / 'options.ini'

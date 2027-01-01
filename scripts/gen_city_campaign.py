@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the original maps shared by the three city campaigns and legacy saves.
 
-Stable file IDs in data/maps/singleplayer/DCITY_M01.INI .. DCITY_M16.INI, the original campaign,
+Stable file IDs in data/maps/campaigns/DuneCity/DCITY_M01.INI .. DCITY_M16.INI, the original campaign,
 alternate between (DCITY_M17.INI, added later, is also a Build from Scratch map):
   - Odd missions:  Build from Scratch (all houses start with 1 Construction Yard + 5000 credits;
                    natural terrain with 5-10% mountains, 30-40% sand, low spice, and buildable rock)
@@ -23,7 +23,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 import math
 
 REPO = Path(__file__).resolve().parent.parent
-OUT_DIR = REPO / "data" / "maps" / "singleplayer"
+OUT_DIR = REPO / "data" / "maps" / "campaigns" / "DuneCity"
 
 PLAYER_HOUSE = "Atreides"
 ENEMY_ORDER = [

@@ -7,7 +7,7 @@ the reading is scripts/import-razor-missions.py's; what lies here is where its t
 Every number, map and position comes from the ROM. Where the authors' own balance sheet (knowledge_base_2.0.1.pdf,
 written for 2.0.1) says otherwise, the ROM of 2.1.2 is followed.
 
-Writes mods/TournamentEdition/{mod.ini,ObjectData.ini,GameOptions.ini} and "data/maps/multiplayer/2P - * - TE - *"
+Writes mods/TournamentEdition/{mod.ini,ObjectData.ini,GameOptions.ini} and "data/maps/skirmish/Tournament duels/2P - * - TE - *"
 (map and picture).
 
     uv run --no-project --with pillow python3 scripts/import-tournament-edition.py ROM
@@ -369,7 +369,7 @@ def main() -> None:
     (ROOT / "include/units/TournamentRomData.h").write_text(movement_header(rom))
     (ROOT / "include/misc/TournamentEditionTerrainRomData.h").write_text(rz.export_buildable_header([rom]))
     (ROOT / "include/players/TournamentAIRomData.h").write_text(ai_header(rom))
-    maps = ROOT / "data/maps/multiplayer"
+    maps = ROOT / "data/maps/skirmish/Tournament duels"
     for number in range(1, MAPS + 1):
         name, text, *drawing = duel(rom, number)
         (maps / f"{name}.ini").write_text(text)

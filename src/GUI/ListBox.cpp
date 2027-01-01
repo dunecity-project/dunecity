@@ -15,7 +15,10 @@
  *  along with Dune Legacy.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+#include <numeric>
 #include <GUI/ListBox.h>
+#include <misc/TextFit.h>
 
 ListBox::ListBox() {
     enableResizing(true,true);
@@ -205,9 +208,30 @@ void ListBox::updateTextures() {
             if (i >= getNumEntries())
                 break;
 
-            sdl2::surface_ptr pSurface = sdl2::surface_ptr{ GUIStyle::getInstance().createListBoxEntry( getSize().x - 4, getEntry(i),
-                                                                                                        bHighlightSelectedElement && (i == selectedElement),
-                                                                                                        color) };
+            const bool highlighted = bHighlightSelectedElement && (i == selectedElement);
+            const std::string text = getEntry(i);
+            sdl2::surface_ptr pSurface = sdl2::surface_ptr{ GUIStyle::getInstance().createListBoxEntry( getSize().x - 4,
+                                                                                                        columnWidths.empty() ? text : std::string(),
+                                                                                                        highlighted, color) };
+            if(!columnWidths.empty()) {
+                const int right = getSize().x - 4 - (isScrollbarVisible() ? scrollbar.getSize().x : 0);
+                int x = 0, width = std::max(1, right - std::accumulate(columnWidths.begin(), columnWidths.end(), 0));
+                SDL_Rect cell{};
+                size_t begin = 0;
+                for(size_t column = 0; column <= columnWidths.size(); ++column) {
+                    const size_t end = begin == std::string::npos ? begin : text.find('\t', begin);
+                    if(column > 0) width = columnWidths[column - 1];
+                    cell = SDL_Rect{ x, 0, width, pSurface->h };
+                    if(begin != std::string::npos && begin < text.size() && end != begin) {
+                        auto pCell = GUIStyle::getInstance().createListBoxEntry(width, fitText(text.substr(begin, end == std::string::npos ? end : end - begin), width - 7), false, color);
+                        SDL_Rect cellDest = cell;
+                        SDL_BlitSurface(pCell.get(), nullptr, pSurface.get(), &cellDest);
+                    }
+                    begin = end == std::string::npos ? end : end + 1;
+                    x += width;
+                }
+                if(entryPainter) entryPainter(pSurface.get(), i, cell);
+            }
 
             SDL_Rect dest = calcDrawingRect(pSurface.get(), 0, (i - firstVisibleElement) * static_cast<int>(GUIStyle::getInstance().getListBoxEntryHeight()));
             SDL_BlitSurface(pSurface.get(), nullptr, pForegroundSurface.get(), &dest);

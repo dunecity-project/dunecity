@@ -17,6 +17,8 @@ Use `--owner OWNER` to identify the landing and `--dry-run` to print its plan.
 
 `ship-release.py` defaults to a dry run. It refuses dirty staging or a HEAD that
 is not the last good SHA. First write and land `releases/desktop/X.Y.Z.md`.
+Run `scripts/update-map-popularity.py` with it: that refreshes the map ratings new, offline
+and browser players start with (desktop copies fetch the current ones once a day).
 Shipping bumps the three version files if needed, commits them, creates `vX.Y.Z`,
 and pushes main, staging and the tag together. It refuses a commit whose Linux,
 Windows or browser build already failed on GitHub. It observes CI and both distribution

@@ -19,7 +19,7 @@ M3tro_DuneII_Full_Version_rus.gen in the same folder, whose texts are newer than
 Every table, map, damage multiplier and tile comes straight from the ROMs. Nothing in the output is
 written by hand except the engine mapping below and the translation of Missions 2.
 
-Writes data/maps/singleplayer/{RAZOR*,FULLV}_<H|A|O|F|S>0<1-9>.INI, mods/{Razor,FullVersion}/ObjectData.ini,
+Writes data/maps/campaigns/<set>/{RAZOR*,FULLV}_<H|A|O|F|S>0<1-9>.INI, mods/{Razor,FullVersion}/ObjectData.ini,
 include/players/RazorAIRomData.h, include/units/RazorMovementRomData.h and imported_sprites/megadrive/razor/*.png.
 
     uv run --no-project --with pillow python3 scripts/import-razor-missions.py FOLDER FullVersion_R82c_EN.gen
@@ -47,17 +47,18 @@ class Campaigns(NamedTuple):
     name: str
     rom: str
     houses: str
+    folder: str            # in data/maps/campaigns
 
 
 SETS = (
-    Campaigns("RAZOR", "Razor Missions", "dune_razor_missions", "HAOFS"),
-    Campaigns("RAZOR2", "Razor Missions 2", "dune_razor_missions_2", "HA"),
-    Campaigns("RAZORO", "Razor Missions Origins", "dune_razor_missions_origins", "HAO"),
-    Campaigns("RAZORD", "Razor Missions Dynasty", "dune_razor_missions_dynasty", "HAO"),
-    Campaigns("RAZORR", "Razor Missions Remix", "dune_razor_missions_remix", "HAOF"),
+    Campaigns("RAZOR", "Razor Missions", "dune_razor_missions", "HAOFS", "Razor Missions"),
+    Campaigns("RAZOR2", "Razor Missions 2", "dune_razor_missions_2", "HA", "Razor Missions 2"),
+    Campaigns("RAZORO", "Razor Missions Origins", "dune_razor_missions_origins", "HAO", "Razor Origins"),
+    Campaigns("RAZORD", "Razor Missions Dynasty", "dune_razor_missions_dynasty", "HAO", "Razor Dynasty"),
+    Campaigns("RAZORR", "Razor Missions Remix", "dune_razor_missions_remix", "HAOF", "Razor Remix"),
 )
 
-FULL_VERSION_SET = Campaigns("FULLV", "Full Version", "FullVersion_R82c_EN", "HAOFS")
+FULL_VERSION_SET = Campaigns("FULLV", "Full Version", "FullVersion_R82c_EN", "HAOFS", "Full Version")
 
 # --- ROM addresses, the same in every ROM of R82 V25. Rom.at() gives another hack's address of the same table ----
 MAPS, MISSIONS, TEXTS = 0x83C04, 0x83CB8, 0x83D6C
@@ -1473,7 +1474,7 @@ def write_missions(rom: Rom, campaigns: Campaigns, changes: list[str], english: 
         for number in range(1, 10):
             texts = translated[f"{letter}{number}"] if english is None else \
                 [english.text(5 + (TEXT_ORDER[house] * 9 + number - 1) * 4 + k) for k in range(4)]
-            path = ROOT / "data/maps/singleplayer" / f"{campaigns.prefix}_{letter}{number:02}.INI"
+            path = ROOT / "data/maps/campaigns" / campaigns.folder / f"{campaigns.prefix}_{letter}{number:02}.INI"
             localized = russian if russian is not None else rom if rom.russian else None
             text = (mission_ini(rom, campaigns, texts, changes, house, number)
                     + (localized_briefing(localized, house, number) if localized is not None else ""))

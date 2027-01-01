@@ -290,7 +290,7 @@ void CivWarsMenu::onSaveMap() {
         const auto result = CivWarsGenerator::generate(params, RandomSkirmish::loadCatalogue(SkirmishGenerator::Mode::DuneCity));
         const auto path = RandomSkirmish::saveMap(result);
         openWindow(MsgBox::create(path.empty() ? _("The map could not be saved.")
-            : _("Saved to MP User Maps:") + "\n" + result.name + ".ini"));
+            : _("Saved to My maps:") + "\n" + result.name + ".ini"));
     } catch(const std::exception& error) { openWindow(MsgBox::create(error.what())); }
 }
 

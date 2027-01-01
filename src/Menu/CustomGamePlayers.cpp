@@ -235,10 +235,17 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
         const int crestGap = MenuTheme::isDesertUISkin() ? 11 + 53 + 6 - 24 : 0;
         if(crestGap > 0) setupMapRow.addWidget(HSpacer::create(crestGap));
         setupMapRow.addWidget(Label::create(_("Map")), 40);
-        for(size_t i = 0; i < setup->maps.size(); ++i)
-            setupMap.addEntry(getBasename(setup->maps[i], true), static_cast<int>(i));
-        setupMap.setSelectedItem(setup->map);
-        setupMap.setOnSelectionChange([this](bool interactive) { if(interactive) { setup->map = setupMap.getSelectedIndex(); rebuildSetup(false); } });
+        // A quick change to another skirmish map, or to another mission of the same campaign. Back opens all folders.
+        const auto folderOf = [](const std::string& path) { return getDirname(path); };
+        const auto isMission = [](const std::string& path) { return path.find("/maps/campaign") != std::string::npos; };
+        const auto& current = setup->maps[setup->map];
+        for(size_t i = 0; i < setup->maps.size(); ++i) {
+            const auto& path = setup->maps[i];
+            if(isMission(current) ? folderOf(path) != folderOf(current) : isMission(path)) continue;
+            setupMap.addEntry(getBasename(path, true), static_cast<int>(i));
+            if(static_cast<int>(i) == setup->map) setupMap.setSelectedItem(setupMap.getNumEntries() - 1);
+        }
+        setupMap.setOnSelectionChange([this](bool interactive) { if(interactive) { setup->map = setupMap.getSelectedEntryIntData(); rebuildSetup(false); } });
         setupMapRow.addWidget(&setupMap, 1.0);
         setupBrowseMaps.setText(_("Browse Maps"));
         setupBrowseMaps.setOnClick([this]() { onCancel(); });
@@ -251,7 +258,7 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
             if(!interactive) return;
             setup->mod = setupMod.getSelectedIndex();
             if(setup->mod >= 0 && setup->mod < static_cast<int>(setup->mods.size()))
-                rememberCustomGameMod(setup->mods[setup->mod].name);
+                rememberCustomGameMod(setup->playerMod = setup->mods[setup->mod].name);
             rebuildSetup(false);
         });
         setupMapRow.addWidget(&setupMod, 155);

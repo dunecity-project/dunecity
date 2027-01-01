@@ -2,7 +2,7 @@
 """Deterministic generator for the ten DuneCity single-player city scenarios.
 
 All ten missions are stand-alone Atreides-human maps written into
-``data/maps/singleplayer/``.  Three filenames are published identities and are
+``data/maps/skirmish/City maps/``.  Three filenames are published identities and are
 regenerated in place; the other seven are new:
 
   2P - 128x128 - Sihaya Basin.ini       cramped shelf, colonise separated rock
@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
-OUT_DIR = REPO / "data" / "maps" / "singleplayer"
+OUT_DIR = REPO / "data" / "maps" / "skirmish" / "City maps"
 
 # ---------------------------------------------------------------------------
 # Terrain characters -- INIMapLoader.cpp:393-467

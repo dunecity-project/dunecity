@@ -7,7 +7,7 @@ Every map, mission, briefing, unit/structure stat, movement throttle, buildable 
 and metatile sheet comes straight from the 1993 ROM. Nothing is invented by hand.
 
 Writes:
-  - data/maps/singleplayer/SEGA_{H,A,O}0{1..9}.INI
+  - data/maps/campaigns/Sega 1993/SEGA_{H,A,O}0{1..9}.INI
   - mods/SegaOriginal/{mod.ini, GameOptions.ini, ObjectData.ini}
   - include/units/SegaOriginalMovementRomData.h
   - include/misc/SegaOriginalTerrainRomData.h
@@ -695,7 +695,7 @@ def main() -> None:
     (ROOT / "include/players/SegaOriginalAIRomData.h").write_text(ai_header(rom))
 
     # 3. 27 unmodified campaign missions: SEGA_{H,A,O}0{1..9}.INI
-    maps_dir = ROOT / "data/maps/singleplayer"
+    maps_dir = ROOT / "data/maps/campaigns/Sega 1993"
     for house, letter in ((0, "H"), (1, "A"), (2, "O")):
         for number in range(1, 10):
             (maps_dir / f"SEGA_{letter}0{number}.INI").write_text(mission_ini(rom, house, number))

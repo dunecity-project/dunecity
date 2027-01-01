@@ -104,14 +104,15 @@ def check_payload(javascript, data, skin_payload=None, frame_payload=None):
         name = '/mods/dunecity/graphics_skins/' + relative
         if files.get(name) != expected:
             raise ValueError('Missing or corrupt DuneCity skin payload: ' + relative)
-    map_root = Path(__file__).resolve().parents[1] / 'data/maps/singleplayer'
+    map_root = Path(__file__).resolve().parents[1] / 'data/maps/skirmish'
+    map_folder = {path.name: path.parent for path in map_root.glob('*/*.ini')}
     for relative in CITY_MAPS:
-        name = '/maps/singleplayer/' + relative
-        if files.get(name) != (map_root / relative).read_bytes():
+        name = f'/maps/skirmish/{map_folder[relative].name}/{relative}'
+        if files.get(name) != (map_folder[relative] / relative).read_bytes():
             raise ValueError('Missing or corrupt DuneCity map payload: ' + relative)
     for relative in CITY_MAP_METADATA:
-        name = '/maps/singleplayer/' + relative
-        if files.get(name) != (map_root / relative).read_bytes():
+        name = f'/maps/skirmish/{map_folder[relative].name}/{relative}'
+        if files.get(name) != (map_folder[relative] / relative).read_bytes():
             raise ValueError('Missing or corrupt DuneCity map metadata: ' + relative)
     return {'verified_family_files': verified_family_files,
             'verified_shared_faction_frames': len(frame_payload),

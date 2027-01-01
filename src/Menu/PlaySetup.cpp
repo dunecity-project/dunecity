@@ -10,6 +10,8 @@
 #include <FileClasses/INIFile.h>
 #include <FileClasses/TextManager.h>
 #include <GUI/MsgBox.h>
+#include <INIMap/MapCatalogue.h>
+#include <INIMap/MapLibrary.h>
 #include <GUI/dune/LoadSaveWindow.h>
 #include <misc/FileSystem.h>
 #include <misc/IMemoryStream.h>
@@ -32,14 +34,13 @@ std::string userDirectory(const char* name) {
 }
 
 std::vector<std::string> maps() {
-    std::vector<std::string> result;
-    for(const char* kind : {"singleplayer", "multiplayer"}) {
-        std::string dir = getDuneLegacyDataDir() + "/maps/" + kind + "/";
-        if(getFileNamesList(dir, "ini", true).empty()) dir = getDuneLegacyDataDir() + "/data/maps/" + kind + "/";
-        for(const auto& source : {dir, userDirectory((std::string("maps/") + kind + "/").c_str())}) {
-            if(source.empty()) continue;
-            for(const auto& file : getFileNamesList(source, "ini", true)) result.push_back(source + file);
-        }
+    std::vector<std::string> result, directories;
+    for(const auto& folder : MapLibrary::bundledFolders()) directories.push_back(folder.path);
+    for(const auto& directory : MapCatalogue::userDirectories()) directories.push_back(directory);
+    for(const auto& directory : directories) {
+        if(directory.empty()) continue;
+        for(const auto& file : getFileNamesList(directory, "ini", true))
+            if(MapCatalogue::isMapFile(file)) result.push_back(directory + file);
     }
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
         return strToLower(getBasename(a)) < strToLower(getBasename(b));
@@ -208,11 +209,11 @@ void playCustomGame(bool online, bool publicGame, bool randomMap, bool civilizat
             setup.map = static_cast<int>(setup.maps.size());
             setup.maps.push_back(path);
         } else setup.map = static_cast<int>(found - setup.maps.begin());
-        setup.mapCategory = 3;
+        setup.mapFolder = MapLibrary::kMyMaps;
         chooseMap = false;
     } else if(const int duel = firstDuelMap(setup.maps); duel >= 0) {
         setup.map = duel;
-        setup.mapCategory = 2;
+        setup.mapFolder = MapLibrary::kTournamentDuels;
     }
     if(setup.maps.empty()) { PlayError(_("No custom maps found. Create a map in Editors > Map Editor, then return here.")).showMenu(); return; }
     for(;;) {

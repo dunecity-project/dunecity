@@ -12,12 +12,12 @@
 /// Razor mod's units; the Full Version (M3tro) has five, played with its own mod's.
 namespace RazorMissionsCampaign {
 
-inline constexpr const char* kMapDirectory = "maps/singleplayer";
 inline constexpr int kMissionCount = 9;     ///< per house
 
 /// One hack: a set of campaigns, one per house.
 struct Set {
     const char* prefix;                 ///< of its mission files
+    const char* directory;              ///< of its mission files, relative to each data search path
     const char* mod;                    ///< whose units and rules it is played with
     const char* name;
     const char* menuName;
@@ -27,19 +27,19 @@ struct Set {
 
 /// The order is that of the tables in RazorAIRomData.h and of SETS in scripts/import-razor-missions.py.
 inline constexpr std::array<Set, 7> kSets = {{
-    {"RAZOR", "Razor", "Razor Missions", N_("Razor Missions"), N_("Five new campaigns, in the style of\nCommand & Conquer."),
+    {"RAZOR", "maps/campaigns/Razor Missions", "Razor", "Razor Missions", N_("Razor Missions"), N_("Five new campaigns, in the style of\nCommand & Conquer."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR}},
-    {"RAZOR2", "Razor", "Razor Missions 2", N_("Missions 2"), N_("The sequel: hunt the Sardaukar conspiracy\nacross long and very large maps."),
+    {"RAZOR2", "maps/campaigns/Razor Missions 2", "Razor", "Razor Missions 2", N_("Missions 2"), N_("The sequel: hunt the Sardaukar conspiracy\nacross long and very large maps."),
         {HOUSE_ATREIDES, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID, HOUSE_INVALID}},
-    {"RAZORO", "Razor", "Razor Missions Origins", N_("Origins"), N_("The campaigns of the original game,\nagainst much stronger enemy bases."),
+    {"RAZORO", "maps/campaigns/Razor Origins", "Razor", "Razor Missions Origins", N_("Origins"), N_("The campaigns of the original game,\nagainst much stronger enemy bases."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
-    {"RAZORD", "Razor", "Razor Missions Dynasty", N_("Dynasty"), N_("Maps from Dune II on DOS, with little\nrock to build on."),
+    {"RAZORD", "maps/campaigns/Razor Dynasty", "Razor", "Razor Missions Dynasty", N_("Dynasty"), N_("Maps from Dune II on DOS, with little\nrock to build on."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
-    {"RAZORR", "Razor", "Razor Missions Remix", N_("Remix"), N_("Four more campaigns, against bases that\nare large from the first mission."),
+    {"RAZORR", "maps/campaigns/Razor Remix", "Razor", "Razor Missions Remix", N_("Remix"), N_("Four more campaigns, against bases that\nare large from the first mission."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_INVALID}},
-    {"FULLV", "FullVersion", "Dune Full Version", N_("Full Version"), N_("Five campaigns by M3tro, with new units\nsuch as the Annihilator and the SU-33."),
+    {"FULLV", "maps/campaigns/Full Version", "FullVersion", "Dune Full Version", N_("Full Version"), N_("Five campaigns by M3tro, with new units\nsuch as the Annihilator and the SU-33."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_FREMEN, HOUSE_SARDAUKAR}},
-    {"SEGA", "SegaOriginal", "Sega Original (1993)", N_("Sega 1993"), N_("The unmodified 1993 Sega Mega Drive\ncampaigns for Atreides, Ordos and Harkonnen."),
+    {"SEGA", "maps/campaigns/Sega 1993", "SegaOriginal", "Sega Original (1993)", N_("Sega 1993"), N_("The unmodified 1993 Sega Mega Drive\ncampaigns for Atreides, Ordos and Harkonnen."),
         {HOUSE_ATREIDES, HOUSE_ORDOS, HOUSE_HARKONNEN, HOUSE_INVALID, HOUSE_INVALID}},
 }};
 

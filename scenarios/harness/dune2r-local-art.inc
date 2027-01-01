@@ -27,7 +27,7 @@ void runLocalTerrainMission() {
     requireLocalArt(saveDune2RTerrainOptions({false, 0, 100, 0}, error), "Cannot isolate interaction playback");
     settings.general.playerName = "Host";
     std::ifstream map(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()
-        / "data/maps/multiplayer/2P - 51x31 - 1v1 - Habbanya-Autumn.ini");
+        / "data/maps/skirmish/Arenas/2P - 51x31 - 1v1 - Habbanya-Autumn.ini");
     std::string bytes((std::istreambuf_iterator<char>(map)), std::istreambuf_iterator<char>());
     requireLocalArt(!bytes.empty(), "Missing mission fixture");
     auto game = std::make_unique<Game>();

@@ -2,6 +2,11 @@
 #include <FileClasses/LoadSavePNG.h>
 #include <FileClasses/TextManager.h>
 #include <GUI/TextBox.h>
+#include <INIMap/MapCatalogue.h>
+#include <INIMap/MapLibrary.h>
+#include <Menu/CustomGameMenu.h>
+#include <Menu/PlaySetup.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <misc/HighResTextureScale.h>
 #include <misc/MegaDriveGraphics.h>
 #include <misc/MenuPalette.h>
@@ -454,6 +459,68 @@ int runMenuSkinProbe() {
         pTextManager->houseForms = previousForms;
         if(replaced != "Ba, Bb.")
             throw std::runtime_error("House name replacement is wrong: " + replaced);
+    }
+
+    // Guard rail for the map chooser: every bundled map has its tags, campaigns and skirmish maps stay apart,
+    // the search finds them, and a campaign mission brings the mod it was made for.
+    {
+        const auto fail = [](const std::string& what) { throw std::runtime_error("Map chooser: " + what); };
+        const auto folders = MapLibrary::bundledFolders();
+        if(folders.size() != 14) fail("expected 14 bundled folders, found " + std::to_string(folders.size()));
+        size_t files = 0;
+        for(const auto& folder : folders)
+            for(const auto& file : getFileNamesList(folder.path, "ini", true)) files += MapCatalogue::isMapFile(file);
+        const auto maps = MapLibrary::load();
+        const auto bundled = std::count_if(maps.begin(), maps.end(), [&](const MapLibrary::Map& map) {
+            return std::any_of(folders.begin(), folders.end(), [&](const auto& folder) { return map.path.rfind(folder.path, 0) == 0; });
+        });
+        if(files < 500 || bundled != static_cast<std::ptrdiff_t>(files))
+            fail(std::to_string(files) + " bundled files but " + std::to_string(bundled) + " in the list");
+        for(const auto& map : maps)
+            if(map.title.empty() || map.collection.empty() || map.modLabel.empty() || map.width <= 0 || map.height <= 0 || map.players <= 0)
+                fail("incomplete tags for " + map.path);
+        for(int set = 0; set < static_cast<int>(RazorMissionsCampaign::kSets.size()); ++set)
+            if(!RazorMissionsCampaign::available(set)) fail("campaign files missing for set " + std::to_string(set));
+
+        CustomPlaySetup setup;
+        setup.mods = ModManager::instance().listModChoices();
+        for(size_t i = 0; i < setup.mods.size(); ++i) if(setup.mods[i].name == ModManager::instance().getActiveModName()) setup.mod = static_cast<int>(i);
+        const auto save = [](CustomGameMenu& chooser, const char* name) {
+            SDL_RenderClear(renderer);
+            chooser.draw();
+            auto picture = renderReadSurface(renderer);
+            const std::string file = std::string(std::getenv("SCENARIO_OUT")) + "/maps-" + name + ".png";
+            if(!picture || SavePNG(picture.get(), file.c_str()) != 0) throw std::runtime_error("The map chooser did not draw");
+        };
+        const auto type = [](CustomGameMenu& chooser, const char* text) {
+            chooser.searchBox.setText(text);
+            chooser.onSearchChange();
+        };
+        {
+            const auto opened = SDL_GetTicks();
+            CustomGameMenu chooser(false, false, &setup);
+            SDL_Log("Map chooser opened in %u ms", SDL_GetTicks() - opened);
+            if(chooser.visibleMaps.size() < 190 || !chooser.selectedMap() || chooser.selectedMap()->stars != 5)
+                fail("does not open on the most played skirmish maps");
+            save(chooser, "all");
+            const auto typed = SDL_GetTicks();
+            type(chooser, "razor ordos");
+            SDL_Log("Map search took %u ms", SDL_GetTicks() - typed);
+            if(chooser.visibleMaps.size() != 36) fail("\"razor ordos\" finds " + std::to_string(chooser.visibleMaps.size()) + " maps instead of 36 missions");
+            if(chooser.availableMods[chooser.modDropDown.getSelectedIndex()].name != "Razor") fail("a Razor mission does not choose the Razor mod");
+            save(chooser, "search");
+            type(chooser, "");
+            if(chooser.visibleMaps.size() < 190) fail("clearing the search does not return to the folder");
+            if(!chooser.availableMods[chooser.modDropDown.getSelectedIndex()].matchesSelectionName(chooser.playerMod))
+                fail("a skirmish map does not return to the player's mod");
+            type(chooser, "no such map");
+            if(!chooser.visibleMaps.empty() || chooser.nextButton.isEnabled()) fail("Next stays enabled without a map");
+            save(chooser, "none");
+            chooser.clearFilters();
+            chooser.folder = "*missions";
+            chooser.rebuildMapList();
+            save(chooser, "missions");
+        }
     }
 
     SDL_Log("SCENARIO_PASS: menu_skin_modern");

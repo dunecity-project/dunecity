@@ -45,7 +45,7 @@ from probe_profile import discard_profile_assets, prepare_profile  # noqa: E402
 
 TARGET = NATIVE_TARGET
 NEEDLE = 'int menuResult = MainMenu().showMenu();'
-DEFAULT_FIXTURE_MAP = root / 'data/maps/singleplayer/3P - 64x32 - Middle Man.ini'
+DEFAULT_FIXTURE_MAP = root / 'data/maps/skirmish/Classic/3P - 64x32 - Middle Man.ini'
 
 # What an ordinary scenario INI cannot carry, and therefore what a converted
 # world starts without. Recorded in the report so nobody mistakes the result for

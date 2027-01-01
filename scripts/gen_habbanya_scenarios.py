@@ -2,7 +2,7 @@
 """Deterministic generator for the two Habbanya single-player city scenarios.
 
 Both missions are stand-alone Atreides-human maps written into
-``data/maps/singleplayer/``:
+``data/maps/skirmish/City maps/``:
 
   2P - 128x128 - Habbanya Crescent.ini   small township + spare MCV, the
                                          Harkonnen city sits at the far pole
@@ -11,7 +11,7 @@ Both missions are stand-alone Atreides-human maps written into
 
 Both are *original* terrain, but the geography is deliberately modelled on
 Rippsblack's multiplayer map ``2P - 128x128 - 1v1 - Habbanya-Penny.ini``
-(data/maps/multiplayer, CC-BY-SA).  The features that map is built from, and
+(data/maps/skirmish/Arenas, CC-BY-SA).  The features that map is built from, and
 that these two reproduce with their own shapes and seeds, are:
 
   * a giant oval mountain rim enclosing the whole playable interior, with an
@@ -432,7 +432,7 @@ def scenario_habbanya_crescent() -> Scenario:
             "; Habbanya Crescent -- 128x128, 2 houses, DuneCity city-sim scenario.",
             ";",
             "; Terrain after Rippsblack's multiplayer map 'Habbanya-Penny'",
-            "; (data/maps/multiplayer, CC-BY-SA): one oval mountain rim around",
+            "; (data/maps/skirmish/Arenas, CC-BY-SA): one oval mountain rim around",
             "; the whole bowl, an outer sea of thick spice past it, and two",
             "; C-shaped ranges inside cupping their own spice basins. The",
             "; shapes and seeds here are new; the geography is the homage.",
@@ -623,7 +623,7 @@ def scenario_habbanya_narrows() -> Scenario:
             "; Habbanya Narrows -- 128x128, 3 houses, DuneCity city-sim scenario.",
             ";",
             "; Terrain after Rippsblack's multiplayer map 'Habbanya-Penny'",
-            "; (data/maps/multiplayer, CC-BY-SA): the oval mountain rim, the",
+            "; (data/maps/skirmish/Arenas, CC-BY-SA): the oval mountain rim, the",
             "; outer thick-spice sea and the two C-shaped ranges around their",
             "; own basins. Here the crescents are turned back to back, so the",
             "; bowl is two approaches joined by a single waist -- the Narrows.",

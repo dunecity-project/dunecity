@@ -35,6 +35,7 @@
 #include <INIMap/CampaignMapLibrary.h>
 #include <INIMap/INIMapPreviewCreator.h>
 #include <INIMap/MapCatalogue.h>
+#include <INIMap/MapLibrary.h>
 #include <INIMap/MapMetadata.h>
 
 #include <globals.h>
@@ -87,8 +88,8 @@ LoadMapWindow::LoadMapWindow(Uint32 color) : Window(0,0,0,0), color(color), load
     mapTypeButtonsHBox.addWidget(&campaignMapsButton);
 
     leftVBox.addWidget(&installedMapButtonsHBox, 24);
-    singleplayerMapsButton.setText(_("SP Maps"));
-    multiplayerMapsButton.setText(_("MP Maps"));
+    singleplayerMapsButton.setText(_("Missions"));
+    multiplayerMapsButton.setText(_("Skirmish"));
     communityMapsButton.setText(_("Community"));
     int category = 3;
     for(auto* button : {&singleplayerMapsButton, &multiplayerMapsButton, &communityMapsButton}) {
@@ -246,7 +247,7 @@ void LoadMapWindow::onMapTypeChange(int buttonID)
     singleplayerMapsButton.setToggleState(buttonID == 3);
     multiplayerMapsButton.setToggleState(buttonID == 4);
     communityMapsButton.setToggleState(buttonID == 5);
-    const auto dirs = MapCatalogue::directories();
+    const auto dirs = MapCatalogue::userDirectories();
     mapList.clearAllEntries();
     entries.clear();
     const auto append = [&](const std::string& directory, bool singleplayer, bool userDirectory) {
@@ -261,14 +262,17 @@ void LoadMapWindow::onMapTypeChange(int buttonID)
         }
     };
     switch(buttonID) {
-        case 0: append(dirs[1], true, true); break;
-        case 1: append(dirs[3], false, true); break;
+        case 0: append(dirs[0], true, true); break;
+        case 1: append(dirs[1], false, true); break;
         case 2: append(CampaignMapLibrary::exportMaps(), true, false); break;
-        case 3: append(dirs[0], true, false); break;
-        case 4: append(dirs[2], false, false); break;
+        case 3:
+        case 4:
+            for(const auto& folder : MapLibrary::bundledFolders())
+                if(folder.mission == (buttonID == 3)) append(folder.path, folder.mission, false);
+            break;
         case 5:
-            append(dirs[1], true, true);
-            append(dirs[3], false, true);
+            append(dirs[0], true, true);
+            append(dirs[1], false, true);
             break;
     }
     loadButton.setEnabled(!entries.empty());

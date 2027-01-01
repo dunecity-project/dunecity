@@ -167,6 +167,24 @@ public:
     }
 
     /**
+        Shows entries as columns. An entry's text then holds its cells separated by tabs.
+        \param  widths  widths of the columns after the first, which takes the remaining space
+    */
+    void setColumns(std::vector<int> widths) {
+        columnWidths = std::move(widths);
+        updateList();
+    }
+
+    /**
+        Sets a function that draws on top of each visible entry, e.g. symbols the font lacks.
+        \param  painter called with the surface, the entry's index and the rectangle of its last column
+    */
+    void setEntryPainter(std::function<void (SDL_Surface*, int, const SDL_Rect&)> painter) {
+        entryPainter = std::move(painter);
+        updateList();
+    }
+
+    /**
         Returns the number of entries in this list box
         \return number of entries
     */
@@ -444,6 +462,8 @@ private:
     };
 
     std::vector<ListEntry> entries;
+    std::vector<int> columnWidths;                              ///< widths of the columns after the first; empty = one column
+    std::function<void (SDL_Surface*, int, const SDL_Rect&)> entryPainter;  ///< draws on top of an entry
     sdl2::texture_ptr pBackground;
     sdl2::texture_ptr pForeground;
     ScrollBar scrollbar;

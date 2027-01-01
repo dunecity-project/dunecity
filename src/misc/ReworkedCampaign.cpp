@@ -77,15 +77,15 @@ constexpr Mission duneCity[] = {
     original[0], {"DCITY_M17.INI"}, original[2], original[6],
     {"4P - 384x384 - BigCityMap.ini", N_("BigCityMap v2"),
      N_("Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes."), "player1",
-     kMapDirectory, bigCityMap},
+     kCityMapDirectory, bigCityMap},
     original[8],
     {"Alkozeltser 4 Cities.ini", N_("Alkozeltser 4 Cities"),
-     N_("You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other."), "rebels"},
+     N_("You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other."), "rebels", kCityMapDirectory},
     {"8P - 256x256 - Colonists.ini", N_("Colonists v2"),
-     N_("Your western shelf has little room for a city. Claim a second site before the other seven colonies close the gap."), "neutral"},
+     N_("Your western shelf has little room for a city. Claim a second site before the other seven colonies close the gap."), "neutral", kCityMapDirectory},
     {"4P - 384x384 - new beginning.ini", N_("New Beginning v3"),
      N_("Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces. After two hours the side with the largest city wins."),
-     "player7", kMapDirectory, newBeginning}
+     "player7", kCityMapDirectory, newBeginning}
 };
 
 // An equal or richer enemy wins these openings, so the campaign gives the player a head start.
@@ -108,11 +108,11 @@ constexpr Mission urban[] = {
     original[1],
     {"2P - 192x192 - City.ini", N_("City"),
      N_("You hold the southern city and the larger treasury. Keep the factories running and break the northern defences before the enemy can rebuild its funds."),
-     "player2", kMapDirectory, city},
+     "player2", kCityMapDirectory, city},
     original[3], original[5],
     {"4P - 192x192 - Metropolis.ini", N_("Metropolis"),
      N_("The spice is gone. You hold the northeastern district, the largest of four, and the other three are at war with each other. Cut power to the enemy turret belts and open a road into their cities."),
-     "player2", "maps/multiplayer", metropolis},
+     "player2", kCityMapDirectory, metropolis},
     original[7], original[11], original[13], original[15]
 };
 
@@ -125,17 +125,17 @@ constexpr Setting fourCorners[] = {
 constexpr Mission sprawl[] = {
     {"2P - 128x128 - Sihaya Basin.ini", N_("Sihaya Basin"),
      N_("Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen."),
-     nullptr, kMapDirectory, sihayaBasin},
+     nullptr, kCityMapDirectory, sihayaBasin},
     {"2P - 256x256 - Twin Cities.ini", N_("Twin Cities"),
-     N_("Two cities stand at opposite ends of the desert. Expand beyond your walls and take the far corner."), "player1"},
+     N_("Two cities stand at opposite ends of the desert. Expand beyond your walls and take the far corner."), "player1", kCityMapDirectory},
     {"3P - 128x128 - Habbanya Narrows.ini", N_("Habbanya Narrows"),
      N_("Unpack your convoy at the Narrows and spend your treasury on a yard and defences. The Harkonnen and Ordos hold both approaches, but they are also at war with each other."),
-     nullptr, kMapDirectory, habbanyaNarrows},
+     nullptr, kCityMapDirectory, habbanyaNarrows},
     {"4P - 128x128 - 4 corners.ini", N_("Four Corners"),
      N_("Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals."), "player1",
-     kMapDirectory, fourCorners},
+     kCityMapDirectory, fourCorners},
     {"4P - 192x192 - BigCityLife.ini", N_("BigCityLife"),
-     N_("Three rival cities lie beyond your southwestern district. Grow the tax base behind your turrets before sending armour across the desert."), "player2"},
+     N_("Three rival cities lie beyond your southwestern district. Grow the tax base behind your turrets before sending armour across the desert."), "player2", kCityMapDirectory},
     original[9], original[10], original[12], original[14]
 };
 static_assert(std::size(duneCity) == 9 && std::size(urban) == 9 && std::size(sprawl) == 9);

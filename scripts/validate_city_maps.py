@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
-MAPS = REPO / "data" / "maps" / "singleplayer"
+MAPS = REPO / "data" / "maps" / "skirmish" / "City maps"
 
 # --- engine constants ------------------------------------------------------
 MAX_TRAFFIC_DISTANCE = 20     # CityEffects.h kMaxTrafficDistance

@@ -525,15 +525,15 @@ void MapEditor::loadMap(const std::string& filepath) {
     // load map
     loadedINIFile = std::make_unique<INIFile>(filepath, false);
     sourceMapPath = filepath;
-    const auto dirs = MapCatalogue::directories();
+    const auto dirs = MapCatalogue::userDirectories();
     const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
-    const bool userSP = parent == std::filesystem::weakly_canonical(dirs[1]);
-    const bool userMP = parent == std::filesystem::weakly_canonical(dirs[3]);
+    const bool userSP = parent == std::filesystem::weakly_canonical(dirs[0]);
+    const bool userMP = parent == std::filesystem::weakly_canonical(dirs[1]);
     loadedAsCopy = (!userSP && !userMP) || MapCatalogue::isCommunityMap(filepath);
     lastSaveName = filepath;
     if(loadedAsCopy) {
-        const bool multiplayer = userMP || parent == std::filesystem::weakly_canonical(dirs[2]);
-        const std::string destination = dirs[multiplayer ? 3 : 1];
+        const bool multiplayer = userMP || parent.parent_path().filename() == "skirmish";   // maps/skirmish/<collection>/
+        const std::string destination = dirs[multiplayer ? 1 : 0];
         const std::string stem = getBasename(filepath, true) + " - copy";
         lastSaveName = destination + stem + ".ini";
         for(int suffix = 2; ; ++suffix) {
@@ -621,10 +621,10 @@ void MapEditor::saveMap(const std::string& filepath) {
     if(mapLoadFailed) throw std::runtime_error("This map could not be loaded without data loss. Open another map before saving.");
     if(!MapCatalogue::isMapFile(strToLower(getBasename(filepath, false))))
         throw std::runtime_error("That name is reserved for map revision metadata. Choose another map name.");
-    const auto dirs = MapCatalogue::directories();
+    const auto dirs = MapCatalogue::userDirectories();
     const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
-    if((parent != std::filesystem::weakly_canonical(dirs[1])
-        && parent != std::filesystem::weakly_canonical(dirs[3]))
+    if((parent != std::filesystem::weakly_canonical(dirs[0])
+        && parent != std::filesystem::weakly_canonical(dirs[1]))
        || MapCatalogue::isCommunityMap(filepath)
        || (loadedAsCopy && std::filesystem::weakly_canonical(filepath) == std::filesystem::weakly_canonical(sourceMapPath)))
         throw std::runtime_error("Save a copy in SP User Maps or MP User Maps; installed maps are read-only.");

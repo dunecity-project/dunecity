@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_PATH = REPO / "data" / "maps" / "singleplayer" / "2P - 192x192 - City.ini"
+DEFAULT_PATH = REPO / "data" / "maps" / "skirmish" / "City maps" / "2P - 192x192 - City.ini"
 
 ROCK = '%'
 

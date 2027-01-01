@@ -450,16 +450,17 @@ sdl2::RWops_ptr FileManager::openCampaignFile(const std::string& filename) {
         THROW(io_error, "Cannot find DuneCity campaign file '%s' in %s!", map->file, map->directory);
     }
 
-    // Sega campaign files live alongside singleplayer maps (misc/RazorMissionsCampaign.h).
+    // Sega campaign files live in a folder per campaign (misc/RazorMissionsCampaign.h).
     if(RazorMissionsCampaign::isCampaignFilename(filename)) {
+        const char* directory = RazorMissionsCampaign::kSets[RazorMissionsCampaign::setOf(filename)].directory;
         std::vector<std::string> candidates;
         for(const auto& searchPath : getSearchPath()) {
-            addCampaignCandidates(candidates, searchPath + "/" + RazorMissionsCampaign::kMapDirectory, filename);
+            addCampaignCandidates(candidates, searchPath + "/" + directory, filename);
         }
         for(const auto& candidate : candidates) {
             if(auto rwop = openExternalFileIfPresent(candidate)) return rwop;
         }
-        THROW(io_error, "Cannot find Sega campaign file '%s' in %s!", filename, RazorMissionsCampaign::kMapDirectory);
+        THROW(io_error, "Cannot find Sega campaign file '%s' in %s!", filename, directory);
     }
 
     // Reworked missions are the bundled RWRK_ maps, the same files the Custom Game list shows.

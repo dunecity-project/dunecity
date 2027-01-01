@@ -78,7 +78,7 @@ bool available(int set) {
         for(int mission = 1; mission <= kMissionCount; ++mission) {
             const std::string file = filename(house, mission, set);
             if(std::none_of(paths.begin(), paths.end(), [&](const std::string& searchPath) {
-                std::string path = searchPath + "/" + kMapDirectory + "/" + file;
+                std::string path = searchPath + "/" + kSets[set].directory + "/" + file;
                 return getCaseInsensitiveFilename(path);
             })) return false;
         }

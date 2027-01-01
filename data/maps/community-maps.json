@@ -6,7 +6,7 @@
     {
       "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
       "file": "2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Arenas",
       "mod": "Tornie",
       "players": 2,
       "width": 128,
@@ -31,7 +31,7 @@
     {
       "name": "2P - 128x128 - Deserted Revised",
       "file": "2P - 128x128 - Deserted Revised.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "Tornie",
       "players": 2,
       "width": 128,
@@ -56,7 +56,7 @@
     {
       "name": "2P - 192x192 - Kleiner Lvl",
       "file": "2P - 192x192 - Kleiner Lvl.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 2,
       "width": 192,
@@ -81,7 +81,7 @@
     {
       "name": "3P - 128x128 - Oli5",
       "file": "3P - 128x128 - Oli5.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 3,
       "width": 128,
@@ -106,7 +106,7 @@
     {
       "name": "3P - 128x128 - Wezowe Pola",
       "file": "3P - 128x128 - Wezowe Pola.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 3,
       "width": 128,
@@ -131,7 +131,7 @@
     {
       "name": "4P - 128x128 - Habbanya-Froiud AA",
       "file": "4P - 128x128 - Habbanya-Froiud AA.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Arenas",
       "mod": "Dune2R",
       "players": 4,
       "width": 128,
@@ -156,7 +156,7 @@
     {
       "name": "4P - 448x448 - Big Border",
       "file": "4P - 448x448 - Big Border.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 4,
       "width": 448,
@@ -181,7 +181,7 @@
     {
       "name": "4P - 448x448 - No Mercy",
       "file": "4P - 448x448 - No Mercy.ini",
-      "directory": "singleplayer",
+      "directory": "skirmish/City maps",
       "mod": "dunecity",
       "players": 4,
       "width": 448,
@@ -206,7 +206,7 @@
     {
       "name": "5P - 128x128 - Fremen Homebase",
       "file": "5P - 128x128 - Fremen Homebase.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 5,
       "width": 128,
@@ -231,7 +231,7 @@
     {
       "name": "6P - 128x128 - Alla Map",
       "file": "6P - 128x128 - Alla Map.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "Dune2R",
       "players": 6,
       "width": 128,
@@ -256,7 +256,7 @@
     {
       "name": "6P - 512x448 - No Win",
       "file": "6P - 512x448 - No Win.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "Dune2R",
       "players": 6,
       "width": 512,
@@ -281,7 +281,7 @@
     {
       "name": "6P - 64x64 - Dune 2 SMD Map 1",
       "file": "6P - 64x64 - Dune 2 SMD Map 1.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 6,
       "width": 64,
@@ -301,7 +301,7 @@
     {
       "name": "6P - 64x64 - Dune 2 SMD Map 2",
       "file": "6P - 64x64 - Dune 2 SMD Map 2.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 6,
       "width": 64,
@@ -321,7 +321,7 @@
     {
       "name": "6P - 64x64 - Dune 2 SMD Map 3",
       "file": "6P - 64x64 - Dune 2 SMD Map 3.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 6,
       "width": 64,
@@ -341,7 +341,7 @@
     {
       "name": "6P - 64x64 - Dune 2 SMD Map 4",
       "file": "6P - 64x64 - Dune 2 SMD Map 4.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 6,
       "width": 64,
@@ -361,7 +361,7 @@
     {
       "name": "6P - 64x64 - Dune 2 SMD Map 5",
       "file": "6P - 64x64 - Dune 2 SMD Map 5.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 6,
       "width": 64,
@@ -381,7 +381,7 @@
     {
       "name": "6P - 64x64 - Dune 2 SMD Razor Missions Map 20",
       "file": "6P - 64x64 - Dune 2 SMD Razor Missions Map 20.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 6,
       "width": 64,
@@ -401,7 +401,7 @@
     {
       "name": "8P - 256x256 - New Map GMD",
       "file": "8P - 256x256 - New Map GMD.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 8,
       "width": 256,
@@ -421,7 +421,7 @@
     {
       "name": "8P - 256x256 - Scattered War",
       "file": "8P - 256x256 - Scattered War.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "new",
       "players": 8,
       "width": 256,
@@ -456,7 +456,7 @@
     {
       "name": "8P - 384x384 - Colonist",
       "file": "8P - 384x384 - Colonist.ini",
-      "directory": "multiplayer",
+      "directory": "skirmish/Community",
       "mod": "vanilla",
       "players": 8,
       "width": 384,

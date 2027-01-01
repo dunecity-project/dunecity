@@ -10,7 +10,7 @@
 
 /**
     The reworked ("Remastered") campaign plays the RWRK_SCEN?0??.INI missions in
-    data/maps/singleplayer through the normal campaign flow: house choice, briefing,
+    data/maps/campaigns/Remastered through the normal campaign flow: house choice, briefing,
     map choice, debriefing and the same campaign AI. Dmitri Fatkin reworked most of the
     Atreides missions for Dune Legacy; DuneCity added the missing ones (docs/reworked-campaign.md).
 
@@ -23,7 +23,7 @@ namespace ReworkedCampaign {
 inline constexpr const char* kPrefix = "RWRK_";
 inline constexpr const char* kWatermark = "REMASTERED";
 /// Bundled reworked missions, relative to each data search path.
-inline constexpr const char* kMapDirectory = "maps/singleplayer";
+inline constexpr const char* kMapDirectory = "maps/campaigns/Remastered";
 
 /// True for "RWRK_SCENA012.INI" (any case), false for an original mission or a path.
 inline bool isReworkedFilename(const std::string& filename) {

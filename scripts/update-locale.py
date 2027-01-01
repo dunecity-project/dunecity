@@ -141,7 +141,7 @@ def data_texts(used):
     yield from dune2_texts(used)
     yield 'REGION?.INI', list(region_texts())
     wanted = lambda section, key: section == 'BRIEFING' and key in ('Name', 'Text', 'Win', 'Lose')
-    for path in sorted((ROOT / 'data/maps/singleplayer').glob('*')):
+    for path in sorted((ROOT / 'data/maps/campaigns').glob('*/*')):
         if path.suffix.lower() == '.ini' and not path.name.startswith('RWRK_'):
             yield path.name, list(ini_values(path.read_text('utf-8', 'replace'), wanted))
     wanted = lambda section, key: key in ('Name', 'Description')

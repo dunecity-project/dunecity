@@ -177,6 +177,7 @@ target_sources(dunecity
         INIMap/INIMapEditorLoader.cpp
         INIMap/INIMapPreviewCreator.cpp
         INIMap/CampaignMapLibrary.cpp
+        INIMap/MapLibrary.cpp
         INIMap/MatchMapExport.cpp
 
         # FileClasses
@@ -925,7 +926,7 @@ endfunction()
 
 # Map-only additions and revisions must trigger the POST_BUILD data copy too.
 # CONFIGURE_DEPENDS discovers new scenarios and their catalogue sidecars.
-file(GLOB_RECURSE DUNECITY_BUNDLED_MAP_FILES CONFIGURE_DEPENDS "${DATA_DIR}/maps/*.ini")
+file(GLOB_RECURSE DUNECITY_BUNDLED_MAP_FILES CONFIGURE_DEPENDS "${DATA_DIR}/maps/*.ini" "${DATA_DIR}/maps/*.txt")
 set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${DUNECITY_BUNDLED_MAP_FILES})
 
 # Family-only score/region art is shared once, never duplicated in six mod payloads.

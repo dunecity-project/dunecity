@@ -196,7 +196,7 @@ def main():
     usage = (json.loads(args.usage_snapshot.read_bytes()) if args.usage_snapshot
              else aggregate(args.ssh, args.at) if args.ssh else json.loads(request(USAGE)))
     items = json.loads(args.catalogue_snapshot.read_bytes()) if args.catalogue_snapshot else catalogue()
-    shipped = {p.stem.casefold() for d in ('multiplayer', 'singleplayer') for p in (root / 'data/maps' / d).glob('*.ini')}
+    shipped = {p.stem.casefold() for p in (root / 'data/maps').glob('*/*/*.ini')}
     if 'windows' in usage:
         period = {'month': '30', 'all': '90'}.get(args.period, args.period)
         if period not in usage['windows']:

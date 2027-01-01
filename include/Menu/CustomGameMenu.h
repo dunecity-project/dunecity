@@ -24,12 +24,13 @@
 #include <GUI/Label.h>
 #include <GUI/TextButton.h>
 #include <GUI/ListBox.h>
+#include <GUI/TextBox.h>
 #include <GUI/DropDownBox.h>
 #include <GUI/PictureLabel.h>
 #include <GUI/Checkbox.h>
 
 #include <mod/ModInfo.h>
-#include <INIMap/MapMetadata.h>
+#include <INIMap/MapLibrary.h>
 #include <DataTypes.h>
 
 #include <string>
@@ -53,20 +54,31 @@ public:
     void onChildWindowClose(Window* pChildWindow) override;
 
 private:
+    /// Read the library again: on opening, and when another mod brings another campaign.
+    void loadMaps();
+    void fillFilters();
+    /// Folders and maps for the current folder, search text, filters and order.
     void rebuildMapList();
-    /// Collapse copies of the same map found in several map directories.
-    void dropDuplicateMapCopies();
+    bool passesFilters(const MapLibrary::Map& map) const;
+    void showMap(const MapLibrary::Map* map);
     void onNext();
     void onCancel();
     void onLoad();
     void onGameOptions();
     void onMultiplePlayersPerHouseChange();
-    void onMapTypeChange(int buttonID);
+    void onSearchChange();
+    void clearFilters();
     void onMapListSelectionChange(bool bInteractive);
     /// Host: generate a Random Skirmish map with open starts, then continue with it as the chosen map.
     void onRandomMap();
-    /// Show a map category with every filter cleared and select the map at @a path; false if not listed.
-    bool selectMap(const std::string& path, int category);
+    /// Show a folder with every filter cleared and select the map at @a path; false if not listed.
+    bool selectMap(const std::string& path, const std::string& showFolder);
+    const MapLibrary::Map* selectedMap() const;
+    /// Show the mod the selected map needs, or else the one the player picked.
+    void chooseModForMap();
+    void showMod(const std::string& name);
+    /// Make the mod shown in the list the active one and take over its rule defaults.
+    bool activateShownMod();
 
     /// Full path of the selected local or downloaded map; empty until downloaded.
     std::string getSelectedMapPath() const;
@@ -89,24 +101,22 @@ private:
 
     // left VBox with map list and map options
     VBox            leftVBox;
-    HBox            mapTypeButtonsHBox;
-    TextButton      allMapsButton;          ///< Combined: every map from all 4 directories
-    TextButton      singleplayerMapsButton;
-    TextButton      singleplayerUserMapsButton;
-    TextButton      multiplayerMapsButton;
-    TextButton      multiplayerUserMapsButton;
-    TextButton      dummyButton;
+    HBox            searchRow;
+    Label           searchLabel;
+    TextBox         searchBox;          ///< words in a map's name, author, mod, folder, house, size, format or tags
+    DropDownBox     sortChoice;
     HBox            filterRow;
-    DropDownBox     mapModFilter, mapSizeFilter, mapPlayersFilter;
-    Label           mapLibraryStatus, mapPropertyMod, mapPropertyVersion;
-    struct MapEntry {
-        std::string path; MapMetadata metadata;
-        std::string contentKey;   ///< playable content of a local file; identifies equivalent copies
-        bool hasSidecar = false;  ///< a .workshop.ini beside the file pins an exact revision
-    };
-    std::vector<MapEntry> mapEntries;
+    DropDownBox     playersFilter, sizeFilter, modFilter, authorFilter;
+    TextButton      clearButton;
+    std::vector<std::string> filterMods, filterAuthors;
+    ListBox         folderList;
+    HBox            mapListHeader;
+    std::vector<MapLibrary::Map> mapEntries;
     std::vector<size_t> visibleMaps;
-    std::vector<std::string> filterMods;
+    std::vector<std::string> folders;   ///< the folder behind each row of folderList
+    std::string     folder;             ///< the open one: kAllMaps, kAllSkirmish, kAllMissions or a collection
+    std::string     folderBeforeSearch;
+    std::string     playerMod;          ///< the mod the player picked, as opposed to one a map needs
     ListBox         mapList;
     HBox            optionsHBox;
     Checkbox        multiplePlayersPerHouseCheckbox;
@@ -119,13 +129,16 @@ private:
     HBox            mapPropertiesHBox;
     VBox            mapPropertyNamesVBox;
     VBox            mapPropertyValuesVBox;
+    Label           mapTitle;
     Label           mapPropertySize;
     Label           mapPropertyPlayers;
     Label           mapPropertyAuthors;
+    Label           mapPropertyMod;
+    Label           mapPropertyStart;
     Label           mapPropertyLicense;
+    Label           mapPopularity;
     
     // Mod selection
-    HBox            modHBox;
     Label           modLabel;
     DropDownBox     modDropDown;
     std::vector<ModInfo> availableMods;

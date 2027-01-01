@@ -12,7 +12,8 @@ struct CustomPlaySetup {
     std::vector<std::string> maps;
     std::vector<ModInfo> mods;
     int map = 0;
-    int mapCategory = 4;
+    std::string mapFolder;      ///< folder open in the map chooser; empty = all skirmish maps
+    std::string playerMod;      ///< the mod the player picked, when the chosen map brought its own
     int mod = 0;
     bool online = false;
     bool publicGame = true;

@@ -798,7 +798,7 @@ void RandomSkirmishMenu::onSaveMap() {
     if(!generate(params, result)) return;
     const std::string path = RandomSkirmish::saveMap(result);
     openWindow(MsgBox::create(path.empty() ? _("The map could not be saved.")
-                                           : _("Saved as") + "\n" + result.name + ".ini\n" + _("(Custom Game > MP User Maps)")));
+                                           : _("Saved as") + "\n" + result.name + ".ini\n" + _("(Custom Game > My maps)")));
 }
 
 void RandomSkirmishMenu::onCreateMap() {
@@ -820,7 +820,7 @@ void RandomSkirmishMenu::onCreateMap() {
         return;
     }
     if(!params.fixedSeed) {
-        // The next visit offers a new map; this one stays in MP User Maps under its name.
+        // The next visit offers a new map; this one stays in My maps under its name.
         params.seed = freshSeed();
         remember(params);
     }

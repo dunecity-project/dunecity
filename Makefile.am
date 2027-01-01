@@ -68,10 +68,9 @@ install-data-local:
 	$(MKDIR_P) $(DESTDIR)$(dunelegacydatadir)/locale
 	$(INSTALL_DATA) data/locale/*.pot $(DESTDIR)$(dunelegacydatadir)/locale/
 	$(INSTALL_DATA) data/locale/*.po $(DESTDIR)$(dunelegacydatadir)/locale/
-	$(MKDIR_P) $(DESTDIR)$(dunelegacydatadir)/maps/singleplayer
-	$(INSTALL_DATA) data/maps/singleplayer/*.ini $(DESTDIR)$(dunelegacydatadir)/maps/singleplayer/
-	$(MKDIR_P) $(DESTDIR)$(dunelegacydatadir)/maps/multiplayer
-	$(INSTALL_DATA) data/maps/multiplayer/*.ini $(DESTDIR)$(dunelegacydatadir)/maps/multiplayer/
+	$(MKDIR_P) $(DESTDIR)$(dunelegacydatadir)/maps
+	cp -R data/maps/skirmish data/maps/campaigns $(DESTDIR)$(dunelegacydatadir)/maps/
+	$(INSTALL_DATA) data/maps/tags.ini data/maps/popularity.txt $(DESTDIR)$(dunelegacydatadir)/maps/
 
 
 uninstall-local:

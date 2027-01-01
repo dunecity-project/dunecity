@@ -254,6 +254,14 @@ press **Research level** to raise only your house's technology. Each study
 unlocks the next level, up to level 9. **Research Pace** changes the total
 price and study time; the sidebar shows both before you start.
 
+**Custom Game** lists the maps in folders: skirmish maps by kind, and the
+missions of every campaign under **Campaigns**. **Search** looks at a map's name,
+author, mod, campaign, house, size (`128x128`) and format (`2v2`); type several
+words to narrow it down (`razor ordos`). The boxes below it filter by number of
+players, size, mod and author. The stars show how much a map is played, counted
+over all custom games, offline and online. A campaign mission picks the mod it
+was made for; you can change it under **Mod**.
+
 In a **Custom Game**, **Tech level** below **Game Rules** sets the level
 every house starts at: **Map** keeps the level the map was made for, 1 to 9
 replaces it. With Research Lab on, research continues from that level.
@@ -292,8 +300,8 @@ missions do not offer it.
   legal tiles that the map loader can represent.
 
 Enter a map name and press **Save**. Replacing an existing file requires
-confirmation. Maps appear under **Custom Game → MP User Maps** (more than
-one player) or **SP User Maps** (one player), and in the map editor's user maps.
+confirmation. Maps appear under **Custom Game → My maps** and in the map
+editor's user maps.
 The map keeps its gameplay mod dependency, including the Civilization Wars marker.
 
 This is a **new map**, not a resumable save: exact spice amounts, transported

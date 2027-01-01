@@ -20,7 +20,7 @@ A link can open one of these screens directly: `https://dunelegacy.com/play/?ope
 
 ## Try city building
 
-1. Open **Custom Game**, choose **SP Maps** and select `2P - 192x192 - City`.
+1. Open **Custom Game**, type `city` in **Search** and select **City** (192x192).
 2. On the player setup screen, choose **Dune City** from the **Mod** list and start the game.
 3. Both players start with a working city. Find a patch of rock near a road and add a residential zone. Each zone takes up a 2×2 square.
 4. Connect homes, shops and industry by road. Keep industry away from homes to limit pollution, and keep spare power available so your zones can grow.

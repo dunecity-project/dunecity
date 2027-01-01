@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
+import glob
 import hashlib
 import json
 import math
@@ -41,6 +42,12 @@ def resolve_repo_file(relative_path):
         return ROOT / name
     if name.startswith('benchmarks/dune-bench/'):
         return BENCHMARKS_DIR / name[len('benchmarks/dune-bench/'):]
+    if name.startswith('data/maps/'):
+        # Published suites name maps by the folder they were in at the time. File names are unique and
+        # the suite pins the SHA-256, so a map that has moved since is still exactly that map.
+        for maps in (ROOT / 'data/maps', ROOT / 'maps'):
+            if maps.is_dir() and (found := next(maps.glob(f'*/*/{glob.escape(Path(name).name)}'), None)):
+                return found
     return ROOT / name[len('data/'):] if name.startswith('data/') else ROOT / name
 
 

@@ -160,6 +160,15 @@ public:
     }
 
     /**
+        Sets a faint text shown while the box is empty and not being typed in.
+        \param  hint    what to type here
+    */
+    inline void setHint(const std::string& hint) {
+        this->hint = hint;
+        pHintTexture.reset();
+    }
+
+    /**
         Sets the function that should be called when the text of this text box changes.
         \param  pOnTextChange   A function to call on text change
     */
@@ -256,6 +265,16 @@ public:
             }
         } else {
             SDL_RenderCopy(renderer, pTextureWithoutCarret.get(), nullptr, &dest);
+            if(text.empty() && !hint.empty()) {
+                if(pHintTexture == nullptr) {
+                    pHintTexture = convertSurfaceToTexture(GUIStyle::getInstance().createLabelSurface(getSize().x - 8, getSize().y,
+                        {hint}, fontSize, static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter)));
+                    if(pHintTexture == nullptr) return;
+                    SDL_SetTextureAlphaMod(pHintTexture.get(), 120);
+                }
+                SDL_Rect hintRect = calcDrawingRect(pHintTexture.get(), position.x + 5, position.y);
+                SDL_RenderCopy(renderer, pHintTexture.get(), nullptr, &hintRect);
+            }
         }
     }
 
@@ -376,9 +395,12 @@ protected:
     {
         pTextureWithoutCarret.reset();
         pTextureWithCarret.reset();
+        pHintTexture.reset();
     }
 
 private:
+    sdl2::texture_ptr pHintTexture;
+    std::string hint;
     static void startPlatformTextInput() {
 #ifdef DUNECITY_MOBILE
         if(!SDL_IsTextInputActive()) {

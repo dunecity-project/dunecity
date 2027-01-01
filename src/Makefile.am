@@ -30,6 +30,7 @@ dunelegacy_SOURCES =	AStarSearch.cpp\
 						INIMap/INIMapLoader.cpp\
 						INIMap/INIMapEditorLoader.cpp\
 						INIMap/INIMapPreviewCreator.cpp\
+						INIMap/MapLibrary.cpp\
 						$(NULL)\
 						CutScenes/CutScene.cpp\
 						CutScenes/Scene.cpp\

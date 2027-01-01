@@ -12,7 +12,9 @@ namespace DuneCityCampaign {
 
 inline constexpr HOUSETYPE kHouse = HOUSE_ATREIDES;
 inline constexpr const char* kMod = "dunecity";
-inline constexpr const char* kMapDirectory = "maps/singleplayer";
+inline constexpr const char* kMapDirectory = "maps/campaigns/DuneCity";
+/// Missions played on maps that are also offered as skirmish maps.
+inline constexpr const char* kCityMapDirectory = "maps/skirmish/City maps";
 
 // A map value the campaign replaces, leaving the same map unchanged in custom games.
 struct Setting {

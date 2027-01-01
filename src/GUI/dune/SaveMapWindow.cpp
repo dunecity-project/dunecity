@@ -65,9 +65,7 @@ SaveMapWindow::SaveMapWindow(const Game& game, int color)
     mainVBox.addWidget(VSpacer::create(8));
     destinationLabel.setTextColor(MenuTheme::text, COLOR_TRANSPARENT);
     destinationLabel.setAlignment(Alignment_Left);
-    destinationLabel.setText(MatchMapExport::playerCount(game.getGameInitSettings().getFiledata()) > 1
-        ? _("Custom Game > MP User Maps\nAlso available in the map editor.")
-        : _("Custom Game > SP User Maps\nAlso available in the map editor."));
+    destinationLabel.setText(_("Custom Game > My maps\nAlso available in the map editor."));
     mainVBox.addWidget(&destinationLabel, 36);
     mainVBox.addWidget(VSpacer::create(12));
 
@@ -146,10 +144,9 @@ void SaveMapWindow::finishSave(bool overwrite) {
     try {
         MatchMapExport::save(pendingPath, pendingData, overwrite);
         savedPath = std::move(pendingPath);
-        const bool multiplayer = MatchMapExport::playerCount(pendingData) > 1;
         pendingData.clear();
         openWindow(MsgBox::create(_("Map saved.") + "\n"
-            + (multiplayer ? _("Custom Game > MP User Maps") : _("Custom Game > SP User Maps"))
+            + _("Custom Game > My maps")
             + "\n" + _("Also available in the map editor.")));
     } catch(const std::exception& error) {
         pendingPath.clear();

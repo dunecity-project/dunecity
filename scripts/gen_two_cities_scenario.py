@@ -12,7 +12,7 @@ commercial/industrial zones, Police Stations for crime control, and a
 defensive turret line on the perimeter. Both cities get identical
 layouts so the matchup is symmetric.
 
-Output: data/maps/singleplayer/2P - 256x256 - Twin Cities.ini
+Output: data/maps/skirmish/City maps/2P - 256x256 - Twin Cities.ini
 """
 
 import os
@@ -483,7 +483,7 @@ def main():
     lines.append("Credits=20000")
     lines.append("")
 
-    out_dir = Path(__file__).resolve().parent.parent / "data" / "maps" / "singleplayer"
+    out_dir = Path(__file__).resolve().parent.parent / "data" / "maps" / "skirmish" / "City maps"
     out_path = out_dir / "2P - 256x256 - Twin Cities.ini"
     out_path.write_text("\n".join(lines))
     print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")

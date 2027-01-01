@@ -11,9 +11,8 @@
 #include <misc/fnkdat.h>
 #include <FileClasses/INIFile.h>
 
-// "All Maps" concatenates the four local map directories (SP install, SP user,
-// MP install, MP user). The same map can legitimately live in more than one of
-// them: a metaserver download is installed into the user profile under its own
+// The map chooser lists the installed maps and the player's own. The same map can
+// legitimately be in both: a metaserver download is installed into the user profile under its own
 // display name, the map editor saves an edited bundled map into the user
 // profile, and annotating a map with Mod/MapVersion leaves the untouched
 // original beside it. All of those copies show the same chooser name, because
@@ -27,17 +26,12 @@
 // structures or units differ - keeps its own row.
 namespace MapCatalogue {
 
-/// Shared by the game chooser and editor: SP install, SP user, MP install, MP user.
-inline std::array<std::string, 4> directories() {
-    std::array<std::string, 4> dirs;
-    dirs[0] = getDuneLegacyDataDir() + "/maps/singleplayer/";
-    dirs[2] = getDuneLegacyDataDir() + "/maps/multiplayer/";
-    for(int i : {0, 2})
-        if(getFileNamesList(dirs[i], "ini", true, FileListOrder_Name_Asc).empty())
-            dirs[i] = getDuneLegacyDataDir() + (i == 0 ? "/data/maps/singleplayer/" : "/data/maps/multiplayer/");
+/// Where the player's own maps, editor saves and downloads are kept: single-player, then multiplayer.
+inline std::array<std::string, 2> userDirectories() {
+    std::array<std::string, 2> dirs;
     char path[FILENAME_MAX];
-    if(fnkdat("maps/singleplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[1] = path;
-    if(fnkdat("maps/multiplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[3] = path;
+    if(fnkdat("maps/singleplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[0] = path;
+    if(fnkdat("maps/multiplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[1] = path;
     return dirs;
 }
 
@@ -113,8 +107,7 @@ struct Copy {
 struct Kept { std::size_t index; int version; };
 
 /// The copies to show, in input order. Equivalent copies collapse onto the one
-/// the catalogue scanned first; scan order is fixed (SP install, SP user, MP
-/// install, MP user), so the surviving path is the stable, predictable one -
+/// the catalogue scanned first; installed maps come first, so the surviving path is the stable, predictable one -
 /// the installed map rather than a download or editor save of it in the user
 /// profile - and callers that hand the chooser a map list still find the map
 /// they selected. The row still reports the highest revision number of the
