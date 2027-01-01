@@ -110,7 +110,7 @@ const char* const kHowToPlaySections[] = {
 
     N_("MORE\n"
        "- Full guide: https://dunelegacy.com/dune-city.html\n"
-       "- Source / issues: https://github.com/svan058/dunecity\n")
+       "- Source / issues: https://github.com/dunecity-project/dunecity\n")
 };
 
 HowToPlayMenu::HowToPlayMenu() : MenuBase()

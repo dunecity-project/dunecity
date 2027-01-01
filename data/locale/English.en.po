@@ -1,7 +1,7 @@
 # English translations for dunelegacy package.
 # Copyright (C) 2012 THE dunelegacy'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the dunelegacy package.
-# Richard Schaller <richard.schaller@gmx.de>, 2012.
+# Dune Legacy Team.
 #
 msgid ""
 msgstr ""
@@ -9,7 +9,7 @@ msgstr ""
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2012-09-01 00:56+0200\n"
 "PO-Revision-Date: 2012-08-31 01:41+0200\n"
-"Last-Translator: Richard Schaller <richard.schaller@gmx.de>\n"
+"Last-Translator: Dune Legacy Team\n"
 "Language-Team: English <>\n"
 "Language: en\n"
 "MIME-Version: 1.0\n"

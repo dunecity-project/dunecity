@@ -43,7 +43,7 @@ a normal skirmish.
 
 ## Conversion notes
 
-Metropolis comes from Stefan's **stalemate.dls**, saved on 8 September 2026.
+Metropolis comes from **stalemate.dls**, saved on 8 September 2026.
 Terrain, building and on-map unit positions, ownership by starting slot, damage,
 unit facing, concrete, roads and starting credits come from that save. The
 original factions were Rebels (northwest), Harkonnen (northeast), Neutral
@@ -68,4 +68,4 @@ Source save SHA-256:
 `0eaf56b849bfcc7c1c18006e05c4677292905d39e858f6dae8ed2f580b5b0946`
 
 Derived from the save's embedded CC-BY-SA map; the CC-BY-SA designation is
-retained. City layout and scenario: Stefan van der Wel.
+retained. City layout and scenario: Dune Legacy Team.

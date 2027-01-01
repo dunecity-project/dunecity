@@ -1,7 +1,7 @@
 Source: dunelegacy
 Section: games
 Priority: optional
-Maintainer: Richard Schaller <richard.schaller@gmx.de>
+Maintainer: Dune Legacy Team
 Build-Depends: debhelper (>= 7), libsdl2-dev, libsdl2-mixer-dev
 Standards-Version: 3.8.3
 Homepage: http://sourceforge.net/projects/dunelegacy

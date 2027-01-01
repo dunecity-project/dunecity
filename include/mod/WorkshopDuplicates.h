@@ -62,6 +62,11 @@ std::string stampedModHash(const ShippedMod& mod, const std::string& gameVersion
 std::string legacyBundledModHash(const ShippedMod& mod, const std::string& gameVersion,
                                  const std::vector<PayloadChange>& earlier = {});
 
+/// Hash the current payload with the previous canonical Author metadata and saved Game Version
+/// so saves from earlier releases still resolve directly to the shipped mod.
+std::string priorAuthorModHash(const ShippedMod& mod, const std::string& gameVersion,
+                               const std::vector<PayloadChange>& earlier = {});
+
 /// Earlier presentation payloads of a shipped mod that saves may still pin (Dune City's art up to
 /// 1.0.853). Each lists only changed art files; rules and metadata are never in one.
 std::vector<std::vector<PayloadChange>> earlierShippedPayloads(const std::string& modName);

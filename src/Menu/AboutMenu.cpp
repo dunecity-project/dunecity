@@ -50,21 +50,9 @@ AboutMenu::AboutMenu() : MenuBase()
         ? _("ALTERNATIVE SOUNDTRACK") + "\n" + soundtrack->creditText() + "\n\n" : "";
     credits.setText(
         "DuneCity " + getDisplayVersion() + "\n\n"
-        + _("Dune Legacy, DuneCity, and Dune2R have been built and maintained by many people.") + "\n\n"
+        + _("Dune Legacy, DuneCity, and Dune2R are developed and maintained by the Dune Legacy Team.") + "\n\n"
         + soundtrackCredit
-        + _("PROJECT LEADERSHIP\n"
-            "Stefan van der Wel - creator of Dune Legacy and DuneCity\n"
-            "Vukasin Ristic - Dune Legacy repository maintainer; DuneCity maintainer and gameplay developer; "
-            "creator of Dune2R") + "\n\n"
-        + _("DUNE LEGACY CONTRIBUTORS\n"
-            "Anthony Cole\n"
-            "Richard Schaller\n"
-            "Olaf van der Spek\n"
-            "Raal Goff\n"
-            "Stefen Hendriks - random map generator\n"
-            "Felix Medrano - Spanish translation\n"
-            "and many others") + "\n\n"
-        + _("Dune Legacy team - base engine and ongoing contributions\n"
+        + _("Dune Legacy Team - Dune Legacy, DuneCity, and Dune2R\n"
             "SimHacker and Micropolis teams - city simulation reference\n"
             "Tornie - Tornie mod content and design\n"
             "Razor and Ti_ - Razor Missions for the Mega Drive: units, campaigns, AI and sounds\n"

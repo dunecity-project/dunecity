@@ -1,15 +1,12 @@
 # Dune2R
 
-Mod author: Vuk Ristic / VR48
+Maintained by the Dune Legacy Team.
 
-Base project credits:
+Base project:
 
-- DuneCity is built on `svan058/dunecity`, a hybrid RTS/city-builder fork of
+- DuneCity (`dunecity-project/dunecity`) is a hybrid RTS/city-builder fork of
   Dune Legacy with Micropolis-style city simulation integrated into the game
-  loop, built by Stefan van der Wel (svan058)!
-- Dune Legacy credits include Stefan van der Wel, Anthony Cole, Richard
-  Schaller, Olaf van der Spek, Raal Goff, Stefen Hendriks, Felix Medrano, and
-  other contributors listed in the upstream `AUTHORS` file.
+  loop, developed and maintained by the Dune Legacy Team.
 - Dune2R is intended as a separate graphics/mod layer on top of that work, not
   a replacement of the DuneCity or Dune Legacy project identity.
 

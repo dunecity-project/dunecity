@@ -1,12 +1,4 @@
-Dune Legacy has been written by many people. e.g.:
- Stefan van der Wel (stefan.vanderwelATgmail.com) - current developer
- 
- Anthony Cole (anthonycole81AThotmail.com.au) - started this great game
- Richard Schaller (richard.schallerATgmx.de)
- Olaf van der Spek
- Raal Goff (gumbyATleemingwireless.net)
- Stefen Hendriks - random map generator: MapGenerator.cpp
- Félix Medrano - Spanish translation
+Dune Legacy, DuneCity, and Dune2R are developed and maintained by the Dune Legacy Team.
 
 Graphics, Sound and other data:
 Most of the graphics and sounds are loaded from the Dune II pak files (which are not part of Dune Legacy) during the start of the game.

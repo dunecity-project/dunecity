@@ -680,6 +680,9 @@ void CustomGameMenu::onMapListSelectionChange(bool bInteractive)
 
 
     std::string authors = inimap.getStringValue("BASIC","Author", "-");
+    if(authors == "Richard Schaller" || authors == "Stefan van der Wel" || authors == "Stefan") {
+        authors = "Dune Legacy Team";
+    }
     if(utf8Length(authors) > 11) {
         authors = utf8Substr(authors,0,9) + "...";
     }

@@ -123,7 +123,7 @@ int VersionChecker::checkThreadMain(void* data) {
     VersionInfo info;
     info.updateAvailable = false;
     info.latestVersion = VERSION;
-    info.downloadURL = "https://github.com/svan058/dunecity/releases/latest";
+    info.downloadURL = "https://github.com/dunecity-project/dunecity/releases/latest";
 
     // Dune City's update channel is GitHub Releases on the project repo.
     // We query api.github.com/repos/.../releases/latest and parse the
@@ -135,7 +135,7 @@ int VersionChecker::checkThreadMain(void* data) {
     // would forever respond with "Latest=0.99.5" which is upstream's
     // last release, not a Dune City update.
     const std::string api =
-        "https://api.github.com/repos/svan058/dunecity/releases/latest";
+        "https://api.github.com/repos/dunecity-project/dunecity/releases/latest";
 
     try {
         std::string response = loadFromHttp(api);

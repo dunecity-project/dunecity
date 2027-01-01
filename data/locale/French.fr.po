@@ -1,7 +1,7 @@
 # French translations for dunelegacy package.
 # Copyright (C) 2012 THE dunelegacy'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the dunelegacy package.
-# Richard Schaller <richard.schaller@gmx.de>, 2012.
+# Dune Legacy Team.
 #
 msgid ""
 msgstr ""
@@ -9,7 +9,7 @@ msgstr ""
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2019-05-26 20:16+0200\n"
 "PO-Revision-Date: 2012-08-31 02:04+0200\n"
-"Last-Translator: Richard Schaller <richard.schaller@gmx.de>\n"
+"Last-Translator: Dune Legacy Team\n"
 "Language-Team: Deutsch <>\n"
 "Language: fr\n"
 "MIME-Version: 1.0\n"
@@ -5091,31 +5091,12 @@ msgid "ALTERNATIVE SOUNDTRACK"
 msgstr ""
 
 #: src/Menu/AboutMenu.cpp:53
-msgid "Dune Legacy, DuneCity, and Dune2R have been built and maintained by many people."
-msgstr ""
-
-#: src/Menu/AboutMenu.cpp:55
-msgid ""
-"PROJECT LEADERSHIP\n"
-"Stefan van der Wel - creator of Dune Legacy and DuneCity\n"
-"Vukasin Ristic - Dune Legacy repository maintainer; DuneCity maintainer and gameplay developer; creator of Dune2R"
-msgstr ""
-
-#: src/Menu/AboutMenu.cpp:59
-msgid ""
-"DUNE LEGACY CONTRIBUTORS\n"
-"Anthony Cole\n"
-"Richard Schaller\n"
-"Olaf van der Spek\n"
-"Raal Goff\n"
-"Stefen Hendriks - random map generator\n"
-"Felix Medrano - Spanish translation\n"
-"and many others"
+msgid "Dune Legacy, DuneCity, and Dune2R are developed and maintained by the Dune Legacy Team."
 msgstr ""
 
 #: src/Menu/AboutMenu.cpp:67
 msgid ""
-"Dune Legacy team - base engine and ongoing contributions\n"
+"Dune Legacy Team - Dune Legacy, DuneCity, and Dune2R\n"
 "SimHacker and Micropolis teams - city simulation reference\n"
 "Tornie - Tornie mod content and design\n"
 "Razor and Ti_ - Razor Missions for the Mega Drive: units, campaigns, AI and sounds\n"
@@ -7328,7 +7309,7 @@ msgstr ""
 msgid ""
 "MORE\n"
 "- Full guide: https://dunelegacy.com/dune-city.html\n"
-"- Source / issues: https://github.com/svan058/dunecity\n"
+"- Source / issues: https://github.com/dunecity-project/dunecity\n"
 msgstr ""
 
 #: src/Menu/HowToPlayMenu.cpp:136

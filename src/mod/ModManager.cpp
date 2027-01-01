@@ -99,7 +99,7 @@ namespace {
 std::string canonicalShippedModIni(bool city) {
     INIFile ini(false, std::string("Mod metadata"));
     ini.setStringValue("Mod", "Display Name", city ? "Dune City" : "Vanilla");
-    ini.setStringValue("Mod", "Author", city ? "Stefan" : "Dune City");
+    ini.setStringValue("Mod", "Author", "Dune Legacy Team");
     ini.setStringValue("Mod", "Description", city
         ? "Hybrid RTS + city-builder mode (zones, overlays, city sim)." : "Default game settings");
     ini.setStringValue("Mod", "Version", city ? DUNECITY_MOD_VERSION : "");
@@ -597,7 +597,7 @@ std::string ModManager::installerContentHash(const std::string& name) const {
             const bool city = name == DUNECITY_MOD_NAME;
             if(city) expected = collect(findBundledModPath(name));
             expectedMetadata.setStringValue("Mod", "Display Name", city ? "Dune City" : "Vanilla");
-            expectedMetadata.setStringValue("Mod", "Author", city ? "Stefan" : "Dune City");
+            expectedMetadata.setStringValue("Mod", "Author", "Dune Legacy Team");
             expectedMetadata.setStringValue("Mod", "Description", city
                 ? "Hybrid RTS + city-builder mode (zones, overlays, city sim)." : "Default game settings");
             expectedMetadata.setStringValue("Mod", "Version", city ? DUNECITY_MOD_VERSION : "");

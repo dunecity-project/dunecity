@@ -401,7 +401,7 @@ endif()
 # CPack configuration for packaging
 set(CPACK_VERBATIM_VARIABLES ON)
 set(CPACK_PACKAGE_NAME ${PROJECT_NAME})
-set(CPACK_PACKAGE_VENDOR "Dune City Team")
+set(CPACK_PACKAGE_VENDOR "Dune Legacy Team")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY ${PROJECT_DESCRIPTION})
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_HOMEPAGE_URL ${PROJECT_HOMEPAGE_URL})
@@ -488,7 +488,7 @@ else()
     # bundled from vcpkg into lib/dunecity/ — do not declare them as system
     # package dependencies. Only the baseline C/C++ runtime is required.
     set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.17), libstdc++6 (>= 6)")
-    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Dune City Team")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Dune Legacy Team")
     set(CPACK_RPM_PACKAGE_LICENSE "GPL-2.0+")
     set(CPACK_RPM_PACKAGE_GROUP "Amusements/Games")
     set(CPACK_PACKAGE_FILE_NAME "DuneCity-${PROJECT_VERSION}-Linux-x64")

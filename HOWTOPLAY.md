@@ -465,6 +465,6 @@ quarantine fuss.
 
 ## Getting help
 
-- Bug reports / feature requests: <https://github.com/svan058/dunecity/issues>
+- Bug reports / feature requests: <https://github.com/dunecity-project/dunecity/issues>
 - Discord community: <https://discord.com/invite/6sAcZr6y3B>
-- Source: <https://github.com/svan058/dunecity>
+- Source: <https://github.com/dunecity-project/dunecity>

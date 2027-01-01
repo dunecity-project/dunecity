@@ -45,9 +45,7 @@ To run the [game scenarios](scenarios/README.md), configure a native build with 
 
 ## Contributors
 
-**DuneCity** — VR49, ggtothemax and tournie.
-
-**Original Dune Legacy contributors** — Stefan van der Wel, Anthony Cole, Richard Schaller, Olaf van der Spek, Raal Goff, Stefen Hendriks (random map generator) and Félix Medrano (Spanish translation).
+Developed and maintained by the **Dune Legacy Team**.
 
 ## License
 

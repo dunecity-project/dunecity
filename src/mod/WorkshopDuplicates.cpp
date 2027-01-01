@@ -141,6 +141,19 @@ std::string legacyBundledModHash(const ShippedMod& mod, const std::string& gameV
     return contentHash("mod", "", revisionName(mod), mod.base, "", mod.path, replaced, earlier);
 }
 
+std::string priorAuthorModHash(const ShippedMod& mod, const std::string& gameVersion,
+                               const std::vector<PayloadChange>& earlier) {
+    const std::string priorAuthor = mod.name == "dunecity" ? "Stefan"
+                                  : mod.name == "vanilla" ? "Dune City" : "";
+    if(priorAuthor.empty() || gameVersion.empty()) return {};
+    const fs::path ini = mod.path / "mod.ini";
+    if(!fs::is_regular_file(ini)) return {};
+    INIFile metadata(ini.string());
+    if(!metadata.hasKey("Mod", "Game Version")) return {};
+    metadata.setStringValue("Mod", "Author", priorAuthor);
+    return hashStampedMetadata(mod, metadata, fs::file_size(ini) + priorAuthor.size(), gameVersion, earlier);
+}
+
 namespace {
 /// The name and base of the revision an installed `ws-<hash>` folder holds, or false when the folder
 /// is no immutable installed revision of <hash>.
@@ -227,6 +240,7 @@ bool pinNeedsCopy(const ModPin& pin, const ShippedModCopy& copy, const std::vect
         for(auto& earlier : earlierShippedPayloads(mod.name)) payloads.push_back(std::move(earlier));
         for(const auto& earlier : payloads)
             if((pin.gameVersion != currentVersion && stampedModHash(mod, pin.gameVersion, earlier) == copy.hash)
+               || priorAuthorModHash(mod, pin.gameVersion, earlier) == copy.hash
                || legacyBundledModHash(mod, pin.gameVersion, earlier) == copy.hash) return false;
     }
     return true;
