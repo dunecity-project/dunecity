@@ -785,7 +785,9 @@
 // 274: DuneCity 1.0.909. Mega Drive hacks since 273: combat aircraft attack only buildings, the campaign AI's money
 //      and production limits, what wakes a mission's houses, mission unlocks and the shake on rough ground.
 //      Other mods play as before. No save change.
-#define NETWORK_PROTOCOL_VERSION            274
+// 275: DuneCity 1.0.910. QuantBot in custom games without a city: from Medium up it rebuilds its harvesters first, and idle
+//      money builds Heavy Factories before silos. No save change.
+#define NETWORK_PROTOCOL_VERSION            275
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

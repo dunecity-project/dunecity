@@ -1,6 +1,6 @@
-1268	487	2P - 128x128 - 1v1 - Habbanya-Penny Revised
-962	368	2P - 128x128 - 1v1 - Habbanya-Penny
-873	93	6P - 256x256 - Alkozeltser 4
+1279	487	2P - 128x128 - 1v1 - Habbanya-Penny Revised
+963	369	2P - 128x128 - 1v1 - Habbanya-Penny
+876	93	6P - 256x256 - Alkozeltser 4
 545	15	6P - 128x128 - 3v3 - Sihaya-Lenka
 510	63	8P - 384x384 - Colonist
 484	138	8P - 448x448 -La guerra dei ricchi
@@ -19,11 +19,11 @@
 191	38	4P - 384x384 - new beginning
 183	21	4P - 192x192 - DuneCity
 154	65	2P - 128x31 - 1v1 - Habbanya-Sammy
-152	57	8P - 256x256 - Scattered War
+153	58	8P - 256x256 - Scattered War
 151	51	2P - 128x31 - 1v1 - Tuono-Restal
 151	32	4P - 448x448 - Big Border
+146	40	3P - 128x128 - FFA - Tuono-Avon
 146	31	5P - 128x128 - All against Atreides
-145	40	3P - 128x128 - FFA - Tuono-Avon
 140	60	3P - 128x128 - FFA - Ergsun-Fwiffo
 137	15	4P - 128x64 - 2v2 - Sihaya-Toto
 132	49	2P - 128x128 - Sihaya Basin
@@ -32,7 +32,7 @@
 114	43	2P - 32x128 - Canyon
 112	29	6P - 128x128 - Alkozeltser 2
 110	27	5P - 128x128 - Sardaukar Base
-96	35	3P - 128x128 - Wezowe Pola
+97	35	3P - 128x128 - Wezowe Pola
 89	48	2P - 128x31 - 1v1 - Sihaya-Lauper
 87	24	6P - 128x128 - Full Wormage
 86	61	2P - 192x192 - City
@@ -41,7 +41,7 @@
 81	26	2P - 64x64 - Duality
 80	23	2P - 128x64 - 1v1 - Habbanya-Ophelia
 77	19	3P - 128x128 - Oli5
-75	35	4P - 128x128 - Ergsun-Odenkirk
+76	36	4P - 128x128 - Ergsun-Odenkirk
 75	26	2P - 64x64 - Bottle Neck
 75	21	4P - 128x128 - The Sardaukar Outpost
 75	11	2P - 64x64 - Face Off
@@ -82,8 +82,8 @@
 42	18	2P - 51x128 - 1v1 - Habbanya-Libby
 41	21	6P - 128x64 - 3v3 - Habbanya-Koji
 41	16	6p - 128x128 - 3v3 - Mavor Valley
+41	15	4P - 128x128 - Snake Pass
 40	17	4P - 192x192 - New Beginning
-40	15	4P - 128x128 - Snake Pass
 40	9	8P - 256x256 - New Map GMD
 39	17	2P - 51x128 - 1v1 - Sihaya-Olzen
 39	16	4P - 128x128 - Four Cities
