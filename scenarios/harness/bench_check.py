@@ -17,10 +17,13 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / 'tools/dune-bench'))
+from common import BENCHMARKS_DIR, load, suite_versions  # noqa: E402
 
 
 def check(packaged, out):
     launcher = Path(packaged).resolve() / ('dunecity-agent.cmd' if os.name == 'nt' else 'dunecity-agent')
+    suite = load(BENCHMARKS_DIR / f'{suite_versions(BENCHMARKS_DIR)[-1]}.json')
     config = Path(out) / 'Dune City Agents.ini'
     guide = (HERE.parents[1] / 'docs/dune-bench/AGENTS.md').read_text(encoding='utf-8')
     player = Path(out) / 'player.py'
@@ -63,7 +66,9 @@ def check(packaged, out):
         raise AssertionError('The example program built nothing')
     if str(out) in json.dumps(result) or out.as_posix() in json.dumps(result):
         raise AssertionError('The public result names a folder of this computer')
-    background = 'tuono-orac-hard'  # QuantBot plays it first, for comparison, and this is its shortest game.
+    # QuantBot plays a game first, for comparison: take its shortest.
+    lengths = {cell['id']: cell['expected_control']['simulated_seconds'] for cell in suite['cells'] if cell['id'] in suite['player_tests']}
+    background = min(lengths, key=lengths.get)
 
     def play(*live, seconds, env=None):
         """Starts the test and returns its status once the AI has given its first orders."""

@@ -6,15 +6,15 @@ The newest manifest in [benchmarks/dune-bench/](../../benchmarks/dune-bench/) li
 
 | Game | Map | Opponents | QuantBot in the AI's place |
 |---|---|---|---|
-| `penny-easy` | Habbanya-Penny Revised, 1v1 | 1 Easy | Won after 32:56 |
-| `moshpit-easiest` | Moshpit with Garbages, 4 houses | 3 Easiest, each for itself | Won after 37:37 |
-| `tuono-orac-medium` | Tuono-Orac, 1v1 | 1 Medium | Won after 26:40 |
-| `tuono-orac-hard` | Tuono-Orac, 1v1 | 1 Hard | Won after 19:06 |
-| `penny-brutal` | Habbanya-Penny Revised, 1v1 | 1 Brutal | Lost after 42:27 |
-| `tuono-orac-brutal` | Tuono-Orac, 1v1 | 1 Brutal | Won after 19:06 |
-| `alkozeltser-hard` | Alkozeltser 4, 6 houses, 256x256 | 5 Hard, each for itself | Draw at 90:00 |
-| `prometh-hard` | Ergsun-Prometh, 4 houses | 3 Hard, each for itself | Won after 41:46 |
-| `all-against-atreides-hard` | All against Atreides, 5 houses | 4 Hard AI Players, allied | Won after 31:19 |
+| `penny-easy` | Habbanya-Penny Revised, 1v1 | 1 Easy | Won after 28:29 |
+| `chvrches-easy` | Sihaya-Chvrches, 1v1 | 1 Easy | Won after 23:08 |
+| `tuono-orac-medium` | Tuono-Orac, 1v1 | 1 Medium | Won after 20:40 |
+| `ferryman-medium` | Sihaya-Ferryman, 1v1 | 1 Medium | Won after 31:24 |
+| `tuono-orac-hard` | Tuono-Orac, 1v1 | 1 Hard | Won after 23:03 |
+| `penny-brutal` | Habbanya-Penny Revised, 1v1 | 1 Brutal | Won after 32:11 |
+| `alkozeltser-easy` | Alkozeltser 4, 6 houses, 256x256 | 5 Easy, allied | Won after 69:08 |
+| `sardaukar-outpost-brutal` | The Sardaukar Outpost, 2 houses, 4 starting places | 1 Brutal | Won after 54:23 |
+| `all-against-atreides-hard` | All against Atreides, 5 houses | 4 Hard AI Players, allied | Won after 27:40 |
 
 **Lite** is the first six, **Medium** all nine. Each of the nine is also a test by itself. **Smoke** is two one-minute games that only check a setup; it has no score.
 
@@ -27,9 +27,9 @@ Every game uses:
 - concrete first: the slabs under a planned building are laid before it;
 - defeat when the AI's last building falls, walls and parks aside, even with units left.
 
-The games are independent: nothing is carried from one to the next. They may be played in any order, several at once or on different days.
+On The Sardaukar Outpost, a fortress that nobody plays crosses the map from side to side and from top to bottom, with 552 Rocket Turrets. It lies between the two houses, fires at both and does not have to be destroyed.
 
-Hard and Brutal QuantBot differ in how many harvesters and how large an army they allow themselves. On Tuono-Orac, which has little spice, a strong builder ends the game before they reach the Hard limits. That is why QuantBot's own two games there are the same.
+The games are independent: nothing is carried from one to the next. They may be played in any order, several at once or on different days.
 
 ## In the background or live
 
@@ -63,5 +63,6 @@ The second command fills in the manifest and its index, `VERSION-controls.json`,
 
 Results compare only within one suite version. A new version is a new manifest; a published one never changes.
 
+- **1.13.0**: the maps people play most, against the QuantBot of game 1.0.910, which is stronger from Medium up. New: Sihaya-Chvrches, Sihaya-Ferryman and The Sardaukar Outpost; Alkozeltser against five allied Easy opponents. Out: Moshpit, Ergsun-Prometh and Tuono-Orac against Brutal.
 - **1.12.0**: nine independent games from easy to hard, as the tests Lite, Medium and one game. Games against Easiest and Easy opponents. Every finished game can be sent by itself.
 - **1.11.0 and older**: other games and settings, among them generated maps and series in which the AI took notes from game to game. Their manifests are in the same folder, and their descriptions in this file's history.

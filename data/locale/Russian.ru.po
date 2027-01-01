@@ -4499,15 +4499,20 @@ msgstr "%s, вживую"
 msgid "%d games against easy to brutal opponents."
 msgstr "%d игр против противников от лёгких до жестоких."
 
-#: src/Menu/AIModelsMenu.cpp:1172
+#: src/Menu/AIModelsMenu.cpp:1176
 #, c-format
-msgid "One game against one opponent (%s)."
-msgstr "Одна игра против одного противника (%s)."
+msgid "One game against one opponent: %s."
+msgstr "Одна игра против одного противника: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1173
+#: src/Menu/AIModelsMenu.cpp:1177
 #, c-format
-msgid "One game against %d opponents (%s)."
-msgstr "Одна игра, противников: %d (%s)."
+msgid "One game against %d allied opponents: %s."
+msgstr "Одна игра против %d союзных противников: %s."
+
+#: src/Menu/AIModelsMenu.cpp:1178
+#, c-format
+msgid "One game against %d opponents: %s."
+msgstr "Одна игра против %d противников: %s."
 
 #: src/Menu/AIModelsMenu.cpp:1175
 #, c-format

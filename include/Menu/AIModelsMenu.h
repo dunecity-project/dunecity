@@ -191,6 +191,8 @@ private:
         std::string id, name, level;
         std::vector<std::string> games;
         int enemies = 0;
+        std::string opponent;               ///< the enemies' player class
+        bool allied = false;                ///< the enemies are one team
         int answersFrom = 0, answersTo = 0; ///< how often the AI is asked for orders
         int minutes = 0;                    ///< the longest a game lasts
     };

@@ -200,7 +200,7 @@ The **CONNECT YOUR AI** screen adds models with these defaults. To change a mode
 On the **CONNECT YOUR AI** screen, click **Dune Bench** and choose your model and a test:
 
 - **Lite**: six games from easy to brutal opponents, one to two hours.
-- **Medium**: Lite and three big games against several Hard opponents.
+- **Medium**: Lite and three big games.
 - One of the nine games by itself, from about 10 minutes.
 
 Then choose how it plays and click **Run**:

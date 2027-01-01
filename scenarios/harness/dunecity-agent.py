@@ -1279,6 +1279,7 @@ def bench_suite():
 def bench_tests():
     """What a player can run: the suite's sets of games (the default first), then every game by itself."""
     manifest = bench_suite()
+    from common import scenario_sides
     cells = {cell['id']: cell for cell in manifest['cells']}
     tests = []
     for tier in manifest['player_tests']:
@@ -1288,8 +1289,10 @@ def bench_tests():
                     minutes=max(cell['time_limit_seconds'] for cell in games) // 60)
         if tier in cells:
             cell = cells[tier]
-            test.update(name=cell['map']['name'].split(' - ')[-1], level=cell['difficulty'],
-                        enemies=sum(side['controller'] != 'seat' for side in cell['roster']))
+            enemies = [side.split(':') for side, seat in zip(scenario_sides(cell).split(','), cell['roster'])
+                       if seat['controller'] != 'seat']
+            test.update(name=cell['map']['name'].split(' - ')[-1], level=cell['difficulty'], enemies=len(enemies),
+                        opponent=enemies[0][2], allied=len(enemies) > 1 and len({team for _, team, _ in enemies}) == 1)
         tests.append(test)
     return tests
 
@@ -1297,7 +1300,9 @@ def bench_tests():
 def test_title(test):
     if 'level' not in test:
         return f"{test['name']} ({len(test['games'])} games)"
-    return f"{test['name']} ({test['enemies']} {test['level'].title()} {'enemy' if test['enemies'] == 1 else 'enemies'})"
+    ai = 'AI Player' if test['opponent'].startswith('AIPlayer') else 'QuantBot'
+    return (f"{test['name']} ({test['enemies']} {'allied ' if test['allied'] else ''}{test['level'].title()} "
+            f"{ai}{'' if test['enemies'] == 1 else 's'})")
 
 
 def bench_test(options, tests):

@@ -974,6 +974,8 @@ std::vector<DuneBenchMenu::Test> DuneBenchMenu::readTests(const AgentSeat::Json&
         test.name = item.at("name").text();
         test.level = optionalText(item, "level");
         test.enemies = optionalInt(item, "enemies");
+        test.opponent = optionalText(item, "opponent");
+        test.allied = optionalBool(item, "allied");
         test.games = optionalTexts(item, "games");
         const auto& answers = item.at("answers").items();
         test.answersFrom = answers.at(0).integer();
@@ -1167,10 +1169,13 @@ std::string DuneBenchMenu::title(const Run& run) const {
 
 std::string DuneBenchMenu::describe(const Run& run) const {
     const Test& test = *run.test;
+    const auto* kind = PlayerFactory::getByPlayerClass(test.opponent);
+    const std::string opponent = kind != nullptr ? _(kind->getName()) : levelName(test.level);
     const std::string games = test.level.empty()
         ? fmt::sprintf(_("%d games against easy to brutal opponents."), static_cast<int>(test.games.size()))
-        : test.enemies == 1 ? fmt::sprintf(_("One game against one opponent (%s)."), levelName(test.level))
-                            : fmt::sprintf(_("One game against %d opponents (%s)."), test.enemies, levelName(test.level));
+        : test.enemies == 1 ? fmt::sprintf(_("One game against one opponent: %s."), opponent)
+        : test.allied ? fmt::sprintf(_("One game against %d allied opponents: %s."), test.enemies, opponent)
+                      : fmt::sprintf(_("One game against %d opponents: %s."), test.enemies, opponent);
     if(run.live) {
         return games + " " + fmt::sprintf(_("The game runs at normal speed, for %d minutes at most, and does not wait for the AI. "
                                             "Live games have their own leaderboard."), test.minutes);

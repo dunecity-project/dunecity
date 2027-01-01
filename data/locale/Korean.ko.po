@@ -4503,15 +4503,20 @@ msgstr "%s, 실시간"
 msgid "%d games against easy to brutal opponents."
 msgstr "쉬움부터 극악까지의 상대와 겨루는 %d게임입니다."
 
-#: src/Menu/AIModelsMenu.cpp:1172
+#: src/Menu/AIModelsMenu.cpp:1176
 #, c-format
-msgid "One game against one opponent (%s)."
-msgstr "상대 1명과 겨루는 한 게임입니다 (%s)."
+msgid "One game against one opponent: %s."
+msgstr "상대 1명과 겨루는 한 게임입니다: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1173
+#: src/Menu/AIModelsMenu.cpp:1177
 #, c-format
-msgid "One game against %d opponents (%s)."
-msgstr "상대 %d명과 겨루는 한 게임입니다 (%s)."
+msgid "One game against %d allied opponents: %s."
+msgstr "서로 동맹인 상대 %d명과 겨루는 한 게임입니다: %s."
+
+#: src/Menu/AIModelsMenu.cpp:1178
+#, c-format
+msgid "One game against %d opponents: %s."
+msgstr "상대 %d명과 겨루는 한 게임입니다: %s."
 
 #: src/Menu/AIModelsMenu.cpp:1175
 #, c-format

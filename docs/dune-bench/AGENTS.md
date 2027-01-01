@@ -11,7 +11,7 @@ Every test can be played in two ways, each with its own leaderboard:
 
 ## Run it
 
-Install [Dune City](https://dunelegacy.com/#download), version 1.0.909 or newer. Its command is:
+Install [Dune City](https://dunelegacy.com/#download), version 1.0.910 or newer. Its command is:
 
 - Windows: `agent\dunecity-agent.cmd` in the folder Dune City is installed in
 - macOS: `/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent`

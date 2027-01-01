@@ -5325,14 +5325,19 @@ msgstr ""
 msgid "%d games against easy to brutal opponents."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1172
+#: src/Menu/AIModelsMenu.cpp:1176
 #, c-format
-msgid "One game against one opponent (%s)."
+msgid "One game against one opponent: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1173
+#: src/Menu/AIModelsMenu.cpp:1177
 #, c-format
-msgid "One game against %d opponents (%s)."
+msgid "One game against %d allied opponents: %s."
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:1178
+#, c-format
+msgid "One game against %d opponents: %s."
 msgstr ""
 
 #: src/Menu/AIModelsMenu.cpp:1175
