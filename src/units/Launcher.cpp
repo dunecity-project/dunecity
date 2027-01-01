@@ -64,7 +64,7 @@ void Launcher::refreshGraphics() {
 }
 
 void Launcher::blitToScreen() {
-    if(GFXManager::usesRazorSheets()) {
+    if(GFXManager::usesMegaDriveSprites()) {    // the sheet has the whole vehicle
         blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }

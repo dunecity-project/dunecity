@@ -11,7 +11,7 @@ Every test can be played in two ways, each with its own leaderboard:
 
 ## Run it
 
-Install [Dune City](https://dunelegacy.com/#download), version 1.0.912 or newer. Its command is:
+Install [Dune City](https://dunelegacy.com/#download), version 1.0.913 or newer. Its command is:
 
 - Windows: `agent\dunecity-agent.cmd` in the folder Dune City is installed in
 - macOS: `/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent`
@@ -20,13 +20,13 @@ Install [Dune City](https://dunelegacy.com/#download), version 1.0.912 or newer.
 ```sh
 dunecity-agent bench --provider claude --model haiku --tier smoke      # about a minute; checks the setup, not sent
 dunecity-agent bench --provider claude --model haiku --tier penny-easy --name "My name"  # one game
-dunecity-agent bench --provider claude --model haiku --tier lite --name "My name"        # six games, one to two hours
+dunecity-agent bench --provider claude --model haiku --tier lite --name "My name"        # seven games, one to two hours
 dunecity-agent bench --provider claude --model haiku --tier medium --name "My name"      # nine games
 ```
 
 - `dunecity-agent providers` lists the providers. Claude and ChatGPT plans sign in with `login claude` or `login chatgpt`.
 - API keys: let the user run `dunecity-agent key PROVIDER --api-key-stdin` in their own terminal. Never ask for a key in the chat or put one on a command line.
-- [SUITE.md](SUITE.md) lists the nine games. A game finished in one test also counts in the others: Medium after Lite plays three more.
+- [SUITE.md](SUITE.md) lists the nine games. A game finished in one test also counts in the others: Medium after Lite plays two more.
 - `--live` plays live, one game after another. A live game takes as long as its clock shows, 90 minutes at most, and does not count for the same test played headless.
 - Headless, up to three games run at the same time; `--jobs 1` plays them one by one.
 - Run the same command again to continue a stopped run. Finished games are kept; `--again` plays every game afresh.

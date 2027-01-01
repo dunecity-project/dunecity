@@ -760,7 +760,7 @@ void Tile::blitGround(int xPos, int yPos) {
         };
         bool drewRawMegaDrive = false;
         if(terrainObjPic == ObjPic_Terrain && currentGameMap) {
-            const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
+            const int rawMeta = getDrawnMegaDriveMetatile();
             if(rawMeta >= 0) {
                 if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel, currentGameMap->getMegaDriveMetatileSheet())) {
                     SDL_Rect mdSrc = { (rawMeta % 16) * zoomed_tilesize, (rawMeta / 16) * zoomed_tilesize,
@@ -956,7 +956,7 @@ void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool 
         SDL_Rect drawLocation = { xPos, yPos, drawnTileSize, drawnTileSize };
         bool drewRawMegaDrive = false;
         if(currentGameMap) {
-            const int rawMeta = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
+            const int rawMeta = getDrawnMegaDriveMetatile();
             if(rawMeta >= 0) {
                 if(SDL_Texture* mdMetaTex = pGFXManager->getMegaDriveMetatilesTex(currentZoomlevel, currentGameMap->getMegaDriveMetatileSheet())) {
                     SDL_Rect mdSrc = {
@@ -2094,6 +2094,40 @@ Uint32 Tile::getRadarColor(House* pHouse, bool radar) {
     return fogColor;
 }
 
+namespace {
+/// Is this tile (or the edge of the map) in the spice family of \a terrainType?
+bool sameSpiceAt(int x, int y, int terrainType) {
+    return !currentGameMap->tileExists(x, y) || isSameSpiceFamily(currentGameMap->getTile(x, y)->getType(), terrainType);
+}
+
+/// Is this tile (or the edge of the map) drawn as the thick spice \a thickType? One beside anything
+/// but spice is drawn thin (Tile::getTerrainTile), so its thick neighbours need an edge towards it.
+bool drawnAsThickSpice(int x, int y, int thickType) {
+    if(!currentGameMap->tileExists(x, y)) return true;
+    return currentGameMap->getTile(x, y)->getType() == thickType
+        && sameSpiceAt(x, y - 1, thickType) && sameSpiceAt(x + 1, y, thickType)
+        && sameSpiceAt(x, y + 1, thickType) && sameSpiceAt(x - 1, y, thickType);
+}
+}
+
+int Tile::getDrawnMegaDriveMetatile() const {
+    const int metatile = currentGameMap->getMegaDriveMetatile(location.x, location.y, type);
+    if(metatile < 0 || !isSpice()) return metatile;
+    // The authored edges fit the authored neighbours. Once spice has gone or grown nearby, the edge
+    // has to follow the neighbours; whether a neighbour is drawn thick depends on its own ones.
+    const int reach = isThickSpice() ? 2 : 1;
+    for(int dy = -reach; dy <= reach; ++dy) {
+        const int width = reach - std::abs(dy);
+        for(int dx = -width; dx <= width; ++dx) {
+            const int authored = currentGameMap->getMegaDriveInitialTerrain(location.x + dx, location.y + dy);
+            if(authored < 0) continue;
+            const int current = currentGameMap->getTile(location.x + dx, location.y + dy)->getType();
+            if(authored != current && (isSpiceTerrain(authored) || isSpiceTerrain(current))) return -1;
+        }
+    }
+    return metatile;
+}
+
 int Tile::getTerrainTile() const {
     int terrainType = static_cast<int>(type);
     if (isThickSpiceTerrain(terrainType)) {
@@ -2168,10 +2202,10 @@ int Tile::getTerrainTile() const {
     case Terrain_ThickPaleLilacSpice:
     case Terrain_ThickWhiteSpice: {
         // determine which surrounding tiles are thick spice
-        bool up = (currentGameMap->tileExists(location.x, location.y - 1) == false) || (currentGameMap->getTile(location.x, location.y - 1)->getType() == terrainType);
-        bool right = (currentGameMap->tileExists(location.x + 1, location.y) == false) || (currentGameMap->getTile(location.x + 1, location.y)->getType() == terrainType);
-        bool down = (currentGameMap->tileExists(location.x, location.y + 1) == false) || (currentGameMap->getTile(location.x, location.y + 1)->getType() == terrainType);
-        bool left = (currentGameMap->tileExists(location.x - 1, location.y) == false) || (currentGameMap->getTile(location.x - 1, location.y)->getType() == terrainType);
+        const bool up = drawnAsThickSpice(location.x, location.y - 1, terrainType);
+        const bool right = drawnAsThickSpice(location.x + 1, location.y, terrainType);
+        const bool down = drawnAsThickSpice(location.x, location.y + 1, terrainType);
+        const bool left = drawnAsThickSpice(location.x - 1, location.y, terrainType);
 
         return TerrainTile_ThickSpice + (((int)up) | (right << 1) | (down << 2) | (left << 3));
     } break;

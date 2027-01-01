@@ -365,6 +365,7 @@ bool gasCanConvert(const UnitBase& target) {
     const Uint32 itemID = target.getItemID();
     if(!GasDeviationPolicy::eligibleTarget(itemID)) return false;
     if(!currentGame->usesRazorUnitRules()) return true;
+    if(isSandwormUnit(itemID)) return false;
     const MegaDriveHack hack = ModManager::instance().getMegaDriveHack();
     if(target.wasDeviated() || hackUnitResistsGas(hack, itemID)) return false;
     const bool troopers = itemID == Unit_Trooper || itemID == Unit_Troopers;

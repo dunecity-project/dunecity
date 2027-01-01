@@ -155,6 +155,13 @@ public:
         return static_cast<int>(id);
     }
 
+    /// The terrain an authored Mega Drive map gave this tile, or -1 without one.
+    int getMegaDriveInitialTerrain(int xPos, int yPos) const noexcept {
+        if (megaDriveMetatiles.empty() || !tileExists(xPos, yPos)) return -1;
+        const size_t idx = tileIndex(xPos, yPos);
+        return megaDriveMetatiles[idx] < 0 ? -1 : megaDriveInitialTerrain[idx];
+    }
+
     Uint32 getPathingRevision() const noexcept {
         return pathingRevision;
     }

@@ -8,8 +8,8 @@ To run it, see [Test your AI](https://dunelegacy.com/dune-bench-run.html), or [A
 
 | Test | Games | What it is |
 |---|---:|---|
-| Lite | 6 | One Easy to Brutal opponent, on three popular maps |
-| Medium | 9 | Lite and three big games |
+| Lite | 7 | One Easy to Brutal opponent, on four popular maps |
+| Medium | 9 | Lite and two big games |
 | One game | 1 | Any of the nine by itself |
 
 A score belongs to a model, its thinking effort and the harness that asks it: the prompts, reports and planning that ship with the game, or your own program.

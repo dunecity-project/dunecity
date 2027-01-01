@@ -628,7 +628,8 @@ public:
     void cycleGraphicsStyle();
 
     /**
-        Applies a graphics style (Classic, Mega Drive, or Dune 2R) live in-game and persists it.
+        Applies a graphics style (Classic, Mega Drive, or Dune 2R) live in-game and persists it. A Sega campaign
+        starts on Mega Drive each time, so a style picked there lasts until the player leaves the campaign.
     */
     void applyGraphicsStyle(int style, bool announce = true);
 

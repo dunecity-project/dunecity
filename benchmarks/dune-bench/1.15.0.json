@@ -1,0 +1,732 @@
+{
+  "schema_version": 1,
+  "suite_id": "dune-bench",
+  "suite_version": "1.15.0",
+  "seat_route": "observer",
+  "description": "Dune Bench 1.15.0. Lite is seven independent games that go from easy to brutal, Medium adds two big games, and every one of the nine can be played and submitted by itself. No game passes notes to the next. Smoke only checks a setup.",
+  "tiers": {
+    "smoke": {
+      "description": "Two separate one-minute Medium setup checks, one per house; no ranking.",
+      "cell_count": 2,
+      "ranked": false,
+      "estimated_calls": [
+        2,
+        12
+      ],
+      "estimated_m4_cost_usd": [
+        0.01,
+        0.15
+      ]
+    },
+    "lite": {
+      "description": "Seven independent games from easy to brutal on Habbanya-Penny Revised, Sihaya-Ferryman, Bottle Neck and Tuono-Orac, 90 minutes at most each. The default for players.",
+      "cell_count": 7,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        250,
+        860
+      ]
+    },
+    "medium": {
+      "description": "Lite and two big games: The Sardaukar Outpost and All against Atreides.",
+      "cell_count": 9,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        370,
+        1390
+      ]
+    },
+    "penny-easy": {
+      "description": "Habbanya-Penny Revised against 1 Easy QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        50,
+        100
+      ]
+    },
+    "penny-medium": {
+      "description": "Habbanya-Penny Revised against 1 Medium QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        40,
+        120
+      ]
+    },
+    "penny-hard": {
+      "description": "Habbanya-Penny Revised against 1 Hard QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        40,
+        140
+      ]
+    },
+    "penny-brutal": {
+      "description": "Habbanya-Penny Revised against 1 Brutal QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        30,
+        150
+      ]
+    },
+    "ferryman-brutal": {
+      "description": "Sihaya-Ferryman against 1 Brutal QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        40,
+        170
+      ]
+    },
+    "bottleneck-brutal": {
+      "description": "Bottle Neck against 1 Brutal QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        30,
+        110
+      ]
+    },
+    "tuono-orac-brutal": {
+      "description": "Tuono-Orac against 1 Brutal QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        20,
+        70
+      ]
+    },
+    "sardaukar-outpost-brutal": {
+      "description": "The Sardaukar Outpost against 1 Brutal QuantBot, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        60,
+        250
+      ]
+    },
+    "all-against-atreides-hard": {
+      "description": "All against Atreides against 4 allied Hard AI Players, as one game by itself.",
+      "cell_count": 1,
+      "ranked": true,
+      "scoring": "win_rate",
+      "adaptive_rounds": false,
+      "stop_on_win": false,
+      "estimated_calls": [
+        60,
+        280
+      ]
+    }
+  },
+  "player_tests": [
+    "lite",
+    "medium",
+    "penny-easy",
+    "penny-medium",
+    "penny-hard",
+    "penny-brutal",
+    "ferryman-brutal",
+    "bottleneck-brutal",
+    "tuono-orac-brutal",
+    "sardaukar-outpost-brutal",
+    "all-against-atreides-hard"
+  ],
+  "cells": [
+    {
+      "id": "smoke-harkonnen",
+      "tiers": [
+        "smoke"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 60,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-fb66548e842f4785bfdac93df684c824",
+        "outcome": "time_limit",
+        "digest": "6575493023798549009",
+        "simulated_seconds": 60
+      }
+    },
+    {
+      "id": "smoke-atreides",
+      "tiers": [
+        "smoke"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 60,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d3ec10955d2145e7b70951350fe8b78e",
+        "outcome": "time_limit",
+        "digest": "7308531049121867284",
+        "simulated_seconds": 60
+      }
+    },
+    {
+      "id": "penny-easy",
+      "tiers": [
+        "lite",
+        "medium",
+        "penny-easy"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Arenas/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
+        "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+        "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "easy",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-683fe9dd70f6459f9f56c2a38fcfbbf1",
+        "outcome": "won",
+        "digest": "6998407072421727541",
+        "simulated_seconds": 1709.328
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "easy"
+        }
+      ]
+    },
+    {
+      "id": "penny-medium",
+      "tiers": [
+        "lite",
+        "medium",
+        "penny-medium"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Arenas/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
+        "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+        "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-114fa73cc91d4c6ba97220ea15d9a10a",
+        "outcome": "won",
+        "digest": "6634317467809146094",
+        "simulated_seconds": 1724.032
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "id": "penny-hard",
+      "tiers": [
+        "lite",
+        "medium",
+        "penny-hard"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Arenas/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
+        "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+        "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-f26b600dad4b4c01aebbb761fd369680",
+        "outcome": "won",
+        "digest": "17195512874742208463",
+        "simulated_seconds": 1842.032
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "id": "penny-brutal",
+      "tiers": [
+        "lite",
+        "medium",
+        "penny-brutal"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Arenas/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
+        "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+        "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-f46c68784e70456ca60e948e15641b39",
+        "outcome": "won",
+        "digest": "6722828384785578232",
+        "simulated_seconds": 1931.84
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "ferryman-brutal",
+      "tiers": [
+        "lite",
+        "medium",
+        "ferryman-brutal"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Arenas/2P - 128x128 - 1v1 - Sihaya-Ferryman.ini",
+        "name": "2P - 128x128 - 1v1 - Sihaya-Ferryman",
+        "sha256": "a001c8fb5450e9448a46fbe43983bbc202fe5a7b2399e441342e257df15e53b6"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-8ad696cdad814d7591dd5b3edf8a2f6d",
+        "outcome": "won",
+        "digest": "3765448137367727652",
+        "simulated_seconds": 2578.288
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "bottleneck-brutal",
+      "tiers": [
+        "lite",
+        "medium",
+        "bottleneck-brutal"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Classic/2P - 64x64 - Bottle Neck.ini",
+        "name": "2P - 64x64 - Bottle Neck",
+        "sha256": "0e9a31124f8d26d753b0868b95f8d76b49b8ee8c2be2e3a775616a1676eb20af"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-96c947a4a9924386905a6e92057e1ced",
+        "outcome": "won",
+        "digest": "6688352530151255582",
+        "simulated_seconds": 1448.432
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "tuono-orac-brutal",
+      "tiers": [
+        "lite",
+        "medium",
+        "tuono-orac-brutal"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Arenas/2P - 128x128 - 1v1 - Tuono-Orac.ini",
+        "name": "2P - 128x128 - 1v1 - Tuono-Orac",
+        "sha256": "1515efd140b3dbb7c5b38329e30998a53bd7991f7bbe6cdfa86873620c1982a1"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-e48f38ad0c4a45b2a4c0cc2a5e901012",
+        "outcome": "won",
+        "digest": "13161235406217815891",
+        "simulated_seconds": 1383.92
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "atreides",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "harkonnen",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "sardaukar-outpost-brutal",
+      "tiers": [
+        "medium",
+        "sardaukar-outpost-brutal"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Classic/4P - 128x128 - The Sardaukar Outpost.ini",
+        "name": "4P - 128x128 - The Sardaukar Outpost",
+        "sha256": "1d9d7317767672cb0fb826b5ff0833524d0af370f31a83f785487af2d3526cbb"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "loss_on_last_building": true,
+      "concrete_first": true,
+      "expected_control": {
+        "reference": "native-d8ce099fd3dd44f8a6d7d69c6448569c",
+        "outcome": "won",
+        "digest": "2836460148951809491",
+        "simulated_seconds": 3263.328
+      },
+      "fighter_difficulty": "brutal",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "seat"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "quantbot",
+          "difficulty": "brutal"
+        }
+      ]
+    },
+    {
+      "id": "all-against-atreides-hard",
+      "tiers": [
+        "medium",
+        "all-against-atreides-hard"
+      ],
+      "map": {
+        "source": "data/maps/skirmish/Classic/5P - 128x128 - All against Atreides.ini",
+        "name": "5P - 128x128 - All against Atreides",
+        "sha256": "40179c370eb94cf794d028719e28139a7151737a1af3e18acc93690fa1cf747d"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": {
+        "harkonnen": 500,
+        "atreides": 100000
+      },
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 5400,
+      "difficulty": "hard",
+      "fighter_difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 1756374161,
+      "start_slot": 0,
+      "cadence": "informed-v2",
+      "roster": [
+        {
+          "house": "harkonnen",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        },
+        {
+          "house": "atreides",
+          "team": 2,
+          "controller": "seat"
+        },
+        {
+          "house": "ordos",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        },
+        {
+          "house": "fremen",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        },
+        {
+          "house": "sardaukar",
+          "team": 1,
+          "controller": "ai-player",
+          "difficulty": "hard"
+        }
+      ],
+      "game_options": {
+        "path": "benchmarks/dune-bench/options/all-against-atreides.ini",
+        "sha256": "6c51750ebcbd4dccf6ef2352cc20bf9761df0de8f07c6145fe7930bbd4a23887"
+      },
+      "expected_control": {
+        "reference": "native-bfa3fc003f0140c5bf67b446953ba144",
+        "outcome": "won",
+        "digest": "723657139358114689",
+        "simulated_seconds": 1660.544
+      },
+      "loss_on_last_building": true,
+      "concrete_first": true
+    }
+  ],
+  "control_reference": {
+    "path": "benchmarks/dune-bench/1.15.0-controls.json",
+    "sha256": "84be15a96ac46f295cc12bff28493a4a3383370fa0edc8364ee6875ba9cfeb45",
+    "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.15.0/index.json",
+    "description": "QuantBot Brutal alone in the seat of every game of suite 1.15.0, recorded from source 1440aa3c9c420afb22180fc7957fb9317c8ff534."
+  },
+  "exclusions": [],
+  "planned_modes": [
+    "city: planned only; selector is not simulation mode and owned economy/roads/workforce observations and management orders lack an audited complete contract.",
+    "fog: planned only; private digest, planning and placement checks need an audited complete native visibility boundary."
+  ]
+}

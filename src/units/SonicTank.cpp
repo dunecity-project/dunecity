@@ -66,7 +66,7 @@ void SonicTank::refreshGraphics() {
 }
 
 void SonicTank::blitToScreen() {
-    if(GFXManager::usesRazorSheets()) {
+    if(GFXManager::usesMegaDriveSprites()) {    // the sheet has the whole vehicle
         blitWholeVehicle(turretGraphic[currentZoomlevel]);
         return;
     }

@@ -88,6 +88,9 @@ public:
     */
     virtual void onDecrementStructures(int itemID, const Coord& location) { }
 
+    /// The same for a building this house had captured from the one that built it.
+    virtual void onCapturedStructureLost(int itemID, const Coord& location) { onDecrementStructures(itemID, location); }
+
     /**
         Notifies that a unit of type itemID was destroyed.
         \param  itemID      the unit that was destroyed

@@ -2,6 +2,7 @@
 #define RAZORMOVEMENT_H
 
 #include <DataTypes.h>
+#include <data.h>
 #include <fixmath/FixPoint.h>
 #include <mod/ModManager.h>
 #include <units/FullVersionMovementRomData.h>
@@ -78,8 +79,15 @@ inline bool canEnter(int item, TERRAINTYPE terrain) {
     return data == nullptr || throttleOf(landscape(terrain), data->column) != 0;
 }
 
+/// A worm's ground step is fixed (ROM 0x1C19A): it crosses any tile in this many frames (measured in the running game).
+constexpr int kSandwormTileFrames = 35;
+
+/// Does this ground unit move at the hack's pace?
+inline bool timed(int item) { return isSandwormUnit(item) || unit(item) != nullptr; }
+
 /// Frames from the start of one tile to the start of the next; 0 if the item is not one of the ROM's ground units.
 inline int tileFrames(int item, TERRAINTYPE terrain, bool diagonal, bool damaged) {
+    if(isSandwormUnit(item)) return kSandwormTileFrames;
     const Data::Unit* data = unit(item);
     if(data == nullptr) return 0;
     int throttle = throttleOf(landscape(terrain), data->column);

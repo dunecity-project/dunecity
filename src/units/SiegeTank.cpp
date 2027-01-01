@@ -83,10 +83,11 @@ void SiegeTank::blitToScreen() {
 
     SDL_Texture* pTurretGraphic = turretGraphic[currentZoomlevel];
     SDL_Rect source2 = calcSpriteSourceRect(pTurretGraphic, drawnTurretAngle, NUM_ANGLES);
-    const bool highRes = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES;
+    // These sheets have the turret already in its place on the hull.
+    const bool centred = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_HIGHRES || GFXManager::usesMegaDriveSprites();
     SDL_Rect dest2 = calcSpriteDrawingRect( pTurretGraphic,
-                                            highRes ? x1 : screenborder->world2screenX(realX + siegeTankTurretOffset[drawnTurretAngle].x),
-                                            highRes ? y1 : screenborder->world2screenY(realY + siegeTankTurretOffset[drawnTurretAngle].y),
+                                            centred ? x1 : screenborder->world2screenX(realX + siegeTankTurretOffset[drawnTurretAngle].x),
+                                            centred ? y1 : screenborder->world2screenY(realY + siegeTankTurretOffset[drawnTurretAngle].y),
                                             NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
 
     SDL_RenderCopy(renderer, pTurretGraphic, &source2, &dest2);

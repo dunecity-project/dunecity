@@ -728,6 +728,10 @@ protected:
     virtual void bumpyMovementOnRock(FixPoint fromDistanceX, FixPoint fromDistanceY, FixPoint toDistanceX, FixPoint toDistanceY);
 
     virtual void navigate();
+    /// Mega Drive hacks: is the target in range, so that this ground unit stops and fires instead of driving on?
+    bool standsInFiringPosition() const;
+    /// Goes for a better target than the distant one it is driving to, and sets when to look again.
+    void retarget(const ObjectBase* newTarget);
     bool usesDynastyGroundTiming() const;
     /// Does one step follow the other at once (the Razor mod)? What a unit does in the pause after a step, such as
     /// looking for targets, it must then do on the way.

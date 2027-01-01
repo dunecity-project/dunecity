@@ -44,6 +44,48 @@ inline void check() {
         require(!spice->isSpice(), "Impact did not remove thin spice");
     }
 
+    // A tank shell that misses leaves a crater, as a rocket does; a slab it hits leaves bare rock.
+    {
+        auto* ground = currentGameMap->getTile(20, 18);
+        for(const TERRAINTYPE terrain : {Terrain_Sand, Terrain_Rock, Terrain_Slab}) {
+            for(int y = 17; y <= 19; ++y) for(int x = 19; x <= 21; ++x) currentGameMap->getTile(x, y)->setType(terrain == Terrain_Sand ? terrain : Terrain_Rock);
+            for(int projectile : {Bullet_ShellMedium, Bullet_ShellLarge, Bullet_ShellTurret, Bullet_Rocket}) {
+                ground->setType(terrain);
+                ground->damage.clear();
+                (new Bullet(gunner->getObjectID(), &impact, &impact, projectile, 60, false, nullptr))->destroy();
+                if(terrain == Terrain_Slab) {
+                    require(ground->getType() == Terrain_Rock && ground->damage.empty()
+                            && ground->getDestroyedStructureTile() == DestroyedStructure_None, "A lost slab left a crater");
+                } else {
+                    require(ground->damage.size() == 1, "A shell or rocket left no crater in open ground");
+                }
+            }
+        }
+        for(int y = 17; y <= 19; ++y) for(int x = 19; x <= 21; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+        ground->damage.clear();
+    }
+
+    // Spice shot away inside a thick field: the thick tiles two steps from the hole get an edge towards the thin ring
+    // around it, whether the map's own metatiles or the edge tiles draw the field.
+    for(const bool authored : {false, true}) {
+        for(int y = 15; y <= 25; ++y) for(int x = 15; x <= 25; ++x) {
+            currentGameMap->getTile(x, y)->setType(Terrain_ThickSpice);
+            if(authored) currentGameMap->setMegaDriveMetatile(x, y, 1, Terrain_ThickSpice);
+        }
+        auto* hole = currentGameMap->getTile(20, 20);
+        auto* ring = currentGameMap->getTile(21, 20);
+        auto* outer = currentGameMap->getTile(22, 20);
+        auto* far = currentGameMap->getTile(23, 20);
+        const int whole = outer->getTerrainTile();
+        hole->setType(Terrain_Sand);
+        require(ring->getTerrainTile() < Tile::TerrainTile_ThickSpice, "Thick spice beside a hole is not drawn thin");
+        require(outer->getTerrainTile() == whole - 8 && far->getTerrainTile() == whole, "Thick spice has no edge towards the thin ring around a hole");
+        require(outer->getDrawnMegaDriveMetatile() < 0 && far->getDrawnMegaDriveMetatile() == (authored ? 1 : -1),
+                "The map's own tiles hide the new edge of a spice field");
+    }
+    for(int y = 15; y <= 25; ++y) for(int x = 15; x <= 25; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+    currentGameMap->megaDriveMetatiles.clear();
+
     // C7: corpses are actual map records, one for each member of a squad. Razor's Soldier and Trooper are whole squads.
     for(int item : {Unit_Soldier, Unit_Trooper, Unit_GasInfantry}) {
         auto* infantry = place(*game, HOUSE_ATREIDES, item, {24, 24});
@@ -68,15 +110,39 @@ inline void check() {
     require(building && building->getOwner() == game->getHouse(HOUSE_ATREIDES), "Fedaykin failed full-health capture");
     require(!game->getObjectManager().getObject(fedaykinID), "Capturing Fedaykin remained standing");
 
+    // Infantry sent into a building, by the Capture order or a click in the Sabotage stance, does not shoot at it.
+    for(const bool stance : {false, true}) {
+        auto* goal = dynamic_cast<StructureBase*>(game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 30, 40, true, true));
+        require(goal != nullptr, "Missing sabotage fixture");
+        auto* soldier = dynamic_cast<InfantryBase*>(place(*game, HOUSE_ATREIDES, Unit_Soldier, {24, 40}));
+        const auto soldierID = soldier->getObjectID();
+        if(stance) {
+            soldier->doSetAttackMode(SABOTAGE);
+            soldier->doAttackObject(goal, true);
+        } else {
+            soldier->doCaptureStructure(goal);
+        }
+        bool fired = false;
+        for(int i = 0; i < 2000 && game->getObjectManager().getObject(soldierID); ++i) {
+            step(1);
+            for(const Bullet* bullet : bulletList) fired |= bullet->shooterID == soldierID;
+        }
+        require(!game->getObjectManager().getObject(soldierID), "Infantry never entered the building it was sent into");
+        require(!fired, "Infantry shot at the building it was to enter");
+        if(auto* left = currentGameMap->getTile(30, 40)->getGroundObject()) left->destroy();
+        step(50);
+    }
+
     // C12/C13: all direct conversion paths honor ROM immunity; ordinary victims
     // retain Sega's 120 seconds, one-second movement cost and 50-second damage cost.
-    for(int item : {Unit_Sandworm, Unit_Deviator, Unit_ChemicalSiegeTank}) {
+    for(int item : {Unit_Sandworm, Unit_TameSandworm, Unit_Deviator, Unit_ChemicalSiegeTank}) {
         UnitBase* immune = item == Unit_Sandworm ? Sandworm::createPalaceWorm(game->getHouse(HOUSE_ATREIDES))
                                                  : game->getHouse(HOUSE_ATREIDES)->createUnit(item);
         immune->deploy({36, 36});
         immune->doSetAttackMode(STOP);
         immune->deviate(game->getHouse(HOUSE_HARKONNEN));
-        require(immune->getOwner() == game->getHouse(HOUSE_ATREIDES), "ROM gas-immune unit converted");
+        require(immune->getOwner() == game->getHouse(HOUSE_ATREIDES) && !RazorMissionRules::gasCanConvert(*immune),
+                "ROM gas-immune unit converted");
         immune->setVisible(VIS_ALL, false);
         immune->destroy();
     }

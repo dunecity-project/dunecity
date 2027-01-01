@@ -7,8 +7,12 @@
 #include <GameInitSettings.h>
 #include <House.h>
 #include <Map.h>
+#include <FileClasses/LoadSavePNG.h>
+#include <misc/DrawingRectHelper.h>
 #include <misc/RazorMissionsCampaign.h>
 #include <misc/RazorMissionRules.h>
+#include <misc/ZoomSteps.h>
+#include <Menu/RandomSkirmishMenu.h>
 #include <mod/ModManager.h>
 #include <players/RazorAIPlayer.h>
 #include <units/Frigate.h>
@@ -172,9 +176,12 @@ inline void check() {
     for(const TERRAINTYPE terrain : {Terrain_Sand, Terrain_Dunes, Terrain_Rock}) {
         // The whole field: units would drive around slow ground.
         for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x) currentGameMap->getTile(x, y)->setType(terrain);
-        for(const auto& entry : RazorMovementRomData::kUnits) {
-            if(entry.item == Unit_Infantry || entry.item == Unit_Troopers) continue;    // orders; a Soldier or Trooper walks out
-            auto* unit = place(*game, HOUSE_ATREIDES, entry.item, Coord(4, 11));
+        std::vector<int> items;
+        for(const auto& entry : RazorMovementRomData::kUnits) items.push_back(entry.item);
+        if(terrain != Terrain_Rock) items.push_back(Unit_TameSandworm);
+        for(const int item : items) {
+            if(item == Unit_Infantry || item == Unit_Troopers) continue;    // orders; a Soldier or Trooper walks out
+            auto* unit = place(*game, HOUSE_ATREIDES, item, Coord(4, 11));
             unit->doMove2Pos(Coord(20, 11), true);
             // The middle one of its times for a tile, as a detour around something takes slower diagonal steps.
             std::vector<int> times;
@@ -186,14 +193,50 @@ inline void check() {
                 lastX = unit->getX();
                 changed = cycle;
             }
-            require(times.size() >= 10, resolveItemName(entry.item) + " did not drive its lane");
+            require(times.size() >= 10, resolveItemName(item) + " did not drive its lane");
             std::sort(times.begin(), times.end());
             const double frames = times[times.size()/2]*GAMESPEED_DEFAULT*60/1000.0;
-            const int expected = RazorMovement::tileFrames(entry.item, terrain, false, false);
-            SDL_Log("RAZOR_SPEED: terrain=%d unit=%s frames=%.2f rom=%d", terrain, resolveItemName(entry.item).c_str(), frames, expected);
-            require(std::abs(frames - expected) < 1.0, resolveItemName(entry.item) + " does not move at the hack's speed: "
+            const int expected = isSandwormUnit(item) ? 35 : RazorMovement::tileFrames(item, terrain, false, false);
+            SDL_Log("RAZOR_SPEED: terrain=%d unit=%s frames=%.2f rom=%d", terrain, resolveItemName(item).c_str(), frames, expected);
+            require(std::abs(frames - expected) < 1.0, resolveItemName(item) + " does not move at the hack's speed: "
                     + std::to_string(frames) + " frames a tile instead of " + std::to_string(expected));
             clear();
+        }
+    }
+
+    // Long-range units stop as soon as the target is in range, and while they drive to a distant building they take on
+    // a tank that comes at them before it is close.
+    for(const int item : {Unit_Launcher, Unit_EliteLauncher, Unit_SonicTrike}) {
+        for(const bool ambushed : {false, true}) {
+            auto* shooter = place(*game, HOUSE_ATREIDES, item, Coord(10, 30));
+            auto* target = place(*game, HOUSE_HARKONNEN, ambushed ? Unit_Tank : Unit_MCV, Coord(ambushed ? 34 : 26, 30));
+            StructureBase* building = ambushed
+                ? game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 40, 32, true, true) : nullptr;
+            const Uint32 shooterID = shooter->getObjectID();
+            if(ambushed) {
+                shooter->doSetAttackMode(HUNT);
+                shooter->doAttackObject(building, false);
+                target->doMove2Pos(Coord(4, 30), true);
+            } else {
+                shooter->doAttackObject(target, true);
+            }
+            double first = -1, closest = 99;
+            for(int cycle = 0, left = 300; cycle < 2500 && left > 0; ++cycle) {
+                target->setHealth(target->getMaxHealth());
+                shooter->setHealth(shooter->getMaxHealth());
+                step(1);
+                closest = std::min(closest, shooter->getWeaponDistanceTo(*target).toDouble());
+                if(first < 0 && std::any_of(bulletList.begin(), bulletList.end(), [&](const Bullet* b) { return b->shooterID == shooterID; }))
+                    first = closest;
+                if(first >= 0) left = ambushed ? 0 : left - 1;
+            }
+            const int range = shooter->getWeaponRange();
+            SDL_Log("RAZOR_RANGE: unit=%s ambushed=%d range=%d first=%.2f closest=%.2f", resolveItemName(item).c_str(), ambushed, range, first, closest);
+            require(first > range - (ambushed ? 2.5 : 0.1) && (ambushed || closest > range - 0.1),
+                    resolveItemName(item) + " drives closer than its weapon's range before it fires");
+            if(building) building->destroy();
+            clear();
+            step(200);
         }
     }
 
@@ -1031,6 +1074,86 @@ inline void check() {
     pLocalHouse = nullptr;
     pLocalPlayer = nullptr;
     resetHouseVisualHouseMapping();
+}
+
+/// In the Sega styles each tracked unit looks as in the 1993 game: the whole turret, in the middle of its hull, whatever
+/// the mod (issue 178: the 1993 mod drew half a turret, and a Siege Tank without a Sega mod one beside its hull).
+inline void tankArt(const std::string& out) {
+    struct Look { int item; int hull; unsigned int top; };
+    static constexpr Look looks[] = {{Unit_Tank, ObjPic_Tank_Base, ObjPic_Tank_Gun},
+                                     {Unit_SiegeTank, ObjPic_Siegetank_Base, ObjPic_Siegetank_Gun},
+                                     {Unit_Launcher, -1, ObjPic_Launcher_Gun}, {Unit_SonicTank, -1, ObjPic_Sonictank_Gun}};
+    const int savedStyle = settings.video.graphicsStyle;
+    std::vector<std::string> mods{"vanilla", "dunecity"};
+    for(const auto& set : RazorMissionsCampaign::kSets)
+        if(std::find(mods.begin(), mods.end(), set.mod) == mods.end()) mods.push_back(set.mod);
+    std::string wrong;
+    for(const auto& mod : mods) {
+        require(RandomSkirmish::activateMod(mod), "Could not activate " + mod);
+        for(const int style : {GRAPHICS_STYLE_MEGADRIVE, GRAPHICS_STYLE_SEGA_HIGHRES}) {
+            settings.video.graphicsStyle = style;
+            auto game = field();
+            std::vector<std::pair<const Look*, TrackedUnit*>> units;
+            for(int kind = 0; kind < 4; ++kind) for(int angle = 0; angle < NUM_ANGLES; ++angle)
+                units.emplace_back(&looks[kind], dynamic_cast<TrackedUnit*>(
+                    place(*game, HOUSE_ATREIDES, looks[kind].item, Coord(28 + angle, 28 + kind))));
+            for(int cycle = 0; cycle < 30; ++cycle) game->updateGameState();
+            for(size_t i = 0; i < units.size(); ++i) {
+                units[i].second->setAngle(static_cast<int>(i) % NUM_ANGLES);
+                if(auto* tank = dynamic_cast<TankBase*>(units[i].second)) tank->setTurretAngle(static_cast<int>(i) % NUM_ANGLES);
+            }
+            game->applyZoomStepView(ZoomSteps::stepForLevel(1));    // the sheets' own size
+            screenborder->adjustScreenBorderToMapsize(64, 64);
+            screenborder->setNewScreenCenter(Coord(32 * TILESIZE, 30 * TILESIZE));
+            const std::string name = mod + (style == GRAPHICS_STYLE_MEGADRIVE ? "-sega" : "-sega-highres");
+            game->drawScreen();
+            auto shown = renderReadSurface(renderer);
+            require(shown && SavePNG(shown.get(), (out + "/tanks-" + name + ".png").c_str()) == 0, name + " capture failed");
+
+            const auto picture = [](const auto& draw) {
+                SDL_SetRenderDrawColor(renderer, 255, 0, 255, 255);
+                SDL_RenderClear(renderer);
+                draw();
+                return renderReadSurface(renderer);
+            };
+            for(size_t i = 0; i < units.size(); ++i) {
+                const auto& [look, unit] = units[i];
+                const int angle = static_cast<int>(i) % NUM_ANGLES;
+                const int x = screenborder->world2screenX(unit->getRealX()), y = screenborder->world2screenY(unit->getRealY());
+                // A frame is square in each of these sheets; further rows are the recoil.
+                const auto part = [&](unsigned int id) {
+                    SDL_Texture* sheet = pGFXManager->getZoomedObjPic(id, HOUSE_ATREIDES, currentZoomlevel);
+                    int w = 0, h = 0;
+                    SDL_QueryTexture(sheet, nullptr, nullptr, &w, &h);
+                    const int rows = std::max(1, h / (w / NUM_ANGLES));
+                    const SDL_Rect from = calcSpriteSourceRect(sheet, angle, NUM_ANGLES, 0, rows);
+                    const SDL_Rect to = calcSpriteDrawingRect(sheet, x, y, NUM_ANGLES, rows, HAlign::Center, VAlign::Center);
+                    SDL_RenderCopy(renderer, sheet, &from, &to);
+                };
+                const auto drawn = picture([&, u = unit] { u->blitToScreen(); });
+                const auto right = picture([&, l = look] { if(l->hull >= 0) part(l->hull); part(l->top); });
+                require(drawn && right, "Could not read the picture of a tank");
+                int differ = 0, painted = 0;
+                for(int row = 0; row < drawn->h; ++row) {
+                    const auto* a = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(drawn->pixels) + row * drawn->pitch);
+                    const auto* b = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(right->pixels) + row * right->pitch);
+                    for(int column = 0; column < drawn->w; ++column) {
+                        differ += a[column] != b[column];
+                        painted += b[column] != b[0];
+                    }
+                }
+                require(painted > 100 && screenborder->isTileInsideScreen(unit->getLocation()), name + " tanks are outside the view");
+                if(differ) wrong += fmt::sprintf("\n%s %s facing %d: %d pixels", name, resolveItemName(look->item), angle, differ);
+            }
+            game.reset();
+            currentGame = nullptr;
+            pLocalHouse = nullptr;
+            pLocalPlayer = nullptr;
+            resetHouseVisualHouseMapping();
+        }
+    }
+    settings.video.graphicsStyle = savedStyle;
+    require(wrong.empty(), "Tanks are not drawn as in the 1993 game:" + wrong);
 }
 
 } // namespace RazorCombatProbe
