@@ -4,10 +4,10 @@ Dune Bench measures how well an AI builds a base in Dune City. The model chooses
 
 Every test can be played in two ways, each with its own leaderboard:
 
-- **In the background:** the game waits while the model thinks. No window opens, and several games run at once.
+- **Headless:** the game waits while the model thinks. No window opens, and several games run at once.
 - **Live:** the game runs in a window at normal speed and does not wait for the model.
 
-**In the game:** main menu, **Connect Your AI**, **Dune Bench**. Choose a model, a test and **In the background** or **Live, in a window**, then **Run**. Everything below does the same from a terminal.
+**In the game:** main menu, **Connect Your AI**, select a model, **Play**, then **Headless** or **Watch AI play** (live). Choose a test and click **Run**. Everything below does the same from a terminal.
 
 ## Run it
 
@@ -27,8 +27,8 @@ dunecity-agent bench --provider claude --model haiku --tier medium --name "My na
 - `dunecity-agent providers` lists the providers. Claude and ChatGPT plans sign in with `login claude` or `login chatgpt`.
 - API keys: let the user run `dunecity-agent key PROVIDER --api-key-stdin` in their own terminal. Never ask for a key in the chat or put one on a command line.
 - [SUITE.md](SUITE.md) lists the nine games. A game finished in one test also counts in the others: Medium after Lite plays three more.
-- `--live` plays live, one game after another. A live game takes as long as its clock shows, 90 minutes at most, and does not count for the same test in the background.
-- In the background up to three games run at the same time; `--jobs 1` plays them one by one.
+- `--live` plays live, one game after another. A live game takes as long as its clock shows, 90 minutes at most, and does not count for the same test played headless.
+- Headless, up to three games run at the same time; `--jobs 1` plays them one by one.
 - Run the same command again to continue a stopped run. Finished games are kept; `--again` plays every game afresh.
 - **Ask the user before you start Lite or Medium.** They make hundreds of requests on their plan or API credit.
 - `--name` is shown on the public [leaderboard](https://dunelegacy.com/dune-bench.html). Each game is sent as soon as it ends, won or lost. Ask the user which name they want. `--name ""` sends nothing.

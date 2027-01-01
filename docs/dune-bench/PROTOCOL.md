@@ -87,7 +87,7 @@ The nine games are informed (`cadence` is `informed-v2`): the payload also has `
 
 ## Errors, time and scoring
 
-In the background, the game is paused during model reasoning/provider backoff. Harnesses cannot issue their own advances, change the clock or grant an enemy extra ticks. The shipped loop owns bounded simulation windows and native actionable wakes. The AI is asked every 30 seconds of game time in the first 10 minutes and every minute after that, earlier when a producer is idle without a plan, credits pile up or QuantBot launches a wave, and up to 3 times in the same turn to correct rejected orders. Every program uses this schedule.
+Headless, the game is paused during model reasoning/provider backoff. Harnesses cannot issue their own advances, change the clock or grant an enemy extra ticks. The shipped loop owns bounded simulation windows and native actionable wakes. The AI is asked every 30 seconds of game time in the first 10 minutes and every minute after that, earlier when a producer is idle without a plan, credits pile up or QuantBot launches a wave, and up to 3 times in the same turn to correct rejected orders. Every program uses this schedule.
 
 A live game (`dunecity-agent bench --live`) runs at normal speed and does not wait. The payload then has `answer_delay_seconds`: how many game seconds the last five answers took on average, 30 before the first one. Orders are checked against the game as it is when the reply arrives. There are no FIX REQUESTs: rejected orders come back with the next question. That question follows the same schedule, or comes right after the reply if it is due by then.
 

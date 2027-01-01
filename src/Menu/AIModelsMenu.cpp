@@ -151,6 +151,111 @@ void scrollToTop(ListBox& list) {
     }
 }
 
+/// What Play offers for a model. Each choice is a button with its explanation beside it.
+class PlayChoiceWindow : public Window {
+public:
+    enum class Choice { Cancel, Watch, Against, BenchHeadless, BenchWatch };
+    Choice choice = Choice::Cancel;
+
+    static PlayChoiceWindow* create(const std::string& label) {
+        auto* window = new PlayChoiceWindow(label);
+        window->pAllocated = true;
+        return window;
+    }
+
+    bool handleKeyPress(SDL_KeyboardEvent& key) override {
+        if(key.keysym.sym != SDLK_ESCAPE) return Window::handleKeyPress(key);
+        finish(Choice::Cancel);
+        return true;
+    }
+
+private:
+    static constexpr int kWidth = 600, kMargin = 20, kGap = 12, kButtonHeight = 28;
+
+    explicit PlayChoiceWindow(const std::string& label) : Window(0, 0, 0, 0) {
+        const int width = std::min(kWidth, getRendererWidth() - 20);
+        struct Row { TextButton* button; Label* text; std::string caption, explanation; Choice choice; };
+        const std::array<Row, 4> rows{{
+            {&buttons[0], &texts[0], _("Watch it"), _("The AI plays your house and you watch."), Choice::Watch},
+            {&buttons[1], &texts[1], _("Play against it"), _("The AI is your opponent."), Choice::Against},
+            {&buttons[2], &texts[2], _("Headless"),
+             _("No window opens. The game waits while the AI thinks, and several games run at once."), Choice::BenchHeadless},
+            {&buttons[3], &texts[3], _("Watch AI play"),
+             _("You watch one game after another at normal speed. The game does not wait for the AI."), Choice::BenchWatch},
+        }};
+        // One width and so one lettering size for all: the Modern skin's wide capitals take twice the 12 px text.
+        int buttonWidth = 150;
+        for(const Row& row : rows) {
+            row.button->setText(row.caption);
+            row.button->setOnClick([this, choice = row.choice]() { finish(choice); });
+            buttonWidth = std::max(buttonWidth, std::min(row.button->getMinimumSize().x * 2 + 10, width * 2 / 5));
+        }
+        const int textX = kMargin + buttonWidth + kGap, textWidth = width - kMargin - textX;
+
+        int y = 12;
+        const auto place = [&](Widget* widget, int x, int widgetWidth, int height) {
+            container.addWidget(widget, Point(x, y), Point(widgetWidth, height));
+        };
+        title.setText(fmt::sprintf(_("Play with %s"), label));
+        title.setTextFontSize(20);
+        title.setAlignment(Alignment_HCenter);
+        place(&title, kMargin, width - 2 * kMargin, 28);
+        y += 36;
+        const auto addGroup = [&](Label& heading, const std::string& name, std::initializer_list<const Row*> group) {
+            heading.setText(name);
+            heading.setTextFontSize(16);
+            place(&heading, kMargin, width - 2 * kMargin, 22);
+            y += 26;
+            for(const Row* row : group) {
+                row->text->setText(row->explanation);
+                row->text->setTextFontSize(12);
+                const int height = std::max(kButtonHeight, labelHeight(row->explanation, textWidth));
+                place(row->button, kMargin, buttonWidth, kButtonHeight);
+                place(row->text, textX, textWidth, height);
+                y += height + 6;
+            }
+            y += 8;
+        };
+        addGroup(skirmishTitle, _("Random Skirmish"), {&rows[0], &rows[1]});
+        addGroup(benchTitle, _("Dune Bench: test how well it plays"), {&rows[2], &rows[3]});
+        const std::string next = _("In Dune Bench you next choose a test: Lite, Medium or one map. Finished games go on the "
+                                   "public leaderboard. Every decision uses your plan or API credit.");
+        note.setText(next);
+        note.setTextFontSize(12);
+        const int noteHeight = labelHeight(next, width - 2 * kMargin);
+        place(&note, kMargin, width - 2 * kMargin, noteHeight);
+        y += noteHeight + 12;
+        cancelButton.setText(_("Cancel"));
+        cancelButton.setOnClick([this]() { finish(Choice::Cancel); });
+        place(&cancelButton, (width - 120) / 2, 120, kButtonHeight);
+        y += kButtonHeight + 12;
+
+        setWindowWidget(&container);
+        setCurrentPosition((getRendererWidth() - width) / 2, (getRendererHeight() - y) / 2, width, y);
+        buttons[0].setActive();
+    }
+
+    /// The height a Label `width` wide needs for `text` in the 12 px lettering: it wraps the text as Label does.
+    static int labelHeight(const std::string& text, int width) {
+        GUIStyle& style = GUIStyle::getInstance();
+        const auto lines = greedyWordWrap(text, width, [&style](const std::string& line) {
+            return style.getMinimumLabelSize(line, 12).x - 4;
+        });
+        return static_cast<int>(lines.size()) * style.getMinimumLabelSize("A", 12).y;
+    }
+
+    void finish(Choice chosen) {
+        choice = chosen;
+        if(auto* parent = dynamic_cast<Window*>(getParent())) parent->closeChildWindow();
+    }
+
+    StaticContainer container;
+    Label title, skirmishTitle, benchTitle, note;
+    std::array<TextButton, 4> buttons;
+    std::array<Label, 4> texts;
+    TextButton cancelButton;
+};
+
 } // namespace
 
 AIModelsMenu::AIModelsMenu() : MenuBase() {
@@ -163,13 +268,14 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     titleLabel.setAlignment(Alignment_HCenter);
     introText.setTextFontSize(12);
     introText.setText(_("A language model can play a house: it plans buildings, production and upgrades while QuantBot "
-                        "moves its army. Every decision is a call on your own plan or key.\n"
+                        "moves its army. Every decision uses your own plan or API key.\n"
                         "1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose "
-                        "a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key. Pick a "
-                        "model, then Test and add.\n"
-                        "2. Play: select your model and press Play to watch it or play against it, or choose it as a "
-                        "player in Custom Game, Random Skirmish or Civilization Wars. Dune Bench tests how well it "
-                        "plays and puts the result on the public leaderboard."));
+                        "a provider and paste its API key. Pick a model, then Test and add.\n"
+                        "2. Play: select your model on the left and press Play to watch it or play against it. Custom "
+                        "Game, Random Skirmish and Civilization Wars offer it as a player too.\n"
+                        "3. Dune Bench tests how well it plays: press Play, then Headless (no window, and the game waits "
+                        "while the AI thinks) or Watch AI play (in a window at normal speed). Finished games go on the "
+                        "public leaderboard."));
 
     agentsTitle.setText(_("Your models"));
     agentsTitle.setTextFontSize(16);
@@ -238,7 +344,7 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     backButton.setText(_("Back"));
     backButton.setOnClick([this]() { quit(); });
     benchButton.setText(_("Dune Bench"));
-    benchButton.setOnClick([this]() { onBench(); });
+    benchButton.setOnClick([this]() { onBench(false); });
     guideButton.setText(_("Setup guide"));
     guideButton.setOnClick([this]() {
         if(SDL_OpenURL(kGuidePage) != 0) {
@@ -270,18 +376,19 @@ void AIModelsMenu::update() {
 }
 
 void AIModelsMenu::onChildWindowClose(Window* pChildWindow) {
-    auto* question = dynamic_cast<QstBox*>(pChildWindow);
-    if(question == nullptr) return;
-    const int pressed = question->getPressedButtonID();
-    if(!removingID.empty()) {
-        const std::string id = std::exchange(removingID, {});
-        if(pressed == QSTBOX_BUTTON1) {
-            start(Step::Remove, "remove", {id}, {}, fmt::sprintf(_("Removing %s..."), removingLabel));
+    if(const auto* window = dynamic_cast<PlayChoiceWindow*>(pChildWindow)) {
+        using Choice = PlayChoiceWindow::Choice;
+        switch(window->choice) {
+            case Choice::Watch:         play(playingID, playingLabel, true);    break;
+            case Choice::Against:       play(playingID, playingLabel, false);   break;
+            case Choice::BenchHeadless: onBench(false);                         break;
+            case Choice::BenchWatch:    onBench(true);                          break;
+            case Choice::Cancel:                                                break;
         }
-    } else if(!playingID.empty()) {
-        // Escape closes the question without a choice.
-        const std::string id = std::exchange(playingID, {});
-        if(pressed == QSTBOX_BUTTON1 || pressed == QSTBOX_BUTTON2) play(id, playingLabel, pressed == QSTBOX_BUTTON1);
+    } else if(const auto* question = dynamic_cast<QstBox*>(pChildWindow)) {
+        if(question->getPressedButtonID() == QSTBOX_BUTTON1) {
+            start(Step::Remove, "remove", {removingID}, {}, fmt::sprintf(_("Removing %s..."), removingLabel));
+        }
     }
 }
 
@@ -296,13 +403,25 @@ void AIModelsMenu::layoutControls() {
     // corners and the bottom-left one: the intro and the bottom rows stay beside them.
     const int crest = MenuTheme::isDesertUISkin() ? 11 + 53 + 6 : 0;
     const int introX = std::max(x, crest), introWidth = std::min(x + w, width - crest) - introX;
-    const int introHeight = textViewHeight(introText.getText(), introWidth, 12);
+    const int rowY = height - 110;
+    const int leftWidth = (w - 16) * 2 / 5, rightX = x + leftWidth + 16, rightWidth = x + w - rightX;
+
+    // Only the rows the selected provider needs. In a small window the intro leaves them room, with two
+    // entries of the model list, and scrolls.
+    const Provider* provider = selectedProvider();
+    const std::string kind = provider != nullptr ? provider->kind : std::string();
+    const std::size_t shown = provider != nullptr ? std::min(provider->buttons.size(), maxAccountButtons) : 0;
+    const int line = static_cast<int>(GUIStyle::getInstance().getTextHeight(12)) + 2;
+    const int hintHeight = std::clamp(textViewHeight(hintText.getText(), rightWidth, 12), line + 4, 2 * line + 4);
+    const int optionalRows = (shown > 0 ? 1 : 0) + (usesServer(kind) ? 1 : 0) + (usesKey(kind) ? 1 : 0);
+    const int formHeight = 26 + 30 + hintHeight + 4 + 30 * optionalRows + 30 + 44 + 4;
+    const int introHeight = std::min(textViewHeight(introText.getText(), introWidth, 12),
+                                     std::max(rowY - formHeight - 52, 2 * line + 4));
     place(&titleLabel, x, 12, w, 30);
     place(&introText, introX, 46, introWidth, introHeight);
 
     // Two columns, the saved models on the left; the status line and Back below them.
-    const int top = 46 + introHeight + 6, rowY = height - 110;
-    const int leftWidth = (w - 16) * 2 / 5, rightX = x + leftWidth + 16, rightWidth = x + w - rightX;
+    const int top = 46 + introHeight + 6;
     place(&agentsTitle, x, top, leftWidth, 22);
     place(&agentList, x, top + 26, leftWidth, rowY - 4 - (top + 26));
     place(&noAgentsLabel, x + 8, top + 34, leftWidth - 16, 40);
@@ -311,9 +430,6 @@ void AIModelsMenu::layoutControls() {
     place(&removeButton, x + buttonWidth + 8, rowY, buttonWidth, 28);
     place(&playButton, x + 2 * (buttonWidth + 8), rowY, leftWidth - 2 * (buttonWidth + 8), 28);
 
-    // Only the rows the selected provider needs.
-    const Provider* provider = selectedProvider();
-    const std::string kind = provider != nullptr ? provider->kind : std::string();
     const int fieldX = rightX + 74, fieldWidth = x + w - fieldX;
     int y = top;
     place(&addTitle, rightX, y, rightWidth, 22);
@@ -321,14 +437,11 @@ void AIModelsMenu::layoutControls() {
     place(&providerLabel, rightX, y, 70, 26);
     place(&providerDropDown, fieldX, y, fieldWidth, 26);
     y += 30;
-    const int line = static_cast<int>(GUIStyle::getInstance().getTextHeight(12)) + 2;
-    const int hintHeight = std::clamp(textViewHeight(hintText.getText(), rightWidth, 12), line + 4, 2 * line + 4);
     place(&hintText, rightX, y, rightWidth, hintHeight);
     y += hintHeight + 4;
     // A subscription's sign-in buttons, each as wide as its text in the 16 px lettering of a 26 px button
     // (getMinimumSize() is the 12 px text plus 12). Without room beside the label they take its place; with
     // too little room they narrow by one share, so their lettering stays one size.
-    const std::size_t shown = provider != nullptr ? std::min(provider->buttons.size(), maxAccountButtons) : 0;
     if(shown > 0) {
         std::array<int, maxAccountButtons> widths{};
         const int gaps = 4 * static_cast<int>(shown - 1);
@@ -762,15 +875,13 @@ void AIModelsMenu::onPlay() {
     }
     playingID = agent->id;
     playingLabel = agent->label;
-    openWindow(QstBox::create(fmt::sprintf(_("Play a Random Skirmish with %s: watch it play your house, or play against it yourself?"),
-                                           agent->label),
-                              _("Watch it"), _("Play against it"), QSTBOX_BUTTON1));
+    openWindow(PlayChoiceWindow::create(agent->label));
 }
 
-void AIModelsMenu::onBench() {
+void AIModelsMenu::onBench(bool live) {
     if(call) return;
     const Agent* agent = selectedAgent();
-    DuneBenchMenu bench(agents, agent != nullptr ? agent->id : std::string());
+    DuneBenchMenu bench(agents, agent != nullptr ? agent->id : std::string(), live);
     bench.showMenu();
 }
 
@@ -815,7 +926,7 @@ std::string duration(int answersFrom, int answersTo) {
 
 } // namespace
 
-DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std::string preselectId)
+DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std::string preselectId, bool live)
     : MenuBase(), preferredId(std::move(preselectId)) {
     setBackground(pGFXManager->getUIGraphic(UI_MenuBackground));
     resize(getTextureSize(pGFXManager->getUIGraphic(UI_MenuBackground)));
@@ -825,8 +936,9 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
     titleLabel.setTextFontSize(22);
     titleLabel.setAlignment(Alignment_HCenter);
     introText.setTextFontSize(12);
-    introText.setText(_("Choose an AI and a test. The AI builds the base, QuantBot commands the army. A test uses your "
-                        "plan or API credit. It keeps running when you close this screen or the game."));
+    introText.setText(_("Select an AI and a test, choose Headless or Watch AI play, then press Run. The AI builds the base, "
+                        "QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close "
+                        "this screen or the game."));
 
     agentsTitle.setText(_("Select an AI"));
     agentsTitle.setTextFontSize(16);
@@ -845,10 +957,10 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
     testTitle.setText(_("Test"));
     testTitle.setTextFontSize(16);
     testDropDown.setOnSelectionChange([this](bool) { refreshSelection(); });
-    waitsButton.setText(_("In the background"));
-    liveButton.setText(_("Live, in a window"));
+    waitsButton.setText(_("Headless"));
+    liveButton.setText(_("Watch AI play"));
     paceButtons.registerRadioButtons(2, &waitsButton, &liveButton);
-    waitsButton.setChecked(true);
+    (live ? liveButton : waitsButton).setChecked(true);
     for(RadioButton* button : {&waitsButton, &liveButton}) button->setOnClick([this]() { refreshSelection(); });
     testText.setTextFontSize(12);
     nameLabel.setText(_("Player name"));
@@ -1177,16 +1289,16 @@ std::string DuneBenchMenu::describe(const Run& run) const {
         : test.allied ? fmt::sprintf(_("One game against %d allied opponents: %s."), test.enemies, opponent)
                       : fmt::sprintf(_("One game against %d opponents: %s."), test.enemies, opponent);
     if(run.live) {
-        return games + " " + fmt::sprintf(_("The game runs at normal speed, for %d minutes at most, and does not wait for the AI. "
-                                            "Live games have their own leaderboard."), test.minutes);
+        return games + " " + fmt::sprintf(_("You watch each game in a window at normal speed, for %d minutes at most. It does not "
+                                            "wait for the AI. Live games have their own leaderboard."), test.minutes);
     }
     if(test.level.empty()) {    // The longest game keeps three at once from taking a third of the time.
-        return games + " " + fmt::sprintf(_("The game waits while the AI thinks. It is asked for orders about %d to %d times, "
-                                            "which often takes %s with three games at once."),
+        return games + " " + fmt::sprintf(_("No window opens, and the game waits while the AI thinks. It is asked for orders about "
+                                            "%d to %d times, which often takes %s with three games at once."),
                                           test.answersFrom, test.answersTo, duration(test.answersFrom / 2, test.answersTo / 2));
     }
-    return games + " " + fmt::sprintf(_("The game waits while the AI thinks. It is asked for orders about %d to %d times, "
-                                        "which often takes %s."),
+    return games + " " + fmt::sprintf(_("No window opens, and the game waits while the AI thinks. It is asked for orders about "
+                                        "%d to %d times, which often takes %s."),
                                       test.answersFrom, test.answersTo, duration(test.answersFrom, test.answersTo));
 }
 

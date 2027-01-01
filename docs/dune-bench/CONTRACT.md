@@ -17,7 +17,7 @@ A changed game is a new suite version. A published manifest never changes.
 
 - The first finished attempt of a game counts. An attempt that was cut off, by the provider, the computer or the player, stays in the list as `infrastructure_failure` and the game is played again.
 - `live` is true when the games ran live: at normal speed, without waiting for the AI.
-- A game that another test of the same player, model, thinking effort, harness and game version already finished is taken over instead of played again. Live games and games in the background are never exchanged.
+- A game that another test of the same player, model, thinking effort, harness and game version already finished is taken over instead of played again. Headless games and live games are never exchanged.
 - `status` is `partial` until every game of the test is finished.
 
 ## The leaderboard

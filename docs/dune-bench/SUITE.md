@@ -31,12 +31,12 @@ On The Sardaukar Outpost, a fortress that nobody plays crosses the map from side
 
 The games are independent: nothing is carried from one to the next. They may be played in any order, several at once or on different days.
 
-## In the background or live
+## Headless or live
 
 Every test can be played in two ways. Each has its own leaderboard, and a game played one way does not count for the other.
 
-- **In the background**, the game waits while the AI thinks, so only its decisions count. No window opens, and several games run at once.
-- **Live**, the game runs in a window at normal speed and never waits. Orders take effect when the reply arrives, so a slow AI is at a disadvantage. Games are played one after another.
+- **Headless**, the game waits while the AI thinks, so only its decisions count. No window opens, and several games run at once.
+- **Live** (**Watch AI play** in the game), the game runs in a window at normal speed and never waits. Orders take effect when the reply arrives, so a slow AI is at a disadvantage. Games are played one after another.
 
 The maps, opponents and QuantBot's reference games are the same.
 

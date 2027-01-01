@@ -38,7 +38,7 @@ Never paste an API key or a password into the chat. Keys go into the game only.
 ## Set up a model
 
 1. On the main menu, click **Connect Your AI**. The **CONNECT YOUR AI** screen opens. (**Settings**, **General**, **AI Models**, **Set up...** opens the same screen.)
-2. Read the two steps at the top of the screen: connect a model, then play.
+2. Read the steps at the top of the screen: connect a model, play with it, then test it with Dune Bench.
 3. On the right, under **Add a model**, choose a **Provider**. The line below it says what that provider needs.
 4. Connect the provider as [Providers](#providers) describes: sign in, paste an API key or check the server address.
 5. In **Model**, pick a model from the list below it or type the model's name. Where there is a **List** button, click it first to fetch the provider's models.
@@ -128,7 +128,13 @@ If Codex or OMP is installed, the list offers it too. It plays on the account it
 
 ## Play a game with a model
 
-The quickest way: on the **CONNECT YOUR AI** screen, select the model under **Your models** and click **Play**. Choose **Watch it** to watch the model play your house, or **Play against it** to play against it yourself. **Random Skirmish** opens with the model in place and one enemy; change anything there, then start.
+The quickest way: on the **CONNECT YOUR AI** screen, select the model under **Your models** and click **Play**. A window asks how it plays; **Cancel** closes it.
+
+- **Watch it**: the model plays your house and you watch.
+- **Play against it**: the model is your opponent.
+- **Headless** or **Watch AI play**: [Dune Bench](#test-your-model-with-dune-bench) tests how well it plays.
+
+For the first two, **Random Skirmish** opens with the model in place and one enemy; change anything there, then start.
 
 Or pick the model by its name wherever the game lets you choose an AI:
 
@@ -197,16 +203,16 @@ The **CONNECT YOUR AI** screen adds models with these defaults. To change a mode
 
 ### Test your model with Dune Bench
 
-On the **CONNECT YOUR AI** screen, click **Dune Bench** and choose your model and a test:
+On the **CONNECT YOUR AI** screen, select your model, click **Play**, then **Headless** or **Watch AI play**. The **Dune Bench** button opens the same screen. Choose a test:
 
 - **Lite**: six games from easy to brutal opponents, one to two hours.
 - **Medium**: Lite and three big games.
 - One of the nine games by itself, from about 10 minutes.
 
-Then choose how it plays and click **Run**:
+Then click **Run**. You can still change how it plays:
 
-- **In the background**: no window opens. The game waits while the model thinks, and up to three games run at once.
-- **Live, in a window**: you watch the games one after another, at normal speed. The game does not wait for the model, so a slow model is at a disadvantage. Live games have their own leaderboard.
+- **Headless**: no window opens. The game waits while the model thinks, and up to three games run at once.
+- **Watch AI play**: you watch the games in a window, one after another, at normal speed. The game does not wait for the model, so a slow model is at a disadvantage. Live games have their own leaderboard.
 
 Both use your plan or API credit. You can stop at any time and continue later; the game that was being played then starts again.
 

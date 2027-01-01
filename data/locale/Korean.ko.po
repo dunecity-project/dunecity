@@ -745,7 +745,7 @@ msgstr "선택한 포탑과 유닛의 사거리 표시 또는 숨기기"
 
 #: include/GUI/ObjectInterfaces/UnitCommandTooltips.h:82
 #: include/GUI/ObjectInterfaces/UnitOrders.h:83 include/misc/Hotkeys.h:78
-#: src/Menu/AIModelsMenu.cpp:1233 src/Menu/AIModelsMenu.cpp:1267
+#: src/Menu/AIModelsMenu.cpp:1344 src/Menu/AIModelsMenu.cpp:1378
 msgid "Stop"
 msgstr "정지"
 
@@ -1055,9 +1055,9 @@ msgstr "플레이어 자리를 요청하거나 관전자로 지켜봅니다."
 #: src/MapEditor/MapSettingsWindow.cpp:399 src/MapEditor/NewMapWindow.cpp:241
 #: src/MapEditor/PlayerSettingsWindow.cpp:170
 #: src/MapEditor/ReinforcementsWindow.cpp:190 src/MapEditor/TeamsWindow.cpp:169
-#: src/Menu/AIModelsMenu.cpp:615 src/Menu/AIModelsMenu.cpp:751
-#: src/Menu/CrossplayMenu.cpp:391 src/Menu/MultiPlayerMenu.cpp:57
-#: src/Menu/WorkshopTransferMenu.cpp:33
+#: src/Menu/AIModelsMenu.cpp:228 src/Menu/AIModelsMenu.cpp:722
+#: src/Menu/AIModelsMenu.cpp:858 src/Menu/CrossplayMenu.cpp:391
+#: src/Menu/MultiPlayerMenu.cpp:57 src/Menu/WorkshopTransferMenu.cpp:33
 msgid "Cancel"
 msgstr "취소"
 
@@ -2844,7 +2844,7 @@ msgstr "맵 에디터에서도 사용할 수 있습니다."
 
 #: src/GUI/dune/WaitingForOtherPlayers.cpp:41
 #: src/MapEditor/ReinforcementsWindow.cpp:100 src/MapEditor/TeamsWindow.cpp:91
-#: src/Menu/AIModelsMenu.cpp:182 src/Menu/AIModelsMenu.cpp:751
+#: src/Menu/AIModelsMenu.cpp:288 src/Menu/AIModelsMenu.cpp:858
 msgid "Remove"
 msgstr "제거"
 
@@ -3476,19 +3476,19 @@ msgstr "희박"
 msgid "Press C to toggle"
 msgstr "C 키로 전환"
 
-#: src/House.cpp:795
+#: src/House.cpp:796
 msgid "No spice storage: city tax income is lost. Build a Refinery or Silo."
 msgstr "스파이스 저장고 없음: 도시 세수 수입이 사라집니다. 정제소나 사일로를 지으세요."
 
-#: src/House.cpp:796
+#: src/House.cpp:797
 msgid "Storage full: city tax income is lost. Build a Silo."
 msgstr "저장고 가득 참: 도시 세수 수입이 사라집니다. 사일로를 지으세요."
 
-#: src/House.cpp:1104
+#: src/House.cpp:1105
 msgid "Technology level "
 msgstr "기술 레벨 "
 
-#: src/House.cpp:1614
+#: src/House.cpp:1615
 #, c-format
 msgid "House '%s' has been defeated."
 msgstr "'%s' 하우스가 패배했습니다."
@@ -4154,84 +4154,136 @@ msgstr "종료 코드 %d로 끝났습니다"
 msgid "it was stopped"
 msgstr "중지되었습니다"
 
-#: src/Menu/AIModelsMenu.cpp:161
+#: src/Menu/AIModelsMenu.cpp:179
+msgid "The AI plays your house and you watch."
+msgstr "AI가 내 하우스를 플레이하고, 나는 지켜봅니다."
+
+#: src/Menu/AIModelsMenu.cpp:179
+msgid "Watch it"
+msgstr "지켜보기"
+
+#: src/Menu/AIModelsMenu.cpp:180
+msgid "Play against it"
+msgstr "직접 맞붙기"
+
+#: src/Menu/AIModelsMenu.cpp:180
+msgid "The AI is your opponent."
+msgstr "AI가 상대가 됩니다."
+
+#: src/Menu/AIModelsMenu.cpp:181 src/Menu/AIModelsMenu.cpp:954
+msgid "Headless"
+msgstr "창 없이"
+
+#: src/Menu/AIModelsMenu.cpp:182
+msgid "No window opens. The game waits while the AI thinks, and several games run at once."
+msgstr "창이 열리지 않습니다. AI가 생각하는 동안 게임이 기다리며, 여러 게임이 동시에 진행됩니다."
+
+#: src/Menu/AIModelsMenu.cpp:183 src/Menu/AIModelsMenu.cpp:955
+msgid "Watch AI play"
+msgstr "AI 플레이 보기"
+
+#: src/Menu/AIModelsMenu.cpp:184
+msgid "You watch one game after another at normal speed. The game does not wait for the AI."
+msgstr "보통 속도로 게임을 하나씩 지켜봅니다. 게임은 AI를 기다리지 않습니다."
+
+#: src/Menu/AIModelsMenu.cpp:199
+#, c-format
+msgid "Play with %s"
+msgstr "%s 플레이"
+
+#: src/Menu/AIModelsMenu.cpp:219 src/Menu/MainMenu.cpp:222
+#: src/Menu/RandomSkirmishMenu.cpp:210
+msgid "Random Skirmish"
+msgstr "무작위 스커미시"
+
+#: src/Menu/AIModelsMenu.cpp:220
+msgid "Dune Bench: test how well it plays"
+msgstr "Dune Bench: AI가 얼마나 잘하는지 테스트"
+
+#: src/Menu/AIModelsMenu.cpp:221
+msgid "In Dune Bench you next choose a test: Lite, Medium or one map. Finished games go on the public leaderboard. Every decision uses your plan or API credit."
+msgstr "Dune Bench에서는 이어서 테스트를 고릅니다: Lite, Medium 또는 맵 하나. 끝난 게임은 공개 순위표에 올라갑니다. 모든 결정은 내 플랜이나 API 크레딧을 사용합니다."
+
+#: src/Menu/AIModelsMenu.cpp:266
 msgid "CONNECT YOUR AI"
 msgstr "AI 연결하기"
 
-#: src/Menu/AIModelsMenu.cpp:165
+#: src/Menu/AIModelsMenu.cpp:270
 msgid ""
-"A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision is a call on your own plan or key.\n"
-"1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key. Pick a model, then Test and add.\n"
-"2. Play: select your model and press Play to watch it or play against it, or choose it as a player in Custom Game, Random Skirmish or Civilization Wars. Dune Bench tests how well it plays and puts the result on the public leaderboard."
+"A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision uses your own plan or API key.\n"
+"1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider and paste its API key. Pick a model, then Test and add.\n"
+"2. Play: select your model on the left and press Play to watch it or play against it. Custom Game, Random Skirmish and Civilization Wars offer it as a player too.\n"
+"3. Dune Bench tests how well it plays: press Play, then Headless (no window, and the game waits while the AI thinks) or Watch AI play (in a window at normal speed). Finished games go on the public leaderboard."
 msgstr ""
-"언어 모델이 하우스 하나를 맡아 플레이할 수 있습니다. QuantBot이 군대를 움직이는 동안 모델은 건설, 생산, 업그레이드를 계획합니다. 모든 결정은 내 플랜이나 내 키로 호출하는 방식입니다.\n"
-"1. 연결: 오른쪽에서 Claude, ChatGPT 또는 Google Antigravity 플랜으로 로그인하거나, Google Gemini, OpenAI, Anthropic, OpenRouter 같은 제공자를 골라 API 키를 붙여넣으세요. 모델을 고른 뒤 테스트 후 추가를 누르세요.\n"
-"2. 플레이: 모델을 선택하고 플레이를 눌러 지켜보거나 맞붙고, 또는 사용자 게임, 무작위 스커미시, 문명 전쟁에서 플레이어로 고르세요. Dune Bench는 모델이 얼마나 잘 플레이하는지 시험하고 결과를 공개 순위표에 올립니다."
+"언어 모델이 하우스 하나를 맡아 플레이할 수 있습니다. 모델은 건설, 생산, 업그레이드를 계획하고 QuantBot이 군대를 움직입니다. 모든 결정은 내 플랜이나 API 키를 사용합니다.\n"
+"1. 연결: 오른쪽에서 Claude, ChatGPT 또는 Google Antigravity 플랜으로 로그인하거나, 제공자를 골라 API 키를 붙여넣으세요. 모델을 고른 뒤 테스트 후 추가를 누르세요.\n"
+"2. 플레이: 왼쪽에서 모델을 선택하고 플레이를 눌러 지켜보거나 맞붙으세요. 사용자 게임, 무작위 스커미시, 문명 전쟁에서도 플레이어로 고를 수 있습니다.\n"
+"3. Dune Bench는 모델이 얼마나 잘하는지 테스트합니다. 플레이를 누른 뒤 창 없이(AI가 생각하는 동안 게임이 기다림) 또는 AI 플레이 보기(창에서 보통 속도로)를 고르세요. 끝난 게임은 공개 순위표에 올라갑니다."
 
-#: src/Menu/AIModelsMenu.cpp:174
+#: src/Menu/AIModelsMenu.cpp:280
 msgid "Your models"
 msgstr "내 모델"
 
-#: src/Menu/AIModelsMenu.cpp:177
+#: src/Menu/AIModelsMenu.cpp:283
 msgid "No models yet: add one on the right."
 msgstr "아직 모델이 없습니다. 오른쪽에서 추가하세요."
 
-#: src/Menu/AIModelsMenu.cpp:180 src/Menu/AIModelsMenu.cpp:845
+#: src/Menu/AIModelsMenu.cpp:286 src/Menu/AIModelsMenu.cpp:951
 msgid "Test"
 msgstr "테스트"
 
-#: src/Menu/AIModelsMenu.cpp:184
+#: src/Menu/AIModelsMenu.cpp:290
 msgid "Play"
 msgstr "플레이"
 
-#: src/Menu/AIModelsMenu.cpp:187
+#: src/Menu/AIModelsMenu.cpp:293
 msgid "Add a model"
 msgstr "모델 추가"
 
-#: src/Menu/AIModelsMenu.cpp:189
+#: src/Menu/AIModelsMenu.cpp:295
 msgid "Provider"
 msgstr "제공자"
 
-#: src/Menu/AIModelsMenu.cpp:190
+#: src/Menu/AIModelsMenu.cpp:296
 msgid "Server"
 msgstr "서버"
 
-#: src/Menu/AIModelsMenu.cpp:191
+#: src/Menu/AIModelsMenu.cpp:297
 msgid "API key"
 msgstr "API 키"
 
-#: src/Menu/AIModelsMenu.cpp:192
+#: src/Menu/AIModelsMenu.cpp:298
 msgid "Model"
 msgstr "모델"
 
-#: src/Menu/AIModelsMenu.cpp:193 src/Menu/CustomGameMenu.cpp:172
+#: src/Menu/AIModelsMenu.cpp:299 src/Menu/CustomGameMenu.cpp:172
 #: src/Menu/ModEditorMenu.cpp:58
 msgid "Name"
 msgstr "이름"
 
-#: src/Menu/AIModelsMenu.cpp:194
+#: src/Menu/AIModelsMenu.cpp:300
 msgid "Account"
 msgstr "계정"
 
-#: src/Menu/AIModelsMenu.cpp:208
+#: src/Menu/AIModelsMenu.cpp:314
 msgid "Get key"
 msgstr "키 받기"
 
-#: src/Menu/AIModelsMenu.cpp:212 src/Menu/AIModelsMenu.cpp:245
-#: src/Menu/AIModelsMenu.cpp:704 src/Menu/AIModelsMenu.cpp:874
+#: src/Menu/AIModelsMenu.cpp:318 src/Menu/AIModelsMenu.cpp:351
+#: src/Menu/AIModelsMenu.cpp:811 src/Menu/AIModelsMenu.cpp:980
 #, c-format
 msgid "Could not open %s: %s"
 msgstr "%s을(를) 열지 못했습니다: %s"
 
-#: src/Menu/AIModelsMenu.cpp:223
+#: src/Menu/AIModelsMenu.cpp:329
 msgid "List"
 msgstr "목록"
 
-#: src/Menu/AIModelsMenu.cpp:234
+#: src/Menu/AIModelsMenu.cpp:340
 msgid "Test and add"
 msgstr "테스트 후 추가"
 
-#: src/Menu/AIModelsMenu.cpp:238 src/Menu/AIModelsMenu.cpp:869
+#: src/Menu/AIModelsMenu.cpp:344 src/Menu/AIModelsMenu.cpp:975
 #: src/Menu/CivWarsMenu.cpp:148 src/Menu/CoopCampaignMenu.cpp:73
 #: src/Menu/CrossplayMenu.cpp:163 src/Menu/CrossplayMenu.cpp:391
 #: src/Menu/CustomGameMenu.cpp:314 src/Menu/CustomGamePlayers.cpp:506
@@ -4246,405 +4298,384 @@ msgstr "테스트 후 추가"
 msgid "Back"
 msgstr "뒤로"
 
-#: src/Menu/AIModelsMenu.cpp:240
+#: src/Menu/AIModelsMenu.cpp:346
 msgid "Dune Bench"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:242
+#: src/Menu/AIModelsMenu.cpp:348
 msgid "Setup guide"
 msgstr "설정 안내"
 
-#: src/Menu/AIModelsMenu.cpp:250
+#: src/Menu/AIModelsMenu.cpp:356
 msgid "Loading..."
 msgstr "불러오는 중..."
 
-#: src/Menu/AIModelsMenu.cpp:279
+#: src/Menu/AIModelsMenu.cpp:390
 #, c-format
 msgid "Removing %s..."
 msgstr "%s 제거 중..."
 
-#: src/Menu/AIModelsMenu.cpp:433
+#: src/Menu/AIModelsMenu.cpp:540
 msgid "Could not run the AI setup: "
 msgstr "AI 설정을 실행하지 못했습니다: "
 
-#: src/Menu/AIModelsMenu.cpp:463
+#: src/Menu/AIModelsMenu.cpp:570
 msgid "No models listed: type the model's name."
 msgstr "나열된 모델이 없습니다. 모델 이름을 입력하세요."
 
-#: src/Menu/AIModelsMenu.cpp:464
+#: src/Menu/AIModelsMenu.cpp:571
 #, c-format
 msgid "%d models: pick one or type its name."
 msgstr "모델 %d개: 하나를 고르거나 이름을 입력하세요."
 
-#: src/Menu/AIModelsMenu.cpp:482
+#: src/Menu/AIModelsMenu.cpp:589
 #, c-format
 msgid "Added %s. Choose it in a house's player list."
 msgstr "%s을(를) 추가했습니다. 하우스의 플레이어 목록에서 고르세요."
 
-#: src/Menu/AIModelsMenu.cpp:483
+#: src/Menu/AIModelsMenu.cpp:590
 #, c-format
 msgid "Added %s: %s. Choose it in a house's player list."
 msgstr "%s 추가됨: %s. 하우스의 플레이어 목록에서 고르세요."
 
-#: src/Menu/AIModelsMenu.cpp:493
+#: src/Menu/AIModelsMenu.cpp:600
 #, c-format
 msgid "%s works: %s."
 msgstr "%s 정상 작동: %s."
 
-#: src/Menu/AIModelsMenu.cpp:494
+#: src/Menu/AIModelsMenu.cpp:601
 #, c-format
 msgid "%s did not answer: %s"
 msgstr "%s이(가) 응답하지 않았습니다: %s"
 
-#: src/Menu/AIModelsMenu.cpp:502
+#: src/Menu/AIModelsMenu.cpp:609
 #, c-format
 msgid "Removed %s."
 msgstr "%s을(를) 제거했습니다."
 
-#: src/Menu/AIModelsMenu.cpp:590
+#: src/Menu/AIModelsMenu.cpp:697
 #, c-format
 msgid "%s (problem: %s)"
 msgstr "%s (문제: %s)"
 
-#: src/Menu/AIModelsMenu.cpp:621
+#: src/Menu/AIModelsMenu.cpp:728
 #, c-format
 msgid "%s first."
 msgstr "먼저 %s을(를) 하세요."
 
-#: src/Menu/AIModelsMenu.cpp:671 src/Menu/AIModelsMenu.cpp:723
+#: src/Menu/AIModelsMenu.cpp:778 src/Menu/AIModelsMenu.cpp:830
 msgid "Type the server's address first."
 msgstr "먼저 서버 주소를 입력하세요."
 
-#: src/Menu/AIModelsMenu.cpp:675 src/Menu/AIModelsMenu.cpp:724
+#: src/Menu/AIModelsMenu.cpp:782 src/Menu/AIModelsMenu.cpp:831
 #, c-format
 msgid "Paste your %s API key first."
 msgstr "먼저 %s API 키를 붙여넣으세요."
 
-#: src/Menu/AIModelsMenu.cpp:684
+#: src/Menu/AIModelsMenu.cpp:791
 #, c-format
 msgid "Asking %s for its models..."
 msgstr "%s에 모델 목록을 요청하는 중..."
 
-#: src/Menu/AIModelsMenu.cpp:694
+#: src/Menu/AIModelsMenu.cpp:801
 msgid "Sign-in cancelled."
 msgstr "로그인이 취소되었습니다."
 
-#: src/Menu/AIModelsMenu.cpp:722
+#: src/Menu/AIModelsMenu.cpp:829
 msgid "Choose a model: type its name or pick one from the list."
 msgstr "모델을 고르세요: 이름을 입력하거나 목록에서 선택하세요."
 
-#: src/Menu/AIModelsMenu.cpp:725
+#: src/Menu/AIModelsMenu.cpp:832
 msgid "Give the model a name."
 msgstr "모델에 이름을 지어 주세요."
 
-#: src/Menu/AIModelsMenu.cpp:736 src/Menu/AIModelsMenu.cpp:742
+#: src/Menu/AIModelsMenu.cpp:843 src/Menu/AIModelsMenu.cpp:849
 #, c-format
 msgid "Asking %s for a test answer (up to a minute)..."
 msgstr "%s에 테스트 응답을 요청하는 중 (최대 1분)..."
 
-#: src/Menu/AIModelsMenu.cpp:750
+#: src/Menu/AIModelsMenu.cpp:857
 #, c-format
 msgid "Remove %s? It is no longer offered as an AI player."
 msgstr "%s을(를) 제거할까요? AI 플레이어 목록에서 빠집니다."
 
-#: src/Menu/AIModelsMenu.cpp:760
+#: src/Menu/AIModelsMenu.cpp:867
 #, c-format
 msgid "%s cannot play yet: %s"
 msgstr "%s은(는) 아직 플레이할 수 없습니다: %s"
 
-#: src/Menu/AIModelsMenu.cpp:765
-#, c-format
-msgid "Play a Random Skirmish with %s: watch it play your house, or play against it yourself?"
-msgstr "%s와(과) 무작위 스커미시: 내 하우스를 맡겨 지켜볼까요, 아니면 직접 맞붙을까요?"
-
-#: src/Menu/AIModelsMenu.cpp:767
-msgid "Play against it"
-msgstr "직접 맞붙기"
-
-#: src/Menu/AIModelsMenu.cpp:767
-msgid "Watch it"
-msgstr "지켜보기"
-
-#: src/Menu/AIModelsMenu.cpp:780
+#: src/Menu/AIModelsMenu.cpp:885
 #, c-format
 msgid "%s is not offered as an AI player: press Test, or add it again."
 msgstr "%s은(는) AI 플레이어로 제공되지 않습니다. 테스트를 누르거나 다시 추가하세요."
 
-#: src/Menu/AIModelsMenu.cpp:806
+#: src/Menu/AIModelsMenu.cpp:911
 msgid "Easiest"
 msgstr "매우 쉬움"
 
-#: src/Menu/AIModelsMenu.cpp:806
+#: src/Menu/AIModelsMenu.cpp:911
 msgid "Easy"
 msgstr "쉬움"
 
-#: src/Menu/AIModelsMenu.cpp:806 src/Menu/CivWarsMenu.cpp:93
+#: src/Menu/AIModelsMenu.cpp:911 src/Menu/CivWarsMenu.cpp:93
 #: src/Menu/OptionsMenu.cpp:411 src/Menu/RandomSkirmishMenu.cpp:133
 #: src/Menu/RandomSkirmishMenu.cpp:134
 msgid "Medium"
 msgstr "중간"
 
-#: src/Menu/AIModelsMenu.cpp:807
+#: src/Menu/AIModelsMenu.cpp:912
 msgid "Brutal"
 msgstr "극악"
 
-#: src/Menu/AIModelsMenu.cpp:807
+#: src/Menu/AIModelsMenu.cpp:912
 msgid "Hard"
 msgstr "어려움"
 
-#: src/Menu/AIModelsMenu.cpp:812
+#: src/Menu/AIModelsMenu.cpp:917
 #, c-format
 msgid "%d to %d minutes"
 msgstr "%d~%d분"
 
-#: src/Menu/AIModelsMenu.cpp:813
+#: src/Menu/AIModelsMenu.cpp:918
 #, c-format
 msgid "%d to %d hours"
 msgstr "%d~%d시간"
 
-#: src/Menu/AIModelsMenu.cpp:824
+#: src/Menu/AIModelsMenu.cpp:929
 msgid "DUNE BENCH"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:828
-msgid "Choose an AI and a test. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
-msgstr "AI와 테스트를 고르세요. AI가 기지를 짓고 QuantBot이 군대를 지휘합니다. 테스트는 내 플랜이나 API 크레딧을 사용하며, 이 화면이나 게임을 닫아도 계속됩니다."
+#: src/Menu/AIModelsMenu.cpp:933
+msgid "Select an AI and a test, choose Headless or Watch AI play, then press Run. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
+msgstr "AI와 테스트를 고르고, 창 없이 또는 AI 플레이 보기를 선택한 뒤 실행을 누르세요. AI가 기지를 짓고 QuantBot이 군대를 지휘합니다. 테스트는 내 플랜이나 API 크레딧을 사용하며, 이 화면이나 게임을 닫아도 계속됩니다."
 
-#: src/Menu/AIModelsMenu.cpp:831
+#: src/Menu/AIModelsMenu.cpp:937
 msgid "Select an AI"
 msgstr "AI 선택"
 
-#: src/Menu/AIModelsMenu.cpp:841
+#: src/Menu/AIModelsMenu.cpp:947
 msgid "No AI models yet. Press Back to add one."
 msgstr "아직 AI 모델이 없습니다. 뒤로를 눌러 추가하세요."
 
-#: src/Menu/AIModelsMenu.cpp:848
-msgid "In the background"
-msgstr "백그라운드에서"
-
-#: src/Menu/AIModelsMenu.cpp:849
-msgid "Live, in a window"
-msgstr "실시간, 창에서"
-
-#: src/Menu/AIModelsMenu.cpp:854 src/Menu/CrossplayMenu.cpp:93
+#: src/Menu/AIModelsMenu.cpp:960 src/Menu/CrossplayMenu.cpp:93
 msgid "Player name"
 msgstr "플레이어 이름"
 
-#: src/Menu/AIModelsMenu.cpp:860
+#: src/Menu/AIModelsMenu.cpp:966
 msgid "Finished games go on the public leaderboard under this name. Empty: they are not sent."
 msgstr "끝난 게임은 이 이름으로 공개 순위표에 올라갑니다. 비워 두면 보내지 않습니다."
 
-#: src/Menu/AIModelsMenu.cpp:871
+#: src/Menu/AIModelsMenu.cpp:977
 msgid "Leaderboard"
 msgstr "순위표"
 
-#: src/Menu/AIModelsMenu.cpp:1140
+#: src/Menu/AIModelsMenu.cpp:1248
 #, c-format
 msgid "%s [Running %s live]"
 msgstr "%s [%s 실시간 실행 중]"
 
-#: src/Menu/AIModelsMenu.cpp:1140
+#: src/Menu/AIModelsMenu.cpp:1248
 #, c-format
 msgid "%s [Running %s]"
 msgstr "%s [%s 실행 중]"
 
-#: src/Menu/AIModelsMenu.cpp:1143
+#: src/Menu/AIModelsMenu.cpp:1251
 #, c-format
 msgid "%s [Running]"
 msgstr "%s [실행 중]"
 
-#: src/Menu/AIModelsMenu.cpp:1147
+#: src/Menu/AIModelsMenu.cpp:1255
 #, c-format
 msgid "%s [Running %d/%d]"
 msgstr "%s [실행 중 %d/%d]"
 
-#: src/Menu/AIModelsMenu.cpp:1148
+#: src/Menu/AIModelsMenu.cpp:1256
 #, c-format
 msgid "%s [Starting]"
 msgstr "%s [시작 중]"
 
-#: src/Menu/AIModelsMenu.cpp:1151
+#: src/Menu/AIModelsMenu.cpp:1259
 #, c-format
 msgid "%s [Done %dW-%dL-%dD]"
 msgstr "%s [완료 %d승-%d패-%d무]"
 
-#: src/Menu/AIModelsMenu.cpp:1151
+#: src/Menu/AIModelsMenu.cpp:1259
 #, c-format
 msgid "%s [Submitted %dW-%dL-%dD]"
 msgstr "%s [제출됨 %d승-%d패-%d무]"
 
-#: src/Menu/AIModelsMenu.cpp:1154
+#: src/Menu/AIModelsMenu.cpp:1262
 #, c-format
 msgid "%s [Stopped %d/%d]"
 msgstr "%s [중지됨 %d/%d]"
 
-#: src/Menu/AIModelsMenu.cpp:1155
+#: src/Menu/AIModelsMenu.cpp:1263
 #, c-format
 msgid "%s (not ready)"
 msgstr "%s (준비 안 됨)"
 
-#: src/Menu/AIModelsMenu.cpp:1160
+#: src/Menu/AIModelsMenu.cpp:1268
 #, c-format
 msgid "%s (%d games)"
 msgstr "%s (%d게임)"
 
-#: src/Menu/AIModelsMenu.cpp:1161
+#: src/Menu/AIModelsMenu.cpp:1269
 #, c-format
 msgid "%s (%d x %s)"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1165
+#: src/Menu/AIModelsMenu.cpp:1273
 #, c-format
 msgid "%s, live"
 msgstr "%s, 실시간"
 
-#: src/Menu/AIModelsMenu.cpp:1171
+#: src/Menu/AIModelsMenu.cpp:1281
 #, c-format
 msgid "%d games against easy to brutal opponents."
 msgstr "쉬움부터 극악까지의 상대와 겨루는 %d게임입니다."
 
-#: src/Menu/AIModelsMenu.cpp:1176
+#: src/Menu/AIModelsMenu.cpp:1282
 #, c-format
 msgid "One game against one opponent: %s."
 msgstr "상대 1명과 겨루는 한 게임입니다: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1177
+#: src/Menu/AIModelsMenu.cpp:1283
 #, c-format
 msgid "One game against %d allied opponents: %s."
 msgstr "서로 동맹인 상대 %d명과 겨루는 한 게임입니다: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1178
+#: src/Menu/AIModelsMenu.cpp:1284
 #, c-format
 msgid "One game against %d opponents: %s."
 msgstr "상대 %d명과 겨루는 한 게임입니다: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1175
+#: src/Menu/AIModelsMenu.cpp:1286
 #, c-format
-msgid "The game runs at normal speed, for %d minutes at most, and does not wait for the AI. Live games have their own leaderboard."
-msgstr "게임은 보통 속도로 최대 %d분 동안 진행되며 AI를 기다리지 않습니다. 실시간 게임은 순위표가 따로 있습니다."
+msgid "You watch each game in a window at normal speed, for %d minutes at most. It does not wait for the AI. Live games have their own leaderboard."
+msgstr "각 게임을 창에서 보통 속도로 최대 %d분 동안 지켜봅니다. 게임은 AI를 기다리지 않습니다. 실시간 게임은 순위표가 따로 있습니다."
 
-#: src/Menu/AIModelsMenu.cpp:1179
+#: src/Menu/AIModelsMenu.cpp:1290
 #, c-format
-msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
-msgstr "AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 세 게임을 동시에 하면 보통 %s 걸립니다."
+msgid "No window opens, and the game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
+msgstr "창이 열리지 않으며, AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 세 게임을 동시에 하면 보통 %s 걸립니다."
 
-#: src/Menu/AIModelsMenu.cpp:1183
+#: src/Menu/AIModelsMenu.cpp:1294
 #, c-format
-msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
-msgstr "AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 보통 %s 걸립니다."
+msgid "No window opens, and the game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
+msgstr "창이 열리지 않으며, AI가 생각하는 동안 게임이 기다립니다. AI에게 약 %d~%d번 명령을 요청하며, 보통 %s 걸립니다."
 
-#: src/Menu/AIModelsMenu.cpp:1193
+#: src/Menu/AIModelsMenu.cpp:1304
 #, c-format
 msgid "%s: won after %d min"
 msgstr "%s: %d분 만에 승리"
 
-#: src/Menu/AIModelsMenu.cpp:1194
+#: src/Menu/AIModelsMenu.cpp:1305
 #, c-format
 msgid "%s: lost after %d min"
 msgstr "%s: %d분 만에 패배"
 
-#: src/Menu/AIModelsMenu.cpp:1195
+#: src/Menu/AIModelsMenu.cpp:1306
 #, c-format
 msgid "%s: draw after %d min, place %d of %d"
 msgstr "%s: %d분 후 무승부, %d위/%d"
 
-#: src/Menu/AIModelsMenu.cpp:1196
+#: src/Menu/AIModelsMenu.cpp:1307
 #, c-format
 msgid "%s: draw after %d min"
 msgstr "%s: %d분 후 무승부"
 
-#: src/Menu/AIModelsMenu.cpp:1197
+#: src/Menu/AIModelsMenu.cpp:1308
 #, c-format
 msgid "%s: lost, no usable orders"
 msgstr "%s: 패배, 쓸 수 있는 명령 없음"
 
-#: src/Menu/AIModelsMenu.cpp:1198
+#: src/Menu/AIModelsMenu.cpp:1309
 #, c-format
 msgid "%s: playing, %d min"
 msgstr "%s: 진행 중, %d분"
 
-#: src/Menu/AIModelsMenu.cpp:1199
+#: src/Menu/AIModelsMenu.cpp:1310
 #, c-format
 msgid "%s: QuantBot plays it first, for comparison"
 msgstr "%s: 비교를 위해 QuantBot이 먼저 플레이합니다"
 
-#: src/Menu/AIModelsMenu.cpp:1222
+#: src/Menu/AIModelsMenu.cpp:1333
 msgid "Loading AI models..."
 msgstr "AI 모델을 불러오는 중..."
 
-#: src/Menu/AIModelsMenu.cpp:1223 src/Menu/AIModelsMenu.cpp:1227
-#: src/Menu/AIModelsMenu.cpp:1233 src/Menu/AIModelsMenu.cpp:1268
+#: src/Menu/AIModelsMenu.cpp:1334 src/Menu/AIModelsMenu.cpp:1338
+#: src/Menu/AIModelsMenu.cpp:1344 src/Menu/AIModelsMenu.cpp:1379
 msgid "Run"
 msgstr "실행"
 
-#: src/Menu/AIModelsMenu.cpp:1226
+#: src/Menu/AIModelsMenu.cpp:1337
 msgid "Add an AI model on the Connect Your AI screen first."
 msgstr "먼저 AI 연결하기 화면에서 AI 모델을 추가하세요."
 
-#: src/Menu/AIModelsMenu.cpp:1232
+#: src/Menu/AIModelsMenu.cpp:1343
 msgid "Starting Dune Bench..."
 msgstr "Dune Bench를 시작하는 중..."
 
-#: src/Menu/AIModelsMenu.cpp:1232
+#: src/Menu/AIModelsMenu.cpp:1343
 msgid "Stopping Dune Bench..."
 msgstr "Dune Bench를 중지하는 중..."
 
-#: src/Menu/AIModelsMenu.cpp:1237
+#: src/Menu/AIModelsMenu.cpp:1348
 #, c-format
 msgid "%d won, %d lost, %d drawn"
 msgstr "%d승 %d패 %d무"
 
-#: src/Menu/AIModelsMenu.cpp:1243
+#: src/Menu/AIModelsMenu.cpp:1354
 msgid "Checking that your AI answers..."
 msgstr "AI가 응답하는지 확인하는 중..."
 
-#: src/Menu/AIModelsMenu.cpp:1244
+#: src/Menu/AIModelsMenu.cpp:1355
 #, c-format
 msgid "%d of %d games done: %s."
 msgstr "%d/%d게임 완료: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1246
+#: src/Menu/AIModelsMenu.cpp:1357
 #, c-format
 msgid "This AI is playing %s now. Stop it to start another test."
 msgstr "이 AI는 지금 %s 테스트를 진행 중입니다. 다른 테스트를 시작하려면 중지하세요."
 
-#: src/Menu/AIModelsMenu.cpp:1249
+#: src/Menu/AIModelsMenu.cpp:1360
 msgid "The game opens in its own window."
 msgstr "게임이 별도의 창에서 열립니다."
 
-#: src/Menu/AIModelsMenu.cpp:1252
+#: src/Menu/AIModelsMenu.cpp:1363
 #, c-format
 msgid "Cannot benchmark this AI yet: %s"
 msgstr "아직 이 AI를 테스트할 수 없습니다: %s"
 
-#: src/Menu/AIModelsMenu.cpp:1254
+#: src/Menu/AIModelsMenu.cpp:1365
 msgid "Not played yet."
 msgstr "아직 플레이하지 않았습니다."
 
-#: src/Menu/AIModelsMenu.cpp:1256
+#: src/Menu/AIModelsMenu.cpp:1367
 #, c-format
 msgid "Done and on the leaderboard: %s."
 msgstr "완료, 순위표에 올라감: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1257
+#: src/Menu/AIModelsMenu.cpp:1368
 #, c-format
 msgid "Done, not on the leaderboard yet: %s."
 msgstr "완료, 아직 순위표에 없음: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1260
+#: src/Menu/AIModelsMenu.cpp:1371
 msgid "Stopped before the first game ended. It starts again when you run the test."
 msgstr "첫 게임이 끝나기 전에 중지되었습니다. 테스트를 실행하면 처음부터 다시 시작합니다."
 
-#: src/Menu/AIModelsMenu.cpp:1261
+#: src/Menu/AIModelsMenu.cpp:1372
 msgid "Could not start:\n"
 msgstr "시작할 수 없습니다:\n"
 
-#: src/Menu/AIModelsMenu.cpp:1263
+#: src/Menu/AIModelsMenu.cpp:1374
 #, c-format
 msgid "Stopped after %d of %d games (%s). Run it again to play the others."
 msgstr "%d/%d게임 후 중지됨 (%s). 다시 실행하면 나머지를 플레이합니다."
 
-#: src/Menu/AIModelsMenu.cpp:1268
+#: src/Menu/AIModelsMenu.cpp:1379
 msgid "Submit"
 msgstr "제출"
 
@@ -7039,10 +7070,6 @@ msgstr "Dune2R 스프라이트를 미리 보고 애니메이션 설정을 선택
 #: src/Menu/MainMenu.cpp:146
 msgid "Achievements — 100%"
 msgstr "업적 — 100%"
-
-#: src/Menu/MainMenu.cpp:222 src/Menu/RandomSkirmishMenu.cpp:210
-msgid "Random Skirmish"
-msgstr "무작위 스커미시"
 
 #: src/Menu/MainMenu.cpp:225
 msgid "Connect Your AI"

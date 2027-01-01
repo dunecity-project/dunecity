@@ -730,7 +730,7 @@ msgstr ""
 
 #: include/GUI/ObjectInterfaces/UnitCommandTooltips.h:82
 #: include/GUI/ObjectInterfaces/UnitOrders.h:83 include/misc/Hotkeys.h:78
-#: src/Menu/AIModelsMenu.cpp:1233 src/Menu/AIModelsMenu.cpp:1267
+#: src/Menu/AIModelsMenu.cpp:1344 src/Menu/AIModelsMenu.cpp:1378
 msgid "Stop"
 msgstr ""
 
@@ -1040,9 +1040,9 @@ msgstr ""
 #: src/MapEditor/MapSettingsWindow.cpp:399 src/MapEditor/NewMapWindow.cpp:241
 #: src/MapEditor/PlayerSettingsWindow.cpp:170
 #: src/MapEditor/ReinforcementsWindow.cpp:190 src/MapEditor/TeamsWindow.cpp:169
-#: src/Menu/AIModelsMenu.cpp:615 src/Menu/AIModelsMenu.cpp:751
-#: src/Menu/CrossplayMenu.cpp:391 src/Menu/MultiPlayerMenu.cpp:57
-#: src/Menu/WorkshopTransferMenu.cpp:33
+#: src/Menu/AIModelsMenu.cpp:228 src/Menu/AIModelsMenu.cpp:722
+#: src/Menu/AIModelsMenu.cpp:858 src/Menu/CrossplayMenu.cpp:391
+#: src/Menu/MultiPlayerMenu.cpp:57 src/Menu/WorkshopTransferMenu.cpp:33
 msgid "Cancel"
 msgstr ""
 
@@ -3639,7 +3639,7 @@ msgstr ""
 
 #: src/GUI/dune/WaitingForOtherPlayers.cpp:41
 #: src/MapEditor/ReinforcementsWindow.cpp:100 src/MapEditor/TeamsWindow.cpp:91
-#: src/Menu/AIModelsMenu.cpp:182 src/Menu/AIModelsMenu.cpp:751
+#: src/Menu/AIModelsMenu.cpp:288 src/Menu/AIModelsMenu.cpp:858
 msgid "Remove"
 msgstr ""
 
@@ -4306,23 +4306,23 @@ msgstr ""
 msgid "Press C to toggle"
 msgstr ""
 
-#: src/House.cpp:795
+#: src/House.cpp:796
 msgid "No spice storage: city tax income is lost. Build a Refinery or Silo."
 msgstr ""
 
-#: src/House.cpp:796
+#: src/House.cpp:797
 msgid "Storage full: city tax income is lost. Build a Silo."
 msgstr ""
 
-#: src/House.cpp:798
+#: src/House.cpp:799
 msgid "@DUNE.ENG|145#As insufficient spice storage is available, spice is lost."
 msgstr ""
 
-#: src/House.cpp:1104
+#: src/House.cpp:1105
 msgid "Technology level "
 msgstr ""
 
-#: src/House.cpp:1614
+#: src/House.cpp:1615
 #, c-format
 msgid "House '%s' has been defeated."
 msgstr ""
@@ -4979,81 +4979,132 @@ msgstr ""
 msgid "it was stopped"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:161
-msgid "CONNECT YOUR AI"
+#: src/Menu/AIModelsMenu.cpp:179
+msgid "The AI plays your house and you watch."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:165
-msgid ""
-"A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision is a call on your own plan or key.\n"
-"1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider such as Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key. Pick a model, then Test and add.\n"
-"2. Play: select your model and press Play to watch it or play against it, or choose it as a player in Custom Game, Random Skirmish or Civilization Wars. Dune Bench tests how well it plays and puts the result on the public leaderboard."
+#: src/Menu/AIModelsMenu.cpp:179
+msgid "Watch it"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:174
-msgid "Your models"
+#: src/Menu/AIModelsMenu.cpp:180
+msgid "Play against it"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:177
-msgid "No models yet: add one on the right."
+#: src/Menu/AIModelsMenu.cpp:180
+msgid "The AI is your opponent."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:180 src/Menu/AIModelsMenu.cpp:845
-msgid "Test"
+#: src/Menu/AIModelsMenu.cpp:181 src/Menu/AIModelsMenu.cpp:954
+msgid "Headless"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:182
+msgid "No window opens. The game waits while the AI thinks, and several games run at once."
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:183 src/Menu/AIModelsMenu.cpp:955
+msgid "Watch AI play"
 msgstr ""
 
 #: src/Menu/AIModelsMenu.cpp:184
+msgid "You watch one game after another at normal speed. The game does not wait for the AI."
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:199
+#, c-format
+msgid "Play with %s"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:219 src/Menu/MainMenu.cpp:222
+#: src/Menu/RandomSkirmishMenu.cpp:210
+msgid "Random Skirmish"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:220
+msgid "Dune Bench: test how well it plays"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:221
+msgid "In Dune Bench you next choose a test: Lite, Medium or one map. Finished games go on the public leaderboard. Every decision uses your plan or API credit."
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:266
+msgid "CONNECT YOUR AI"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:270
+msgid ""
+"A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision uses your own plan or API key.\n"
+"1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider and paste its API key. Pick a model, then Test and add.\n"
+"2. Play: select your model on the left and press Play to watch it or play against it. Custom Game, Random Skirmish and Civilization Wars offer it as a player too.\n"
+"3. Dune Bench tests how well it plays: press Play, then Headless (no window, and the game waits while the AI thinks) or Watch AI play (in a window at normal speed). Finished games go on the public leaderboard."
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:280
+msgid "Your models"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:283
+msgid "No models yet: add one on the right."
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:286 src/Menu/AIModelsMenu.cpp:951
+msgid "Test"
+msgstr ""
+
+#: src/Menu/AIModelsMenu.cpp:290
 msgid "Play"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:187
+#: src/Menu/AIModelsMenu.cpp:293
 msgid "Add a model"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:189
+#: src/Menu/AIModelsMenu.cpp:295
 msgid "Provider"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:190
+#: src/Menu/AIModelsMenu.cpp:296
 msgid "Server"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:191
+#: src/Menu/AIModelsMenu.cpp:297
 msgid "API key"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:192
+#: src/Menu/AIModelsMenu.cpp:298
 msgid "Model"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:193 src/Menu/CustomGameMenu.cpp:172
+#: src/Menu/AIModelsMenu.cpp:299 src/Menu/CustomGameMenu.cpp:172
 #: src/Menu/ModEditorMenu.cpp:58
 msgid "Name"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:194
+#: src/Menu/AIModelsMenu.cpp:300
 msgid "Account"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:208
+#: src/Menu/AIModelsMenu.cpp:314
 msgid "Get key"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:212 src/Menu/AIModelsMenu.cpp:245
-#: src/Menu/AIModelsMenu.cpp:704 src/Menu/AIModelsMenu.cpp:874
+#: src/Menu/AIModelsMenu.cpp:318 src/Menu/AIModelsMenu.cpp:351
+#: src/Menu/AIModelsMenu.cpp:811 src/Menu/AIModelsMenu.cpp:980
 #, c-format
 msgid "Could not open %s: %s"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:223
+#: src/Menu/AIModelsMenu.cpp:329
 msgid "List"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:234
+#: src/Menu/AIModelsMenu.cpp:340
 msgid "Test and add"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:238 src/Menu/AIModelsMenu.cpp:869
+#: src/Menu/AIModelsMenu.cpp:344 src/Menu/AIModelsMenu.cpp:975
 #: src/Menu/CivWarsMenu.cpp:148 src/Menu/CoopCampaignMenu.cpp:73
 #: src/Menu/CrossplayMenu.cpp:163 src/Menu/CrossplayMenu.cpp:391
 #: src/Menu/CustomGameMenu.cpp:314 src/Menu/CustomGamePlayers.cpp:506
@@ -5068,405 +5119,384 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:240
+#: src/Menu/AIModelsMenu.cpp:346
 msgid "Dune Bench"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:242
+#: src/Menu/AIModelsMenu.cpp:348
 msgid "Setup guide"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:250
+#: src/Menu/AIModelsMenu.cpp:356
 msgid "Loading..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:279
+#: src/Menu/AIModelsMenu.cpp:390
 #, c-format
 msgid "Removing %s..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:433
+#: src/Menu/AIModelsMenu.cpp:540
 msgid "Could not run the AI setup: "
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:463
+#: src/Menu/AIModelsMenu.cpp:570
 msgid "No models listed: type the model's name."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:464
+#: src/Menu/AIModelsMenu.cpp:571
 #, c-format
 msgid "%d models: pick one or type its name."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:482
+#: src/Menu/AIModelsMenu.cpp:589
 #, c-format
 msgid "Added %s. Choose it in a house's player list."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:483
+#: src/Menu/AIModelsMenu.cpp:590
 #, c-format
 msgid "Added %s: %s. Choose it in a house's player list."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:493
+#: src/Menu/AIModelsMenu.cpp:600
 #, c-format
 msgid "%s works: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:494
+#: src/Menu/AIModelsMenu.cpp:601
 #, c-format
 msgid "%s did not answer: %s"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:502
+#: src/Menu/AIModelsMenu.cpp:609
 #, c-format
 msgid "Removed %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:590
+#: src/Menu/AIModelsMenu.cpp:697
 #, c-format
 msgid "%s (problem: %s)"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:621
+#: src/Menu/AIModelsMenu.cpp:728
 #, c-format
 msgid "%s first."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:671 src/Menu/AIModelsMenu.cpp:723
+#: src/Menu/AIModelsMenu.cpp:778 src/Menu/AIModelsMenu.cpp:830
 msgid "Type the server's address first."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:675 src/Menu/AIModelsMenu.cpp:724
+#: src/Menu/AIModelsMenu.cpp:782 src/Menu/AIModelsMenu.cpp:831
 #, c-format
 msgid "Paste your %s API key first."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:684
+#: src/Menu/AIModelsMenu.cpp:791
 #, c-format
 msgid "Asking %s for its models..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:694
+#: src/Menu/AIModelsMenu.cpp:801
 msgid "Sign-in cancelled."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:722
+#: src/Menu/AIModelsMenu.cpp:829
 msgid "Choose a model: type its name or pick one from the list."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:725
+#: src/Menu/AIModelsMenu.cpp:832
 msgid "Give the model a name."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:736 src/Menu/AIModelsMenu.cpp:742
+#: src/Menu/AIModelsMenu.cpp:843 src/Menu/AIModelsMenu.cpp:849
 #, c-format
 msgid "Asking %s for a test answer (up to a minute)..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:750
+#: src/Menu/AIModelsMenu.cpp:857
 #, c-format
 msgid "Remove %s? It is no longer offered as an AI player."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:760
+#: src/Menu/AIModelsMenu.cpp:867
 #, c-format
 msgid "%s cannot play yet: %s"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:765
-#, c-format
-msgid "Play a Random Skirmish with %s: watch it play your house, or play against it yourself?"
-msgstr ""
-
-#: src/Menu/AIModelsMenu.cpp:767
-msgid "Play against it"
-msgstr ""
-
-#: src/Menu/AIModelsMenu.cpp:767
-msgid "Watch it"
-msgstr ""
-
-#: src/Menu/AIModelsMenu.cpp:780
+#: src/Menu/AIModelsMenu.cpp:885
 #, c-format
 msgid "%s is not offered as an AI player: press Test, or add it again."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:806
+#: src/Menu/AIModelsMenu.cpp:911
 msgid "Easiest"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:806
+#: src/Menu/AIModelsMenu.cpp:911
 msgid "Easy"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:806 src/Menu/CivWarsMenu.cpp:93
+#: src/Menu/AIModelsMenu.cpp:911 src/Menu/CivWarsMenu.cpp:93
 #: src/Menu/OptionsMenu.cpp:411 src/Menu/RandomSkirmishMenu.cpp:133
 #: src/Menu/RandomSkirmishMenu.cpp:134
 msgid "Medium"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:807
+#: src/Menu/AIModelsMenu.cpp:912
 msgid "Brutal"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:807
+#: src/Menu/AIModelsMenu.cpp:912
 msgid "Hard"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:812
+#: src/Menu/AIModelsMenu.cpp:917
 #, c-format
 msgid "%d to %d minutes"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:813
+#: src/Menu/AIModelsMenu.cpp:918
 #, c-format
 msgid "%d to %d hours"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:824
+#: src/Menu/AIModelsMenu.cpp:929
 msgid "DUNE BENCH"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:828
-msgid "Choose an AI and a test. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
+#: src/Menu/AIModelsMenu.cpp:933
+msgid "Select an AI and a test, choose Headless or Watch AI play, then press Run. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:831
+#: src/Menu/AIModelsMenu.cpp:937
 msgid "Select an AI"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:841
+#: src/Menu/AIModelsMenu.cpp:947
 msgid "No AI models yet. Press Back to add one."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:848
-msgid "In the background"
-msgstr ""
-
-#: src/Menu/AIModelsMenu.cpp:849
-msgid "Live, in a window"
-msgstr ""
-
-#: src/Menu/AIModelsMenu.cpp:854 src/Menu/CrossplayMenu.cpp:93
+#: src/Menu/AIModelsMenu.cpp:960 src/Menu/CrossplayMenu.cpp:93
 msgid "Player name"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:860
+#: src/Menu/AIModelsMenu.cpp:966
 msgid "Finished games go on the public leaderboard under this name. Empty: they are not sent."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:871
+#: src/Menu/AIModelsMenu.cpp:977
 msgid "Leaderboard"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1140
+#: src/Menu/AIModelsMenu.cpp:1248
 #, c-format
 msgid "%s [Running %s live]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1140
+#: src/Menu/AIModelsMenu.cpp:1248
 #, c-format
 msgid "%s [Running %s]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1143
+#: src/Menu/AIModelsMenu.cpp:1251
 #, c-format
 msgid "%s [Running]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1147
+#: src/Menu/AIModelsMenu.cpp:1255
 #, c-format
 msgid "%s [Running %d/%d]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1148
+#: src/Menu/AIModelsMenu.cpp:1256
 #, c-format
 msgid "%s [Starting]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1151
+#: src/Menu/AIModelsMenu.cpp:1259
 #, c-format
 msgid "%s [Done %dW-%dL-%dD]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1151
+#: src/Menu/AIModelsMenu.cpp:1259
 #, c-format
 msgid "%s [Submitted %dW-%dL-%dD]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1154
+#: src/Menu/AIModelsMenu.cpp:1262
 #, c-format
 msgid "%s [Stopped %d/%d]"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1155
+#: src/Menu/AIModelsMenu.cpp:1263
 #, c-format
 msgid "%s (not ready)"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1160
+#: src/Menu/AIModelsMenu.cpp:1268
 #, c-format
 msgid "%s (%d games)"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1161
+#: src/Menu/AIModelsMenu.cpp:1269
 #, c-format
 msgid "%s (%d x %s)"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1165
+#: src/Menu/AIModelsMenu.cpp:1273
 #, c-format
 msgid "%s, live"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1171
+#: src/Menu/AIModelsMenu.cpp:1281
 #, c-format
 msgid "%d games against easy to brutal opponents."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1176
+#: src/Menu/AIModelsMenu.cpp:1282
 #, c-format
 msgid "One game against one opponent: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1177
+#: src/Menu/AIModelsMenu.cpp:1283
 #, c-format
 msgid "One game against %d allied opponents: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1178
+#: src/Menu/AIModelsMenu.cpp:1284
 #, c-format
 msgid "One game against %d opponents: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1175
+#: src/Menu/AIModelsMenu.cpp:1286
 #, c-format
-msgid "The game runs at normal speed, for %d minutes at most, and does not wait for the AI. Live games have their own leaderboard."
+msgid "You watch each game in a window at normal speed, for %d minutes at most. It does not wait for the AI. Live games have their own leaderboard."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1179
+#: src/Menu/AIModelsMenu.cpp:1290
 #, c-format
-msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
+msgid "No window opens, and the game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1183
+#: src/Menu/AIModelsMenu.cpp:1294
 #, c-format
-msgid "The game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
+msgid "No window opens, and the game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1193
+#: src/Menu/AIModelsMenu.cpp:1304
 #, c-format
 msgid "%s: won after %d min"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1194
+#: src/Menu/AIModelsMenu.cpp:1305
 #, c-format
 msgid "%s: lost after %d min"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1195
+#: src/Menu/AIModelsMenu.cpp:1306
 #, c-format
 msgid "%s: draw after %d min, place %d of %d"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1196
+#: src/Menu/AIModelsMenu.cpp:1307
 #, c-format
 msgid "%s: draw after %d min"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1197
+#: src/Menu/AIModelsMenu.cpp:1308
 #, c-format
 msgid "%s: lost, no usable orders"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1198
+#: src/Menu/AIModelsMenu.cpp:1309
 #, c-format
 msgid "%s: playing, %d min"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1199
+#: src/Menu/AIModelsMenu.cpp:1310
 #, c-format
 msgid "%s: QuantBot plays it first, for comparison"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1222
+#: src/Menu/AIModelsMenu.cpp:1333
 msgid "Loading AI models..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1223 src/Menu/AIModelsMenu.cpp:1227
-#: src/Menu/AIModelsMenu.cpp:1233 src/Menu/AIModelsMenu.cpp:1268
+#: src/Menu/AIModelsMenu.cpp:1334 src/Menu/AIModelsMenu.cpp:1338
+#: src/Menu/AIModelsMenu.cpp:1344 src/Menu/AIModelsMenu.cpp:1379
 msgid "Run"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1226
+#: src/Menu/AIModelsMenu.cpp:1337
 msgid "Add an AI model on the Connect Your AI screen first."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1232
+#: src/Menu/AIModelsMenu.cpp:1343
 msgid "Starting Dune Bench..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1232
+#: src/Menu/AIModelsMenu.cpp:1343
 msgid "Stopping Dune Bench..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1237
+#: src/Menu/AIModelsMenu.cpp:1348
 #, c-format
 msgid "%d won, %d lost, %d drawn"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1243
+#: src/Menu/AIModelsMenu.cpp:1354
 msgid "Checking that your AI answers..."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1244
+#: src/Menu/AIModelsMenu.cpp:1355
 #, c-format
 msgid "%d of %d games done: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1246
+#: src/Menu/AIModelsMenu.cpp:1357
 #, c-format
 msgid "This AI is playing %s now. Stop it to start another test."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1249
+#: src/Menu/AIModelsMenu.cpp:1360
 msgid "The game opens in its own window."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1252
+#: src/Menu/AIModelsMenu.cpp:1363
 #, c-format
 msgid "Cannot benchmark this AI yet: %s"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1254
+#: src/Menu/AIModelsMenu.cpp:1365
 msgid "Not played yet."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1256
+#: src/Menu/AIModelsMenu.cpp:1367
 #, c-format
 msgid "Done and on the leaderboard: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1257
+#: src/Menu/AIModelsMenu.cpp:1368
 #, c-format
 msgid "Done, not on the leaderboard yet: %s."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1260
+#: src/Menu/AIModelsMenu.cpp:1371
 msgid "Stopped before the first game ended. It starts again when you run the test."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1261
+#: src/Menu/AIModelsMenu.cpp:1372
 msgid "Could not start:\n"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1263
+#: src/Menu/AIModelsMenu.cpp:1374
 #, c-format
 msgid "Stopped after %d of %d games (%s). Run it again to play the others."
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1268
+#: src/Menu/AIModelsMenu.cpp:1379
 msgid "Submit"
 msgstr ""
 
@@ -7779,10 +7809,6 @@ msgstr ""
 
 #: src/Menu/MainMenu.cpp:146
 msgid "Achievements — 100%"
-msgstr ""
-
-#: src/Menu/MainMenu.cpp:222 src/Menu/RandomSkirmishMenu.cpp:210
-msgid "Random Skirmish"
 msgstr ""
 
 #: src/Menu/MainMenu.cpp:225

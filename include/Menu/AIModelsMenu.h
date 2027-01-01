@@ -20,7 +20,7 @@
 
 /**
     Connect Your AI (the main menu; also Settings, General, AI Models): the language models that
-    can play a house, and Play, which starts a Random Skirmish with the selected one.
+    can play a house, and Play, which starts a Random Skirmish with the selected one or tests it with Dune Bench.
 
     The bundled harness (players/AgentSeat.h) owns the provider catalog and Dune City Agents.ini.
     This screen shows what it returns and runs one of its commands at a time, between frames.
@@ -110,10 +110,10 @@ private:
     void onAdd();
     void onTest();
     void onRemove();
-    /// Asks whether to watch the selected model or play against it.
+    /// Asks how the selected model plays: watched, against the player, or in Dune Bench.
     void onPlay();
-    /// Benchmarks the selected model with Dune Bench.
-    void onBench();
+    /// Opens Dune Bench for the selected model, with headless games or live ones chosen.
+    void onBench(bool live);
     /// Opens Random Skirmish with the chosen model seated.
     void play(const std::string& id, const std::string& label, bool watch);
     void onAccountButton(std::size_t index);
@@ -129,8 +129,8 @@ private:
     bool loaded = false;                ///< the first list arrived
     bool nameEdited = false;            ///< the player typed the name: no more suggestions
     bool relayout = false;              ///< layoutControls() at the next update()
-    std::string removingID, removingLabel;
-    std::string playingID, playingLabel;  ///< the model Play asks about
+    std::string removingID, removingLabel;  ///< the model Remove asks about
+    std::string playingID, playingLabel;    ///< the model Play asks about
     std::size_t accountButton = 0;      ///< the sign-in button whose command runs
 
     StaticContainer windowWidget;
@@ -171,7 +171,7 @@ private:
 
 /**
     Dune Bench (opened from Connect Your AI, or --Open=bench): pick a saved AI and a test (Lite, Medium or
-    one map), and how it is played: in the background, where the game waits while the AI thinks, or live at
+    one map), and how it is played: headless, where the game waits while the AI thinks, or live in a window at
     normal speed. Shows how far every AI is with that test played that way.
 
     A live match is a game of its own in a second window. This menu hands it the front of the screen and
@@ -180,7 +180,7 @@ private:
 class DuneBenchMenu : public MenuBase {
 public:
     explicit DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents = {},
-                           std::string preselectId = {});
+                           std::string preselectId = {}, bool live = false);
     ~DuneBenchMenu() override;
 
     void update() override;

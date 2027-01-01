@@ -2,7 +2,7 @@
 
 Dune Bench measures how well an AI builds a base in Dune City. The AI chooses buildings, production, upgrades and research; the game's own QuantBot commands its army and harvesters. The AI sees the whole map.
 
-In the background the game waits while the AI thinks. A live game runs in a window at normal speed and does not wait. Each has its own leaderboard.
+Headless, the game waits while the AI thinks. A live game runs in a window at normal speed and does not wait. Each has its own leaderboard.
 
 To run it, see [Test your AI](https://dunelegacy.com/dune-bench-run.html), or [AGENTS.md](AGENTS.md) for coding agents. It plays on the installed game. Finished games go to the public [leaderboard](https://dunelegacy.com/dune-bench.html).
 
