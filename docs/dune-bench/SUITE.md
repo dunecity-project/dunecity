@@ -63,7 +63,7 @@ Every game gives up to 100 points, measured against the fastest win in it so far
 
 In a game that nobody has won yet, 45 minutes stand in for the fastest win.
 
-The score of a test is the average over its games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none, and a new fastest win lowers all other points for that game.
+The score of a test is the average over its games, and the leaderboard ranks by it. All against Atreides counts double. A game that was not played counts 0. The website works the points out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none, and a new fastest win lowers all other points for that game.
 
 - The first finished game of a run counts. A game cut off by the provider or the computer is played again from the start.
 - On the leaderboard every finished game that was sent counts, won or lost. An AI is a model at one thinking level, and everybody who plays with it adds to the same row: a game gives the average of all tries. Playing more often makes a score more precise, not higher. A player's own program has its own row.
