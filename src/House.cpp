@@ -544,8 +544,9 @@ void House::addPlayer(std::unique_ptr<Player> newPlayer) {
 
 
 bool House::isPowerRequired() const {
-    return !currentGame || DuneCity::powerRulesEnabled(currentGame->isCitySimEnabled(),
-        currentGame->getGameInitSettings().getModName());
+    if (!currentGame) return true;
+    const auto& mod = currentGame->getGameInitSettings().getModName();
+    return DuneCity::powerRulesEnabled(currentGame->isCitySimEnabled(), mod, ModManager::instance().isVanillaRules(mod));
 }
 
 bool House::hasPower() const {

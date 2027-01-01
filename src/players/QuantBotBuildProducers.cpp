@@ -411,7 +411,7 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
     const bool portScope = (portPolicy.starportBuying > 0 || portPolicy.starportCashStockpile > 0
             || portPolicy.starportEconomyPriority > 0)
         && gameMode == GameMode::Custom
-        && (getGameInitSettings().getModName() == "vanilla"
+        && (ModManager::instance().isVanillaRules(getGameInitSettings().getModName())
             || ModManager::instance().isDuneCityContentActive())
         && customRulesGame()
         && getGameInitSettings().getInitialSpiceTilePermille() > 0;
@@ -2286,7 +2286,7 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
         const bool scope = (policy.starportBuying > 0 || policy.starportCashStockpile > 0
                 || policy.starportEconomyPriority > 0)
             && gameMode == GameMode::Custom
-            && (getGameInitSettings().getModName() == "vanilla"
+            && (ModManager::instance().isVanillaRules(getGameInitSettings().getModName())
                 || ModManager::instance().isDuneCityContentActive())
             && customRulesGame()
             && getGameInitSettings().getInitialSpiceTilePermille() > 0;

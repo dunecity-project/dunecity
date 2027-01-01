@@ -4522,7 +4522,7 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
     // economy matches only; TechIncomeTiming keeps precedence.
     const bool techIncomeScope = force.techIncomeTiming > 0 && gameMode == GameMode::Custom
         && !campaignPolicyApplies() && !builderOnly()
-        && (getGameInitSettings().getModName() == "vanilla"
+        && (ModManager::instance().isVanillaRules(getGameInitSettings().getModName())
             || ModManager::instance().isDuneCityContentActive()) && lastCalculatedSpice > 0
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard
             || difficulty == Difficulty::Brutal);

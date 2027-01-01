@@ -264,7 +264,7 @@ int QuantBot::duelOpeningPlan() const {
         || getGameCycleCount() >= Uint32(MILLI2CYCLES(8 * 60000))) return 0;
     const auto& settings = currentGame->getGameInitSettings();
     const bool city = ModManager::instance().isDuneCityContentActive();
-    if (settings.getModName() != "vanilla" && !city) return 0;
+    if (!ModManager::instance().isVanillaRules(settings.getModName()) && !city) return 0;
     // The fresh duel screen rejected this opening in Vanilla; only the city
     // production gap justified confirmation. Other plans remain experiment arms.
     if (plan == 2 && !city) return 0;

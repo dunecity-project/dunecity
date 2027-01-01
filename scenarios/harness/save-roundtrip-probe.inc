@@ -83,6 +83,15 @@ std::map<int, int> sReport(Game& game, const std::string& label) {
     return worms;
 }
 
+/// A stored copy of older vanilla rules runs under a "ws-" name and still is vanilla: nobody needs power.
+void sVanillaRules(Game& game) {
+    sRequire(ModManager::instance().isVanillaContentActive(), "A vanilla save did not load vanilla rules");
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        const House* house = game.getHouse(h);
+        sRequire(!house || !house->isPowerRequired(), "A vanilla save came back with power rules");
+    }
+}
+
 void loadSave() {
     const std::string path=sEnv("SAVE_PROBE_SAVE");
     const std::string resaved=sEnv("SAVE_PROBE_OUT")+"/"+sEnv("SAVE_PROBE_LABEL")+"-resaved.dls";
@@ -90,9 +99,11 @@ void loadSave() {
     IMemoryStream input(data.data(),data.size());
     GameInitSettings::HouseInfoList houses;
     auto saved=GameInitSettings::readSaveSetup(input,houses);
+    const bool vanilla=saved.getModName()=="vanilla";
     WorkshopGameContent::resolveMod(saved,false);
     auto game=sStart(GameInitSettings(path));
     sReport(*game,"loaded");
+    if(vanilla) sVanillaRules(*game);
     const Uint32 start=game->getGameCycleCount();
     sRun(*game,600);
     sRequire(!game->finishedLevel && game->getGameCycleCount()==start+600,"Historical save did not play on");
@@ -107,6 +118,7 @@ void loadSave() {
         && game->getGameInitSettings().getGameOptions().getHash()==rules
         && game->objectData.getEffectiveHash()==objects,"Reload changed the saved world or its rules");
     sReport(*game,"reloaded");
+    if(vanilla) sVanillaRules(*game);
     sRun(*game,60);sEnd(game);
 }
 } // namespace

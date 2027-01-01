@@ -806,6 +806,7 @@ void ModManager::initialize() {
                 activeMod.c_str(), e.what());
         activeMod = VANILLA_MOD_NAME;
         activeContentBase = VANILLA_MOD_NAME;
+        activeVanillaRules = true;
         activeDune2RRemasterPresentation = false;
         activeTornieFamily = false;
         activeTornieFamilyLite = false;
@@ -833,6 +834,7 @@ bool ModManager::isTornieFamilyContent(const std::string& name) const {
 
 
 void ModManager::loadActiveContentMetadata(const ModInfo& info) {
+    activeVanillaRules = activeContentBase == VANILLA_MOD_NAME && info.baseMod.empty();
     activeTornieFamily = isTornieFamilyBase(activeContentBase);
     activeTornieFamilyLite = activeContentBase == "TornieLite"
         || activeContentBase == "JerichoLite" || activeContentBase == "ArcaKevLite";
@@ -967,6 +969,7 @@ bool ModManager::setActiveMod(const std::string& name) {
     const std::string previousMod = activeMod;
     const std::string previousContentBase = activeContentBase;
     const bool previousDune2RRemasterPresentation = activeDune2RRemasterPresentation;
+    const bool previousVanillaRules = activeVanillaRules;
     const bool previousTornieFamily = activeTornieFamily;
     const bool previousTornieFamilyLite = activeTornieFamilyLite;
     const unsigned previousSpiceVariantMask = activeSpiceVariantMask;
@@ -1010,6 +1013,7 @@ bool ModManager::setActiveMod(const std::string& name) {
         activeMod = previousMod;
         activeContentBase = previousContentBase;
         activeDune2RRemasterPresentation = previousDune2RRemasterPresentation;
+        activeVanillaRules = previousVanillaRules;
         activeTornieFamily = previousTornieFamily;
         activeTornieFamilyLite = previousTornieFamilyLite;
         activeSpiceVariantMask = previousSpiceVariantMask;

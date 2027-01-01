@@ -110,7 +110,7 @@ int QuantBot::forceBits() const {
 
 bool QuantBot::vanillaMultiEnemyGame() const {
     if (!autonomousCustomArmy() || currentGame->isCitySimEnabled()
-        || currentGame->getGameInitSettings().getModName() != "vanilla") return false;
+        || !ModManager::instance().isVanillaRules(currentGame->getGameInitSettings().getModName())) return false;
     int firstEnemy = -1;
     for (const auto& house : currentGame->getGameInitSettings().getHouseInfoList()) {
         if (house.playerInfoList.empty() || house.team == getHouse()->getTeamID()) continue;
@@ -136,13 +136,13 @@ bool QuantBot::vanillaFfaTuningGame() const {
         }
     }
     return QuantBotCoreDefencePolicy::tuningScope(true, currentGame->isCitySimEnabled(),
-        currentGame->getGameInitSettings().getModName() == "vanilla", lastCalculatedSpice > 0,
+        ModManager::instance().isVanillaRules(currentGame->getGameInitSettings().getModName()), lastCalculatedSpice > 0,
         friendlyControllers, hostileControllers, multipleHostileTeams);
 }
 
 bool QuantBot::vanillaBoomGame() const {
     if (!autonomousCustomArmy() || currentGame->isCitySimEnabled()
-        || currentGame->getGameInitSettings().getModName() != "vanilla" || lastCalculatedSpice <= 0)
+        || !ModManager::instance().isVanillaRules(currentGame->getGameInitSettings().getModName()) || lastCalculatedSpice <= 0)
         return false;
     int allies = 0, enemies = 0, firstEnemyTeam = -1;
     bool severalEnemyTeams = false;
@@ -869,7 +869,7 @@ int QuantBot::vultureOpportunity(const std::vector<Uint32>& strikeUnits) {
     if (level == 0 || !autonomousCustomArmy()) return -1;
     const auto& init = currentGame->getGameInitSettings();
     if (!customRulesGame()) return -1;
-    if (init.getModName() != "vanilla" && !ModManager::instance().isDuneCityContentActive()) return -1;
+    if (!ModManager::instance().isVanillaRules(init.getModName()) && !ModManager::instance().isDuneCityContentActive()) return -1;
     // Scope is the original occupied controller roster, not surviving runtime houses.
     std::array<int, NUM_HOUSES> teams;
     teams.fill(-1);
@@ -1043,7 +1043,7 @@ const ObjectBase* QuantBot::allyWaveObjective() const {
 bool QuantBot::teamCoordinationGame() const {
     if (!autonomousCustomArmy()) return false;
     const auto& init = currentGame->getGameInitSettings();
-    if (init.getModName() != "vanilla" && !ModManager::instance().isDuneCityContentActive()) return false;
+    if (!ModManager::instance().isVanillaRules(init.getModName()) && !ModManager::instance().isDuneCityContentActive()) return false;
     int friends = 0, enemies = 0;
     for (const auto& house : init.getHouseInfoList()) {
         if (house.playerInfoList.empty()) continue;

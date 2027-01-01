@@ -90,6 +90,11 @@ public:
     bool isVanillaContentActive() const {
         return initialized && activeContentBase == "vanilla";
     }
+    /// The shipped vanilla rules: "vanilla", or the stored copy of them that a save from an older build
+    /// runs under its "ws-" name. A player's own mod based on vanilla is not.
+    bool isVanillaRules(const std::string& name) const {
+        return name == "vanilla" || (initialized && activeVanillaRules && name == activeMod);
+    }
     /// The Razor mod (the Mega Drive hack "Razor Missions") or a copy based on it.
     bool isRazorContentActive() const {
         return initialized && activeContentBase == "Razor";
@@ -488,6 +493,7 @@ private:
     bool activeTornieFamilyLite = false;
     unsigned activeSpiceVariantMask = 0;
     bool activeTornieCustomUnitsAndBuildings = false;
+    bool activeVanillaRules = false;
     CustomHouseInfo activeCustomHouse;           ///< Active mod's campaign custom house
     CustomHouseInfo activeGuestCustomHouse;      ///< Tornie guest custom house for custom games
     std::vector<ModMentatInfo> activeMentats;     ///< Mentat overrides owned by the active mod

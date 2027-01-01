@@ -16,8 +16,8 @@ inline int windtrapOutput(int nominal, FixPoint health, int maxHealth) {
 inline bool rocketTurretPowered(bool requiresPower, int produced, int required) {
     return !requiresPower || produced >= required;
 }
-inline bool powerRulesEnabled(bool citySim, std::string_view mod) {
-    return citySim || (!mod.empty() && mod != "vanilla");
+inline bool powerRulesEnabled(bool citySim, std::string_view mod, bool vanillaRules) {
+    return citySim || (!mod.empty() && !vanillaRules);
 }
 }
 #endif

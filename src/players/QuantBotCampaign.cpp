@@ -514,7 +514,7 @@ void QuantBot::updateCampaignWave() {
         const auto& setup=getGameInitSettings();
         // So do the Razor missions without an offensive reinforcement.
         const bool earlyCoreMap=setup.isRazorMissionsCampaign() || (setup.getMission()>=1 && setup.getMission()<=4
-            && (setup.getModName()=="vanilla" || ModManager::instance().isDuneCityContentActive()));
+            && (ModManager::instance().isVanillaRules(setup.getModName()) || ModManager::instance().isDuneCityContentActive()));
         const bool earlySignal=anchor==std::numeric_limits<Uint32>::max() && earlyCoreMap;
         if (earlySignal) anchor=MILLI2CYCLES(4*60000);
         // An unknown missing trigger must never authorize an immediate attack.
