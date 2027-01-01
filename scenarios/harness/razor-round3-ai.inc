@@ -83,6 +83,74 @@ inline int harvestIncome(Game& game, HOUSETYPE houseID, Coord at) {
     return lround(income);
 }
 
+/// A campaign house with two Construction Yards rebuilds what it loses on the mission's own sites and nowhere else, also
+/// when the player has taken one of its buildings or parks on a site for a while.
+inline void checkMissionSites() {
+    auto game = campaign(HOUSE_FREMEN, 4, 0, "razorNormal");
+    House* enemy = game->getHouse(HOUSE_HARKONNEN);
+    House* human = game->getHouse(HOUSE_FREMEN);
+    const auto standing = [&] {
+        std::set<std::tuple<int, int, int>> sites;
+        for(const StructureBase* s : structureList)
+            if(s->getOwner() == enemy && s->getItemID() != Structure_Wall) sites.emplace(s->getItemID(), s->getX(), s->getY());
+        return sites;
+    };
+    const auto authored = standing();
+    require(enemy->getNumItems(Structure_ConstructionYard) == 2, "RAZOR_F04 no longer has two Harkonnen yards");
+    // Nobody may interfere: this is about what the yards do.
+    const auto clearUnits = [&](const House* keep, const House* only) {
+        // By id: a Carryall takes its cargo with it.
+        std::vector<Uint32> ids;
+        for(const UnitBase* unit : unitList)
+            if(unit->getOwner() != keep && (only == nullptr || unit->getOwner() == only)) ids.push_back(unit->getObjectID());
+        for(const Uint32 id : ids) if(auto* unit = game->getObjectManager().getObject(id)) unit->destroy();
+    };
+    clearUnits(human, nullptr);
+    enemy->activateAI();
+
+    // Three Windtraps and a turret are lost; one more building is lost to the player, who keeps it.
+    std::vector<StructureBase*> lost;
+    StructureBase* taken = nullptr;
+    int windtraps = 0, turrets = 0;
+    for(StructureBase* s : structureList) {
+        if(s->getOwner() != enemy) continue;
+        if(s->getItemID() == Structure_WindTrap && windtraps++ < 3) lost.push_back(s);
+        else if((s->getItemID() == Structure_RocketTurret || s->getItemID() == Structure_GunTurret) && turrets++ < 2) lost.push_back(s);
+        else if(taken == nullptr && (s->getItemID() == Structure_Silo || s->getItemID() == Structure_Radar)) taken = s;
+    }
+    require(lost.size() >= 3 && taken != nullptr, "RAZOR_F04 fixture lacks buildings to lose");
+    const int takenItem = taken->getItemID();
+    const Coord takenAt = taken->getLocation(), parkedAt = lost.front()->getLocation();
+    for(StructureBase* s : lost) s->destroy();
+    taken->destroy();
+    require(human->placeStructure(NONE_ID, takenItem, takenAt.x, takenAt.y, true, true) != nullptr, "Could not hand the building over");
+
+    Uint32 parked = RazorCombatProbe::place(*game, HOUSE_FREMEN, Unit_Tank, parkedAt)->getObjectID();
+    std::set<std::tuple<int, int, int>> extra;
+    size_t rebuilt = 0;
+    for(int cycle = 0; cycle < 30000; ++cycle) {
+        if(cycle % 200 == 0) {
+            enemy->storedCredits = 3000;
+            for(StructureBase* s : structureList) s->setHealth(s->getMaxHealth());
+            clearUnits(nullptr, enemy);
+            if(auto* tank = game->getObjectManager().getObject(parked)) {
+                tank->setHealth(tank->getMaxHealth());
+                if(cycle >= 8000) tank->destroy();
+            }
+        }
+        game->updateGameState();
+        if(cycle % 50 != 0) continue;
+        const auto now = standing();
+        rebuilt = now.size();
+        for(const auto& site : now) if(!authored.count(site)) extra.insert(site);
+    }
+    for(const auto& [item, x, y] : extra) SDL_Log("RAZOR_SITES: extra %s at %d,%d", resolveItemName(item).c_str(), x, y);
+    SDL_Log("RAZOR_SITES: authored=%zu lost=%zu standing=%zu extra=%zu", authored.size(), lost.size() + 1, rebuilt, extra.size());
+    require(extra.empty(), "The campaign AI put up a building the mission does not have");
+    require(rebuilt == authored.size() - 1, "The campaign AI did not rebuild what it lost");
+    game.reset(); currentGame = nullptr;
+}
+
 // Action 11 is an explicit opening attack, even before a base wakes.
 inline void checkHunters(int set, const char* enemy, size_t expected) {
     auto game = campaign(HOUSE_ATREIDES, 1, set, enemy);
@@ -102,6 +170,7 @@ inline void checkHunters(int set, const char* enemy, size_t expected) {
 inline void check() {
     require(ModManager::instance().setActiveMod("Razor"), "Razor AI mod unavailable");
     checkHunters(0, "razorNormal", 2);
+    checkMissionSites();
     for(const auto* difficulty : {"razorEasy", "razorNormal", "razorHard", "razorBrutal"}) {
         auto game = campaign(HOUSE_ATREIDES, 3, 0, difficulty);
         House* enemy = game->getHouse(HOUSE_HARKONNEN);

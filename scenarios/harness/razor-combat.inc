@@ -172,9 +172,12 @@ inline void check() {
     for(const TERRAINTYPE terrain : {Terrain_Sand, Terrain_Dunes, Terrain_Rock}) {
         // The whole field: units would drive around slow ground.
         for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x) currentGameMap->getTile(x, y)->setType(terrain);
-        for(const auto& entry : RazorMovementRomData::kUnits) {
-            if(entry.item == Unit_Infantry || entry.item == Unit_Troopers) continue;    // orders; a Soldier or Trooper walks out
-            auto* unit = place(*game, HOUSE_ATREIDES, entry.item, Coord(4, 11));
+        std::vector<int> items;
+        for(const auto& entry : RazorMovementRomData::kUnits) items.push_back(entry.item);
+        if(terrain != Terrain_Rock) items.push_back(Unit_TameSandworm);
+        for(const int item : items) {
+            if(item == Unit_Infantry || item == Unit_Troopers) continue;    // orders; a Soldier or Trooper walks out
+            auto* unit = place(*game, HOUSE_ATREIDES, item, Coord(4, 11));
             unit->doMove2Pos(Coord(20, 11), true);
             // The middle one of its times for a tile, as a detour around something takes slower diagonal steps.
             std::vector<int> times;
@@ -186,14 +189,50 @@ inline void check() {
                 lastX = unit->getX();
                 changed = cycle;
             }
-            require(times.size() >= 10, resolveItemName(entry.item) + " did not drive its lane");
+            require(times.size() >= 10, resolveItemName(item) + " did not drive its lane");
             std::sort(times.begin(), times.end());
             const double frames = times[times.size()/2]*GAMESPEED_DEFAULT*60/1000.0;
-            const int expected = RazorMovement::tileFrames(entry.item, terrain, false, false);
-            SDL_Log("RAZOR_SPEED: terrain=%d unit=%s frames=%.2f rom=%d", terrain, resolveItemName(entry.item).c_str(), frames, expected);
-            require(std::abs(frames - expected) < 1.0, resolveItemName(entry.item) + " does not move at the hack's speed: "
+            const int expected = isSandwormUnit(item) ? 35 : RazorMovement::tileFrames(item, terrain, false, false);
+            SDL_Log("RAZOR_SPEED: terrain=%d unit=%s frames=%.2f rom=%d", terrain, resolveItemName(item).c_str(), frames, expected);
+            require(std::abs(frames - expected) < 1.0, resolveItemName(item) + " does not move at the hack's speed: "
                     + std::to_string(frames) + " frames a tile instead of " + std::to_string(expected));
             clear();
+        }
+    }
+
+    // Long-range units stop as soon as the target is in range, and while they drive to a distant building they take on
+    // a tank that comes at them before it is close.
+    for(const int item : {Unit_Launcher, Unit_EliteLauncher, Unit_SonicTrike}) {
+        for(const bool ambushed : {false, true}) {
+            auto* shooter = place(*game, HOUSE_ATREIDES, item, Coord(10, 30));
+            auto* target = place(*game, HOUSE_HARKONNEN, ambushed ? Unit_Tank : Unit_MCV, Coord(ambushed ? 34 : 26, 30));
+            StructureBase* building = ambushed
+                ? game->getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 40, 32, true, true) : nullptr;
+            const Uint32 shooterID = shooter->getObjectID();
+            if(ambushed) {
+                shooter->doSetAttackMode(HUNT);
+                shooter->doAttackObject(building, false);
+                target->doMove2Pos(Coord(4, 30), true);
+            } else {
+                shooter->doAttackObject(target, true);
+            }
+            double first = -1, closest = 99;
+            for(int cycle = 0, left = 300; cycle < 2500 && left > 0; ++cycle) {
+                target->setHealth(target->getMaxHealth());
+                shooter->setHealth(shooter->getMaxHealth());
+                step(1);
+                closest = std::min(closest, shooter->getWeaponDistanceTo(*target).toDouble());
+                if(first < 0 && std::any_of(bulletList.begin(), bulletList.end(), [&](const Bullet* b) { return b->shooterID == shooterID; }))
+                    first = closest;
+                if(first >= 0) left = ambushed ? 0 : left - 1;
+            }
+            const int range = shooter->getWeaponRange();
+            SDL_Log("RAZOR_RANGE: unit=%s ambushed=%d range=%d first=%.2f closest=%.2f", resolveItemName(item).c_str(), ambushed, range, first, closest);
+            require(first > range - (ambushed ? 2.5 : 0.1) && (ambushed || closest > range - 0.1),
+                    resolveItemName(item) + " drives closer than its weapon's range before it fires");
+            if(building) building->destroy();
+            clear();
+            step(200);
         }
     }
 

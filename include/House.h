@@ -347,7 +347,8 @@ public:
     void decrementUnits(int itemID, bool lost = true);
     void cancelCreatedUnit(int itemID);
     void incrementStructures(int itemID);
-    void decrementStructures(int itemID, const Coord& location, bool recordLoss = true);
+    /// CAPTURED: another house built it.
+    void decrementStructures(int itemID, const Coord& location, bool recordLoss = true, bool captured = false);
     void transformStructure(int oldItemID, int newItemID);
 
     /**

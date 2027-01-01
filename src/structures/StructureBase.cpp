@@ -193,7 +193,7 @@ StructureBase::~StructureBase() {
         }
         currentGame->getObjectManager().removeObject(getObjectID());
         structureList.remove(this);
-        owner->decrementStructures(itemID, location, !demolishedByOwner_);
+        owner->decrementStructures(itemID, location, !demolishedByOwner_, originalHouseID != owner->getHouseID());
 
         removeFromSelectionLists();
 

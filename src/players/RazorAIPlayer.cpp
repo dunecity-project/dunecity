@@ -21,6 +21,7 @@
 #include <units/UnitBase.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 
@@ -305,12 +306,16 @@ bool RazorAIPlayer::isCombatUnit(const UnitBase* pUnit) const {
     return true;
 }
 
+bool RazorAIPlayer::buildsOnlyMissionSites() const {
+    return isCampaignGameType(getGameInitSettings().getGameType())
+        || RazorMissionsCampaign::isCampaignFilename(getGameInitSettings().getFilename());
+}
+
 bool RazorAIPlayer::needsCoreBaseFunds() const {
     const House* house = getHouse();
     if(house->getNumItems(Structure_ConstructionYard) <= 0) return false;
     // Authored campaign bases must not reserve income for buildings they cannot add.
-    if(isCampaignGameType(getGameInitSettings().getGameType())
-       || RazorMissionsCampaign::isCampaignFilename(getGameInitSettings().getFilename())) return false;
+    if(buildsOnlyMissionSites()) return false;
     // Save for Refinery #1, Windtrap #1, Light Factory, Refinery #2, or Heavy Factory when missing.
     if(house->getNumItems(Structure_Refinery) < 1) return true;
     const auto due = [&](int structure, int razorLevel) {
@@ -365,16 +370,34 @@ void RazorAIPlayer::onObjectWasBuilt(const ObjectBase* pObject) {
 }
 
 void RazorAIPlayer::addPlannedStructure(int itemID, const Coord& location) {
+    if(location.isValid()) queueRebuild(itemID, location);
+}
+
+void RazorAIPlayer::queueRebuild(int itemID, const Coord& location) {
     if(itemID == Structure_Slab1 || itemID == Structure_Slab4 || itemID == Structure_Wall) {
         return;
     }
-    if(!location.isValid()) return;
+    // A building captured from us is queued while it still stands, and again once it is ours and lost anew.
+    for(const auto& entry : rebuildQueue) {
+        if(entry.itemID == itemID && entry.location == location) return;
+    }
     if(rebuildQueue.size() < RazorAIRomData::kRebuildQueueSize) {
         rebuildQueue.emplace_back(itemID, location);
     }
 }
 
 void RazorAIPlayer::onDecrementStructures(int itemID, const Coord& location) {
+    refundLostStructure(itemID);
+    queueRebuild(itemID, location);
+}
+
+void RazorAIPlayer::onCapturedStructureLost(int itemID, const Coord& location) {
+    refundLostStructure(itemID);
+    // Somebody else's building: not part of the base the mission gave us.
+    if(!buildsOnlyMissionSites()) queueRebuild(itemID, location);
+}
+
+void RazorAIPlayer::refundLostStructure(int itemID) {
     if(itemID == Structure_Slab1 || itemID == Structure_Slab4 || itemID == Structure_Wall) {
         return;
     }
@@ -389,9 +412,6 @@ void RazorAIPlayer::onDecrementStructures(int itemID, const Coord& location) {
         if(refund > 0) {
             const_cast<House*>(getHouse())->addUnstoredCredits(refund);
         }
-    }
-    if(rebuildQueue.size() < RazorAIRomData::kRebuildQueueSize) {
-        rebuildQueue.emplace_back(itemID, location);
     }
 }
 
@@ -552,10 +572,127 @@ bool RazorAIPlayer::findSlabToLay(const ConstructionYard* pConstYard, const Coor
     return false;
 }
 
+/// The whole site is ours to build on, apart from units of our own, which can move.
+bool RazorAIPlayer::canRebuildNow(const RebuildQueueEntry& entry) const {
+    if(entry.itemID == ItemID_Invalid || !entry.location.isValid()) return false;
+    const Coord size = getStructureSize(entry.itemID);
+    if(!getMap().okayToPlaceStructure(entry.location.x, entry.location.y, size.x, size.y, false, getHouse(), true)) return false;
+    for(int y = entry.location.y; y < entry.location.y + size.y; ++y) {
+        for(int x = entry.location.x; x < entry.location.x + size.x; ++x) {
+            const ObjectBase* blocker = getMap().getTile(x, y)->getGroundObject();
+            if(blocker != nullptr && blocker->getOwner() != getHouse()) return false;
+        }
+    }
+    return true;
+}
+
+/// ROM 0x12FBE: scan the 50-slot rebuild queue with Refinery > Heavy Factory > FIFO priority.
+int RazorAIPlayer::pickRebuildEntry(const ConstructionYard* pConstYard) const {
+    const House* house = getHouse();
+    const bool missionSites = buildsOnlyMissionSites();
+
+    // Our other yards are already at work on the first entries of what they make.
+    std::array<int, Num_ItemID> taken{};
+    if(missionSites) {
+        for(const StructureBase* s : getStructureList()) {
+            if(s == pConstYard || s->getOwner() != house || s->getItemID() != Structure_ConstructionYard) continue;
+            const auto* yard = static_cast<const ConstructionYard*>(s);
+            if((yard->isWaitingToPlace() || yard->getProductionQueueSize() > 0) && yard->getCurrentProducedItem() < Num_ItemID) {
+                ++taken[yard->getCurrentProducedItem()];
+            }
+        }
+    }
+
+    const bool hasRefinery = house->getNumItems(Structure_Refinery) > 0;
+    const bool hasHeavyFactory = house->getNumItems(Structure_HeavyFactory) > 0;
+    int best = -1;
+    for(size_t i = 0; i < rebuildQueue.size(); ++i) {
+        const auto& entry = rebuildQueue[i];
+        if(entry.itemID == ItemID_Invalid || !entry.location.isValid()) continue;
+        if(!pConstYard->isAvailableToBuild(entry.itemID)) continue;
+        if(missionSites) {
+            if(!canRebuildNow(entry)) continue;
+            if(taken[entry.itemID] > 0) {
+                --taken[entry.itemID];
+                continue;
+            }
+        }
+
+        if(entry.itemID == Structure_Refinery && !hasRefinery) return static_cast<int>(i);
+        if(best < 0) {
+            best = static_cast<int>(i);
+        } else if(entry.itemID == Structure_HeavyFactory && hasRefinery && !hasHeavyFactory) {
+            return static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
+/// Places a finished building on a queued site of its kind and nowhere else. The site is looked up
+/// here rather than remembered: a base may have several yards, and a site can be taken meanwhile.
+void RazorAIPlayer::placeOnMissionSite(const ConstructionYard* pConstYard) {
+    const Uint32 itemID = pConstYard->getCurrentProducedItem();
+    const auto finish = [&] {
+        pendingPlaceItem = ItemID_Invalid;
+        pendingPlaceTarget = Coord::Invalid();
+        pendingRebuildIndex = -1;
+        placeWaitCycles = 0;
+    };
+
+    if(itemID == Structure_Slab1 || itemID == Structure_Slab4) {
+        const int index = pickRebuildEntry(pConstYard);
+        Uint32 slabID = ItemID_Invalid;
+        Coord slabPos = Coord::Invalid();
+        if(index < 0 || !findSlabToLay(pConstYard, rebuildQueue[index].location, rebuildQueue[index].itemID, slabID, slabPos)
+           || slabID != itemID || !doPlaceStructure(pConstYard, slabPos.x, slabPos.y)) {
+            doCancelItem(pConstYard, itemID);
+        }
+        finish();
+        return;
+    }
+
+    auto blocked = rebuildQueue.end();
+    for(auto it = rebuildQueue.begin(); it != rebuildQueue.end(); ++it) {
+        if(it->itemID != static_cast<Sint32>(itemID) || !canRebuildNow(*it)) continue;
+        // Forget the entry first: placing may finish the mission or tell us about other buildings.
+        const RebuildQueueEntry entry = *it;
+        const Coord size = getStructureSize(entry.itemID);
+        if(getMap().okayToPlaceStructure(entry.location.x, entry.location.y, size.x, size.y, false, getHouse())
+           && doPlaceStructure(pConstYard, entry.location.x, entry.location.y)) {
+            for(auto placed = rebuildQueue.begin(); placed != rebuildQueue.end(); ++placed) {
+                if(placed->itemID == entry.itemID && placed->location == entry.location) {
+                    rebuildQueue.erase(placed);
+                    break;
+                }
+            }
+            finish();
+            return;
+        }
+        if(blocked == rebuildQueue.end()) blocked = it;
+    }
+
+    if(blocked == rebuildQueue.end()) {
+        doCancelItem(pConstYard, itemID);
+        finish();
+        return;
+    }
+    doMoveOwnUnitsOffPlot(pConstYard, itemID, blocked->location.x, blocked->location.y);
+    placeWaitCycles += kUpdateInterval;
+    if(placeWaitCycles >= kPlaceCancelWait) {
+        std::rotate(blocked, blocked + 1, rebuildQueue.end());      // another site first
+        doCancelItem(pConstYard, itemID);
+        finish();
+    }
+}
+
 void RazorAIPlayer::updateConstructionYard(const ConstructionYard* pConstYard) {
     const House* house = getHouse();
 
     // 1. Place finished structure.
+    if(pConstYard->isWaitingToPlace() && buildsOnlyMissionSites()) {
+        placeOnMissionSite(pConstYard);
+        return;
+    }
     if(pConstYard->isWaitingToPlace()) {
         const Uint32 itemID = pConstYard->getCurrentProducedItem();
         const Coord itemSize = getStructureSize(itemID);
@@ -622,26 +759,8 @@ void RazorAIPlayer::updateConstructionYard(const ConstructionYard* pConstYard) {
         return;
     }
 
-    // 2. ROM 0x12FBE: scan 50-slot rebuild queue with Refinery > Heavy Factory > FIFO priority.
-    int bestRebuildIdx = -1;
-    const bool hasRefinery = house->getNumItems(Structure_Refinery) > 0;
-    const bool hasHeavyFactory = house->getNumItems(Structure_HeavyFactory) > 0;
-    for(size_t i = 0; i < rebuildQueue.size(); ++i) {
-        const auto& entry = rebuildQueue[i];
-        if(entry.itemID == ItemID_Invalid || !entry.location.isValid()) continue;
-        if(!pConstYard->isAvailableToBuild(entry.itemID)) continue;
-
-        if(entry.itemID == Structure_Refinery && !hasRefinery) {
-            bestRebuildIdx = static_cast<int>(i);
-            break;
-        }
-        if(bestRebuildIdx < 0) {
-            bestRebuildIdx = static_cast<int>(i);
-        } else if(entry.itemID == Structure_HeavyFactory && hasRefinery && !hasHeavyFactory) {
-            bestRebuildIdx = static_cast<int>(i);
-            break;
-        }
-    }
+    // 2. What the mission planned and what was lost.
+    const int bestRebuildIdx = pickRebuildEntry(pConstYard);
 
     Uint32 chosenStruct = ItemID_Invalid;
     Coord chosenLoc = Coord::Invalid();
@@ -651,8 +770,7 @@ void RazorAIPlayer::updateConstructionYard(const ConstructionYard* pConstYard) {
         chosenStruct = static_cast<Uint32>(rebuildQueue[bestRebuildIdx].itemID);
         chosenLoc = rebuildQueue[bestRebuildIdx].location;
         chosenRebuildIdx = bestRebuildIdx;
-    } else if(!isCampaignGameType(getGameInitSettings().getGameType())
-              && !RazorMissionsCampaign::isCampaignFilename(getGameInitSettings().getFilename())) {
+    } else if(!buildsOnlyMissionSites()) {
         // 3. Base-building fallback for skirmish/custom games only. Campaign AI builds strictly
         //    from its mission-file [PLANNED_STRUCTURES] and destroyed-building rebuildQueue.
         chosenStruct = pickNextBaseStructure(pConstYard);

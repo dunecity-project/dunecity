@@ -47,6 +47,7 @@ public:
 
     void onObjectWasBuilt(const ObjectBase* pObject) override;
     void onDecrementStructures(int itemID, const Coord& location) override;
+    void onCapturedStructureLost(int itemID, const Coord& location) override;
     void onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) override;
 
     /// Queue a scripted base building from [PLANNED_STRUCTURES] (ROM health==0 entries).
@@ -83,9 +84,17 @@ private:
     int harvesterTarget() const;
     bool isCombatUnit(const UnitBase* pUnit) const;
     bool needsCoreBaseFunds() const;
+    /// Campaign bases consist of the mission file's buildings, each on its own site; nothing is ever added.
+    bool buildsOnlyMissionSites() const;
+
+    void refundLostStructure(int itemID);
+    void queueRebuild(int itemID, const Coord& location);
+    bool canRebuildNow(const RebuildQueueEntry& entry) const;
+    int pickRebuildEntry(const ConstructionYard* pConstYard) const;
 
     void updateStructures();
     void updateConstructionYard(const ConstructionYard* pConstYard);
+    void placeOnMissionSite(const ConstructionYard* pConstYard);
     void updateFactory(const BuilderBase* pBuilder);
     void updateUnits();
     void updateMCV(const MCV* pMCV);

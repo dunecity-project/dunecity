@@ -541,6 +541,8 @@ public:
     Uint32 getFogColor() const noexcept { return fogColor; }
     void setFogColor(Uint32 color) noexcept { fogColor = color; }
     int getTerrainTile() const;
+    /// The authored Mega Drive metatile to draw here, or -1 to draw getTerrainTile().
+    int getDrawnMegaDriveMetatile() const;
     int getHideTile(int teamID) const;
     int getFogTile(int teamID) const;
     int getDestroyedStructureTile() const noexcept { return  destroyedStructureTile; };

@@ -1360,7 +1360,7 @@ void House::incrementStructures(int itemID) {
 
 
 
-void House::decrementStructures(int itemID, const Coord& location, bool recordLoss) {
+void House::decrementStructures(int itemID, const Coord& location, bool recordLoss, bool captured) {
     numStructures--;
     numItem[itemID]--;
     if (recordLoss) numItemLosses[itemID]++;
@@ -1384,7 +1384,8 @@ void House::decrementStructures(int itemID, const Coord& location, bool recordLo
         lose();
 
     if (recordLoss) for(auto& pPlayer : players) {
-        pPlayer->onDecrementStructures(itemID, location);
+        if(captured) pPlayer->onCapturedStructureLost(itemID, location);
+        else pPlayer->onDecrementStructures(itemID, location);
     }
 }
 

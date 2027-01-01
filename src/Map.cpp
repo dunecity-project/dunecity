@@ -580,38 +580,38 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
 
             const auto pTile = currentGameMap->getTile_internal(location.x, location.y);
 
+            // Tank shells clear a slab everywhere, but leave craters in open ground only in the Mega Drive hacks.
+            const bool razorRules = currentGame->usesRazorUnitRules();
+            const bool tankShell = bulletID == Bullet_ShellMedium || bulletID == Bullet_ShellLarge || bulletID == Bullet_ShellTurret;
             if(affectTerrain && pTile
-                && ((bulletID == Bullet_Rocket) || (bulletID == Bullet_TurretRocket) || (bulletID == Bullet_SmallRocket) || (bulletID == Bullet_LargeRocket) || (bulletID == Bullet_Flame) || (bulletID == Bullet_Bomb))
+                && ((bulletID == Bullet_Rocket) || (bulletID == Bullet_TurretRocket) || (bulletID == Bullet_SmallRocket) || (bulletID == Bullet_LargeRocket) || (bulletID == Bullet_Flame) || (bulletID == Bullet_Bomb)
+                    || (tankShell && (razorRules || pTile->getType() == Terrain_Slab)))
                 && (!pTile->hasAGroundObject() || !pTile->getGroundObject()->isAStructure()) )
             {
                 const auto type = pTile->getType();
+                const bool smallCrater = bulletID == Bullet_SmallRocket
+                    || (tankShell && !(razorRules && bulletID == Bullet_ShellLarge));
 
-                if(((type == Terrain_Rock) && (pTile->getTerrainTile() == Tile::TerrainTile_RockFull)) || (type == Terrain_Slab)) {
+                if(type == Terrain_Slab && razorRules) {
+                    // The hack puts bare rock where the slab was.
+                    pTile->setType(Terrain_Rock);
+                    pTile->setOwner(NONE_ID);
+                } else if(((type == Terrain_Rock) && (pTile->getTerrainTile() == Tile::TerrainTile_RockFull)) || (type == Terrain_Slab)) {
                     if(type == Terrain_Slab) {
                         pTile->setType(Terrain_Rock);
                         pTile->setDestroyedStructureTile(Destroyed1x1Structure);
                         pTile->setOwner(NONE_ID);
                     }
 
-                    pTile->addDamage(Tile::Terrain_RockDamage, (bulletID==Bullet_SmallRocket) ? Tile::RockDamage1 : Tile::RockDamage2, realPos);
+                    pTile->addDamage(Tile::Terrain_RockDamage, smallCrater ? Tile::RockDamage1 : Tile::RockDamage2, realPos);
 
                 } else if((type == Terrain_Sand) || pTile->isSpice()) {
-                    const auto damage_tile = bulletID == Bullet_SmallRocket
+                    const auto damage_tile = smallCrater
                         ? currentGame->randomGen.rand(Tile::SandDamage1, Tile::SandDamage2)
                         : currentGame->randomGen.rand(Tile::SandDamage3, Tile::SandDamage4);
 
                     pTile->addDamage(Tile::Terrain_SandDamage, damage_tile, realPos);
                 }
-            }
-
-            // Force-attacking concrete slabs with tank shells also clears the slab.
-            if(affectTerrain && pTile && pTile->getType() == Terrain_Slab
-                && (bulletID == Bullet_ShellMedium || bulletID == Bullet_ShellLarge || bulletID == Bullet_ShellTurret)
-                && (!pTile->hasAGroundObject() || !pTile->getGroundObject()->isAStructure())) {
-                pTile->setType(Terrain_Rock);
-                pTile->setDestroyedStructureTile(Destroyed1x1Structure);
-                pTile->setOwner(NONE_ID);
-                pTile->addDamage(Tile::Terrain_RockDamage, Tile::RockDamage1, realPos);
             }
 
             // Roads are tile flags, not structures — destroy them on sufficient impact.

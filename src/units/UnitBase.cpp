@@ -1126,10 +1126,10 @@ void UnitBase::engageTarget() {
             // we want to capture the target building
             setDestination(targetLocation);
             targetAngle = INVALID;
-            if(attackMode == SABOTAGE) return;
             // A soldier walks into an empty zone or reinforces its own house's garrison;
             // it never shoots as part of Capture. Ordinary Attack uses the firing path.
-            if(captureZone != nullptr) return;
+            // The Mega Drive hacks' infantry holds its fire on any building it is to enter.
+            if(attackMode == SABOTAGE || captureZone != nullptr || currentGame->usesRazorUnitRules()) return;
         } else if(isTracked() && target.getObjPointer()->isInfantry() && !targetFriendly && currentGameMap->tileExists(targetLocation) && !currentGameMap->getTile(targetLocation)->isMountain() && forced
                   && !currentGame->usesRazorUnitRules()) {
             // we squash the infantry unit because we are forced to (a tank of the Razor hack stops and fires)
@@ -1170,10 +1170,19 @@ void UnitBase::engageTarget() {
     }
 }
 
+bool UnitBase::standsInFiringPosition() const {
+    const ObjectBase* enemy = target.getObjPointer();
+    return enemy != nullptr && currentGame->usesRazorUnitRules() && isAGroundUnit()
+        && !isSandwormUnit(itemID) && itemID != Unit_Saboteur
+        && !bFollow && !goingToRepairYard && (!targetFriendly || forced)
+        && attackMode != CAPTURE && attackMode != SABOTAGE
+        && canAttack(enemy) && isInWeaponRange(enemy);
+}
+
 namespace {
 /// The Razor mod's ground units take the hack's own time for each tile (units/RazorMovement.h).
 bool usesRazorGroundTiming(int itemID) {
-    return ModManager::instance().isMegaDriveContentActive() && RazorMovement::unit(itemID) != nullptr;
+    return ModManager::instance().isMegaDriveContentActive() && RazorMovement::timed(itemID);
 }
 
 /// The match's movement rule (GameOptionsClass::continuousGroundSteps): every peer runs the same.
@@ -1189,8 +1198,8 @@ bool UnitBase::drivesWithoutPause() const {
 }
 
 bool UnitBase::usesDynastyGroundTiming() const {
-    return isAGroundUnit() && !isSandwormUnit(itemID)
-        && (DynastyMovement::factor(itemID) != 0 || usesRazorGroundTiming(itemID));
+    return isAGroundUnit() && (usesRazorGroundTiming(itemID)
+        || (!isSandwormUnit(itemID) && DynastyMovement::factor(itemID) != 0));
 }
 
 Coord UnitBase::movementEndpoint() const {
@@ -1560,7 +1569,11 @@ void UnitBase::navigate() {
             if(!pathList.empty() && !isCachedPathStillValid()) {
                 clearPath();
             }
-            
+
+            // Tiles follow each other without a pause in the hacks, so a unit would be on its way to
+            // the next one before targeting stops it for a target that has just come into range.
+            if(location != destination && standsInFiringPosition()) setDestination(location);
+
             if(location != destination) {
                 const bool hadNextSpot=nextSpotFound;
                 if(nextSpotFound == false)  {
@@ -1588,6 +1601,8 @@ void UnitBase::navigate() {
                     int tempAngle = currentGameMap->getPosAngle(location, nextSpot);
                     if(tempAngle != INVALID) {
                         nextSpotAngle = tempAngle;
+                        // The hack's worm does not turn before it goes on.
+                        if(dynasty && isSandwormUnit(itemID)) angle = drawnAngle = tempAngle;
                     }
 
                     if(!canPass(nextSpot.x, nextSpot.y)) {
@@ -2210,7 +2225,11 @@ void UnitBase::doAttackObject(const ObjectBase* pTargetObject, bool bForced) {
     }
     huntTowardGoal.invalidate();
 
-    if(attackMode == CAPTURE || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE)) {
+    // In the hacks an enemy building given to a soldier in Sabotage is the one to sabotage, not to shoot at.
+    const bool sabotagesIt = attackMode == SABOTAGE && currentGame->usesRazorUnitRules() && canCaptureStructures()
+        && pTargetObject->isAStructure() && static_cast<const StructureBase*>(pTargetObject)->canBeCaptured()
+        && pTargetObject->getOwner()->getTeamID() != owner->getTeamID();
+    if(!sabotagesIt && (attackMode == CAPTURE || ((ModManager::instance().isTornieFamilyContentActive() || currentGame->usesRazorUnitRules()) && attackMode == SABOTAGE))) {
         QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
@@ -2225,7 +2244,7 @@ void UnitBase::doAttackObject(const ObjectBase* pTargetObject, bool bForced) {
     }
 
 
-    setForced(bForced);
+    setForced(bForced || sabotagesIt);
 
     clearPath();
     findTargetTimer = 0;
@@ -3043,6 +3062,20 @@ void UnitBase::enqueuePathRequest() {
     currentGame->queuePathRequest(getObjectID());
 }
 
+void UnitBase::retarget(const ObjectBase* newTarget) {
+    // Saboteurs need forced=true to pathfind onto occupied tiles (structures/vehicles)
+    const bool forceAttack = getItemID() == Unit_Saboteur;
+    if(!currentGame->usesRazorUnitRules()) {
+        doAutoAttackObject(newTarget, forceAttack);
+        findTargetTimer = 500;
+        return;
+    }
+    // The hacks' long-range units must notice an enemy that comes near while they drive to a distant
+    // one. The order clears the path, so it is given only for a new target.
+    if(newTarget != target.getObjPointer()) doAutoAttackObject(newTarget, forceAttack);
+    findTargetTimer = MILLI2CYCLES(500);
+}
+
 void UnitBase::targeting() {
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     revalidateMissionTarget();
@@ -3114,10 +3147,7 @@ void UnitBase::targeting() {
                     const ObjectBase* pNewTarget = findTarget();
 
                     if(pNewTarget != nullptr) {
-                        // Saboteurs need forced=true to pathfind onto occupied tiles
-                        bool forceAttack = (getItemID() == Unit_Saboteur);
-                        doAutoAttackObject(pNewTarget, forceAttack);
-                        findTargetTimer = 500;
+                        retarget(pNewTarget);
                     } else {
                         // A unit closing on a distant target it keeps - no closer
                         // option exists, or Hunt rejected the whole reachable set -
@@ -3231,10 +3261,7 @@ void UnitBase::resolvePendingTargetRequest() {
             const ObjectBase* pNewTarget = findTarget();
 
             if(pNewTarget != nullptr) {
-                // Saboteurs need forced=true to pathfind onto occupied tiles (structures/vehicles)
-                bool forceAttack = (getItemID() == Unit_Saboteur);
-                doAutoAttackObject(pNewTarget, forceAttack);
-                findTargetTimer = 500;
+                retarget(pNewTarget);
                 return;
             }
         }

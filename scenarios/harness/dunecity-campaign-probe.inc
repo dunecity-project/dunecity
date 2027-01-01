@@ -1020,11 +1020,14 @@ int runDuneCityCampaignProbe() {
             for(UnitBase* u : unitList)
                 if(u && u->getItemID() == Unit_MCV) mcvs.push_back(static_cast<MCV*>(u));
             for(MCV* m : mcvs) m->doDeploy();
+            std::set<HOUSETYPE> expanded;       // seen on the way: a rival may have shot a Refinery away by the end
             for(int step = 0; step < 65000 && !game->hasFinished(); ++step) {
                 game->updateGameState();
                 if((step + 1) % 250 == 0) {
                     for(HOUSETYPE h : houses) {
                         const House* house = game->getHouse(h);
+                        if(house->getNumItems(Structure_Refinery) >= 3 && house->getNumStructures() >= 8
+                           && house->getNumBuiltUnits() >= 10) expanded.insert(h);
                         const std::string counts = " (house " + std::to_string(h) + ": " + std::to_string(house->getNumItems(Structure_LightFactory))
                             + " Light, " + std::to_string(house->getNumItems(Structure_HeavyFactory)) + " Heavy Factory, "
                             + std::to_string(house->getNumItems(Structure_Refinery)) + " Refineries, " + std::to_string(house->getNumItems(Unit_Harvester))
@@ -1036,7 +1039,7 @@ int runDuneCityCampaignProbe() {
                                     && house->getNumItems(Structure_Refinery) >= 2 && house->getNumItems(Unit_Harvester) >= 4,
                                     "Razor custom skirmish Brutal AI stalled instead of building a Heavy Factory economy" + counts);
                         if(step + 1 == 65000)
-                            require(house->getNumItems(Structure_Refinery) >= 3 && house->getNumStructures() >= 8 && house->getNumBuiltUnits() >= 10,
+                            require(expanded.count(h) > 0,
                                     "Razor custom skirmish Brutal AI did not grow a base and army" + counts);
                     }
                 }

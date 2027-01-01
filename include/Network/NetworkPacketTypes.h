@@ -787,7 +787,10 @@
 //      Other mods play as before. No save change.
 // 275: DuneCity 1.0.910. QuantBot in custom games without a city: from Medium up it rebuilds its harvesters first, and idle
 //      money builds Heavy Factories before silos. No save change.
-#define NETWORK_PROTOCOL_VERSION            275
+// 276: DuneCity 1.0.913. Mega Drive hacks: worm speed, craters from tank shells and none from a lost slab, capture and
+//      sabotage without firing, units stop at full range, worms resist gas, and the campaign AI builds only on the
+//      mission's own sites. Other mods play as before. No save change.
+#define NETWORK_PROTOCOL_VERSION            276
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
