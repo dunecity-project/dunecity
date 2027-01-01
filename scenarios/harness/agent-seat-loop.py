@@ -18,6 +18,7 @@ import time
 from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
 import agent_seat_platform
 from agent_seat_report import ManagementReport, compact_state, picture, summary
+from agent_seat_plans import StandingPlan, editable_plan_ids, reconcile_yard_edits
 from agent_seat_watch import write_watch_page
 
 HARNESS_REVISION = 'cadence-v2'
@@ -56,7 +57,10 @@ repeat: {"op":"repeat","builder":ID,"item":ITEM,"enabled":true} (or false to sto
 Only supports_repeat options accept it; disabling repeat does not cancel an already queued item.
 move_plan: {"op":"move_plan","builder":ID,"plan_id":PLAN,"at":[x,y]}
 cancel: {"op":"cancel","builder":ID,"plan_id":PLAN} or {"op":"cancel","builder":ID,"item":ITEM}
-reorder_plans: {"op":"reorder_plans","builder":ID,"plan_ids":[ALL_PLAN_IDS_IN_ORDER]}
+reorder_plans: {"op":"reorder_plans","builder":ID,"plan_ids":[REMAINING_EDITABLE_IDS_IN_ORDER]}
+Each yard lists editable_plan_ids. Use plan_id from that yard, never a sequence number.
+Concrete marked concrete_for follows its building automatically. Cancel only the building.
+Reorder every remaining editable ID exactly once. After moving or reordering, read the new IDs.
 upgrade, repair, sell, research, dispatch: {"op":"OP","builder":ID}.
 Yards use plan, factories queue units. Research needs an owned Research Lab.
 Starport queues need dispatch. No army/movement orders. Every order is revalidated by the engine.
@@ -702,6 +706,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     if fighter:
         raw_state = {key: raw_state[key] for key in FIGHTER_STATE if key in raw_state}
         raw_state['enemy_buildings'] = [row for row in raw_state['enemy_buildings'] if row['name'] != 'Wall']
+    else:
+        raw_state['builders'] = [dict(b, editable_plan_ids=editable_plan_ids(b, state)) if b['item'] == 2 else b
+                                 for b in raw_state['builders']]
     if informed:
         readiness = (raw_state.get("partner") or {}).get("readiness") or {}
         if "ground_candidates" in readiness and readiness.get("deployable_observed_cycle") is None:
@@ -731,6 +738,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                                      for row, source in zip(visible_state['builders'], raw_state['builders'])]
     payload = json.dumps(visible_state, separators=(',', ':'))
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
+    if previous and previous.get('skipped_yard_edits'):
+        context['skipped_yard_edits'] = previous['skipped_yard_edits']
     if getattr(args, 'realtime', None):
         context['realtime'] = args.realtime
     if getattr(args, 'answer_delay', None) is not None:
@@ -1149,9 +1158,6 @@ class Window:
         return True
 
 
-from agent_seat_plans import StandingPlan
-
-
 def announce(game, orders, notes, item):
     """A decision for the person watching the match: what the model ordered, then its own notes."""
     for text, row in ((orders, dict(item=item) if item is not None else {}), (notes, {})):
@@ -1437,6 +1443,9 @@ def main():
                     failure = reply_failure(error, state, game.results)
                     break
             now = segment.state if live else state  # What the orders find.
+            skipped = reconcile_yard_edits(orders, state, now)
+            if skipped:
+                metadata['skipped_yard_edits'] = skipped
             direct_count = len(orders)
             automatic_orders = standing.ready(now, {o.get('builder') for o in orders}, 64 - direct_count) if standing is not None and direct_count < 64 else []
             orders = orders + automatic_orders
@@ -1478,7 +1487,9 @@ def main():
                     critiques.add(extra['feedback'], turn=state['turn_id'], seconds=state['seconds'])
                 if standing is not None:
                     extra.pop('standing_plan')
+                skipped_fix = reconcile_yard_edits(fixed, state, state)
                 record = dict(batch=len(fixes) + 1, rejected=pending, orders=fixed,
+                              skipped_yard_edits=skipped_fix,
                               journal=journal.commit(extra['journal'], turn=state['turn_id'], metrics=intel.metrics, fix=True),
                               latency_seconds=extra['latency_seconds'], attempts=extra['attempts'])
                 fixes.append(record)
@@ -1512,6 +1523,8 @@ def main():
             if new_goals is not None:
                 goals = new_goals
             previous = dict(turn_id=state['turn_id'], orders=orders, results=receipts['results'])
+            if skipped:
+                previous['skipped_yard_edits'] = skipped
             previous['automatic_batches'] = segment.automatic
             if fixes:
                 previous['fixes'] = fixes

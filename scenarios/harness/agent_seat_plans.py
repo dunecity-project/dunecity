@@ -8,6 +8,67 @@ UPGRADE_LEVELS = range(1, 4)
 MOST_ITEMS, MOST_STEPS = 40, 20  # In one producer's plan: units and buildings; orders.
 
 
+def editable_plan_ids(yard, state):
+    """The IDs accepted by the yard's move/reorder commands, in native queue order."""
+    linked = state.get('match', {}).get('concrete_first')
+    return [q['plan_id'] for q in yard['queue'] if q.get('plan_id') and not (linked and q.get('concrete_for'))]
+
+
+def reconcile_yard_edits(orders, snapshot, current):
+    """Remove only edits proven obsolete by the two queues or by a parent cancellation.
+
+    Native plan IDs belong to a yard. Concrete links instead use house-wide shared_sequence.
+    Unknown IDs and incomplete permutations still go through normal engine validation.
+    """
+    if not any(o.get('op') in ('cancel', 'move_plan', 'reorder_plans') for o in orders):
+        return []
+
+    def plans(state):
+        return {(b['id'], q['plan_id']): q for b in state['builders'] if b['item'] == 2
+                for q in b['queue'] if q.get('plan_id')}
+
+    seen, pending = plans(snapshot), plans(current)
+    cancelled = {q['shared_sequence'] for o in orders if o.get('op') == 'cancel'
+                 and type(o.get('plan_id')) is int and type(o.get('builder')) is int
+                 and (q := pending.get((o['builder'], o['plan_id']))) and q.get('shared_sequence')
+                 and q['item'] not in (14, 15)}
+    skipped, keep = [], []
+    for order in orders:
+        op, yard = order.get('op'), order.get('builder')
+        reorder = op == 'reorder_plans'
+        ids = order.get('plan_ids') if reorder else [order.get('plan_id')]
+        if (op not in ('cancel', 'move_plan', 'reorder_plans') or type(yard) is not int
+                or not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids)):
+            keep.append(order)
+            continue
+        remaining, expired = [], False
+        for ident in ids:
+            key = yard, ident
+            old, now = seen.get(key), pending.get(key)
+            if old and not now:
+                expired = True
+                built = any(b['item'] == old['item'] and b['at'] == old.get('at') for b in current['buildings'])
+                reason = 'already built' if built else 'no longer queued'
+            elif now and now.get('concrete_for') and (
+                    (op == 'cancel' and now['concrete_for'] in cancelled)
+                    or (reorder and current.get('match', {}).get('concrete_first'))):
+                reason = 'concrete follows building'
+            else:
+                remaining.append(ident)
+                continue
+            skipped.append(dict(op=op, builder=yard, plan_id=ident, reason=reason))
+        # Reordering cancels and rebuilds the entire queue. A late order that
+        # already matches the surviving plans would throw away funded progress.
+        if reorder and expired and remaining:
+            builder = next((b for b in current['builders'] if b['id'] == yard), None)
+            if builder and remaining == editable_plan_ids(builder, current):
+                continue
+        if remaining:
+            keep.append(dict(order, plan_ids=remaining) if reorder else order)
+    orders[:] = keep
+    return skipped
+
+
 class StandingPlan:
     def __init__(self):
         self.pending = {}

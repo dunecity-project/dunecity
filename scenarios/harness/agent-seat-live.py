@@ -394,6 +394,9 @@ class Seat:
         before = self.game.peek()  # The game as the orders find it, for the management report.
         if self.args.informed and builds(snapshot) and builds(before):
             row['sites_already_started'] = reconcile_sites(orders, plan, snapshot, before)
+            skipped = loop.reconcile_yard_edits(orders, snapshot, before)
+            if skipped:
+                row['skipped_yard_edits'] = skipped
         try:
             receipt = self.game.send_orders(orders, turn_id=snapshot['turn_id'])
         except ValueError as error:
@@ -416,10 +419,16 @@ class Seat:
         if goals is not None:
             self.goals = goals
         self.previous = dict(turn_id=snapshot['turn_id'], orders=orders, results=results)
+        if 'skipped_yard_edits' in row:
+            self.previous['skipped_yard_edits'] = row['skipped_yard_edits']
         lag = receipt['lag_cycles'] / CYCLES_PER_SECOND
         self.thinks.append(thought)
         self.lags.append(lag)
         said = summary(orders, results, snapshot) or 'no new orders'
+        for edit in row.get('skipped_yard_edits', ()):
+            if edit['reason'] != 'concrete follows building':
+                said = f"plan #{edit['plan_id']} {edit['reason']}; {said}"
+                break
         if plan:
             said += f"; standing plan for {len(plan)} producer{'s' if len(plan) > 1 else ''}"
         text = f'{saw}, {lag:.0f}s late): {said}'

@@ -31,7 +31,7 @@ Send orders with the `order` tool: a list of up to 64 objects. Each gets its own
 - `{"op":"plan","builder":YARD,"item":ITEM,"at":[x,y]}`: build at a site; `at` is the footprint's top-left tile. Take sites from the `sites` tool. Receipt: `plan_id`, and `concrete_plan_ids` when the yard lays slabs first.
 - `{"op":"queue","builder":FACTORY,"item":ITEM}`: one item; send it again to queue another. A yard refuses `queue`: use `plan`.
 - `{"op":"cancel","builder":ID,"item":ITEM}` or, for a yard, `{"op":"cancel","builder":YARD,"plan_id":N}`.
-- `{"op":"move_plan","builder":YARD,"plan_id":N,"at":[x,y]}` and `{"op":"reorder_plans","builder":YARD,"plan_ids":[...]}` (name every plan once).
+- `{"op":"move_plan","builder":YARD,"plan_id":N,"at":[x,y]}` and `{"op":"reorder_plans","builder":YARD,"plan_ids":[...]}` (name each remaining editable plan once, omitting the concrete that moves with it).
 - `{"op":"repeat","builder":FACTORY,"item":ITEM,"enabled":true}`: the factory rebuilds that unit whenever its queue empties.
 - `{"op":"upgrade","builder":ID}`, `{"op":"repair","builder":BUILDING}`, `{"op":"dispatch","builder":STARPORT}`.
 - `{"op":"move","unit":HARVESTER_OR_MCV,"at":[x,y]}`: on explored ground the receipt says whether the target tile holds spice. A harvester sent onto spice harvests there.

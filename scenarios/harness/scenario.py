@@ -532,6 +532,7 @@ def planned_concrete(build, out):
     with the house's Concrete first switch, which plans the slabs itself, are both placed at full health;
     a planned building cancelled by its plan or from the sidebar takes its concrete along."""
     from agent_seat import Game
+    from agent_seat_plans import editable_plan_ids, reconcile_yard_edits
     yard_item, slab, windtrap = 2, 14, 18
     spec = 'size=64,base=none,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
 
@@ -612,12 +613,36 @@ def planned_concrete(build, out):
             yard = current(game, yard)
             other, = orders(game, plan(yard, windtrap, first_site(yard)))
             value = other['plan_id'] if key == 'plan_id' else windtrap
-            cancelled, = orders(game, {'op': 'cancel', 'builder': yard['id'], key: value})
+            batch = [{'op': 'cancel', 'builder': yard['id'], key: value}]
+            if key == 'plan_id':
+                # A real reply cancelled the building, then tried to cancel each of its slabs.
+                state = game.get_state()
+                batch.extend(dict(op='cancel', builder=yard['id'], plan_id=i) for i in other['concrete_plan_ids'])
+                reconcile_yard_edits(batch, state, state)
+            cancelled, = orders(game, *batch)
             left = [entry['plan_id'] for entry in current(game, yard)['queue']]
             if not other.get('concrete_plan_ids') or left != planned:
                 raise AssertionError(f'Cancelling a planned Windtrap by {key} left plans {left}, not {planned}: '
                                      f'{other} {cancelled}')
+        # A reorder copied from the whole queue must carry its concrete exactly once.
+        batch = [dict(op='reorder_plans', builder=yard['id'], plan_ids=planned)]
+        reconcile_yard_edits(batch, game.state, game.state)
+        reordered, = orders(game, *batch)
+        replacement, = reordered['replacement_plans']
+        snapshot = game.get_state()
+        if editable_plan_ids(current(game, yard), snapshot) != [replacement['plan_id']]:
+            raise AssertionError('The model needs the building ID without its linked slabs')
         placed_at_full_health(game, at)
+        # A late cancellation must leave the completed building and unrelated orders alone.
+        bad = dict(op='cancel', builder=yard['id'], plan_id=999999)
+        current_yard = current(game, yard)
+        next_build, = orders(game, plan(current_yard, windtrap, first_site(current_yard)))
+        batch = [dict(op='cancel', builder=yard['id'], plan_id=replacement['plan_id']), bad,
+                 dict(op='reorder_plans', builder=yard['id'],
+                      plan_ids=[replacement['plan_id'], next_build['plan_id']])]
+        skipped = reconcile_yard_edits(batch, snapshot, game.get_state())
+        if batch != [bad] or len(skipped) != 2 or skipped[0]['reason'] != 'already built':
+            raise AssertionError(f'Late yard edit did not match its own snapshot: {batch} {skipped}')
         final = game.end_game()
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 

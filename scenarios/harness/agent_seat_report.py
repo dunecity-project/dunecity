@@ -370,7 +370,7 @@ def summary(orders, results, state):
         elif op == 'repeat':
             parts.append(f"repeat {item} {'on' if order.get('enabled') else 'off'}")
         elif op == 'cancel':
-            parts.append(f'cancel {item}' if 'item' in order else 'cancel a plan')
+            parts.append(f"cancel plan #{order['plan_id']}" if 'plan_id' in order else f'cancel {item}')
         elif op in ('upgrade', 'repair', 'sell', 'demolish'):
             parts.append(f"{op} {buildings.get(order.get('builder'), 'a building')}")
         elif op == 'deploy':
