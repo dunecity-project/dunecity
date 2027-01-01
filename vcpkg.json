@@ -46,7 +46,8 @@
     },
     {
       "name": "sdl2-mixer",
-      "version": "2.8.2"
+      "version": "2.8.2",
+      "port-version": 1
     },
     {
       "name": "sdl2-ttf",
