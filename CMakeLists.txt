@@ -102,11 +102,13 @@ option(DUNECITY_STATIC_RUNTIME "Use static runtime libraries" OFF)
 # Native dependencies come from vcpkg. Emscripten supplies browser ports for
 # SDL and HTTP is handled through the browser fetch layer.
 if(NOT EMSCRIPTEN)
+    # First, and with CMake's own module: a static zlib 1.4 package defines only ZLIB::ZLIBSTATIC,
+    # while this project, curl, libpng and FreeType link ZLIB::ZLIB.
+    find_package(ZLIB MODULE REQUIRED)
     find_package(SDL2 CONFIG REQUIRED)
     find_package(SDL2_mixer CONFIG REQUIRED)
     find_package(SDL2_ttf CONFIG REQUIRED)
     find_package(CURL REQUIRED)
-    find_package(ZLIB REQUIRED)
 endif()
 
 if(EMSCRIPTEN)
