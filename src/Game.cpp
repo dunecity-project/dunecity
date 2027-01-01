@@ -5543,13 +5543,16 @@ void Game::applyGraphicsStyle(int style, bool announce) {
 
     refreshLiveGraphics();
 
-    try {
-        const std::string configPath = getConfigFilepath();
-        INIFile myINIFile(configPath);
-        myINIFile.setIntValue("Video", "Graphics Style", settings.video.graphicsStyle);
-        myINIFile.saveChangesTo(configPath);
-    } catch(const std::exception& e) {
-        SDL_Log("Game::applyGraphicsStyle(): Could not save Graphics Style: %s", e.what());
+    // A Sega campaign has a style of its own while it runs (startSinglePlayerGame); its replay does not.
+    if(bReplay || !gameInitSettings.isRazorMissionsCampaign()) {
+        try {
+            const std::string configPath = getConfigFilepath();
+            INIFile myINIFile(configPath);
+            myINIFile.setIntValue("Video", "Graphics Style", settings.video.graphicsStyle);
+            myINIFile.saveChangesTo(configPath);
+        } catch(const std::exception& e) {
+            SDL_Log("Game::applyGraphicsStyle(): Could not save Graphics Style: %s", e.what());
+        }
     }
 
     if(announce) {

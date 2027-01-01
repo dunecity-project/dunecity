@@ -5,6 +5,7 @@
 #include <Map.h>
 #include <Tile.h>
 #include <FileClasses/LoadSavePNG.h>
+#include <Menu/BriefingMenu.h>
 #include <Menu/CivWarsMenu.h>
 #include <Menu/HouseChoiceMenu.h>
 #include <Menu/OptionsMenu.h>
@@ -44,10 +45,12 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace DuneCityCampaignProbe {
 
@@ -61,6 +64,62 @@ void require(bool ok, const std::string& why) {
 bool contains(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
 }
+
+// Runs startSinglePlayerGame unattended and notes the graphics style of each match as its main loop starts.
+struct CampaignRun {
+    Point proceed;                          // The Mentat's Proceed button.
+    std::function<void(Game&)> started;
+    std::vector<int> styles;
+
+    CampaignRun() {
+        SDL_LogGetOutputFunction(&log, &logData);
+        SDL_LogSetOutputFunction(onLog, this);
+    }
+    CampaignRun(const CampaignRun&) = delete;
+    ~CampaignRun() {
+        SDL_RemoveTimer(clicks);
+        SDL_LogSetOutputFunction(log, logData);
+    }
+
+    void play(const GameInitSettings& init) {
+        styles.clear();
+        clicks = SDL_AddTimer(20, onClick, this);
+        startSinglePlayerGame(init);
+        SDL_RemoveTimer(clicks);
+        clicks = 0;
+        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    }
+
+private:
+    SDL_LogOutputFunction log = nullptr;
+    void* logData = nullptr;
+    SDL_TimerID clicks = 0;
+
+    static void onLog(void* data, int category, SDL_LogPriority priority, const char* message) {
+        auto& run = *static_cast<CampaignRun*>(data);
+        run.log(run.logData, category, priority, message);
+        if(std::string(message) != "Starting game...") return;
+        run.styles.push_back(settings.video.graphicsStyle);
+        if(run.started) run.started(*currentGame);
+        SDL_Event quit{};
+        quit.type = SDL_QUIT;
+        SDL_PushEvent(&quit);
+    }
+
+    static Uint32 onClick(Uint32 interval, void* data) {
+        const Point at = static_cast<CampaignRun*>(data)->proceed;
+        for(const Uint32 type : {SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP}) {
+            SDL_Event click{};
+            click.type = type;
+            click.button.button = SDL_BUTTON_LEFT;
+            click.button.clicks = 1;
+            click.button.x = at.x;
+            click.button.y = at.y;
+            SDL_PushEvent(&click);
+        }
+        return interval;
+    }
+};
 
 } // namespace DuneCityCampaignProbe
 
@@ -583,7 +642,7 @@ int runDuneCityCampaignProbe() {
         researching.researchLab = true;
         require(!ModManager::instance().loadEffectiveGameOptions(researching).researchLab,
                 "The Research Lab must stay a Dune City rule");
-        const auto start = [&](HOUSETYPE chosen, int mission, bool helper = false, int set = 0) {
+        const auto campaignInit = [&](HOUSETYPE chosen, int mission, bool helper = false, int set = 0) {
             GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions, set);
             init.randomSeed = 100 + mission;
             for(int h = 0; h < NUM_HOUSES; ++h) {
@@ -597,10 +656,13 @@ int runDuneCityCampaignProbe() {
                 }
                 init.addHouseInfo(info);
             }
+            return init;
+        };
+        const auto start = [&](HOUSETYPE chosen, int mission, bool helper = false, int set = 0) {
             auto game = std::make_unique<Game>();
             currentGame = game.get();
             game->bReplay = true;
-            game->initGame(init);
+            game->initGame(campaignInit(chosen, mission, helper, set));
             game->bReplay = false;
             game->initializeGameLoop();
             return game;
@@ -1322,6 +1384,48 @@ int runDuneCityCampaignProbe() {
         RazorAirProbe::check();
         RazorStatsProbe::check();
         RazorRound3UIProbe::check();
+
+        // A Sega campaign starts on the Mega Drive graphics, whatever the player uses elsewhere.
+        {
+            require(RandomSkirmish::activateMod(RazorMissionsCampaign::kSets[0].mod), "Could not activate the Razor mod");
+            razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+            const HOUSETYPE house = RazorMissionsCampaign::kSets[0].houses[0];
+            const std::string save = out + "/sega-style.dls";
+            {
+                auto game = start(house, 1);
+                require(game->saveGame(save), "Could not save the Sega campaign");
+                finish(game);
+            }
+            const auto savedStyle = [] { return INIFile(getConfigFilepath()).getIntValue("Video", "Graphics Style", -1); };
+            const int savedBefore = savedStyle();
+            const int styleBefore = settings.video.graphicsStyle;
+            settings.video.graphicsStyle = GRAPHICS_STYLE_HIGHRES;
+
+            // Plays through startSinglePlayerGame: clicks the Mentat away and leaves each match as it starts.
+            CampaignRun run;
+            {
+                BriefingMenu briefing(house, 1, BRIEFING, RazorMissionsCampaign::filename(house, 1, 0));
+                const Point size = briefing.proccedButton.getSize();
+                run.proceed = briefing.getPosition() + Point(350 + size.x / 2, 340 + size.y / 2);
+            }
+            run.started = [&](Game& game) {
+                if(run.styles.size() > 1) return;
+                game.applyGraphicsStyle(GRAPHICS_STYLE_SEGA_HIGHRES, false);
+                game.setNextGameInitSettings(campaignInit(house, 2));
+            };
+            run.play(campaignInit(house, 1));
+            require(run.styles == std::vector<int>{GRAPHICS_STYLE_MEGADRIVE, GRAPHICS_STYLE_SEGA_HIGHRES},
+                    "A Sega campaign did not start on Mega Drive graphics, or its next mission lost the player's pick");
+            require(settings.video.graphicsStyle == GRAPHICS_STYLE_HIGHRES && savedStyle() == savedBefore,
+                    "A Sega campaign changed the graphics style of other games");
+
+            run.started = nullptr;
+            run.play(GameInitSettings(save));
+            require(run.styles == std::vector<int>{GRAPHICS_STYLE_MEGADRIVE}
+                    && settings.video.graphicsStyle == GRAPHICS_STYLE_HIGHRES,
+                    "A loaded Sega campaign did not open on Mega Drive graphics, or kept them afterwards");
+            settings.video.graphicsStyle = styleBefore;
+        }
         require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod) && usualSounds(),
                 "The hack's sounds or music stayed after leaving the Razor mod");
     }

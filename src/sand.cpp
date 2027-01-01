@@ -44,8 +44,10 @@
 
 #include <misc/ReworkedCampaign.h>
 #include <misc/exceptions.h>
+#include <Network/WorkshopGameContent.h>
 
 #include <algorithm>
+#include <optional>
 
 
 
@@ -1008,6 +1010,37 @@ void startReplay(const std::string& filename) {
 }
 
 
+namespace {
+/// A Sega campaign starts with the Mega Drive graphics. What the player picks during it holds for its next
+/// missions (Game::applyGraphicsStyle does not save it); any other game has the player's usual style back.
+class SegaCampaignGraphics {
+public:
+    SegaCampaignGraphics() = default;
+    SegaCampaignGraphics(const SegaCampaignGraphics&) = delete;
+    SegaCampaignGraphics& operator=(const SegaCampaignGraphics&) = delete;
+    ~SegaCampaignGraphics() { select(false); }
+
+    /// Returns true when the graphics style changed.
+    bool select(bool segaCampaign) {
+        if(segaCampaign == usualStyle.has_value()) return false;
+        const int previous = settings.video.graphicsStyle;
+        if(segaCampaign) {
+            usualStyle = previous;
+            settings.video.graphicsStyle = GRAPHICS_STYLE_MEGADRIVE;
+        } else {
+            settings.video.graphicsStyle = *usualStyle;
+            usualStyle.reset();
+            // Its art is looked up again: meanwhile it counted as switched off.
+            if(GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_DUNE2R) pGFXManager->setDune2RVisualsEnabled(true, true);
+        }
+        return settings.video.graphicsStyle != previous;
+    }
+
+private:
+    std::optional<int> usualStyle;      ///< set while a Sega campaign runs
+};
+}
+
 /**
     Starts a new game. If this game is quit it might start another game. This other game is also started from
     this function. This is done until there is no more game to be started.
@@ -1020,10 +1053,15 @@ void startSinglePlayerGame(const GameInitSettings& init)
         return;
     }
     GameInitSettings currentGameInitInfo = init;
+    SegaCampaignGraphics segaCampaignGraphics;
 
     while(1) {
 
         try {
+            // Before the Mentat's briefing. A save only tells its campaign once it is loaded.
+            if(!WorkshopGameContent::isSave(currentGameInitInfo))
+                segaCampaignGraphics.select(currentGameInitInfo.isRazorMissionsCampaign());
+
             // Reworked campaign: its briefing, debriefing, statistics and map choice show the
             // REMASTERED badge. The game screen draws its own, so the menus' badge is off meanwhile.
             ReworkedCampaign::WatermarkScope remastered(currentGameInitInfo.isReworkedCampaign());
@@ -1034,6 +1072,10 @@ void startSinglePlayerGame(const GameInitSettings& init)
 
             // get init settings from game as it might have changed (through loading the game)
             currentGameInitInfo = currentGame->getGameInitSettings();
+            if(segaCampaignGraphics.select(currentGameInitInfo.isRazorMissionsCampaign())) {
+                pGFXManager->prepareMissionGraphics();
+                currentGame->refreshLiveGraphics();
+            }
 
             ReworkedCampaign::setWatermarkVisible(false);
             currentGame->runMainLoop();
