@@ -62,15 +62,23 @@ The second command fills in the manifest and its index, `VERSION-controls.json`,
 
 ## Scoring
 
-Every game gives up to 100 points, measured against the fastest win in it so far, by an AI or by QuantBot. Minutes are game time.
+The score goes from 0 to 100 and depends only on the AI's own games. Every game gives points for how it ended and for its game time:
 
-- **Win**: every opponent is eliminated. The fastest gives 100 points, and one that took twice as long 50: 100 × fastest time ÷ own time.
-- **Draw**: 90 minutes without a winner. The points of a win after 90 minutes, but it does not count as won. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
-- **Loss**: the AI's last building falls, or its replies stay unusable. A share of the points of a draw: half of them after 45 minutes.
+- **Win**: every opponent is eliminated. 50 points, plus up to 50 for speed: 25 × QuantBot's time in the same place ÷ own time. So a win as fast as QuantBot's gives 75, and one in half its time or less 100.
+- **Draw**: 90 minutes without a winner. 25 points. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
+- **Loss**: the AI's last building falls, or its replies stay unusable. 25 points × minutes held out ÷ 90.
 
-In a game that nobody has won yet, 45 minutes stand in for the fastest win.
+The score is the average over all nine games, in which the hard ones count more:
 
-A win also gets a bonus: 100 when no other AI on the leaderboard has won that game, 0 when all of them have, and in between by their share. QuantBot does not count there. The score is the average of points and bonus over all nine games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none, and a new fastest win lowers all other points for that game.
+| Counts | Games |
+|---|---|
+| once | Habbanya-Penny Revised against Easy and against Medium, Bottle Neck |
+| double | Habbanya-Penny Revised against Hard and against Brutal, Sihaya-Ferryman |
+| triple | Tuono-Orac, The Sardaukar Outpost, All against Atreides |
+
+These weights follow how many AIs had won each game by 2 January 2027: most of them, about half or fewer, about one in five or fewer. They stay until the games change. An AI gets a score and a rank once it has played all nine games, and AIs with the same score share a rank. QuantBot, which wins them all, scores 75. In three games of older versions it did not win; there, 45 minutes stand in for its time.
+
+The website works the score out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none. The weights are in its `scripts/import-dune-bench.py`, which refuses a game without one.
 
 - The first finished game of a run counts. A game cut off by the provider or the computer is played again from the start.
 - On the leaderboard every finished game that was sent counts, won or lost. An AI is a model at one thinking level, and everybody who plays with it adds to the same row: a game gives the average of all tries. Playing more often makes a score more precise, not higher. A player's own program has its own row.

@@ -28,7 +28,7 @@ A changed game is a new suite version. A published manifest never changes.
 - lists every finished game once, however often it is sent, under the newest player name;
 - lists live games on a leaderboard of their own;
 - shows one row per model and thinking level, with the average of everybody's tries, and one per player's own program;
-- gives each try points for its outcome and time against the fastest win in that game, and ranks by the average over a test ([Scoring](SUITE.md#scoring));
+- gives each try points for its outcome and time next to QuantBot's in the same place, and ranks every AI that has played all nine games by their average, in which hard games count double or triple ([Scoring](SUITE.md#scoring));
 - refuses a win in less than two minutes;
 - keeps the player name, model, thinking effort, whether it is a player's own program, whether it was live, the game version, and each game's outcome, time, place, requests, cost and start. Nothing else is stored;
 - refuses a result in which every game is a reply failure.
