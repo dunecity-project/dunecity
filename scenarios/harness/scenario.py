@@ -652,7 +652,79 @@ def planned_concrete(build, out):
         if batch != [bad] or len(skipped) != 2 or skipped[0]['reason'] != 'already built':
             raise AssertionError(f'Late yard edit did not match its own snapshot: {batch} {skipped}')
         final = game.end_game()
+    # Two yards share one queue, and a plan leans on another one for build range. The yard that finishes it
+    # first waits for that one and says so; once that one is cancelled it gives the plan up. It used to call
+    # its own building an overlap and, with concrete planned under that building, to wait for ever.
+    options['skirmish'] = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=20000,symmetric=1'
+    for concrete_first in (False, True):
+        with Game(build, out / f'chained-{concrete_first}', concrete_first=concrete_first, **options) as game:
+            yard, near, far = chained_plots(game, two_yards(game, yard_item), windtrap)
+            queued = lambda: [row for builder in game.get_state()['builders'] if builder['item'] == yard_item
+                              for row in builder['queue']]
+            if concrete_first:
+                first, _ = orders(game, plan(yard, windtrap, near), plan(yard, windtrap, far))
+                orders(game, dict(op='cancel', builder=yard['id'], plan_id=first['plan_id']))
+            else:
+                tile = [min(max(want, at), at + 1) for want, at in zip(near, far)]
+                first, _ = orders(game, plan(yard, windtrap, near), plan(yard, slab, tile))
+                for _ in range(40):
+                    waiting = [row for row in queued() if row['item'] == slab and (row['blocked'] or 'awaiting_range' in row)]
+                    if waiting:
+                        break
+                    game.advance_cycles(16)
+                if not waiting or waiting[0]['blocked'] or waiting[0]['awaiting_range'] != dict(
+                        builder=yard['id'], plan_id=first['plan_id']):
+                    raise AssertionError(f'The slab at {tile} does not say that it waits for plan {first}: {waiting}')
+            for _ in range(40):
+                if not queued():
+                    break
+                game.advance(2)
+            else:
+                raise AssertionError(f'Plans at {far} that lean on the one at {near} still hold their yards: {queued()}')
+            if not concrete_first and not any(row['at'] == near for row in game.state['buildings']):
+                raise AssertionError(f'The Windtrap at {near} was never placed')
+            game.end_game()
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def two_yards(game, yard_item):
+    """The Construction Yards once the seat has built and deployed a second one."""
+    mcv = 34
+    heavy = next(row['id'] for row in game.state['builders'] if row['name'].startswith('Heavy'))
+    game.send_orders([dict(op='upgrade', builder=heavy)])
+    for _ in range(60):
+        state = game.advance(2)
+        yards = [row for row in state['builders'] if row['item'] == yard_item]
+        if len(yards) > 1:
+            return yards
+        factory = next(row for row in state['builders'] if row['id'] == heavy)
+        if state.get('mcvs'):
+            game.send_orders([dict(op='deploy', unit=row['id']) for row in state['mcvs'] if row['can_deploy']])
+        elif not factory['queue'] and any(option['item'] == mcv for option in factory['options']):
+            game.send_orders([dict(op='queue', builder=heavy, item=mcv)])
+    raise AssertionError('The seat never got its second Construction Yard')
+
+
+def chained_plots(game, yards, windtrap):
+    """A yard, a plot it may plan a Windtrap on and one that only this first Windtrap brings into build range."""
+    def accepted(yard, *plots):
+        rows = game.send_orders([dict(op='plan', builder=yard['id'], item=windtrap, at=at) for at in plots])['results']
+        game.advance_cycles(1)
+        for row in rows:
+            if row['ok']:
+                game.send_orders([dict(op='cancel', builder=yard['id'], plan_id=row['plan_id'])])
+                game.advance_cycles(1)
+        return all(row['ok'] for row in rows)
+
+    for yard in yards:
+        x, y = yard['at']
+        for step in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            for aside in range(-3, 4):
+                line = [[x + step[0] * i + step[1] * aside, y + step[1] * i + step[0] * aside] for i in range(2, 12)]
+                for near, far in zip(line, line[3:]):
+                    if min(near + far) >= 0 and accepted(yard, near, far) and not accepted(yard, far):
+                        return yard, near, far
+    raise AssertionError('No pair of chained plots on this map')
 
 
 def realtime_seat(build, out):

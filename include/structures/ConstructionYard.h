@@ -50,6 +50,15 @@ public:
     /// The finished reserved front building waits for concrete planned under it in another yard.
     bool isAwaitingFoundation() const;
 
+    /// The plan that brings a plot into build range: its yard and its reservation there.
+    struct RangeSource {
+        Uint32 yard = 0;
+        Uint32 reservationID = 0;
+    };
+
+    /// The finished reserved front order waits for another planned plot to bring its own into build range.
+    bool isAwaitingRange(RangeSource* source = nullptr) const;
+
     /// A player may place the finished front order by hand: ready to place, or a blocked reservation.
     bool mayPlaceByHand() const override { return isWaitingToPlace() || isReservedPlacementBlocked(); }
 
@@ -159,9 +168,9 @@ private:
     void moveUnitsOffPlot(Uint32 itemID, int x, int y, bool idleOnly, bool includeAllies);
     bool hostileUnitsOnPlot(Uint32 itemID, int x, int y) const;
     /// Can another planned plot of the house still be built and bring this front plot into build
-    /// range? Any planned plot in another yard counts; one behind this yard's front only when
-    /// another yard can take it (Shared Yard Queue).
-    bool plannedRangeCanArrive(Uint32 itemID, int x, int y) const;
+    /// range? One in another yard, or behind this yard's front when another yard can take it (Shared
+    /// Yard Queue), and only if it is in the house's own range or gets there over others that are.
+    bool plannedRangeCanArrive(const ProductionQueueItem& order, RangeSource* source = nullptr) const;
 
     /// Legacy control: does a unit of another house stand on the plot?
     bool foreignUnitsOnPlot(Uint32 itemID, int x, int y) const;

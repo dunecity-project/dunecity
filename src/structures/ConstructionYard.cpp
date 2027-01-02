@@ -747,12 +747,15 @@ bool ConstructionYard::hostileUnitsOnPlot(Uint32 itemID, int x, int y) const {
     return false;
 }
 
-bool ConstructionYard::plannedRangeCanArrive(Uint32 itemID, int x, int y) const {
+bool ConstructionYard::plannedRangeCanArrive(const ProductionQueueItem& order, RangeSource* source) const {
     // Chain planning lets a plot lean on another planned plot for build range. That plot only
     // helps if it can still be built: anywhere in another yard, or behind this yard's front
     // when another yard can take it from the shared queue. This yard's front is this order.
-    const Coord size = ::getStructureSize(itemID);
-    const PlacementReservation::Footprint plot{x, y, size.x, size.y};
+    // A building that waits for this very concrete brings nothing, and neither do plots that
+    // only lean on each other: one of them has to be in the house's own range.
+    struct Planned { PlacementReservation::Footprint plot; RangeSource source; bool arrives; };
+    std::vector<Planned> planned;
+    const PlacementReservation::Footprint plot = plannedPlot(order.itemID, order.plotX, order.plotY);
     const bool othersTakeWork = currentGame->getGameInitSettings().getGameOptions().sharedYardQueue
         && owner->getNumItems(Structure_ConstructionYard) >= 2;
     for(const StructureBase* structure : structureList) {
@@ -767,13 +770,44 @@ bool ConstructionYard::plannedRangeCanArrive(Uint32 itemID, int x, int y) const 
             if(entry.reservationID == 0 || (yard == this && (isFront || !othersTakeWork))) {
                 continue;
             }
-            const Coord other = ::getStructureSize(entry.itemID);
-            if(PlacementReservation::withinRange(plot, {entry.plotX, entry.plotY, other.x, other.y}, BUILDRANGE)) {
+            const PlacementReservation::Footprint other = plannedPlot(entry.itemID, entry.plotX, entry.plotY);
+            if(plot.foundation && !other.foundation && order.planOrder < entry.planOrder
+               && PlacementReservation::overlaps(plot, other)) {
+                continue;
+            }
+            planned.push_back({other, {yard->getObjectID(), entry.reservationID},
+                               plotInOwnRange(owner, entry.itemID, entry.plotX, entry.plotY)});
+        }
+    }
+    for(bool more = true; more;) {
+        more = false;
+        for(const Planned& near : planned) {
+            if(!near.arrives) {
+                continue;
+            }
+            if(PlacementReservation::withinRange(plot, near.plot, BUILDRANGE)) {
+                if(source != nullptr) *source = near.source;
                 return true;
+            }
+            for(Planned& next : planned) {
+                if(!next.arrives && PlacementReservation::withinRange(next.plot, near.plot, BUILDRANGE)) {
+                    next.arrives = more = true;
+                }
             }
         }
     }
     return false;
+}
+
+bool ConstructionYard::isAwaitingRange(RangeSource* source) const {
+    if(!isAwaitingReservedPlacement() || isAwaitingFoundation()) {
+        return false;
+    }
+    const ProductionQueueItem& order = currentProductionQueue.front();
+    return currentGame->getGameInitSettings().getGameOptions().retryPlannedPlacement
+        && plotTilesOk(order.itemID, order.plotX, order.plotY)
+        && !plotInOwnRange(owner, order.itemID, order.plotX, order.plotY)
+        && plannedRangeCanArrive(order, source);
 }
 
 void ConstructionYard::updateReservedPlacement() {
@@ -803,7 +837,7 @@ void ConstructionYard::updateReservedPlacement() {
     // Nothing will ever bring the plot into range (e.g. the order it was chain-planned on was
     // cancelled): waiting would hold up the whole queue, so it is cancelled and refunded.
     const bool rangeUnreachable = retry && !placeableNow && !plotInOwnRange(owner, itemID, x, y)
-        && !plannedRangeCanArrive(itemID, x, y);
+        && !plannedRangeCanArrive(order);
 
     switch(PlacementReservation::decideCompletion(placeableNow, placeableIgnoringUnits, retry, hostile, rangeUnreachable)) {
         case PlacementReservation::Completion::Cancel: {

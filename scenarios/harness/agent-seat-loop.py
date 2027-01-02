@@ -547,7 +547,7 @@ def observation_view(state, detail):
         view['economy'] = dict(state['economy'], city=city)
     if detail < 6:
         view['builders'] = [dict(builder, queue=[{key: value for key, value in order.items()
-                                                if key not in ('blocked_reason', 'blocked_since_cycle', 'blocked_seconds')}
+                                                if key not in ('blocked_reason', 'blocked_by', 'blocked_since_cycle', 'blocked_seconds')}
                                                for order in builder['queue']]) for builder in state['builders']]
     return view
 

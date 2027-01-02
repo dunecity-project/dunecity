@@ -429,6 +429,9 @@ class Desk:
                 text += ')'
             if entry.get('awaiting_concrete'):
                 text += ', finished, waiting for its concrete'
+            if entry.get('awaiting_range'):
+                text += (f", finished, waiting for plan_id {entry['awaiting_range']['plan_id']} of builder "
+                         f"{entry['awaiting_range']['builder']} to bring it into build range")
             seconds = None if starport else self.seconds_left(entry, options.get(entry['item']), speed)
             if seconds is not None:
                 text += f', {seconds:.0f} s of building left'

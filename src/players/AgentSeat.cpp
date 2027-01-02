@@ -1555,28 +1555,27 @@ class Access::Session : private SeatAudit {
         if(informedRevision>1) r["transport"]=transportState();
         return r;
     }
-    std::string blockedReason(const ConstructionYard* yard,const ProductionQueueItem& plan) const {
+    // Why the game has not placed a finished plan; a unit on the site is named in row as blocked_by.
+    std::string blockedReason(const ConstructionYard* yard,const ProductionQueueItem& plan,Json& row) const {
         if(plan.reservationFailed) return "native_fallback_replan";
         if(!yard->isAvailableToBuild(plan.itemID)) return "item_unavailable";
         const auto plot=ConstructionYard::plannedPlot(plan.itemID,plan.plotX,plan.plotY);
         for(const auto* unit:unitList) if(visible(unit) && unit->getHealth()>0 && !unit->isAFlyingUnit()) {
             const Coord at=unit->getLocation();
-            if(PlacementReservation::overlaps(plot,{at.x,at.y,1,1}))
+            if(PlacementReservation::overlaps(plot,{at.x,at.y,1,1})) {
+                row["blocked_by"]=Json::Array{unit->getObjectID(),unit->getItemID()};
                 return unit->getOwner()==&house ? "own_unit_on_site" : "visible_unit_on_site";
+            }
         }
         if(realtime>0 && !house.refineryKeepsCityFrontage(int(plan.itemID),plan.plotX,plan.plotY,true))
             return "refinery_without_city_side";
         if(game.getGameInitSettings().getGameOptions().fogOfWar) return "native_obstruction_visibility_limited";
         if(!ConstructionYard::plotTilesUsable(plan.itemID,plan.plotX,plan.plotY)) return "terrain_or_structure";
-        auto reserved=ConstructionYard::reservedFootprints(&house);
-        const auto own=std::find_if(reserved.begin(),reserved.end(),[&](const auto& p) {
-            return p.x==plot.x && p.y==plot.y && p.w==plot.w && p.h==plot.h;
-        });
-        if(own!=reserved.end()) reserved.erase(own);
-        const auto verdict=PlacementReservation::validate(plot,true,
-            [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE);
-        if(verdict==PlacementReservation::Verdict::OutOfRange) return "build_range_lost";
-        if(verdict==PlacementReservation::Verdict::Overlap) return "reserved_overlap";
+        // Other plans never refuse a finished one: concrete lies under its building on purpose.
+        bool inRange=false;
+        for(int x=plot.x;x<plot.x+plot.w;++x) for(int y=plot.y;y<plot.y+plot.h;++y)
+            inRange|=currentGameMap->isWithinBuildRange(x,y,&house);
+        if(!inRange) return "build_range_lost";
         if(realtime>0 && !house.refineryKeepsCityFrontage(int(plan.itemID),plan.plotX,plan.plotY))
             return "units_on_refinery_city_side";
         return "native_placement_wait";
@@ -1623,14 +1622,17 @@ class Access::Session : private SeatAudit {
                 if(!initial && idle.count(id) && !idle[id] && now) alert("builder_idle",id,b->getItemID());
                 idle[id]=now;
                 producerTime(id,now,cycle);
-                bool stuck=b->mayPlaceByHand();
+                const auto* yard=dynamic_cast<const ConstructionYard*>(b);
+                // A plan that waits for another one to bring it into build range is not stuck.
+                const bool held=b->mayPlaceByHand() && !(yard && yard->isAwaitingRange());
+                bool stuck=held;
                 for(const auto& q:b->getProductionQueue()) stuck|=q.reservationFailed;
                 if(!initial && !waiting[id] && stuck) alert("placement_blocked",id,b->getCurrentProducedItem());
                 waiting[id]=stuck;
-                if(const auto* yard=dynamic_cast<const ConstructionYard*>(b)) {
+                if(yard) {
                     int position=0;
                     for(const auto& plan:yard->getProductionQueue()) {
-                        const bool blocked=plan.reservationFailed || (position++==0 && yard->mayPlaceByHand());
+                        const bool blocked=plan.reservationFailed || (position++==0 && held);
                         if(!blocked || !plan.reservationID) continue;
                         const auto key=std::make_pair(id,plan.reservationID);
                         blockedPlans.insert(key); blockedSince.emplace(key,cycle);
@@ -1931,6 +1933,9 @@ class Access::Session : private SeatAudit {
                 r["shipment_seconds"]=std::max(0,port->getArrivalTimer())*GAMESPEED_DEFAULT/1000.0;
             }
             const auto* yard=dynamic_cast<const ConstructionYard*>(builder);
+            ConstructionYard::RangeSource range;
+            const bool awaitingRange=yard && yard->isAwaitingRange(&range);
+            const bool held=builder->mayPlaceByHand() && !awaitingRange;
             int position=0;
             for(const auto& q:builder->getProductionQueue()) {
                 Json p=Json::object(); p["item"]=q.itemID; p["cost"]=q.price; p["plan_id"]=q.reservationID;
@@ -1939,9 +1944,9 @@ class Access::Session : private SeatAudit {
                 if(q.foundationFor) p["concrete_for"]=q.foundationFor;
                 p["funded_credits"]=dynamic_cast<const StarPort*>(builder) ? double(q.price)
                     : position==1 ? builder->getProductionProgress().toDouble() : 0.0;
-                p["blocked"]=q.reservationFailed || (position==1 && builder->mayPlaceByHand());
-                if((q.reservationFailed || (position==1 && builder->mayPlaceByHand())) && q.reservationID) {
-                    p["blocked_reason"]=blockedReason(yard,q);
+                p["blocked"]=q.reservationFailed || (position==1 && held);
+                if((q.reservationFailed || (position==1 && held)) && q.reservationID) {
+                    p["blocked_reason"]=blockedReason(yard,q,p);
                     const auto since=blockedSince.find({builder->getObjectID(),q.reservationID});
                     if(since!=blockedSince.end()) {
                         p["blocked_since_cycle"]=since->second;
@@ -1950,6 +1955,9 @@ class Access::Session : private SeatAudit {
                 }
                 // Finished, waiting for concrete another yard still lays under its plot.
                 if(position==1 && yard && yard->isAwaitingFoundation()) p["awaiting_concrete"]=true;
+                // Finished, waiting for the plan that brings its site into build range.
+                if(position==1 && awaitingRange)
+                    p["awaiting_range"]=Json::Object{{"builder",range.yard},{"plan_id",range.reservationID}};
                 if(q.reservationID) p["at"]=Json::Array{q.plotX,q.plotY}; queue.push(std::move(p));
                 committed+=q.price-(position==1 ? builder->getProductionProgress().toDouble() : 0.0);
             }
