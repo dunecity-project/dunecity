@@ -90,6 +90,14 @@ VCPKG_ROOT=${VCPKG_ROOT:-$HOME/vcpkg}
     echo "vcpkg not found at $VCPKG_ROOT (set VCPKG_ROOT)." >&2
     exit 1
 }
+# The libraries come from the vcpkg version named in vcpkg.json, as in the GitHub builds. An older checkout does not know them.
+BASELINE=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["builtin-baseline"])' "$REPO_ROOT/vcpkg.json")
+if ! git -C "$VCPKG_ROOT" merge-base --is-ancestor "$BASELINE" HEAD 2>/dev/null; then
+    echo "Updating vcpkg to $BASELINE"
+    git -C "$VCPKG_ROOT" fetch --quiet --no-tags origin master
+    git -C "$VCPKG_ROOT" merge --quiet --ff-only "$BASELINE"
+    "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+fi
 [[ -f "$REPO_ROOT/platform/web/node_modules/p2pkit/emscripten/include/p2pkit-wasm/packet.h" ]] || {
     echo "p2pkit SDK headers missing: run 'npm ci --ignore-scripts' in platform/web." >&2
     exit 1
