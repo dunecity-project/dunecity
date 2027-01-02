@@ -225,13 +225,16 @@ Every finished game goes to the public [leaderboard](https://dunelegacy.com/dune
 
 From a terminal, `dunecity-agent bench` does the same.
 
-### Read the AI's feedback
+### What the AI learns, and what it says about the game
 
-While playing Dune Bench the AI can flag missing information, awkward orders and other limitations.
-`dunecity-agent feedback` lists the reports from finished games on this computer, grouped by game
-with a count for each category. Add `--json` for the data. The game asks no extra questions and
-keeps the reports on your computer, separate from the public scores. The summaries stay in the
-`feedback` folder of each test under `bench` when you play again. You can delete that folder.
+After every game of two minutes or more the AI gets one last question in the same chat:
+
+- **Notes for its next game.** They are short and replace the notes it had. Its next game starts with them. For normal games they are in `agent-notes/ID.txt`, in the same folder as `Dune City Agents.ini`. It is plain text: you can read it, change it or delete it. Removing the model removes its notes. Dune Bench does not use this file: there the AI starts without notes and passes them on from game to game, within Lite and Medium.
+- **What the game should do better**: missing information, awkward orders and other limitations. It can say so during a game too.
+
+`dunecity-agent feedback` lists what the AIs on this computer have said, grouped by game with a count for each category. Add `--json` for the data. The reports are in `agent-feedback` and, for Dune Bench, in the `feedback` folder of each test under `bench`. You can delete them.
+
+Reports from normal games stay on your computer. Those from Dune Bench go along when a game is sent to the leaderboard. They are not published; only the makers of Dune City read them, to improve the game. Untick **Also send what the AI says about the game**, or add `--no-share-feedback`, to leave them out. The notes are never sent.
 
 ## Cost, limits and privacy
 

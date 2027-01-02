@@ -4,7 +4,7 @@
 
 A harness is a program that receives the supplied turn state and returns a decision. The reference harness is `agent-seat-reference`; its baseline prompts, reports and finite standing-plan executor ship with the game. Leaderboard identity includes harness **version**, model ID and thinking effort, never just a model name.
 
-You may change prompts, public-reference tools, memory, planning and standing plans. Declare them, and any human assistance, in the harness metadata. The games are independent; if your program learns from one game to the next, declare that too and play them one at a time. You may inspect public game source and documentation. You must not inspect process memory, native pipes, hidden state, the live game's raw evidence directory or private output files. Do not modify the binary, data, games, starting conditions, permissions, pause rules or QuantBot's army and harvester behavior. The command adapter is a protocol boundary, not a security sandbox or remote attestation.
+You may change prompts, public-reference tools, memory, planning and standing plans. Declare them, and any human assistance, in the harness metadata. In Lite and Medium your program is asked for notes after a game and gets them back in the next one: see [After the game](#after-the-game). If it keeps anything else from one game to the next, declare that too and play the games one at a time. You may inspect public game source and documentation. You must not inspect process memory, native pipes, hidden state, the live game's raw evidence directory or private output files. Do not modify the binary, data, games, starting conditions, permissions, pause rules or QuantBot's army and harvester behavior. The command adapter is a protocol boundary, not a security sandbox or remote attestation.
 
 ## The seat
 
@@ -103,15 +103,38 @@ leave out personal details and prompt text, and omit the field when there is not
 
 Categories are `state`, `orders`, `timing`, `rules text`, `QuantBot` and `other`. Severity is `minor`,
 `significant` or `game-changing`. The harness keeps up to five different obstacles per game, with the
-turn and game time of the snapshot. It ignores invalid critiques. It never asks for another reply to
-collect feedback and never puts it in a later prompt or the score.
+turn and game time of the snapshot. It ignores invalid critiques. During the game it asks for no other
+reply to collect feedback. Feedback never counts for the score.
 
 The attempt's `feedback.jsonl` holds the reports as they arrive. The runner keeps a private summary
 per finished game under `RESULTS/feedback/`, including games without reports. Starting over keeps
 these summaries. Reusing a game in another tier does not count it again. Run
 `dunecity-agent feedback --results RESULTS` for one run or point it at the parent of several runs.
 Add `--json` for analysis. Treat model text as unverified observations. Review it before sharing.
-The public result and leaderboard submission contain neither the critiques nor their filenames.
+The public result contains neither the critiques nor their filenames. A game sent to the leaderboard takes
+its critiques along in a separate part, which is not published and only the makers of Dune City read.
+`--no-share-feedback` leaves them out.
+
+## After the game
+
+When a game of at least two minutes is over and its score is written, the AI gets one last question in the
+same chat. Nothing in the answer changes the score:
+
+```json
+{"game_id": "...", "turn_id": 90, "notes": "What decided this game ...", "improvements": []}
+```
+
+- `notes`: what it wants to remember in its next game, at most 3,000 characters. They replace the notes it
+  started with, and the next game starts with them, as `play_knowledge`. Dune Bench asks for them in Lite
+  and Medium, within each [series](SUITE.md#lite-medium-and-single-games). A game played by itself starts
+  without notes and is asked only for the improvements. Normal games keep the notes of each AI in the
+  game's user directory, in `agent-notes/ID.txt`.
+- `improvements`: up to three things that would have let it play better, in the form of the feedback above.
+  They join the other reports, marked `after_game`.
+
+Your own program gets this as one more call, with `"done": true`, the `outcome`, the record of the game in
+`management_report`, `decision_summary` and `combat`, and the question in `decision_context.instructions`. It
+may answer `{}`.
 
 ## Errors, time and scoring
 
@@ -146,4 +169,4 @@ Declare `--billing subscription`, `pay_per_use` or `unreported`. Direct MiniMax 
 {"name":"my-harness","version":"1.0.0","repository":"https://example.org/my-harness","description":"Describe actual prompt, tools, planning, memory, playbook and training inputs here.","learns_across_games":false,"human_in_the_loop":false}
 ```
 
-Use your real repository/description, not this illustrative example. Record whether previous benchmark games are learned from; disclose any preloaded playbook and training/evaluation separation. The runner records engine, requested/reported model IDs, effort, loop/configuration hashes and game order. The built-in adapters remain OMP, Claude Code, Codex and direct MiniMax. Their executables/authentication must be installed separately; the runner never installs a coding-agent engine or changes account settings. Reference runs use no cross-game coaching or post-game review. Direct MiniMax uses a shared accounting ledger and provider-advised overload backoff; there is no paid-model fallback.
+Use your real repository/description, not this illustrative example. Record whether previous benchmark games are learned from; disclose any preloaded playbook and training/evaluation separation. The runner records engine, requested/reported model IDs, effort, loop/configuration hashes and game order. The built-in adapters remain OMP, Claude Code, Codex and direct MiniMax. Their executables/authentication must be installed separately; the runner never installs a coding-agent engine or changes account settings. Reference runs take nothing from one game to the next but the model's own notes. Direct MiniMax uses a shared accounting ledger and provider-advised overload backoff; there is no paid-model fallback.

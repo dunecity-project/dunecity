@@ -739,7 +739,7 @@ msgstr "Показать или скрыть дальность стрельбы
 
 #: include/GUI/ObjectInterfaces/UnitCommandTooltips.h:82
 #: include/GUI/ObjectInterfaces/UnitOrders.h:83 include/misc/Hotkeys.h:78
-#: src/Menu/AIModelsMenu.cpp:1344 src/Menu/AIModelsMenu.cpp:1378
+#: src/Menu/AIModelsMenu.cpp:1365 src/Menu/AIModelsMenu.cpp:1399
 msgid "Stop"
 msgstr "Стоп"
 
@@ -1031,6 +1031,14 @@ msgstr "Боец"
 msgid "Both"
 msgstr "Оба"
 
+#: include/GUI/dune/AIPlayerSelector.h:190
+msgid "Reasoning level. Low is faster for live play. Auto uses the model default."
+msgstr ""
+
+#: include/GUI/dune/AIPlayerSelector.h:191
+msgid "This model controls its own reasoning."
+msgstr ""
+
 #: include/GUI/dune/JoinModeWindow.h:22
 msgid "Join this running game"
 msgstr "Присоединиться к текущей игре"
@@ -1044,13 +1052,13 @@ msgstr "Запросите слот игрока или наблюдайте з�
 #: src/GUI/dune/InGameSettingsMenu.cpp:101 src/GUI/dune/LoadSaveWindow.cpp:100
 #: src/GUI/dune/RestartDifficultyWindow.cpp:78
 #: src/GUI/dune/SaveMapWindow.cpp:75 src/GUI/dune/SaveMapWindow.cpp:130
-#: src/Game.cpp:5745 src/MapEditor/ChoamWindow.cpp:124
+#: src/Game.cpp:5748 src/MapEditor/ChoamWindow.cpp:124
 #: src/MapEditor/LoadMapWindow.cpp:132 src/MapEditor/MapSettingsWindow.cpp:313
 #: src/MapEditor/MapSettingsWindow.cpp:399 src/MapEditor/NewMapWindow.cpp:241
 #: src/MapEditor/PlayerSettingsWindow.cpp:170
 #: src/MapEditor/ReinforcementsWindow.cpp:190 src/MapEditor/TeamsWindow.cpp:169
-#: src/Menu/AIModelsMenu.cpp:228 src/Menu/AIModelsMenu.cpp:722
-#: src/Menu/AIModelsMenu.cpp:858 src/Menu/CrossplayMenu.cpp:391
+#: src/Menu/AIModelsMenu.cpp:228 src/Menu/AIModelsMenu.cpp:736
+#: src/Menu/AIModelsMenu.cpp:872 src/Menu/CrossplayMenu.cpp:391
 #: src/Menu/MultiPlayerMenu.cpp:57 src/Menu/WorkshopTransferMenu.cpp:33
 msgid "Cancel"
 msgstr "Отмена"
@@ -2269,7 +2277,7 @@ msgid "Construction Yard: pick each building's plot when you order it; the yard 
 msgstr "Строительный двор: выбирайте участок для каждого здания при заказе; двор строит очередь и ставит здания туда. Выключено: сначала стройка, потом размещение."
 
 #: src/GUI/dune/GameOptionsWindow.cpp:182 src/Menu/RandomSkirmishMenu.cpp:237
-#: src/sand.cpp:642
+#: src/sand.cpp:644
 msgid "Research Lab"
 msgstr "Лаборатория"
 
@@ -2439,7 +2447,7 @@ msgstr "Перемешивает технологии зданий одного 
 
 #: src/GUI/dune/GameOptionsWindow.cpp:328
 #: src/GUI/dune/InGameSettingsMenu.cpp:55
-#: src/GUI/dune/InGameSettingsMenu.cpp:114 src/Game.cpp:8998 src/Game.cpp:9053
+#: src/GUI/dune/InGameSettingsMenu.cpp:114 src/Game.cpp:9001 src/Game.cpp:9056
 msgid "Game speed"
 msgstr "Скорость игры"
 
@@ -2568,7 +2576,7 @@ msgstr "Самолёт %%: от порога x%.1f; покупка от 100."
 msgid "City Airplane %: of its buy score; buys at 100."
 msgstr "Самолёт %: от порога покупки; покупка от 100."
 
-#: src/GUI/dune/HouseStatsWindow.cpp:557 src/sand.cpp:688
+#: src/GUI/dune/HouseStatsWindow.cpp:557 src/sand.cpp:690
 msgid "City Airplane"
 msgstr "Городской самолёт"
 
@@ -2670,7 +2678,7 @@ msgstr "Пропустить этот уровень и перейти к сле
 msgid "Do you really want to restart this game?"
 msgstr "Вы действительно хотите начать игру заново?"
 
-#: src/GUI/dune/InGameMenu.cpp:319 src/Game.cpp:5745 src/GameInterface.cpp:322
+#: src/GUI/dune/InGameMenu.cpp:319 src/Game.cpp:5748 src/GameInterface.cpp:322
 msgid "Skip level"
 msgstr "Пропустить"
 
@@ -2840,7 +2848,7 @@ msgstr "Также доступна в редакторе карт."
 
 #: src/GUI/dune/WaitingForOtherPlayers.cpp:41
 #: src/MapEditor/ReinforcementsWindow.cpp:100 src/MapEditor/TeamsWindow.cpp:91
-#: src/Menu/AIModelsMenu.cpp:288 src/Menu/AIModelsMenu.cpp:858
+#: src/Menu/AIModelsMenu.cpp:288 src/Menu/AIModelsMenu.cpp:872
 msgid "Remove"
 msgstr "Удалить"
 
@@ -2906,16 +2914,16 @@ msgstr "бетон"
 msgid "WARNING: Power shortage! %d zones unpowered"
 msgstr "ВНИМАНИЕ: нехватка энергии! Зон без питания: %d"
 
-#: src/Game.cpp:5556
+#: src/Game.cpp:5559
 msgid "Graphics: "
 msgstr "Графика: "
 
-#: src/Game.cpp:5718
+#: src/Game.cpp:5721
 #, c-format
 msgid "Zoom %d%%"
 msgstr "Масштаб %d%%"
 
-#: src/Game.cpp:5744
+#: src/Game.cpp:5747
 msgid ""
 "Skip this level and continue to the next one?\n"
 "(Skipped levels do not count as a victory.)"
@@ -2923,23 +2931,23 @@ msgstr ""
 "Пропустить этот уровень и перейти к следующему?\n"
 "(Пропущенные уровни не засчитываются как победа.)"
 
-#: src/Game.cpp:6575
+#: src/Game.cpp:6578
 msgid "Game NOT saved: Cannot open \""
 msgstr "Игра НЕ сохранена: не удалось открыть \""
 
-#: src/Game.cpp:6907 src/Menu/CustomGamePlayers.cpp:3020
+#: src/Game.cpp:6910 src/Menu/CustomGamePlayers.cpp:3020
 msgid " disconnected!"
 msgstr " отключился!"
 
-#: src/Game.cpp:6930 src/Game.cpp:6973
+#: src/Game.cpp:6933 src/Game.cpp:6976
 msgid "Host disconnected! Game ending..."
 msgstr "Хост отключился! Игра завершается..."
 
-#: src/Game.cpp:6971
+#: src/Game.cpp:6974
 msgid "The host left before the game was decided."
 msgstr "Хост вышел до завершения игры."
 
-#: src/Game.cpp:6972
+#: src/Game.cpp:6975
 msgid ""
 "The connection to the host was interrupted.\n"
 "Please try joining again."
@@ -2947,164 +2955,164 @@ msgstr ""
 "Соединение с хостом прервано.\n"
 "Попробуйте подключиться снова."
 
-#: src/Game.cpp:7084
+#: src/Game.cpp:7087
 #, c-format
 msgid "House %s skipped its mission"
 msgstr "Дом: %s — миссия пропущена"
 
-#: src/Game.cpp:7085
+#: src/Game.cpp:7088
 #, c-format
 msgid "House %s completed its mission"
 msgstr "Дом: %s — миссия выполнена"
 
-#: src/Game.cpp:7085
+#: src/Game.cpp:7088
 #, c-format
 msgid "House %s failed its mission"
 msgstr "Дом: %s — миссия провалена"
 
-#: src/Game.cpp:7087
+#: src/Game.cpp:7090
 msgid "No house is left standing"
 msgstr "Не осталось ни одного дома"
 
-#: src/Game.cpp:7087
+#: src/Game.cpp:7090
 msgid "Time is up - no winner"
 msgstr "Время вышло — победителя нет"
 
-#: src/Game.cpp:7095
+#: src/Game.cpp:7098
 #, c-format
 msgid "House %s has won"
 msgstr "Побеждает дом: %s"
 
-#: src/Game.cpp:7098 src/MissionBriefing.cpp:88 src/MissionObjectives.cpp:203
+#: src/Game.cpp:7101 src/MissionBriefing.cpp:88 src/MissionObjectives.cpp:203
 msgid " and "
 msgstr " и "
 
-#: src/Game.cpp:7101
+#: src/Game.cpp:7104
 #, c-format
 msgid "Team %d has won: %s"
 msgstr "Побеждает команда %d: %s"
 
-#: src/Game.cpp:7211
+#: src/Game.cpp:7214
 msgid "Cheat mode enabled"
 msgstr "Режим читов включён"
 
-#: src/Game.cpp:7213
+#: src/Game.cpp:7216
 msgid "Cheat mode already enabled"
 msgstr "Режим читов уже включён"
 
-#: src/Game.cpp:7216
+#: src/Game.cpp:7219
 msgid "You win this game"
 msgstr "Вы выиграли эту игру"
 
-#: src/Game.cpp:7221
+#: src/Game.cpp:7224
 msgid "You are already in debug mode"
 msgstr "Вы уже в режиме отладки"
 
-#: src/Game.cpp:7223
+#: src/Game.cpp:7226
 msgid "Debug mode enabled"
 msgstr "Режим отладки включён"
 
-#: src/Game.cpp:7228
+#: src/Game.cpp:7231
 msgid "You are not in debug mode"
 msgstr "Вы не в режиме отладки"
 
-#: src/Game.cpp:7230
+#: src/Game.cpp:7233
 msgid "Debug mode disabled"
 msgstr "Режим отладки выключен"
 
-#: src/Game.cpp:7235
+#: src/Game.cpp:7238
 msgid "You got some credits"
 msgstr "Вы получили кредиты"
 
-#: src/Game.cpp:7244
+#: src/Game.cpp:7247
 msgid "God mode: Immortality enabled"
 msgstr "Режим бога: бессмертие включено"
 
-#: src/Game.cpp:7246
+#: src/Game.cpp:7249
 msgid "God mode: Immortality disabled"
 msgstr "Режим бога: бессмертие выключено"
 
-#: src/Game.cpp:7498
+#: src/Game.cpp:7501
 msgid "HUD overlays hidden (Ctrl+H to restore)"
 msgstr ""
 
-#: src/Game.cpp:7498
+#: src/Game.cpp:7501
 msgid "HUD overlays shown (Ctrl+H to hide)"
 msgstr ""
 
-#: src/Game.cpp:7697
+#: src/Game.cpp:7700
 msgid "Road tool selected: click rock or slab tiles to place roads."
 msgstr "Инструмент дороги выбран: нажимайте на скалы или плиты, чтобы проложить дороги."
 
-#: src/Game.cpp:8051
+#: src/Game.cpp:8054
 msgid "Attack the enemy garrison before capturing this zone."
 msgstr "Сначала уничтожьте вражеский гарнизон, чтобы захватить эту зону."
 
-#: src/Game.cpp:8130
+#: src/Game.cpp:8133
 msgid "Cannot place road on mountain."
 msgstr "Нельзя проложить дорогу на горе."
 
-#: src/Game.cpp:8136
+#: src/Game.cpp:8139
 msgid "Cannot place road on structure."
 msgstr "Нельзя проложить дорогу на здании."
 
-#: src/Game.cpp:8872
+#: src/Game.cpp:8875
 msgid " toggle · "
 msgstr " — переключить · "
 
-#: src/Game.cpp:8872
+#: src/Game.cpp:8875
 msgid "Click to place · Esc cancels"
 msgstr "ЛКМ — поставить · Esc — отмена"
 
-#: src/Game.cpp:8901
+#: src/Game.cpp:8904
 msgid "Screenshot saved"
 msgstr "Снимок экрана сохранён"
 
-#: src/Game.cpp:8904
+#: src/Game.cpp:8907
 msgid "Could not save screenshot"
 msgstr "Не удалось сохранить снимок экрана"
 
-#: src/Game.cpp:8910
+#: src/Game.cpp:8913
 msgid "Fire! Extinguish immediately!"
 msgstr "Пожар! Немедленно потушите!"
 
-#: src/Game.cpp:8916
+#: src/Game.cpp:8919
 msgid "Sandstorm approaching!"
 msgstr "Приближается песчаная буря!"
 
-#: src/Game.cpp:8922
+#: src/Game.cpp:8925
 msgid "Sandworm spotted!"
 msgstr "Замечен песчаный червь!"
 
-#: src/Game.cpp:9039
+#: src/Game.cpp:9042
 msgid " paused the game"
 msgstr " поставил игру на паузу"
 
-#: src/Game.cpp:9054
+#: src/Game.cpp:9057
 msgid "Game resumed"
 msgstr "Игра продолжена"
 
-#: src/Game.cpp:9063
+#: src/Game.cpp:9066
 msgid " resumed the game"
 msgstr " возобновил игру"
 
-#: src/Game.cpp:9096
+#: src/Game.cpp:9099
 msgid "Request sent. You can keep spectating while the host chooses."
 msgstr "Запрос отправлен. Вы можете продолжать наблюдать, пока хост решает."
 
-#: src/Game.cpp:9097
+#: src/Game.cpp:9100
 msgid "The host declined your request. You can keep spectating."
 msgstr "Хост отклонил ваш запрос. Вы можете продолжать наблюдать."
 
-#: src/Game.cpp:9098
+#: src/Game.cpp:9101
 msgid "Request to play cancelled. You are still spectating."
 msgstr "Запрос на игру отменён. Вы всё ещё наблюдаете."
 
-#: src/Game.cpp:9099
+#: src/Game.cpp:9102
 msgid "Could not send the request to play. Please try again."
 msgstr "Не удалось отправить запрос на игру. Попробуйте ещё раз."
 
-#: src/Game.cpp:9174
+#: src/Game.cpp:9177
 msgid ""
 "Joining stopped because the game state did not match the host.\n"
 "The host's game can continue. Please try joining again."
@@ -3112,44 +3120,44 @@ msgstr ""
 "Подключение остановлено: состояние игры не совпало с хостом.\n"
 "Игра хоста может продолжаться. Попробуйте подключиться снова."
 
-#: src/Game.cpp:9215
+#: src/Game.cpp:9218
 msgid "Another player stopped responding. The game has ended."
 msgstr "Другой игрок перестал отвечать. Игра завершена."
 
-#: src/Game.cpp:9386
+#: src/Game.cpp:9389
 msgid "This game is no longer identical for every player. Results may differ."
 msgstr "Состояние игры рассинхронизировалось между игроками. Результаты могут отличаться."
 
-#: src/Game.cpp:9647
+#: src/Game.cpp:9650
 msgid "Formation moves off"
 msgstr "Движение строем выкл."
 
-#: src/Game.cpp:9647
+#: src/Game.cpp:9650
 #, c-format
 msgid "Groups move in formation: %s"
 msgstr "Движение групп строем: %s"
 
-#: src/Game.cpp:9724
+#: src/Game.cpp:9727
 msgid " (keep existing player)"
 msgstr " (оставить текущего игрока)"
 
-#: src/Game.cpp:9724
+#: src/Game.cpp:9727
 msgid "Share with "
 msgstr "Общий дом: "
 
-#: src/Game.cpp:9728
+#: src/Game.cpp:9731
 msgid " (remove AI)"
 msgstr " (убрать ИИ)"
 
-#: src/Game.cpp:9728
+#: src/Game.cpp:9731
 msgid "Replace "
 msgstr "Заменить: "
 
-#: src/Game.cpp:9762
+#: src/Game.cpp:9765
 msgid "Could not prepare the join: "
 msgstr "Не удалось подготовить подключение: "
 
-#: src/Game.cpp:9969
+#: src/Game.cpp:9972
 msgid "Objectives"
 msgstr "Задачи"
 
@@ -3484,7 +3492,7 @@ msgstr "Хранилище заполнено: доходы от городск�
 msgid "Technology level "
 msgstr "Технический уровень "
 
-#: src/House.cpp:1615
+#: src/House.cpp:1616
 #, c-format
 msgid "House '%s' has been defeated."
 msgstr "Дом «%s» потерпел поражение."
@@ -4166,7 +4174,7 @@ msgstr "Играть против"
 msgid "The AI is your opponent."
 msgstr "ИИ становится вашим противником."
 
-#: src/Menu/AIModelsMenu.cpp:181 src/Menu/AIModelsMenu.cpp:954
+#: src/Menu/AIModelsMenu.cpp:181 src/Menu/AIModelsMenu.cpp:968
 msgid "Headless"
 msgstr "Без окна"
 
@@ -4174,7 +4182,7 @@ msgstr "Без окна"
 msgid "No window opens. The game waits while the AI thinks, and several games run at once."
 msgstr "Окно не открывается. Игра ждёт, пока ИИ думает, и несколько игр идут одновременно."
 
-#: src/Menu/AIModelsMenu.cpp:183 src/Menu/AIModelsMenu.cpp:955
+#: src/Menu/AIModelsMenu.cpp:183 src/Menu/AIModelsMenu.cpp:969
 msgid "Watch AI play"
 msgstr "Смотреть игру ИИ"
 
@@ -4208,13 +4216,9 @@ msgstr "ПОДКЛЮЧИТЕ СВОЙ ИИ"
 msgid ""
 "A language model can play a house: it plans buildings, production and upgrades while QuantBot moves its army. Every decision uses your own plan or API key.\n"
 "1. Connect: on the right, sign in with a Claude, ChatGPT or Google Antigravity plan, or choose a provider and paste its API key. Pick a model, then Test and add.\n"
-"2. Play: select your model on the left and press Play to watch it or play against it. Custom Game, Random Skirmish and Civilization Wars offer it as a player too.\n"
+"2. Play: select your model on the left and press Play to watch it or play against it. Custom Game, Random Skirmish and Civilization Wars offer it too. Difficulty sets its reasoning level.\n"
 "3. Dune Bench tests how well it plays: press Play, then Headless (no window, and the game waits while the AI thinks) or Watch AI play (in a window at normal speed). Finished games go on the public leaderboard."
 msgstr ""
-"Языковая модель может играть за дом: она планирует постройки, производство и улучшения, а QuantBot ведёт армию. Каждое решение расходует вашу подписку или API-ключ.\n"
-"1. Подключение: справа войдите через подписку Claude, ChatGPT или Google Antigravity либо выберите провайдера и вставьте его API-ключ. Выберите модель и нажмите «Тест и доб.».\n"
-"2. Игра: выберите модель слева и нажмите «Играть», чтобы наблюдать за ней или сразиться с ней. Её можно назначить игроком и в «Своей игре», «Случайной схватке» и «Civilization Wars».\n"
-"3. Dune Bench проверяет, как хорошо она играет: нажмите «Играть», затем «Без окна» (игра ждёт, пока ИИ думает) или «Смотреть игру ИИ» (в окне, с обычной скоростью). Законченные игры попадают в общую таблицу лидеров."
 
 #: src/Menu/AIModelsMenu.cpp:280
 msgid "Your models"
@@ -4224,7 +4228,7 @@ msgstr "Ваши модели"
 msgid "No models yet: add one on the right."
 msgstr "Моделей пока нет — добавьте справа."
 
-#: src/Menu/AIModelsMenu.cpp:286 src/Menu/AIModelsMenu.cpp:951
+#: src/Menu/AIModelsMenu.cpp:286 src/Menu/AIModelsMenu.cpp:965
 msgid "Test"
 msgstr "Тест"
 
@@ -4266,7 +4270,7 @@ msgid "Get key"
 msgstr "Получить ключ"
 
 #: src/Menu/AIModelsMenu.cpp:318 src/Menu/AIModelsMenu.cpp:351
-#: src/Menu/AIModelsMenu.cpp:811 src/Menu/AIModelsMenu.cpp:980
+#: src/Menu/AIModelsMenu.cpp:825 src/Menu/AIModelsMenu.cpp:997
 #, c-format
 msgid "Could not open %s: %s"
 msgstr "Не удалось открыть %s: %s"
@@ -4279,7 +4283,7 @@ msgstr "Список"
 msgid "Test and add"
 msgstr "Тест и доб."
 
-#: src/Menu/AIModelsMenu.cpp:344 src/Menu/AIModelsMenu.cpp:975
+#: src/Menu/AIModelsMenu.cpp:344 src/Menu/AIModelsMenu.cpp:992
 #: src/Menu/CivWarsMenu.cpp:148 src/Menu/CoopCampaignMenu.cpp:73
 #: src/Menu/CrossplayMenu.cpp:163 src/Menu/CrossplayMenu.cpp:391
 #: src/Menu/CustomGameMenu.cpp:314 src/Menu/CustomGamePlayers.cpp:506
@@ -4311,367 +4315,375 @@ msgstr "Загрузка..."
 msgid "Removing %s..."
 msgstr "Удаление %s..."
 
-#: src/Menu/AIModelsMenu.cpp:540
+#: src/Menu/AIModelsMenu.cpp:550
 msgid "Could not run the AI setup: "
 msgstr "Не удалось запустить настройку ИИ: "
 
-#: src/Menu/AIModelsMenu.cpp:570
+#: src/Menu/AIModelsMenu.cpp:580
 msgid "No models listed: type the model's name."
 msgstr "Модели не найдены — введите название модели вручную."
 
-#: src/Menu/AIModelsMenu.cpp:571
+#: src/Menu/AIModelsMenu.cpp:581
 #, c-format
 msgid "%d models: pick one or type its name."
 msgstr "Моделей: %d — выберите из списка или введите название."
 
-#: src/Menu/AIModelsMenu.cpp:589
+#: src/Menu/AIModelsMenu.cpp:599
 #, c-format
 msgid "Added %s. Choose it in a house's player list."
 msgstr "Добавлено: %s. Выберите модель в списке игроков дома."
 
-#: src/Menu/AIModelsMenu.cpp:590
+#: src/Menu/AIModelsMenu.cpp:600
 #, c-format
 msgid "Added %s: %s. Choose it in a house's player list."
 msgstr "Добавлено: %s (%s). Выберите модель в списке игроков дома."
 
-#: src/Menu/AIModelsMenu.cpp:600
+#: src/Menu/AIModelsMenu.cpp:610
 #, c-format
 msgid "%s works: %s."
 msgstr "%s работает: %s."
 
-#: src/Menu/AIModelsMenu.cpp:601
+#: src/Menu/AIModelsMenu.cpp:612
 #, c-format
 msgid "%s did not answer: %s"
 msgstr "%s не отвечает: %s"
 
-#: src/Menu/AIModelsMenu.cpp:609
+#: src/Menu/AIModelsMenu.cpp:622
 #, c-format
 msgid "Removed %s."
 msgstr "Удалено: %s."
 
-#: src/Menu/AIModelsMenu.cpp:697
+#: src/Menu/AIModelsMenu.cpp:711
 #, c-format
 msgid "%s (problem: %s)"
 msgstr "%s (проблема: %s)"
 
-#: src/Menu/AIModelsMenu.cpp:728
+#: src/Menu/AIModelsMenu.cpp:742
 #, c-format
 msgid "%s first."
 msgstr "Сначала: %s."
 
-#: src/Menu/AIModelsMenu.cpp:778 src/Menu/AIModelsMenu.cpp:830
+#: src/Menu/AIModelsMenu.cpp:792 src/Menu/AIModelsMenu.cpp:844
 msgid "Type the server's address first."
 msgstr "Сначала введите адрес сервера."
 
-#: src/Menu/AIModelsMenu.cpp:782 src/Menu/AIModelsMenu.cpp:831
+#: src/Menu/AIModelsMenu.cpp:796 src/Menu/AIModelsMenu.cpp:845
 #, c-format
 msgid "Paste your %s API key first."
 msgstr "Сначала вставьте API-ключ %s."
 
-#: src/Menu/AIModelsMenu.cpp:791
+#: src/Menu/AIModelsMenu.cpp:805
 #, c-format
 msgid "Asking %s for its models..."
 msgstr "Запрос списка моделей у %s..."
 
-#: src/Menu/AIModelsMenu.cpp:801
+#: src/Menu/AIModelsMenu.cpp:815
 msgid "Sign-in cancelled."
 msgstr "Вход отменён."
 
-#: src/Menu/AIModelsMenu.cpp:829
+#: src/Menu/AIModelsMenu.cpp:843
 msgid "Choose a model: type its name or pick one from the list."
 msgstr "Выберите модель: введите название или выберите из списка."
 
-#: src/Menu/AIModelsMenu.cpp:832
+#: src/Menu/AIModelsMenu.cpp:846
 msgid "Give the model a name."
 msgstr "Укажите имя для модели."
 
-#: src/Menu/AIModelsMenu.cpp:843 src/Menu/AIModelsMenu.cpp:849
+#: src/Menu/AIModelsMenu.cpp:857 src/Menu/AIModelsMenu.cpp:863
 #, c-format
 msgid "Asking %s for a test answer (up to a minute)..."
 msgstr "Запрос тестового ответа у %s (до минуты)..."
 
-#: src/Menu/AIModelsMenu.cpp:857
+#: src/Menu/AIModelsMenu.cpp:871
 #, c-format
 msgid "Remove %s? It is no longer offered as an AI player."
 msgstr "Удалить %s? Модель перестанет отображаться среди игроков ИИ."
 
-#: src/Menu/AIModelsMenu.cpp:867
+#: src/Menu/AIModelsMenu.cpp:881
 #, c-format
 msgid "%s cannot play yet: %s"
 msgstr "%s пока не может играть: %s"
 
-#: src/Menu/AIModelsMenu.cpp:885
+#: src/Menu/AIModelsMenu.cpp:899
 #, c-format
 msgid "%s is not offered as an AI player: press Test, or add it again."
 msgstr "%s не предлагается как игрок ИИ: нажмите «Тест» или добавьте модель снова."
 
-#: src/Menu/AIModelsMenu.cpp:911
+#: src/Menu/AIModelsMenu.cpp:925
 msgid "Easiest"
 msgstr "Простейший"
 
-#: src/Menu/AIModelsMenu.cpp:911
+#: src/Menu/AIModelsMenu.cpp:925
 msgid "Easy"
 msgstr "Лёгкий"
 
-#: src/Menu/AIModelsMenu.cpp:911 src/Menu/CivWarsMenu.cpp:93
+#: src/Menu/AIModelsMenu.cpp:925 src/Menu/CivWarsMenu.cpp:93
 #: src/Menu/OptionsMenu.cpp:411 src/Menu/RandomSkirmishMenu.cpp:133
 #: src/Menu/RandomSkirmishMenu.cpp:134
 msgid "Medium"
 msgstr "Средне"
 
-#: src/Menu/AIModelsMenu.cpp:912
+#: src/Menu/AIModelsMenu.cpp:926
 msgid "Brutal"
 msgstr "Жестокий"
 
-#: src/Menu/AIModelsMenu.cpp:912
+#: src/Menu/AIModelsMenu.cpp:926
 msgid "Hard"
 msgstr "Тяжёлый"
 
-#: src/Menu/AIModelsMenu.cpp:917
+#: src/Menu/AIModelsMenu.cpp:931
 #, c-format
 msgid "%d to %d minutes"
 msgstr "от %d до %d минут"
 
-#: src/Menu/AIModelsMenu.cpp:918
+#: src/Menu/AIModelsMenu.cpp:932
 #, c-format
 msgid "%d to %d hours"
 msgstr "от %d до %d часов"
 
-#: src/Menu/AIModelsMenu.cpp:929
+#: src/Menu/AIModelsMenu.cpp:943
 msgid "DUNE BENCH"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:933
+#: src/Menu/AIModelsMenu.cpp:947
 msgid "Select an AI and a test, choose Headless or Watch AI play, then press Run. The AI builds the base, QuantBot commands the army. A test uses your plan or API credit. It keeps running when you close this screen or the game."
 msgstr "Выберите ИИ и тест, затем «Без окна» или «Смотреть игру ИИ» и нажмите «Запустить». ИИ строит базу, QuantBot командует армией. Тест расходует вашу подписку или средства API. Он идёт и после закрытия этого экрана или игры."
 
-#: src/Menu/AIModelsMenu.cpp:937
+#: src/Menu/AIModelsMenu.cpp:951
 msgid "Select an AI"
 msgstr "Выберите ИИ"
 
-#: src/Menu/AIModelsMenu.cpp:947
+#: src/Menu/AIModelsMenu.cpp:961
 msgid "No AI models yet. Press Back to add one."
 msgstr "Моделей ИИ пока нет. Нажмите «Назад», чтобы добавить."
 
-#: src/Menu/AIModelsMenu.cpp:960 src/Menu/CrossplayMenu.cpp:93
+#: src/Menu/AIModelsMenu.cpp:974 src/Menu/CrossplayMenu.cpp:93
 msgid "Player name"
 msgstr "Имя игрока"
 
-#: src/Menu/AIModelsMenu.cpp:966
+#: src/Menu/AIModelsMenu.cpp:980
 msgid "Finished games go on the public leaderboard under this name. Empty: they are not sent."
 msgstr "Законченные игры попадают в общую таблицу лидеров под этим именем. Пусто: не отправляются."
 
-#: src/Menu/AIModelsMenu.cpp:977
+#: src/Menu/AIModelsMenu.cpp:981
+msgid "Also send what the AI says about the game"
+msgstr "Отправлять и замечания ИИ об игре"
+
+#: src/Menu/AIModelsMenu.cpp:982
+msgid "What the AI lacked or would improve. Only the makers of Dune City read it; it is not published."
+msgstr "Чего не хватило ИИ и что он улучшил бы. Читают только разработчики Dune City; это не публикуется."
+
+#: src/Menu/AIModelsMenu.cpp:994
 msgid "Leaderboard"
 msgstr "Лидеры"
 
-#: src/Menu/AIModelsMenu.cpp:1248
+#: src/Menu/AIModelsMenu.cpp:1269
 #, c-format
 msgid "%s [Running %s live]"
 msgstr "%s [Идёт вживую: %s]"
 
-#: src/Menu/AIModelsMenu.cpp:1248
+#: src/Menu/AIModelsMenu.cpp:1269
 #, c-format
 msgid "%s [Running %s]"
 msgstr "%s [Идёт: %s]"
 
-#: src/Menu/AIModelsMenu.cpp:1251
+#: src/Menu/AIModelsMenu.cpp:1272
 #, c-format
 msgid "%s [Running]"
 msgstr "%s [Идёт]"
 
-#: src/Menu/AIModelsMenu.cpp:1255
+#: src/Menu/AIModelsMenu.cpp:1276
 #, c-format
 msgid "%s [Running %d/%d]"
 msgstr "%s [Идёт %d/%d]"
 
-#: src/Menu/AIModelsMenu.cpp:1256
+#: src/Menu/AIModelsMenu.cpp:1277
 #, c-format
 msgid "%s [Starting]"
 msgstr "%s [Запуск]"
 
-#: src/Menu/AIModelsMenu.cpp:1259
+#: src/Menu/AIModelsMenu.cpp:1280
 #, c-format
 msgid "%s [Done %dW-%dL-%dD]"
 msgstr "%s [Готово %dВ-%dП-%dН]"
 
-#: src/Menu/AIModelsMenu.cpp:1259
+#: src/Menu/AIModelsMenu.cpp:1280
 #, c-format
 msgid "%s [Submitted %dW-%dL-%dD]"
 msgstr "%s [Отправлено %dВ-%dП-%dН]"
 
-#: src/Menu/AIModelsMenu.cpp:1262
+#: src/Menu/AIModelsMenu.cpp:1283
 #, c-format
 msgid "%s [Stopped %d/%d]"
 msgstr "%s [Остановлен %d/%d]"
 
-#: src/Menu/AIModelsMenu.cpp:1263
+#: src/Menu/AIModelsMenu.cpp:1284
 #, c-format
 msgid "%s (not ready)"
 msgstr "%s (не готов)"
 
-#: src/Menu/AIModelsMenu.cpp:1268
+#: src/Menu/AIModelsMenu.cpp:1289
 #, c-format
 msgid "%s (%d games)"
 msgstr "%s (%d игр)"
 
-#: src/Menu/AIModelsMenu.cpp:1269
+#: src/Menu/AIModelsMenu.cpp:1290
 #, c-format
 msgid "%s (%d x %s)"
 msgstr ""
 
-#: src/Menu/AIModelsMenu.cpp:1273
+#: src/Menu/AIModelsMenu.cpp:1294
 #, c-format
 msgid "%s, live"
 msgstr "%s, вживую"
 
-#: src/Menu/AIModelsMenu.cpp:1281
+#: src/Menu/AIModelsMenu.cpp:1302
 #, c-format
 msgid "%d games against easy to brutal opponents."
 msgstr "%d игр против противников от лёгких до жестоких."
 
-#: src/Menu/AIModelsMenu.cpp:1282
+#: src/Menu/AIModelsMenu.cpp:1303
 #, c-format
 msgid "One game against one opponent: %s."
 msgstr "Одна игра против одного противника: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1283
+#: src/Menu/AIModelsMenu.cpp:1304
 #, c-format
 msgid "One game against %d allied opponents: %s."
 msgstr "Одна игра против %d союзных противников: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1284
+#: src/Menu/AIModelsMenu.cpp:1305
 #, c-format
 msgid "One game against %d opponents: %s."
 msgstr "Одна игра против %d противников: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1286
+#: src/Menu/AIModelsMenu.cpp:1307
 #, c-format
 msgid "You watch each game in a window at normal speed, for %d minutes at most. It does not wait for the AI. Live games have their own leaderboard."
 msgstr "Вы смотрите каждую игру в окне с обычной скоростью, не дольше %d минут. Она не ждёт ИИ. Для таких игр есть своя таблица лидеров."
 
-#: src/Menu/AIModelsMenu.cpp:1290
+#: src/Menu/AIModelsMenu.cpp:1311
 #, c-format
 msgid "No window opens, and the game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s with three games at once."
 msgstr "Окно не открывается, и игра ждёт, пока ИИ думает. Его спрашивают примерно от %d до %d раз, обычно это занимает %s при трёх играх одновременно."
 
-#: src/Menu/AIModelsMenu.cpp:1294
+#: src/Menu/AIModelsMenu.cpp:1315
 #, c-format
 msgid "No window opens, and the game waits while the AI thinks. It is asked for orders about %d to %d times, which often takes %s."
 msgstr "Окно не открывается, и игра ждёт, пока ИИ думает. Его спрашивают примерно от %d до %d раз, обычно это занимает %s."
 
-#: src/Menu/AIModelsMenu.cpp:1304
+#: src/Menu/AIModelsMenu.cpp:1325
 #, c-format
 msgid "%s: won after %d min"
 msgstr "%s: победа за %d мин"
 
-#: src/Menu/AIModelsMenu.cpp:1305
+#: src/Menu/AIModelsMenu.cpp:1326
 #, c-format
 msgid "%s: lost after %d min"
 msgstr "%s: поражение за %d мин"
 
-#: src/Menu/AIModelsMenu.cpp:1306
+#: src/Menu/AIModelsMenu.cpp:1327
 #, c-format
 msgid "%s: draw after %d min, place %d of %d"
 msgstr "%s: ничья за %d мин, место %d из %d"
 
-#: src/Menu/AIModelsMenu.cpp:1307
+#: src/Menu/AIModelsMenu.cpp:1328
 #, c-format
 msgid "%s: draw after %d min"
 msgstr "%s: ничья за %d мин"
 
-#: src/Menu/AIModelsMenu.cpp:1308
+#: src/Menu/AIModelsMenu.cpp:1329
 #, c-format
 msgid "%s: lost, no usable orders"
 msgstr "%s: поражение, нет пригодных приказов"
 
-#: src/Menu/AIModelsMenu.cpp:1309
+#: src/Menu/AIModelsMenu.cpp:1330
 #, c-format
 msgid "%s: playing, %d min"
 msgstr "%s: идёт, %d мин"
 
-#: src/Menu/AIModelsMenu.cpp:1310
+#: src/Menu/AIModelsMenu.cpp:1331
 #, c-format
 msgid "%s: QuantBot plays it first, for comparison"
 msgstr "%s: для сравнения сначала играет QuantBot"
 
-#: src/Menu/AIModelsMenu.cpp:1333
+#: src/Menu/AIModelsMenu.cpp:1354
 msgid "Loading AI models..."
 msgstr "Загрузка моделей ИИ..."
 
-#: src/Menu/AIModelsMenu.cpp:1334 src/Menu/AIModelsMenu.cpp:1338
-#: src/Menu/AIModelsMenu.cpp:1344 src/Menu/AIModelsMenu.cpp:1379
+#: src/Menu/AIModelsMenu.cpp:1355 src/Menu/AIModelsMenu.cpp:1359
+#: src/Menu/AIModelsMenu.cpp:1365 src/Menu/AIModelsMenu.cpp:1400
 msgid "Run"
 msgstr "Запустить"
 
-#: src/Menu/AIModelsMenu.cpp:1337
+#: src/Menu/AIModelsMenu.cpp:1358
 msgid "Add an AI model on the Connect Your AI screen first."
 msgstr "Сначала добавьте модель ИИ на экране «Подключить свой ИИ»."
 
-#: src/Menu/AIModelsMenu.cpp:1343
+#: src/Menu/AIModelsMenu.cpp:1364
 msgid "Starting Dune Bench..."
 msgstr "Запуск Dune Bench..."
 
-#: src/Menu/AIModelsMenu.cpp:1343
+#: src/Menu/AIModelsMenu.cpp:1364
 msgid "Stopping Dune Bench..."
 msgstr "Остановка Dune Bench..."
 
-#: src/Menu/AIModelsMenu.cpp:1348
+#: src/Menu/AIModelsMenu.cpp:1369
 #, c-format
 msgid "%d won, %d lost, %d drawn"
 msgstr "побед: %d, поражений: %d, ничьих: %d"
 
-#: src/Menu/AIModelsMenu.cpp:1354
+#: src/Menu/AIModelsMenu.cpp:1375
 msgid "Checking that your AI answers..."
 msgstr "Проверяем, отвечает ли ваш ИИ..."
 
-#: src/Menu/AIModelsMenu.cpp:1355
+#: src/Menu/AIModelsMenu.cpp:1376
 #, c-format
 msgid "%d of %d games done: %s."
 msgstr "Сыграно %d из %d: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1357
+#: src/Menu/AIModelsMenu.cpp:1378
 #, c-format
 msgid "This AI is playing %s now. Stop it to start another test."
 msgstr "Этот ИИ сейчас играет: %s. Остановите его, чтобы начать другой тест."
 
-#: src/Menu/AIModelsMenu.cpp:1360
+#: src/Menu/AIModelsMenu.cpp:1381
 msgid "The game opens in its own window."
 msgstr "Игра откроется в своём окне."
 
-#: src/Menu/AIModelsMenu.cpp:1363
+#: src/Menu/AIModelsMenu.cpp:1384
 #, c-format
 msgid "Cannot benchmark this AI yet: %s"
 msgstr "Этот ИИ пока нельзя проверить: %s"
 
-#: src/Menu/AIModelsMenu.cpp:1365
+#: src/Menu/AIModelsMenu.cpp:1386
 msgid "Not played yet."
 msgstr "Ещё не сыграно."
 
-#: src/Menu/AIModelsMenu.cpp:1367
+#: src/Menu/AIModelsMenu.cpp:1388
 #, c-format
 msgid "Done and on the leaderboard: %s."
 msgstr "Готово, результаты в таблице лидеров: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1368
+#: src/Menu/AIModelsMenu.cpp:1389
 #, c-format
 msgid "Done, not on the leaderboard yet: %s."
 msgstr "Готово, но ещё не в таблице лидеров: %s."
 
-#: src/Menu/AIModelsMenu.cpp:1371
+#: src/Menu/AIModelsMenu.cpp:1392
 msgid "Stopped before the first game ended. It starts again when you run the test."
 msgstr "Остановлено до конца первой игры. Она начнётся заново, когда вы запустите тест."
 
-#: src/Menu/AIModelsMenu.cpp:1372
+#: src/Menu/AIModelsMenu.cpp:1393
 msgid "Could not start:\n"
 msgstr "Не удалось запустить:\n"
 
-#: src/Menu/AIModelsMenu.cpp:1374
+#: src/Menu/AIModelsMenu.cpp:1395
 #, c-format
 msgid "Stopped after %d of %d games (%s). Run it again to play the others."
 msgstr "Остановлено после %d из %d (%s). Запустите снова, чтобы сыграть остальные."
 
-#: src/Menu/AIModelsMenu.cpp:1379
+#: src/Menu/AIModelsMenu.cpp:1400
 msgid "Submit"
 msgstr "Отправить"
 
@@ -9325,255 +9337,255 @@ msgstr "Недопустимая общая версия."
 msgid "Conflicting server version."
 msgstr "Конфликт версий на сервере."
 
-#: src/players/AgentSeat.cpp:791
+#: src/players/AgentSeat.cpp:793
 #, c-format
 msgid "%s has lost"
 msgstr "%s: поражение"
 
-#: src/players/AgentSeat.cpp:791
+#: src/players/AgentSeat.cpp:793
 #, c-format
 msgid "%s has won"
 msgstr "%s: победа"
 
-#: src/players/AgentSeat.cpp:791
+#: src/players/AgentSeat.cpp:793
 #, c-format
 msgid "%s: a draw"
 msgstr "%s: ничья"
 
-#: src/players/AgentSeat.cpp:2978
+#: src/players/AgentSeat.cpp:3065
 #, c-format
 msgid "%s is thinking (%d s)"
 msgstr "%s думает (%d с)"
 
-#: src/sand.cpp:626
+#: src/sand.cpp:628
 msgid "Nuclear Plant"
 msgstr "Атомная станция"
 
-#: src/sand.cpp:627
+#: src/sand.cpp:629
 msgid "Police Station"
 msgstr "Полицейский участок"
 
-#: src/sand.cpp:628
+#: src/sand.cpp:630
 msgid "Residential Zone"
 msgstr "Жилая зона"
 
-#: src/sand.cpp:629
+#: src/sand.cpp:631
 msgid "Commercial Zone"
 msgstr "Торговая зона"
 
-#: src/sand.cpp:630
+#: src/sand.cpp:632
 msgid "Industrial Zone"
 msgstr "Промышленная зона"
 
-#: src/sand.cpp:631
+#: src/sand.cpp:633
 msgid "Road"
 msgstr "Дорога"
 
-#: src/sand.cpp:632
+#: src/sand.cpp:634
 msgid "Power Line"
 msgstr "Линия электропередачи"
 
-#: src/sand.cpp:633
+#: src/sand.cpp:635
 msgid "Stadium"
 msgstr "Стадион"
 
-#: src/sand.cpp:634
+#: src/sand.cpp:636
 msgid "Park"
 msgstr "Парк"
 
-#: src/sand.cpp:635
+#: src/sand.cpp:637
 msgid "Airport"
 msgstr "Аэропорт"
 
-#: src/sand.cpp:636 src/sand.cpp:637 src/sand.cpp:638
+#: src/sand.cpp:638 src/sand.cpp:639 src/sand.cpp:640
 msgid "Advanced Windtrap"
 msgstr "Улучшенный ветроуловитель"
 
-#: src/sand.cpp:639
+#: src/sand.cpp:641
 msgid "Worfinery"
 msgstr "Ворфинерия"
 
-#: src/sand.cpp:640
+#: src/sand.cpp:642
 msgid "Doublefinery"
 msgstr "Двойной завод"
 
-#: src/sand.cpp:641
+#: src/sand.cpp:643
 msgid "Tech Center"
 msgstr "Техцентр"
 
-#: src/sand.cpp:643
+#: src/sand.cpp:645
 msgid "Scoutpost"
 msgstr "Дозорный пост"
 
-#: src/sand.cpp:644
+#: src/sand.cpp:646
 msgid "Flamepost"
 msgstr "Огнемётный пост"
 
-#: src/sand.cpp:645
+#: src/sand.cpp:647
 msgid "Slowpost"
 msgstr "Замедляющий пост"
 
-#: src/sand.cpp:646
+#: src/sand.cpp:648
 msgid "Chemipost"
 msgstr "Химический пост"
 
-#: src/sand.cpp:647
+#: src/sand.cpp:649
 msgid "Love Factory"
 msgstr "Фабрика любви"
 
-#: src/sand.cpp:648
+#: src/sand.cpp:650
 msgid "Chaos Factory"
 msgstr "Фабрика хаоса"
 
-#: src/sand.cpp:651
+#: src/sand.cpp:653
 msgid "Chemical Carryall"
 msgstr "Химический карриол"
 
-#: src/sand.cpp:652
+#: src/sand.cpp:654
 msgid "Small Delivery"
 msgstr "Малая поставка"
 
-#: src/sand.cpp:653
+#: src/sand.cpp:655
 msgid "Medium Delivery"
 msgstr "Средняя поставка"
 
-#: src/sand.cpp:654
+#: src/sand.cpp:656
 msgid "Heavy Delivery"
 msgstr "Тяжёлая поставка"
 
-#: src/sand.cpp:655
+#: src/sand.cpp:657
 msgid "Support Delivery"
 msgstr "Поставка поддержки"
 
-#: src/sand.cpp:658
+#: src/sand.cpp:660
 msgid "Frigate"
 msgstr "Фрегат"
 
-#: src/sand.cpp:662
+#: src/sand.cpp:664
 msgid "Ornithopter"
 msgstr "Орнитоптер"
 
-#: src/sand.cpp:673
+#: src/sand.cpp:675
 msgid "Sonic/Devast./Devia."
 msgstr "Звук./Деваст./Девиа."
 
-#: src/sand.cpp:676
+#: src/sand.cpp:678
 msgid "Super Infantry Squad"
 msgstr "Суперотряд пехоты"
 
-#: src/sand.cpp:677
+#: src/sand.cpp:679
 msgid "Super Heavy Trooper Squad"
 msgstr "Суперотряд тяжёлой пехоты"
 
-#: src/sand.cpp:678
+#: src/sand.cpp:680
 msgid "Elite Ornithopter"
 msgstr "Элитный орнитоптер"
 
-#: src/sand.cpp:679
+#: src/sand.cpp:681
 msgid "Raider Quad"
 msgstr "Квад-рейдер"
 
-#: src/sand.cpp:680
+#: src/sand.cpp:682
 msgid "Ranged Tank"
 msgstr "Дальнобойный танк"
 
-#: src/sand.cpp:681
+#: src/sand.cpp:683
 msgid "Slow Tank"
 msgstr "Медленный танк"
 
-#: src/sand.cpp:682
+#: src/sand.cpp:684
 msgid "Capacity Harvester"
 msgstr "Вместительный харвестер"
 
-#: src/sand.cpp:683
+#: src/sand.cpp:685
 msgid "Fast Harvester"
 msgstr "Быстрый харвестер"
 
-#: src/sand.cpp:684
+#: src/sand.cpp:686
 msgid "Tame Sandworm"
 msgstr "Ручной червь"
 
-#: src/sand.cpp:685
+#: src/sand.cpp:687
 msgid "Flame Quad"
 msgstr "Огнемётный квад"
 
-#: src/sand.cpp:686
+#: src/sand.cpp:688
 msgid "Gas Infantry"
 msgstr "Газовая пехота"
 
-#: src/sand.cpp:687
+#: src/sand.cpp:689
 msgid "Flame Trooper"
 msgstr "Огнемётчик"
 
-#: src/sand.cpp:689
+#: src/sand.cpp:691
 msgid "City Helicopter"
 msgstr "Городской вертолёт"
 
-#: src/sand.cpp:690
+#: src/sand.cpp:692
 msgid "Rocket Trike"
 msgstr "Ракетный трайк"
 
-#: src/sand.cpp:691
+#: src/sand.cpp:693
 msgid "Sonic Trike"
 msgstr "Звуковой трайк"
 
-#: src/sand.cpp:692
+#: src/sand.cpp:694
 msgid "Flame Tank"
 msgstr "Огнемётный танк"
 
-#: src/sand.cpp:693
+#: src/sand.cpp:695
 msgid "Elite Launcher"
 msgstr "Элитная ракетная установка"
 
-#: src/sand.cpp:694
+#: src/sand.cpp:696
 msgid "Elite Siege Tank"
 msgstr "Элитный осадный танк"
 
-#: src/sand.cpp:695
+#: src/sand.cpp:697
 msgid "Chemical Siege Tank"
 msgstr "Химический осадный танк"
 
-#: src/sand.cpp:696
+#: src/sand.cpp:698
 msgid "Harvestank"
 msgstr "Харвестанк"
 
-#: src/sand.cpp:901
+#: src/sand.cpp:903
 msgid "fixed tile"
 msgstr "выбранная клетка"
 
-#: src/sand.cpp:903
+#: src/sand.cpp:905
 msgid "top edge"
 msgstr "верхний край"
 
-#: src/sand.cpp:904
+#: src/sand.cpp:906
 msgid "right edge"
 msgstr "правый край"
 
-#: src/sand.cpp:905
+#: src/sand.cpp:907
 msgid "bottom edge"
 msgstr "нижний край"
 
-#: src/sand.cpp:906
+#: src/sand.cpp:908
 msgid "left edge"
 msgstr "левый край"
 
-#: src/sand.cpp:907
+#: src/sand.cpp:909
 msgid "random"
 msgstr "случайно"
 
-#: src/sand.cpp:908
+#: src/sand.cpp:910
 msgid "middle"
 msgstr "центр"
 
-#: src/sand.cpp:909
+#: src/sand.cpp:911
 msgid "enemy base"
 msgstr "база врага"
 
-#: src/sand.cpp:910
+#: src/sand.cpp:912
 msgid "home base"
 msgstr "своя база"
 
-#: src/sand.cpp:1163
+#: src/sand.cpp:1205
 msgid "Waiting for host to choose the next mission..."
 msgstr "Ожидание выбора следующей миссии хостом..."
 

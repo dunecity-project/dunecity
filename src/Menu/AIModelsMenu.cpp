@@ -978,6 +978,9 @@ DuneBenchMenu::DuneBenchMenu(std::vector<AIModelsMenu::Agent> initialAgents, std
     nameTextBox.setOnTextChange([this](bool) { refreshSelection(); });
     nameHint.setTextFontSize(12);
     nameHint.setText(_("Finished games go on the public leaderboard under this name. Empty: they are not sent."));
+    shareCheckbox.setText(_("Also send what the AI says about the game"));
+    shareCheckbox.setTooltipText(_("What the AI lacked or would improve. Only the makers of Dune City read it; it is not published."));
+    shareCheckbox.setChecked(true);
     statusText.setTextFontSize(12);
 
     for(Label* label : {&agentsTitle, &testTitle, &nameLabel}) {
@@ -1048,8 +1051,10 @@ void DuneBenchMenu::layoutControls() {
     y += 30;
     const int hintHeight = std::clamp(textViewHeight(nameHint.getText(), rightWidth, 12), line + 4, 3 * line + 6);
     place(&nameHint, rightX, y, rightWidth, hintHeight);
-    y += hintHeight + 6;
-    place(&statusText, rightX, y, rightWidth, std::max(56, actionY - 8 - y));
+    y += hintHeight + 2;
+    place(&shareCheckbox, rightX, y, std::min(rightWidth, shareCheckbox.getMinimumSize().x), 22);
+    y += 26;
+    place(&statusText, rightX, y, rightWidth, std::max(34, actionY - 8 - y));
     place(&runButton, rightX, actionY, rightWidth, 28);
 
     const int bottomX = std::max(x, crest);
@@ -1136,7 +1141,8 @@ void DuneBenchMenu::pressRun() {
         const std::string playerName = trim(nameTextBox.getText());
         const BenchStatus status = statusOf(agent->id, run);
         const bool submit = status.state == "finished" && !status.submitted && !playerName.empty();
-        arguments.insert(arguments.end(), {"--name=" + playerName, "--background"});
+        arguments.insert(arguments.end(), {"--name=" + playerName, "--background",
+                                           shareCheckbox.isChecked() ? "--share-feedback" : "--no-share-feedback"});
         if(status.state == "finished" && !submit) arguments.push_back("--again");
         liveStarted = liveStarted || run.live;
     }
@@ -1162,6 +1168,7 @@ void DuneBenchMenu::finish() {
                 }
             }
             const bool firstLoad = !std::exchange(statusesLoaded, true);
+            if(firstLoad) shareCheckbox.setChecked(optionalBool(reply, "share_feedback"));
             statuses = std::move(fresh);
             showTests(readTests(reply.at("tests")));
             const AIModelsMenu::Agent* current = selectedAgent();

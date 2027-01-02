@@ -17,7 +17,6 @@ import json
 import math
 import os
 import re
-import shutil
 import tempfile
 from collections import Counter, defaultdict, deque
 from pathlib import Path
@@ -26,10 +25,11 @@ MANUAL = Path(__file__).with_name('agent-seat-brief.md')
 PAGES_TITLE = '# Pages generated for this game'
 SERIES_VERSION = 4
 CYCLE_SECONDS = 0.016  # one game cycle at the default game speed
+PERIOD_MINUTES = 5  # of a row in combat.md
 MAX_DECISIONS, MAX_REVIEWS = 6, 12
 REVIEW_DELAY, DUE_SHOWINGS = 180, 3
 VERDICTS = ('correct', 'partly', 'wrong', 'unclear')
-MAX_FEEDBACK = 5  # interface critiques kept per game
+MAX_FEEDBACK, MAX_LAST_FEEDBACK = 5, 3  # interface critiques kept: during a game, and from the question after it
 SEVERITIES = ('minor', 'significant', 'game-changing')
 FEEDBACK_CATEGORIES = ('state', 'orders', 'timing', 'rules text', 'QuantBot', 'other')
 FEEDBACK_LIMITS = dict(category=40, severity=20, intent=300, obstacle=600, suggestion=400)  # characters
@@ -196,7 +196,7 @@ orders of your NEXT reply arrive, or it stands idle while you think. Prefer orde
 arrive late. Rejected orders and the engine's reasons come back with your next decision.
 """
 
-# Kept locally. No request for a separate review or a bigger reply on ordinary turns.
+# For ordinary turns, where a longer reply costs the game time. The question after the game asks for it: agent_seat_notes.
 FEEDBACK = """INTERFACE FEEDBACK (optional): only if this turn shows an interface or QuantBot limitation
 that blocked your plan, add one final field after orders:
 "feedback":{"category":"state|orders|timing|rules text|QuantBot|other","severity":"minor|significant|game-changing",
@@ -443,7 +443,8 @@ def last_json_object(text, key=None):
     def reject(value):
         raise ValueError(f'non-finite number {value}')
 
-    decoder, found, index = json.JSONDecoder(parse_constant=reject), [], text.find('{')
+    decoder = json.JSONDecoder(parse_constant=reject, strict=False)  # Some models break a line inside a text.
+    found, index = [], text.find('{')
     while index >= 0:
         try:
             value, end = decoder.raw_decode(text, index)
@@ -2769,11 +2770,15 @@ class InterfaceFeedback:
             return None
         entry['category'] = next((c for c in FEEDBACK_CATEGORIES if c.lower() == entry['category'].lower()), 'other')
         entry['severity'] = re.sub(r'[\s_]+', '-', entry['severity'].lower())
-        return entry if entry['severity'] in SEVERITIES else None
+        if entry['severity'] not in SEVERITIES:
+            entry['severity'] = SEVERITIES[0]
+        return entry
 
-    def add(self, row, *, turn, seconds):
-        """Keep one critique; turn and seconds are the harness's own, from the state the model answered."""
-        if len(self.records) >= MAX_FEEDBACK:
+    def add(self, row, *, turn, seconds, last=False):
+        """Keep one critique; turn and seconds are the harness's own, from the state the model answered. last: the game is
+        over and the model was asked for it."""
+        said = [record.get('after_game', False) for record in self.records]
+        if said.count(last) >= (MAX_LAST_FEEDBACK if last else MAX_FEEDBACK):
             return
         entry = self.critique(row)
         if entry is None:
@@ -2782,7 +2787,7 @@ class InterfaceFeedback:
         if same in self.seen:
             return
         self.seen.add(same)
-        self.records.append(dict(turn=turn, seconds=seconds, **entry))
+        self.records.append(dict(turn=turn, seconds=seconds, **(dict(after_game=True) if last else {}), **entry))
         # Replace whole so a failed write leaves no torn line. The next critique retries this one too.
         with suppress(OSError):
             part = tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False)
@@ -2832,196 +2837,3 @@ class Waker:
 def save_prompt(path, record):
     with gzip.open(path, 'wt', encoding='utf-8') as out:
         json.dump(record, out, separators=(',', ':'))
-
-
-# Between rounds: the pages agent_seat_reflection.py --informed adds to every round's logs.
-
-REFLECTION_MEMORY_RULES = """Rules for strategy_memory. The harness keeps every earlier round's result above your memory; do not restate them.
-1. Change at most 3 things from the previous strategy memory. List them first as CHANGE 1 to CHANGE 3, each with the
-   evidence behind it. Round 1 has no earlier memory: write the first one.
-2. Mark every claim [checked] when a round's numbers or a decision verdict confirmed it, or [unchecked] while it is
-   untested. Delete claims the logs refuted.
-3. Delete anything that contradicts the manual or brief.md: they state the real rules of this game.
-4. When the round showed the benchmark, every claim about the opening, the economy, factories or the unit mix cites
-   what native QuantBot did in this seat in the same game: a number at a minute from benchmark, or a type's Native
-   built and Native units killed from combat.md (for example "native: 10 Heavy Factories by 6:00"). A claim that departs
-   from native's choice also names the round whose numbers beat it; without one it stays [unchecked].
-5. End with "TEST NEXT ROUND:" and at most 5 assumptions, each naming the number that would confirm it.
-
-"""
-REFLECTION_RULES = """INFORMED SERIES. Each round-N/ folder also holds brief.md (the rules sheet, tech tree and initial
-conditions of that round), decision-summary.md (every decision journalled in the game: what, why, the assumptions and
-expected numbers, and the later verdicts), quantbot.md (what QuantBot's army did: attack checks and why they were
-deferred, launches, your army orders, defence), losses.md (what was lost, interval by interval, beside the economy)
-and, when the benchmark was shown, benchmark.json (native QuantBot alone building in this seat in the same game). The
-prompt carries the latest round's pages as decision_summary, quantbot, losses and benchmark, and the manual as manual.
-
-""" + REFLECTION_MEMORY_RULES
-REFLECTION_RULES_V2 = """INFORMED SERIES. Each round-N/ folder also holds brief.md (the rules sheet, tech tree and initial
-conditions of that round), decision-summary.md (every decision journalled in the game: what, why, the assumptions and
-expected numbers, and the later verdicts), quantbot.md (what QuantBot's army did: attack checks and why they were
-deferred, launches, your attack orders, defence), combat.md (what your army killed and lost: the whole game, wave by
-wave, every 5 minutes and by unit type, beside native QuantBot's waves), losses.md (what was lost, interval by
-interval, beside the economy) and, when the benchmark was shown, benchmark.json (native QuantBot alone building in
-this seat in the same game). The prompt carries the latest round's pages as decision_summary, quantbot, combat, losses
-and benchmark, and the manual as manual.
-
-""" + REFLECTION_MEMORY_RULES
-
-ARMY_EVENTS = {'attack_schedule', 'attack_deferred', 'ground_hunt', 'launcher_wave_resumed', 'airlift_raid',
-               'defence_response', 'defence_declined', 'base_scramble', 'structure_lost', 'unit_lost'}
-LAUNCHES = (('ground_hunt', 'ground attacks'), ('launcher_wave_resumed', 'launcher waves resumed'),
-            ('airlift_raid', 'airlift raids'))
-PERIOD_MINUTES = 5
-REFLECTION_BENCHMARK = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income', 'income/min'),
-                        ('army_value', 'army value'), ('buildings', 'buildings'), ('enemy_buildings', 'enemy buildings'))
-REFLECTION_BENCHMARK_V2 = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income', 'income/min'),
-                           ('credits', 'credits'), ('army_value', 'army value'), ('army_value_built', 'army built'),
-                           ('army_value_lost', 'army lost'), ('army_killed_value', 'enemy value destroyed'),
-                           ('waves', 'waves'), ('enemy_harvesters', 'enemy harvesters'),
-                           ('enemy_refineries', 'enemy refineries'), ('enemy_buildings', 'enemy buildings'))
-
-
-def bounded(text, limit):
-    if len(text) <= limit:
-        return text
-    return text[:limit - 60].rsplit('\n', 1)[0] + '\n- (cut to fit; the full page is in the round folder)\n'
-
-
-def quantbot_page(attempt_dir, round_number, score, revision=1):
-    """What QuantBot's army did for the seat's house, from its seat summary or decision log."""
-    house, strategy = score.get('house'), {}
-    counts, deferred, periods, first = Counter(), Counter(), defaultdict(Counter), {}
-    summary = (score.get('management') or {}).get('quantbot_summary')
-    if isinstance(summary, dict):
-        strategy = summary.get('strategy') or {}
-        counts.update({key: int(value) for key, value in (summary.get('counts') or {}).items()})
-        deferred.update({key: int(value) for key, value in (summary.get('deferred') or {}).items()})
-        first.update(summary.get('first') or {})
-        for period, rows in (summary.get('periods') or {}).items():
-            periods[int(period)].update({key: int(value) for key, value in (rows or {}).items()})
-        has_log = True
-    else:
-        logs = sorted((attempt_dir / 'game' / 'profile' / 'ai-decisions').glob('*/events.jsonl'))
-        has_log = bool(logs)
-        for path in logs:
-            with path.open(encoding='utf-8') as stream:
-                for line in stream:
-                    row = json.loads(line)
-                    if row.get('house') != house:
-                        continue
-                    event = row.get('event')
-                    if event == 'strategy':
-                        strategy = row.get('data') or {}
-                    elif event in ARMY_EVENTS:
-                        seconds = row['cycle'] * CYCLE_SECONDS
-                        counts[event] += 1
-                        first.setdefault(event, seconds)
-                        periods[int(seconds // (PERIOD_MINUTES * 60))][event] += 1
-                        if event == 'attack_deferred':
-                            deferred[(row.get('data') or {}).get('reason', 'unknown')] += 1
-    lines = [f"# QuantBot's army in round {round_number}", '']
-    if not has_log:
-        return '\n'.join(lines + ['No QuantBot decision log was recorded for this round.']) + '\n'
-    directive = (score.get('partner') or {}).get('army_directive') or {}
-    launches = ', '.join(f'{label} {counts[event]}' + (f' (first at {clock(first[event])})' if event in first else '')
-                         for event, label in LAUNCHES)
-    lines += [f"QuantBot ran the army, defence and harvesters with strategy mix {strategy.get('mix', 'unknown')}, "
-              f"tempo {strategy.get('tempo', 'unknown')}.",
-              f"Attack checks: {counts['attack_schedule']} scheduled, {counts['attack_deferred']} deferred "
-              f"(reasons: {counts_text(deferred)}). Launches: {launches}.",
-              (f"Your army orders: attack {directive.get('attacks_ordered', 0)} "
-               f"(launched {directive.get('attacks_launched', 0)})." if revision > 1 else
-               f"Your army orders: attack {directive.get('attacks_ordered', 0)} (launched {directive.get('attacks_launched', 0)}), "
-               f"retreat {directive.get('retreats_ordered', 0)}; mode at the end: {directive.get('mode', 'auto')}."),
-              f"Defence: {counts['defence_response']} responses, {counts['defence_declined']} calls declined for want of "
-              f"reachable force, {counts['base_scramble']} base scrambles.",
-              f"Losses in QuantBot's log: {counts['structure_lost']} structures, {counts['unit_lost']} units.", '',
-              '| Minutes | Attack checks deferred | Launches | Defence responses | Declined | Scrambles | Structures lost | Units lost |',
-              '|---|---|---|---|---|---|---|---|']
-    for period in sorted(periods):
-        row = periods[period]
-        lines.append(f'| {period * PERIOD_MINUTES}-{(period + 1) * PERIOD_MINUTES} | {row["attack_deferred"]} | '
-                     f'{sum(row[event] for event, _ in LAUNCHES)} | {row["defence_response"]} | {row["defence_declined"]} | '
-                     f'{row["base_scramble"]} | {row["structure_lost"]} | {row["unit_lost"]} |')
-    return '\n'.join(lines) + '\n'
-
-
-def losses_page(round_number, timeline):
-    """Buildings and army value lost between consecutive observations, beside the economy after them."""
-    losses = timeline.get('own_building_lost') or []
-    curve = timeline.get('economy_army_curve') or []
-    lines = [f'# Losses in round {round_number}', '']
-    if not curve:
-        return '\n'.join(lines + ['No game trace was recorded for this round.']) + '\n'
-    army_lost = curve[-1].get('army_lost') or 0
-    lines += [f"Buildings lost: {len(losses)}{' or more' if len(losses) >= 160 else ''} "
-              f"({counts_text(Counter(row['name'] for row in losses), 10)}); first at "
-              f"{clock(losses[0]['seconds']) if losses else 'n/a'}. Army value lost: {number(army_lost)}.", '',
-              '| From | To | Buildings lost | Army value lost | Buildings left | Refineries | Harvesters | Income/min |',
-              '|---|---|---|---|---|---|---|---|']
-    for index, point in enumerate(curve):
-        after = curve[index + 1] if index + 1 < len(curve) else None
-        stop = after['seconds'] if after else math.inf
-        names = Counter(row['name'] for row in losses if point['seconds'] <= row['seconds'] < stop)
-        after = after or point
-        army = (after.get('army_lost') or 0) - (point.get('army_lost') or 0)
-        if army > 0 or names:
-            lines.append(f"| {clock(point['seconds'])} | {clock(after['seconds']) if after is not point else 'end'} | "
-                         f"{counts_text(names, 6) if names else '-'} | {number(army)} | {after['own_buildings']} | "
-                         f"{after['refineries']} | {after['harvesters']} | {number(after['income_per_minute'])} |")
-    return '\n'.join(lines) + '\n'
-
-
-def benchmark_text(data, revision=1):
-    """The round beside the native control game at the benchmark minutes; empty when it was not shown."""
-    columns = REFLECTION_BENCHMARK_V2 if revision > 1 else REFLECTION_BENCHMARK
-    control = data.get('control')
-    if not control:
-        return ''
-    rows = {row['minute']: row for row in data.get('minutes') or ()}
-    lines = [f"Native QuantBot alone in this seat, same game: {control.get('outcome')} at {clock(control.get('seconds'))}. "
-             'Each cell is you / native.', '',
-             '| Minute | ' + ' | '.join(label for _, label in columns) + ' |',
-             '|---|' + '---|' * len(columns)]
-    for minute in BENCHMARK_MINUTES:
-        row = rows.get(minute)
-        if row is None:
-            break
-        own, native = row['agent'], row['control']
-        lines.append(f'| {minute} | ' + ' | '.join(
-            f"{number(own.get(key))} / {number(native.get(key)) if native else 'ended'}"
-            for key, _ in columns) + ' |')
-    return '\n'.join(lines) + '\n'
-
-
-def round_pages(attempt_dir, folder, round_number, score, timeline, revision=1):
-    """Write the informed pages of one finished round into folder; return their file names."""
-    names = []
-    for name, text in (('quantbot.md', quantbot_page(attempt_dir, round_number, score, revision)),
-                       ('losses.md', losses_page(round_number, timeline))):
-        (folder / name).write_text(text, encoding='utf-8')
-        names.append(name)
-    for name in ('decision-summary.md', 'brief.md', 'benchmark.json', 'combat.md'):
-        source = attempt_dir / name
-        if not source.is_file():
-            continue
-        if name == 'benchmark.json' and 'control' not in json.loads(source.read_text(encoding='utf-8')):
-            continue  # the benchmark was not shown in this round
-        shutil.copyfile(source, folder / name)
-        names.append(name)
-    return names
-
-
-def latest_pages(folder, revision=1):
-    """The latest round's informed pages and the manual, bounded, for the reflection prompt."""
-    def page(name, limit):
-        path = folder / name
-        return bounded(path.read_text(encoding='utf-8'), limit) if path.is_file() else ''
-    pages = dict(decision_summary=page('decision-summary.md', 9000), quantbot=page('quantbot.md', 5000),
-                 losses=page('losses.md', 6000), manual=page('brief.md', 10 ** 6).split(PAGES_TITLE)[0] or manual_text(revision))
-    if revision > 1:
-        pages['combat'] = page('combat.md', 8000)
-    if (folder / 'benchmark.json').is_file():
-        pages['benchmark'] = benchmark_text(json.loads((folder / 'benchmark.json').read_text(encoding='utf-8')), revision)
-    return pages
