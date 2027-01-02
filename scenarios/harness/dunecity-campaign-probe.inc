@@ -1084,6 +1084,7 @@ int runDuneCityCampaignProbe() {
                 if(u && u->getItemID() == Unit_MCV) mcvs.push_back(static_cast<MCV*>(u));
             for(MCV* m : mcvs) m->doDeploy();
             std::set<HOUSETYPE> expanded;       // seen on the way: a rival may have shot a Refinery away by the end
+            std::set<HOUSETYPE> secondRefinery; // likewise
             for(int step = 0; step < 65000 && !game->hasFinished(); ++step) {
                 game->updateGameState();
                 if((step + 1) % 250 == 0) {
@@ -1095,7 +1096,8 @@ int runDuneCityCampaignProbe() {
                             + " Light, " + std::to_string(house->getNumItems(Structure_HeavyFactory)) + " Heavy Factory, "
                             + std::to_string(house->getNumItems(Structure_Refinery)) + " Refineries, " + std::to_string(house->getNumItems(Unit_Harvester))
                             + " Harvesters, " + std::to_string(house->getNumStructures()) + " buildings, " + std::to_string(house->getNumBuiltUnits()) + " units built)";
-                        require(!(house->getNumItems(Structure_Silo) > 0 && house->getNumItems(Structure_Refinery) < 2),
+                        if(house->getNumItems(Structure_Refinery) >= 2) secondRefinery.insert(h);
+                        require(house->getNumItems(Structure_Silo) == 0 || secondRefinery.count(h) > 0,
                                 "Razor custom skirmish AI built a Spice Silo before Refinery #2");
                         if(step + 1 == 45000)
                             require(house->getNumItems(Structure_LightFactory) > 0 && house->getNumItems(Structure_HeavyFactory) > 0
@@ -1332,12 +1334,14 @@ int runDuneCityCampaignProbe() {
             game->bReplay = false;
             game->initializeGameLoop();
             std::set<HOUSETYPE> grown;      // seen on the way: a rival may have flattened the base by the end
+            std::set<HOUSETYPE> secondRefinery;
             for(int step = 0; step < 50000 && !game->hasFinished(); ++step) {
                 game->updateGameState();
                 if((step + 1) % 250 == 0) {
                     for(HOUSETYPE h : houses) {
                         const House* house = game->getHouse(h);
-                        require(!(house->getNumItems(Structure_Silo) > 0 && house->getNumItems(Structure_Refinery) < 2),
+                        if(house->getNumItems(Structure_Refinery) >= 2) secondRefinery.insert(h);
+                        require(house->getNumItems(Structure_Silo) == 0 || secondRefinery.count(h) > 0,
                                 "Razor AI built a Spice Silo before Refinery #2");
                         if(house->getNumItems(Structure_ConstructionYard) > 0
                            && house->getNumItems(Structure_LightFactory) > 0
