@@ -4205,8 +4205,8 @@ msgid "Dune Bench: test how well it plays"
 msgstr "Dune Bench: проверка, как хорошо играет ИИ"
 
 #: src/Menu/AIModelsMenu.cpp:221
-msgid "In Dune Bench you next choose a test: Lite, Medium or one map. Finished games go on the public leaderboard. Every decision uses your plan or API credit."
-msgstr "В Dune Bench затем выберите тест: Lite, Medium или одну карту. Законченные игры попадают в общую таблицу лидеров. Каждое решение расходует вашу подписку или средства API."
+msgid "In Dune Bench you next choose a test: all games or one. Finished games go on the public leaderboard. Every decision uses your plan or API credit."
+msgstr "В Dune Bench затем выберите тест: все игры или одну. Законченные игры попадают в общую таблицу лидеров. Каждое решение расходует вашу подписку или средства API."
 
 #: src/Menu/AIModelsMenu.cpp:266
 msgid "CONNECT YOUR AI"

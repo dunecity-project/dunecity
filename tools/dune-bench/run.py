@@ -543,7 +543,7 @@ def play_cell(cell, runtime, args, results, environment, *, game_notes=None):
 
 def reuse_finished(folders, cells, identity, results):
     """Games the same model already finished in another test, with this harness on this game: a player who
-    played Lite has six of Medium's nine. They are copied with their evidence instead of played again."""
+    played single games has those of all nine. They are copied with their evidence instead of played again."""
     def comparable(run):
         harness = {key: value for key, value in run['harness'].items() if key != 'game_order'}
         return dict(suite=run['suite'], game=run['game'], harness=harness)

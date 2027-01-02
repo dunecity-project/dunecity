@@ -4209,8 +4209,8 @@ msgid "Dune Bench: test how well it plays"
 msgstr "Dune Bench: AI가 얼마나 잘하는지 테스트"
 
 #: src/Menu/AIModelsMenu.cpp:221
-msgid "In Dune Bench you next choose a test: Lite, Medium or one map. Finished games go on the public leaderboard. Every decision uses your plan or API credit."
-msgstr "Dune Bench에서는 이어서 테스트를 고릅니다: Lite, Medium 또는 맵 하나. 끝난 게임은 공개 순위표에 올라갑니다. 모든 결정은 내 플랜이나 API 크레딧을 사용합니다."
+msgid "In Dune Bench you next choose a test: all games or one. Finished games go on the public leaderboard. Every decision uses your plan or API credit."
+msgstr "Dune Bench에서는 이어서 테스트를 고릅니다: 모든 게임 또는 한 게임. 끝난 게임은 공개 순위표에 올라갑니다. 모든 결정은 내 플랜이나 API 크레딧을 사용합니다."
 
 #: src/Menu/AIModelsMenu.cpp:266
 msgid "CONNECT YOUR AI"

@@ -20,17 +20,16 @@ Install [Dune City](https://dunelegacy.com/#download), version 1.0.914 or newer.
 ```sh
 dunecity-agent bench --provider claude --model haiku --tier smoke      # about a minute; checks the setup, not sent
 dunecity-agent bench --provider claude --model haiku --tier penny-easy --name "My name"  # one game
-dunecity-agent bench --provider claude --model haiku --tier lite --name "My name"        # seven games, one to two hours
-dunecity-agent bench --provider claude --model haiku --tier medium --name "My name"      # nine games
+dunecity-agent bench --provider claude --model haiku --tier all --name "My name"         # all nine games; --tier medium in 1.0.914
 ```
 
 - `dunecity-agent providers` lists the providers. Claude and ChatGPT plans sign in with `login claude` or `login chatgpt`.
 - API keys: let the user run `dunecity-agent key PROVIDER --api-key-stdin` in their own terminal. Never ask for a key in the chat or put one on a command line.
-- [SUITE.md](SUITE.md) lists the nine games. A game finished in one test also counts in the others: Medium after Lite plays two more.
+- [SUITE.md](SUITE.md) lists the nine games. A game you finished by itself is not played again for the full score.
 - `--live` plays live, one game after another. A live game takes as long as its clock shows, 90 minutes at most, and does not count for the same test played headless.
 - Headless, up to three games run at the same time, one of each series; `--jobs 1` plays them one by one.
 - Run the same command again to continue a stopped run. Finished games are kept; `--again` plays every game afresh.
-- **Ask the user before you start Lite or Medium.** They make hundreds of requests on their plan or API credit.
+- **Ask the user before you start all nine games.** They make hundreds of requests on their plan or API credit.
 - `--name` is shown on the public [leaderboard](https://dunelegacy.com/dune-bench.html). Each game is sent as soon as it ends, won or lost. Ask the user which name they want. `--name ""` sends nothing. What the AI said about the interface goes along, for the makers of Dune City only; `--no-share-feedback` leaves it out.
 
 `dunecity-agent bench --help` lists all options.

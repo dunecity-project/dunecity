@@ -171,8 +171,8 @@ private:
 };
 
 /**
-    Dune Bench (opened from Connect Your AI, or --Open=bench): pick a saved AI and a test (Lite, Medium or
-    one map), and how it is played: headless, where the game waits while the AI thinks, or live in a window at
+    Dune Bench (opened from Connect Your AI, or --Open=bench): pick a saved AI and a test (all games
+    or one), and how it is played: headless, where the game waits while the AI thinks, or live in a window at
     normal speed. Shows how far every AI is with that test played that way.
 
     A live match is a game of its own in a second window. This menu hands it the front of the screen and

@@ -1296,7 +1296,7 @@ def bench_suite():
 
 
 def bench_tests():
-    """What a player can run: the suite's sets of games (the default first), then every game by itself."""
+    """What a player can run: all games of the suite (the default), then every game by itself."""
     manifest = bench_suite()
     from common import scenario_sides
     cells = {cell['id']: cell for cell in manifest['cells']}
@@ -1726,7 +1726,7 @@ def parser():
     item.add_argument('--share-feedback', action=argparse.BooleanOptionalAction, default=None,
                       help="with a name: also send what the AI says about the game's interface to its makers. It is not "
                            'published (default: yes, or what you last chose)')
-    item.add_argument('--tier', metavar='TEST', help='lite (default), medium, or one game such as penny-easy '
+    item.add_argument('--tier', metavar='TEST', help='all (default), or one game such as penny-easy '
                                                      '(default: asks); smoke is a quick check')
     item.add_argument('--live', action='store_true', help='play live, in a window at normal speed: the game does not wait for '
                                                            'the AI. Live games have their own leaderboard')

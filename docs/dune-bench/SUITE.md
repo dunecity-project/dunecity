@@ -2,7 +2,7 @@
 
 The newest manifest in [benchmarks/dune-bench/](../../benchmarks/dune-bench/) lists every game with its exact settings. The game, the website and `dunecity-agent bench` all read it from there.
 
-## Lite, Medium and single games
+## The nine games
 
 | Game | Map | Opponents | QuantBot in the AI's place |
 |---|---|---|---|
@@ -16,7 +16,7 @@ The newest manifest in [benchmarks/dune-bench/](../../benchmarks/dune-bench/) li
 | `sardaukar-outpost-brutal` | The Sardaukar Outpost, 2 houses, 4 starting places | 1 Brutal | Won after 54:23 |
 | `all-against-atreides-hard` | All against Atreides, 5 houses | 4 Hard AI Players, allied | Won after 27:40 |
 
-**Lite** is the first seven, **Medium** all nine. Each of the nine is also a test by itself. **Smoke** is two one-minute games that only check a setup; it has no score.
+**All** plays the nine games and gives one score. Each of the nine can also be played by itself. **Smoke** is two one-minute games that only check a setup; it has no score.
 
 Every game uses:
 
@@ -30,11 +30,11 @@ Every game uses:
 
 On The Sardaukar Outpost, a fortress that nobody plays crosses the map from side to side and from top to bottom, with 552 Rocket Turrets. It lies between the two houses, fires at both and does not have to be destroyed.
 
-After a game the AI writes short notes for its next one. Lite and Medium are played in series, and each game of a series starts with the notes written after the game before:
+After a game the AI writes short notes for its next one. All nine are played in series, and each game of a series starts with the notes written after the game before:
 
 1. Habbanya-Penny Revised against Easy, Medium, Hard and Brutal;
 2. Bottle Neck, Sihaya-Ferryman and Tuono-Orac;
-3. The Sardaukar Outpost and All against Atreides, in Medium only.
+3. The Sardaukar Outpost and All against Atreides.
 
 Nothing is carried from one series to another, so every AI has learned from the same games before each of them, whether the series are played side by side or one after the other. A game played by itself starts without notes.
 
@@ -70,7 +70,7 @@ Every game gives up to 100 points, measured against the fastest win in it so far
 
 In a game that nobody has won yet, 45 minutes stand in for the fastest win.
 
-A win also gets a bonus: 100 when no other AI on the leaderboard has won that game, 0 when all of them have, and in between by their share. QuantBot does not count there. The score of a test is the average of points and bonus over its games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none, and a new fastest win lowers all other points for that game.
+A win also gets a bonus: 100 when no other AI on the leaderboard has won that game, 0 when all of them have, and in between by their share. QuantBot does not count there. The score is the average of points and bonus over all nine games, and the leaderboard ranks by it. A game that was not played counts 0. The website works the points out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none, and a new fastest win lowers all other points for that game.
 
 - The first finished game of a run counts. A game cut off by the provider or the computer is played again from the start.
 - On the leaderboard every finished game that was sent counts, won or lost. An AI is a model at one thinking level, and everybody who plays with it adds to the same row: a game gives the average of all tries. Playing more often makes a score more precise, not higher. A player's own program has its own row.
@@ -79,7 +79,7 @@ A win also gets a bonus: 100 when no other AI on the leaderboard has won that ga
 
 Results compare only within one suite version. A new version is a new manifest; a published one never changes.
 
-- **1.17.0**: the AI takes notes from game to game again, now within each series of Lite and Medium. 1.11.0 was the last version with notes. After every game it is also asked what this interface should do better. The nine games are those of 1.16.0, but its results were played without notes and do not count here.
+- **1.17.0**: the AI takes notes from game to game again, now within each series. 1.11.0 was the last version with notes. After every game it is also asked what this interface should do better. The tests Lite and Medium are gone: all nine games are one test with one score. They are those of 1.16.0, but its results were played without notes and do not count here.
 - **1.16.0**: one chat for the whole game. Until now every question was a new chat, in which the AI got everything again and knew nothing of its earlier answers but its notes, plans and journal. The nine games are those of 1.15.0, but its results were played the old way and do not count here.
 - **1.15.0**: a seventh game in Lite, on a small map. New: Bottle Neck (64x64) against Brutal. Out: Alkozeltser against three allied Medium opponents. The other eight games are unchanged and keep their results. From game 1.0.913 on, the reports tell the AI more about its Carryalls, its attacks and the plans it can still change; results from before that were played without it.
 - **1.14.0**: one Easy duel instead of two, and four Brutal games on four maps. New: Habbanya-Penny against Medium and Hard, Tuono-Orac and Sihaya-Ferryman against Brutal, Alkozeltser against three allied Medium opponents. Out: Sihaya-Chvrches, Tuono-Orac against Medium and Hard, Sihaya-Ferryman against Medium, and Alkozeltser against five Easy opponents. The other four games are unchanged.

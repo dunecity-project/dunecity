@@ -210,8 +210,7 @@ The **CONNECT YOUR AI** screen adds models with these defaults. To change a mode
 
 On the **CONNECT YOUR AI** screen, select your model, click **Play**, then **Headless** or **Watch AI play**. The **Dune Bench** button opens the same screen. Choose a test:
 
-- **Lite**: seven games from easy to brutal opponents, one to two hours.
-- **Medium**: Lite and two big games.
+- **All**: the nine games, from easy to brutal opponents. Dune City 1.0.914 calls this test Medium.
 - One of the nine games by itself, from about 10 minutes.
 
 Then click **Run**. You can still change how it plays:

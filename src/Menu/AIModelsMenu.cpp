@@ -218,7 +218,7 @@ private:
         };
         addGroup(skirmishTitle, _("Random Skirmish"), {&rows[0], &rows[1]});
         addGroup(benchTitle, _("Dune Bench: test how well it plays"), {&rows[2], &rows[3]});
-        const std::string next = _("In Dune Bench you next choose a test: Lite, Medium or one map. Finished games go on the "
+        const std::string next = _("In Dune Bench you next choose a test: all games or one. Finished games go on the "
                                    "public leaderboard. Every decision uses your plan or API credit.");
         note.setText(next);
         note.setTextFontSize(12);

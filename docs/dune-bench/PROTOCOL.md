@@ -4,7 +4,7 @@
 
 A harness is a program that receives the supplied turn state and returns a decision. The reference harness is `agent-seat-reference`; its baseline prompts, reports and finite standing-plan executor ship with the game. Leaderboard identity includes harness **version**, model ID and thinking effort, never just a model name.
 
-You may change prompts, public-reference tools, memory, planning and standing plans. Declare them, and any human assistance, in the harness metadata. In Lite and Medium your program is asked for notes after a game and gets them back in the next one: see [After the game](#after-the-game). If it keeps anything else from one game to the next, declare that too and play the games one at a time. You may inspect public game source and documentation. You must not inspect process memory, native pipes, hidden state, the live game's raw evidence directory or private output files. Do not modify the binary, data, games, starting conditions, permissions, pause rules or QuantBot's army and harvester behavior. The command adapter is a protocol boundary, not a security sandbox or remote attestation.
+You may change prompts, public-reference tools, memory, planning and standing plans. Declare them, and any human assistance, in the harness metadata. When you play all nine games, your program is asked for notes after a game and gets them back in the next one: see [After the game](#after-the-game). If it keeps anything else from one game to the next, declare that too and play the games one at a time. You may inspect public game source and documentation. You must not inspect process memory, native pipes, hidden state, the live game's raw evidence directory or private output files. Do not modify the binary, data, games, starting conditions, permissions, pause rules or QuantBot's army and harvester behavior. The command adapter is a protocol boundary, not a security sandbox or remote attestation.
 
 ## The seat
 
@@ -125,8 +125,8 @@ same chat. Nothing in the answer changes the score:
 ```
 
 - `notes`: what it wants to remember in its next game, at most 3,000 characters. They replace the notes it
-  started with, and the next game starts with them, as `play_knowledge`. Dune Bench asks for them in Lite
-  and Medium, within each [series](SUITE.md#lite-medium-and-single-games). A game played by itself starts
+  started with, and the next game starts with them, as `play_knowledge`. Dune Bench asks for them when
+  all nine games are played, within each [series](SUITE.md#the-nine-games). A game played by itself starts
   without notes and is asked only for the improvements. Normal games keep the notes of each AI in the
   game's user directory, in `agent-notes/ID.txt`.
 - `improvements`: up to three things that would have let it play better, in the form of the feedback above.

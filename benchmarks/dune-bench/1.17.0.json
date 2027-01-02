@@ -3,7 +3,7 @@
   "suite_id": "dune-bench",
   "suite_version": "1.17.0",
   "seat_route": "observer",
-  "description": "Dune Bench 1.17.0. Lite is seven games that go from easy to brutal, Medium adds two big games, and every one of the nine can be played and submitted by itself. The AI plays a whole game in one chat and then writes short notes. Lite and Medium are played in series: Habbanya-Penny Revised from Easy to Brutal, the three other small maps, and the two big games. Each game of a series starts with the notes written after the game before. Smoke only checks a setup.",
+  "description": "Dune Bench 1.17.0. Nine games that go from easy to brutal, with one score. Every one of them can also be played and submitted by itself. The AI plays a whole game in one chat and then writes short notes. All nine are played in series: Habbanya-Penny Revised from Easy to Brutal, the three other small maps, and the two big games. Each game of a series starts with the notes written after the game before. Smoke only checks a setup.",
   "tiers": {
     "smoke": {
       "description": "Two separate one-minute Medium setup checks, one per house; no ranking.",
@@ -18,20 +18,8 @@
         0.15
       ]
     },
-    "lite": {
-      "description": "Seven games from easy to brutal on Habbanya-Penny Revised, Bottle Neck, Sihaya-Ferryman and Tuono-Orac, 90 minutes at most each. The AI takes notes from game to game. The default for players.",
-      "cell_count": 7,
-      "ranked": true,
-      "scoring": "win_rate",
-      "adaptive_rounds": true,
-      "stop_on_win": false,
-      "estimated_calls": [
-        250,
-        860
-      ]
-    },
-    "medium": {
-      "description": "Lite and two big games: The Sardaukar Outpost and All against Atreides. The AI takes notes from game to game.",
+    "all": {
+      "description": "All nine games, from easy to brutal, 90 minutes at most each. The AI takes notes from game to game.",
       "cell_count": 9,
       "ranked": true,
       "scoring": "win_rate",
@@ -152,8 +140,7 @@
     }
   },
   "player_tests": [
-    "lite",
-    "medium",
+    "all",
     "penny-easy",
     "penny-medium",
     "penny-hard",
@@ -238,8 +225,7 @@
     {
       "id": "penny-easy",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "penny-easy"
       ],
       "map": {
@@ -292,8 +278,7 @@
     {
       "id": "penny-medium",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "penny-medium"
       ],
       "map": {
@@ -346,8 +331,7 @@
     {
       "id": "penny-hard",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "penny-hard"
       ],
       "map": {
@@ -400,8 +384,7 @@
     {
       "id": "penny-brutal",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "penny-brutal"
       ],
       "map": {
@@ -454,8 +437,7 @@
     {
       "id": "bottleneck-brutal",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "bottleneck-brutal"
       ],
       "map": {
@@ -508,8 +490,7 @@
     {
       "id": "ferryman-brutal",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "ferryman-brutal"
       ],
       "map": {
@@ -562,8 +543,7 @@
     {
       "id": "tuono-orac-brutal",
       "tiers": [
-        "lite",
-        "medium",
+        "all",
         "tuono-orac-brutal"
       ],
       "map": {
@@ -616,7 +596,7 @@
     {
       "id": "sardaukar-outpost-brutal",
       "tiers": [
-        "medium",
+        "all",
         "sardaukar-outpost-brutal"
       ],
       "map": {
@@ -669,7 +649,7 @@
     {
       "id": "all-against-atreides-hard",
       "tiers": [
-        "medium",
+        "all",
         "all-against-atreides-hard"
       ],
       "map": {
