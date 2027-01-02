@@ -5,7 +5,6 @@ message before: the model still has the rest, with its own earlier answers, and 
 has just read. A chat that has grown long ends, and the next message opens a new one with a complete report. So does a
 chat in which a question failed, because nobody knows then what the model has seen.
 """
-from collections import Counter
 from contextlib import suppress
 import json
 import os
@@ -256,7 +255,7 @@ class Chat:
         self.known = self.next = None     # What the model knows; what it knows once it has answered.
         self.history = []                 # A direct API: the messages of this chat, which its client adds to.
         self.session, self.sessions = None, []  # A program's own name for this chat, and for every one there was.
-        self.counted = Counter()          # Codex counts a chat as a whole.
+        self.reported = {}                # The last token receipt: Codex and Antigravity count a chat as a whole.
         self.used = self.limit = 0
         self.closing = self.full = False  # Long, so the next message is its last; that one has been answered.
         # A model on the player's own computer has a small window and no discount for text it has read before: it gets a
@@ -320,15 +319,16 @@ class Chat:
         return session
 
     def spent(self, usage):
-        """This answer's own token receipt: Codex counts everything since the chat began."""
-        if self.engine != 'codex' or not isinstance(usage, dict):
+        """This answer's own token receipt. Codex and Antigravity count everything since the chat began, and an older Codex
+        everything since it was called."""
+        if self.engine not in ('codex', 'antigravity') or not isinstance(usage, dict):
             return usage
-        given = usage.get('input_tokens') or 0
-        whole = bool(self.counted) and given >= self.counted['input_tokens'] + self.counted['last_input']
-        own = {key: value - self.counted[key] if whole and type(value) is int else value for key, value in usage.items()}
-        total = {key: value if whole else self.counted[key] + value for key, value in usage.items() if type(value) is int}
-        self.counted = Counter(total, last_input=own.get('input_tokens') or 0)
-        return own
+        before, self.reported = self.reported, usage
+        own = {key: value - before.get(key, 0) if type(value) is int else value for key, value in usage.items()}
+        read = own.get('input_tokens', 0) + own.get('cache_read_tokens', 0)  # Codex's input holds what it read from its cache.
+        if read < self.used / 2:  # Every answer reads the whole chat: this count began anew.
+            return usage
+        return dict(own, total_tokens=read + own.get('output_tokens', 0)) if 'total_tokens' in own else own
 
     def answered(self, prompt, text, tokens):
         """The model has read the message and answered: what it knows now, and whether the chat has become long."""
@@ -336,7 +336,9 @@ class Chat:
         self.known, self.broken = self.next, 0
         self.messages += 1
         size = len(prompt) + len(text or '') + (len(self.known['system']) if opened else 0)
-        self.used = tokens or self.used + round(size / CHARACTERS_PER_TOKEN)
+        expected = self.used + round(size / CHARACTERS_PER_TOKEN)
+        # A model that called a tool has read the whole chat again for it, and its receipt counts every reading.
+        self.used = tokens if tokens and tokens < 1.75 * expected else expected
         if opened:
             self.limit = min(max(self.long, self.growth * self.used), FILLED * self.window)
         # Without a name for the chat its program cannot go on with it.
@@ -356,7 +358,7 @@ class Chat:
     def end(self):
         """The next message opens a new chat."""
         self.known = self.next = self.session = None
-        self.history, self.counted = [], Counter()
+        self.history, self.reported = [], {}
         self.messages = self.used = 0
         self.closing = self.full = False
 

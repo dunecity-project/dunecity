@@ -526,12 +526,12 @@ def decode_reply(raw, engine):
         usage = result.get('usage')
         model = result.get('model')
         return parse_decision(result.get('response'), usage, model), usage, model
-    response, usage, model, last_error = None, None, None, None
+    response, usage, model, last_error, said = None, None, None, None, None
     for line in raw.splitlines():
         event = parse_decision(line, usage, model)
         if engine == 'codex':
             if event.get('type') == 'item.completed' and event.get('item', {}).get('type') == 'agent_message':
-                response = parse_decision(event['item']['text'], usage, model)
+                said = event['item']['text']  # A remark, until the last one: that is the answer.
             if event.get('type') == 'turn.completed':
                 usage = event.get('usage')
                 last_error = None
@@ -555,6 +555,8 @@ def decode_reply(raw, engine):
                 response = parse_decision(text, usage, model)
     if engine == 'codex' and last_error:
         raise RuntimeError('Codex reconnect did not complete: ' + last_error)
+    if said is not None:
+        response = parse_decision(said, usage, model)
     if response is None:
         if last_error:
             raise RuntimeError('OMP did not recover its provider error: ' + str(last_error))

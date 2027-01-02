@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""The hosted scenario's Claude program: a model that knows only what its chat has told it. It answers with a single
+"""The hosted scenario's Claude and Codex program: a model that knows only what its chat has told it. It answers with a single
 deployment plan, or with the scripted builds and, as Fighter, an attack on the first enemy building, plus a few broken
 orders the seat has to survive. What it believes about the game goes to believed.jsonl, for the scenario to check."""
 import json
 import os
 from pathlib import Path
 import sys
+import uuid
 
 from agent_seat_chat import row_name
 from builder_policy import scripted_orders
+
+CODEX_READS = 40_000  # Tokens in one reading of a chat.
 
 
 def decision(state):
@@ -56,16 +59,22 @@ def changed(state, news):
 
 
 def main():
-    """claude -p, with one file per chat as Claude Code keeps them. The first chat as Fighter gets lost."""
-    given = dict(zip(sys.argv, sys.argv[1:]))
-    if given['--effort'] != 'high':
+    """claude -p or codex exec, with one file per chat. The first chat as Fighter gets lost."""
+    given, home = dict(zip(sys.argv, sys.argv[1:])), Path(os.environ['CLAUDE_CONFIG_DIR'])
+    codex, resumed = sys.argv[1] in ('exec', 'delete'), '--resume' in given or sys.argv[1:3] == ['exec', 'resume']
+    if codex:
+        session = sys.argv[-2] if resumed else sys.argv[-1] if sys.argv[1] == 'delete' else str(uuid.uuid4())
+    else:
+        session = given.get('--resume') or given['--session-id']
+    chat, lost = home / 'projects' / ('' if codex else 'scenario') / f'{session}.jsonl', home / 'lost'
+    if sys.argv[1] == 'delete':
+        return chat.unlink()
+    if given.get('--effort') != 'high' and 'model_reasoning_effort="high"' not in sys.argv:
         raise SystemExit('The menu-selected reasoning level never reached the model')
-    home = Path(os.environ['CLAUDE_CONFIG_DIR'])
-    session = given.get('--resume') or given['--session-id']
-    chat, lost = home / 'projects' / 'scenario' / f'{session}.jsonl', home / 'lost'
-    message = sys.stdin.read() if '--system-prompt-file' in given else sys.argv[-1]
-    if '--resume' in given:
-        state = json.loads(chat.read_text())
+    message = sys.stdin.read() if '--system-prompt-file' in given or sys.argv[-1] == '-' else sys.argv[-1]
+    readings = 0
+    if resumed:
+        state, readings = json.loads(chat.read_text())
         if 'free_army' in state and not lost.exists():
             lost.touch()
             raise SystemExit(f'No conversation found with session ID: {session}')
@@ -75,9 +84,19 @@ def main():
         state = json.loads(message.partition('\nSTATE:\n')[2])
         assert 'free_army' in state or 'INTELLIGENCE' in message and 'FULL MAP' in message
         chat.parent.mkdir(parents=True, exist_ok=True)
-    chat.write_text(json.dumps(state))
+    readings += 1 if resumed else 3
+    chat.write_text(json.dumps([state, readings]))
     with (home / 'believed.jsonl').open('a') as out:
-        out.write(json.dumps(dict(state, resumed='--resume' in given)) + '\n')
+        out.write(json.dumps(dict(state, resumed=resumed)) + '\n')
+    if codex:
+        # It calls a tool twice before the first answer of a chat, and says so. Each time it reads the chat again. Codex
+        # counts all of that, for the whole chat.
+        said = [*(() if resumed else ('I look at my tools first.',)), json.dumps(decision(state))]
+        for event in (dict(type='thread.started', thread_id=session),
+                      *(dict(type='item.completed', item=dict(type='agent_message', text=text)) for text in said),
+                      dict(type='turn.completed', usage=dict(input_tokens=CODEX_READS * readings, output_tokens=100 * readings))):
+            print(json.dumps(event))
+        return
     print(json.dumps(dict(type='result', is_error=False, session_id=session, result=json.dumps(decision(state)),
                           usage=dict(input_tokens=1000, output_tokens=100))))
 

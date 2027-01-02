@@ -721,8 +721,8 @@ def realtime_seat(build, out):
 
 def hosted_seat(build, out, *, opening=False):
     """The game hosts a configured agent profile: its bridge plays the house's builds while the game runs
-    and reports the game when it ends; a game with an agent seat records no replay. The model is a Claude program
-    that knows only what its chats have told it."""
+    and reports the game when it ends; a game with an agent seat records no replay. The model is a Claude program, or
+    a Codex program in the opening, that knows only what its chats have told it."""
     from agent_seat_chat import tidy
     out = out / ('hosted-opening' if opening else 'hosted')
     env = profile_env(out, 'dunecity')
@@ -744,10 +744,14 @@ case "$*" in
 esac
 """.replace('MODEL', model))
     cli.chmod(0o700)
+    codex = profile / 'codex'
+    codex.write_text(f'#!/bin/sh\nexec {model} "$@"\n')
+    codex.chmod(0o700)
     (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\npath = {profile}\n\n[Agent scenario]\n'
-                                                  'label = Scenario Agent\nprovider = claude\nmodel = scripted\neffort = low\n')
+                                                  f'label = Scenario Agent\nprovider = {"codex" if opening else "claude"}\n'
+                                                  'model = scripted\neffort = low\n')
     env['DUNECITY_AGENT_DIR'] = str(HERE)
-    env['CLAUDE_CONFIG_DIR'] = str(profile / 'claude-home')
+    env['CLAUDE_CONFIG_DIR'], env['CODEX_HOME'] = str(profile / 'claude-home'), str(profile / 'codex-home')
     env['SCENARIO_OUT'] = str(out)
     binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
     with (out / 'run.log').open('w') as log:
@@ -783,6 +787,10 @@ esac
     if not any(state['resumed'] for state in believed) or score['scorecard']['chats'] != (1 if opening else 3):
         raise AssertionError(f"{len(believed)} answers in {score['scorecard']['chats']} chats")
     if opening:
+        # Codex counts a chat as a whole, and the game must count every reading once: see scripted-agent.py.
+        counted, read = score['scorecard']['tokens']['input'], 40_000 * (len(believed) + 2)
+        if counted != read:
+            raise AssertionError(f'{len(believed)} answers read {read} tokens, and the game counted {counted}')
         first = json.loads((results / 'model-turns.jsonl').read_text().splitlines()[0])
         if first['results'][1].get('status') != 'queued':
             raise AssertionError('Hosted builder did not receive the informed seat attack order')
