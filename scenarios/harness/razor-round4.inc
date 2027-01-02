@@ -45,8 +45,7 @@ inline void check() {
         const auto shoot = [&](int shell) { (new Bullet(gunner->getObjectID(), &impact, &impact, shell, 20, false, nullptr))->destroy(); };
         for(const auto& [terrain, edge, dark] : {std::tuple{Terrain_Rock, false, true}, {Terrain_Rock, true, false},
                                                  {Terrain_Sand, false, false}, {Terrain_Dunes, false, false}}) {
-            if(edge) currentGameMap->setMegaDriveMetatile(20, 18, 16, Terrain_Rock);
-            else currentGameMap->setMegaDriveMetatile(20, 18, -1, terrain);
+            currentGameMap->setMegaDriveMetatile(20, 18, edge ? 16 : 124, Terrain_Rock);  // only rock reads it
             ground->setType(terrain);
             ground->damage.clear();
             int first = -1;
@@ -59,7 +58,7 @@ inline void check() {
                 require(crater.damageType == (dark ? Tile::Terrain_RockDamage : Tile::Terrain_SandDamage), "A crater has the wrong shade");
             }
         }
-        currentGameMap->setMegaDriveMetatile(20, 18, -1, Terrain_Rock);
+        currentGameMap->setMegaDriveMetatile(20, 18, 124, Terrain_Rock);
         ground->setType(Terrain_Rock);
         ground->damage.clear();
         ground->setDestroyedStructureTile(DestroyedStructure_Wall);
@@ -90,16 +89,18 @@ inline void check() {
 
     // The Death Hand lands where it is pointed.
     auto* palace = dynamic_cast<Palace*>(mine->placeStructure(NONE_ID, Structure_Palace, 4, 30, true, true));
-    require(palace != nullptr, "No Palace");
+    auto* launcher = dynamic_cast<Palace*>(theirs->placeStructure(NONE_ID, Structure_Palace, 56, 4, true, true));
+    require(palace != nullptr && launcher != nullptr, "No Palace");
     for(const Coord aim : {Coord(40, 40), Coord(25, 50), Coord(50, 25)}) {
-        palace->specialWeaponTimer = 0;
+        launcher->specialWeaponTimer = 0;
         const auto before = bulletList.size();
-        palace->doLaunchDeathhand(aim.x, aim.y);
+        launcher->doLaunchDeathhand(aim.x, aim.y);
         require(bulletList.size() == before + 1 && bulletList.back()->destination/TILESIZE == aim, "The Death Hand strays from its target");
         Bullet* missile = bulletList.back();
         bulletList.remove(missile);
         delete missile;
     }
+    remove(launcher);
 
     // A player's Saboteur waits at the Palace, or goes for the target the Palace was given; then the Sabotage order.
     {

@@ -2097,14 +2097,13 @@ def build_terrain_sheet(
 
 
 # ---------------------------------------------------------------------------
-# Craters: rock_damage.png (864x144) & sand_damage.png (432x144)
+# Craters: rock_damage.png & sand_damage.png (864x144 each)
 # ---------------------------------------------------------------------------
 
 def _make_crater_tile(
     radius: float,
     seed: int,
     on_rock: bool,
-    multi_cluster: bool = False,
 ) -> np.ndarray:
     """Single 144x144 RGBA 3D-lit crater with shattered rock fragments, radial fractures, and crisp berms."""
     u, v = make_padded_uv(TILE, pad=1)
@@ -2125,14 +2124,7 @@ def _make_crater_tile(
         h = rim + bowl
         return h, r / max(rad, 1e-4), ang
 
-    if not multi_cluster:
-        h_pad, rn_pad, ang_pad = single_bowl(0.50, 0.50, radius, seed + 11)
-    else:
-        h1, rn1, ang1 = single_bowl(0.41, 0.43, radius * 0.80, seed + 11)
-        h2, rn2, ang2 = single_bowl(0.61, 0.58, radius * 0.64, seed + 29)
-        h_pad = np.minimum(h1, h2) + np.maximum(0.0, h1) + np.maximum(0.0, h2)
-        rn_pad = np.minimum(rn1, rn2)
-        ang_pad = np.where(rn1 < rn2, ang1, ang2)
+    h_pad, rn_pad, ang_pad = single_bowl(0.50, 0.50, radius, seed + 11)
 
     noise_fine_pad = periodic_fbm(u, v, ((16, 0.45), (32, 0.35), (64, 0.20)), seed=seed + 41, smooth=False)
     h_pad += (noise_fine_pad - 0.5) * 0.08 * smoothstep(1.6, 0.4, rn_pad)
@@ -2203,19 +2195,39 @@ def _make_crater_tile(
     return to_uint8_rgba(rgb, alpha * 255.0)
 
 
+def with_grown_craters(singles: Image.Image) -> Image.Image:
+    """Cells 0 and 1 hold one small and one large crater. Every further hit moves two cells on, as on the
+    console: cells 2 to 5 are made of the same two craters, each pair holding more and larger ones."""
+    small, large = (singles.crop((i * TILE, 0, (i + 1) * TILE, TILE)) for i in range(2))
+    sheet = Image.new("RGBA", (6 * TILE, TILE))
+    sheet.paste(small, (0, 0))
+    sheet.paste(large, (TILE, 0))
+    grown = [
+        [(small, 0.40, 0.62), (small, 0.66, 0.36)],
+        [(large, 0.38, 0.40), (small, 0.72, 0.64)],
+        [(large, 0.38, 0.62), (small, 0.72, 0.33)],
+        [(large, 0.36, 0.33), (large, 0.68, 0.56), (small, 0.34, 0.74)],
+    ]
+    size = round(TILE * 0.8)
+    for cell, craters in enumerate(grown, start=2):
+        tile = Image.new("RGBA", (TILE, TILE))
+        for crater, x, y in craters:
+            layer = Image.new("RGBA", (TILE, TILE))
+            layer.paste(crater.resize((size, size), Image.LANCZOS), (round(x * TILE - size / 2), round(y * TILE - size / 2)))
+            tile = Image.alpha_composite(tile, layer)
+        sheet.paste(tile, (cell * TILE, 0))
+    return sheet
+
+
 def build_rock_damage() -> Image.Image:
     specs = [
-        (0.18, 1001, False),
-        (0.26, 1013, False),
-        (0.21, 1021, False),
-        (0.28, 1033, False),
-        (0.22, 1049, True),
-        (0.30, 1061, False),
+        (0.18, 1001),
+        (0.26, 1013),
     ]
     sheet = np.zeros((TILE, len(specs) * TILE, 4), dtype=np.uint8)
-    for i, (rad, seed, cluster) in enumerate(specs):
-        sheet[:, i * TILE : (i + 1) * TILE] = _make_crater_tile(rad, seed, on_rock=True, multi_cluster=cluster)
-    return Image.fromarray(sheet, mode="RGBA")
+    for i, (rad, seed) in enumerate(specs):
+        sheet[:, i * TILE : (i + 1) * TILE] = _make_crater_tile(rad, seed, on_rock=True)
+    return with_grown_craters(Image.fromarray(sheet, mode="RGBA"))
 
 
 def _make_sand_crater_tile(
@@ -2223,7 +2235,6 @@ def _make_sand_crater_tile(
     cx: float,
     cy: float,
     seed: int,
-    secondary: Tuple[float, float, float] | None = None,
 ) -> np.ndarray:
     """
     Naturalized, dry, crisp granular sand blast crater (55-75% of tile, NOT a giant
@@ -2254,11 +2265,6 @@ def _make_sand_crater_tile(
         return rim + bowl, r / max(rad, 1e-4), ang
 
     h_pad, rn_pad, ang_pad = sand_pit(cx, cy, radius, seed + 11)
-    if secondary is not None:
-        h2, rn2, ang2 = sand_pit(secondary[0], secondary[1], secondary[2], seed + 29)
-        h_pad = np.minimum(h_pad, h2) + np.maximum(0.0, h_pad) * 0.65 + np.maximum(0.0, h2) * 0.65
-        rn_pad = np.minimum(rn_pad, rn2)
-        ang_pad = np.where(rn_pad == rn2, ang2, ang_pad)
 
     noise_fine_pad = periodic_fbm(u, v, ((24, 0.45), (48, 0.35), (96, 0.20)), seed=seed + 41, smooth=False)
     h_pad += (noise_fine_pad - 0.5) * 0.11 * smoothstep(1.45, 0.35, rn_pad)
@@ -2328,16 +2334,15 @@ def _make_sand_crater_tile(
 
 
 def build_sand_damage() -> Image.Image:
-    # 3 distinct, varied, naturally scaled dry sand blast craters (~55%, ~68%, ~74% of tile)
+    # Dry sand blast craters, ~55% and ~68% of the tile
     specs = [
-        (0.165, 0.47, 0.52, 1103, None),
-        (0.205, 0.53, 0.48, 1117, None),
-        (0.185, 0.44, 0.46, 1129, (0.62, 0.59, 0.115)),
+        (0.165, 0.47, 0.52, 1103),
+        (0.205, 0.53, 0.48, 1117),
     ]
     sheet = np.zeros((TILE, len(specs) * TILE, 4), dtype=np.uint8)
-    for i, (rad, cx, cy, seed, sec) in enumerate(specs):
-        sheet[:, i * TILE : (i + 1) * TILE] = _make_sand_crater_tile(rad, cx, cy, seed, secondary=sec)
-    return Image.fromarray(sheet, mode="RGBA")
+    for i, (rad, cx, cy, seed) in enumerate(specs):
+        sheet[:, i * TILE : (i + 1) * TILE] = _make_sand_crater_tile(rad, cx, cy, seed)
+    return with_grown_craters(Image.fromarray(sheet, mode="RGBA"))
 
 
 # ---------------------------------------------------------------------------
