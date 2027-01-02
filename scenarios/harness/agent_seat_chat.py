@@ -294,10 +294,21 @@ class Chat:
                 parts.append(f'{title}, changes:\n' + json.dumps(fields, separators=(',', ':')))
         return '\n'.join(part for part in parts if part)
 
-    def correction(self, text):
-        """A message that only says what was wrong with the last answer."""
+    def say(self, text):
+        """A message that is no report: what was wrong with the last answer, or a question about the whole game."""
         self.next = self.known
         return text
+
+    def begin(self, system):
+        """The next message opens a new chat, and is no report."""
+        self.end()
+        self.number += 1
+        self.next = dict(system=system, text='', context={}, state={})
+
+    @property
+    def goes_on(self):
+        """Whether one more message fits, also after the one a chat ends with."""
+        return not self.opening and not self.single and not (self.engine in ('codex', 'antigravity') and self.session is None)
 
     def received(self, raw):
         """A program has answered: under what name it goes on with this chat, and how much its model can read."""

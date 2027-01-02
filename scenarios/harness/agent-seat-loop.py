@@ -21,6 +21,7 @@ import threading
 import time
 from agent_seat import GameClosed, HostedGame, NativeShutdownError, arguments, game_from_args, request_bytes
 from agent_seat_chat import Chat, new_session
+import agent_seat_notes as game_notes
 import agent_seat_platform
 from agent_seat_report import ManagementReport, compact_state, picture, summary
 from agent_seat_plans import StandingPlan, editable_plan_ids, reconcile_yard_edits
@@ -29,19 +30,11 @@ from agent_seat_watch import write_watch_page
 HARNESS_REVISION = 'cadence-v2'
 CHAT_REVISION = 'informed-v3'  # The informed seat, asked in one chat for the whole game.
 MAX_ANALYST_BYTES = 4000
-MAX_PRIOR_MEMORY_BYTES = 14000
 # The informed seat reads the last complete JSON object holding this key, so prose around a reply is tolerated.
 TOLERANT_JSON_KEY = None
 # Engines called over HTTP inside the planner thread: no model process to start or kill. chatgpt (a
 # ChatGPT plan's) needs a sign-in, so only dunecity-agent's play starts it.
 API_ENGINES = ('minimax', 'anthropic', 'openai', 'chatgpt')
-
-
-def read_prior_memory(path):
-    text = Path(path).read_text(encoding='utf-8')
-    if len(text.encode('utf-8')) > MAX_PRIOR_MEMORY_BYTES:
-        raise ValueError(f'Prior memory exceeds {MAX_PRIOR_MEMORY_BYTES} UTF-8 bytes')
-    return text
 
 
 def read_analyst_brief(path):
@@ -66,7 +59,8 @@ cancel: {"op":"cancel","builder":ID,"plan_id":PLAN} or {"op":"cancel","builder":
 reorder_plans: {"op":"reorder_plans","builder":ID,"plan_ids":[REMAINING_EDITABLE_IDS_IN_ORDER]}
 Each yard lists editable_plan_ids. Use plan_id from that yard, never a sequence number.
 Concrete marked concrete_for follows its building automatically. Cancel only the building.
-Reorder every remaining editable ID exactly once. After moving or reordering, read the new IDs.
+Reorder every remaining editable ID exactly once. Plans that stay first keep their IDs and the work done on them. The others
+are planned again under new IDs: read those.
 upgrade, repair, sell, research, dispatch: {"op":"OP","builder":ID}.
 Yards use plan, factories queue units. Research needs an owned Research Lab.
 Starport queues need dispatch. No army/movement orders. Every order is revalidated by the engine.
@@ -274,41 +268,14 @@ def planning_view(state, args):
     deadline = args.minutes * 60
     skirmish = bool(getattr(args, 'skirmish', None) or getattr(args, 'custom_map', None))
     roster = opponents(args)
-    total_rounds = getattr(args, 'total_rounds', None)
-    round_num = getattr(args, 'round', None)
-    if total_rounds and total_rounds > 1:
-        if getattr(args, 'multi_map', False):
-            objective = (
-                f'Game {round_num} of {total_rounds} in a multi-map learning series ({args.minutes}-minute draw limit). '
-                'Eliminate every opposing house to win — every game counts toward your final win rate. '
-                f'A {args.minutes}-minute time_limit without elimination is a draw. '
-                f"QuantBot {args.partner_difficulty} commands your army; you alone choose this house's builds."
-            )
-        else:
-            objective = (
-                f'Round {round_num} of {total_rounds} on this scenario ({args.minutes}-minute draw limit). '
-                'Eliminate every opposing house to win — winning on an earlier round achieves a better benchmark score. '
-                f'A {args.minutes}-minute time_limit without elimination is a draw; if you cannot win yet, survive as long as possible. '
-                f"QuantBot {args.partner_difficulty} commands your army; you alone choose this house's builds."
-            )
-        if roster:
-            objective += ' match.opponents lists the enemy houses and their AI.'
-        if round_num and round_num > 1:
-            if getattr(args, 'multi_map', False):
-                objective += (' Your own post-game assessment and strategy memory from earlier game(s) are in '
-                              'decision_context.play_knowledge — apply the transferable lessons to this map.')
-            else:
-                objective += (' Your own post-game assessment and strategy memory from earlier round(s) are in '
-                              'decision_context.play_knowledge — apply what you learned and adapt.')
-    else:
-        objective = ('Eliminate every opposing house: destroy their bases until the native game declares victory. '
-                     f'Income, surviving army and a time_limit are NOT wins. QuantBot {args.partner_difficulty} commands '
-                     "your army; you alone choose this house's builds. match.opponents lists the enemy houses and their AI."
-                     if roster else
-                     'Eliminate the opposing house: destroy its base until the native game declares victory. '
-                     'Income, surviving army and a time_limit are NOT wins. QuantBot commands both armies at '
-                     "the same selected difficulty; you alone choose this house's builds." if skirmish else
-                     'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
+    objective = ('Eliminate every opposing house: destroy their bases until the native game declares victory. '
+                 f'Income, surviving army and a time_limit are NOT wins. QuantBot {args.partner_difficulty} commands '
+                 "your army; you alone choose this house's builds. match.opponents lists the enemy houses and their AI."
+                 if roster else
+                 'Eliminate the opposing house: destroy its base until the native game declares victory. '
+                 'Income, surviving army and a time_limit are NOT wins. QuantBot commands both armies at '
+                 "the same selected difficulty; you alone choose this house's builds." if skirmish else
+                 'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
     view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
                          objective=objective)
     if getattr(args, 'loss_on_last_building', False):
@@ -317,11 +284,6 @@ def planning_view(state, args):
         view['match']['loss_on_last_building'] = True
     if state.get('match', {}).get('concrete_first'):
         view['match']['concrete_first'] = True
-    if total_rounds:
-        view['match'].update(round=round_num, total_rounds=total_rounds)
-        prior_rounds = getattr(args, 'prior_rounds', None)
-        if prior_rounds is not None:
-            view['match']['prior_rounds'] = prior_rounds
     if getattr(args, 'describe_match', False):
         view['match'].update(map=args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}'),
                              controlled_house=args.house, army_commander_difficulty=args.partner_difficulty,
@@ -711,6 +673,52 @@ def prepare_turn(args, game, state, previous, next_turn):
     return text
 
 
+def exchange(args, chat, system, prompt, command_input, directory, name, state, timeout, **record):
+    """Send the model one message and read its answer: (the answer, its tokens, the model's own name, seconds). A chat goes
+    on from the two."""
+    command, stdin, engine = engine_command(args, system, prompt, directory, command_input,
+                                            None if chat is None or chat.single else chat)
+    path, answered = directory / f'{name}.agent.json', False
+    if getattr(args, 'informed', False) or chat is not None:
+        from agent_seat_informed import save_prompt
+        save_prompt(directory / f'{name}.prompt.json.gz', dict(
+            engine=engine, turn_id=state['turn_id'], **record,
+            **({} if chat is None else dict(chat=chat.number, message=chat.messages + 1)),
+            input=stdin if stdin is not None else prompt if engine in API_ENGINES else command[-1]))
+
+    def receipt(usage, reply):
+        """The tokens of this answer."""
+        nonlocal answered
+        answered = True
+        if chat is None:
+            return usage
+        usage = chat.spent(usage)
+        counts = token_counts(usage)
+        chat.answered(prompt, reply, counts and counts['total'])
+        return usage
+
+    try:
+        if engine in API_ENGINES:
+            text, usage, model, latency = args.api_client.complete(
+                args.model, system, prompt, timeout, path, state['game_id'], getattr(args, 'effort', 'low'),
+                **({} if chat is None or chat.single else dict(history=chat.history)))
+            usage = receipt(usage, text)
+            return parse_decision(text, usage, model), usage, model, latency
+        raw, latency = run_cli(command, stdin, path, directory / f'{name}.agent.stderr', timeout, engine)
+        if chat is not None:
+            chat.received(raw)
+        try:
+            response, usage, model = decode_reply(raw, engine)
+        except DecisionFormatError as error:
+            error.usage = receipt(error.usage, raw)
+            raise
+        return response, receipt(usage, raw), model, latency
+    except DecisionFormatError:
+        if chat is not None and not answered:
+            chat.end()
+        raise
+
+
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
     """Ask for one decision: (orders, what else the reply holds). A reply that is no decision is asked for once more.
     With args.chat the question is the next message of that chat, and only a new chat is sent everything."""
@@ -790,6 +798,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                      'an unchanged failed order: inspect current ownership, funds, health, repairing status '
                      'and prerequisites. Wait for a meaningful change or the next timer; [] is valid. '
                      'Combat-unit losses alone do not require another economic decision.\n')
+    if knowledge and getattr(args, 'game_notes', None):
+        instructions += game_notes.STARTED_WITH
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
@@ -811,7 +821,6 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         return json.dumps(dict(extra, management_report=report, **seen,
                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
 
-    effort = getattr(args, 'effort', 'low')
     turn = state['turn_id']
     tag = f".fix{fix['batch']}" if fix else ''
     attempts, side, unusable = [], [], False
@@ -823,22 +832,11 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             raise DecisionFormatError(message, usage, actual_model)
         side.append(message)
 
-    def receipt(usage, reply):
-        """The tokens of this answer. Its chat then goes on from this question and this answer."""
-        nonlocal answered
-        answered = True
-        if chat is None:
-            return usage
-        usage = chat.spent(usage)
-        counts = token_counts(usage)
-        chat.answered(prompt, reply, counts and counts['total'])
-        return usage
-
     while True:
         if chat is None:
             prompt, opening = complete(context, visible_state) + correction, True
         elif correction and not chat.opening and not chat.single:
-            prompt, opening = chat.correction(correction.strip()), False
+            prompt, opening = chat.say(correction.strip()), False
         else:
             text = (args.reading + '\n' if informed else '') + management
             news = fixing or (args.news if informed else '')
@@ -846,35 +844,12 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             opening = chat.opening
         if args.command and correction:
             context['format_correction'] = correction.strip()
-        command, stdin, engine = engine_command(args, system, prompt, directory, command_input,
-                                                None if chat is None or chat.single else chat)
-        started, latency, answered = time.monotonic(), None, False
+        started, latency = time.monotonic(), None
         try:
-            raw_path = directory / f'turn-{turn}{suffix}.agent.json'
-            if informed or chat is not None:
-                from agent_seat_informed import save_prompt
-                save_prompt(directory / f'turn-{turn}{suffix}.prompt.json.gz', dict(
-                    engine=engine, turn_id=turn, attempt=len(attempts), brief_sha256=getattr(args, 'brief_sha256', None),
-                    **({} if chat is None else dict(chat=chat.number, message=chat.messages + 1)),
-                    **(dict(instructions=instructions + (chat.rules if chat is not None else '')) if opening else {}),
-                    input=stdin if stdin is not None else prompt if engine in API_ENGINES else command[-1]))
-            if engine in API_ENGINES:
-                text, usage, actual_model, latency = args.api_client.complete(
-                    args.model, system, prompt, args.agent_timeout, raw_path, state['game_id'], effort,
-                    **({} if chat is None or chat.single else dict(history=chat.history)))
-                usage = receipt(usage, text)
-                response = parse_decision(text, usage, actual_model)
-            else:
-                raw, latency = run_cli(command, stdin, raw_path, directory / f'turn-{turn}{suffix}.agent.stderr',
-                                       args.agent_timeout, engine)
-                if chat is not None:
-                    chat.received(raw)
-                try:
-                    response, usage, actual_model = decode_reply(raw, engine)
-                except DecisionFormatError as error:
-                    error.usage = receipt(error.usage, raw)
-                    raise
-                usage = receipt(usage, raw)
+            response, usage, actual_model, latency = exchange(
+                args, chat, system, prompt, command_input, directory, f'turn-{turn}{suffix}', state, args.agent_timeout,
+                attempt=len(attempts), brief_sha256=getattr(args, 'brief_sha256', None),
+                **(dict(instructions=instructions + (chat.rules if chat is not None else '')) if opening else {}))
             for key in ('game_id', 'turn_id'):  # A small model copies the example's own word.
                 if response.get(key) == 'COPY_EXACTLY':
                     response[key] = state[key]
@@ -923,8 +898,6 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             attempts.append(dict(latency_seconds=latency if latency is not None else time.monotonic() - started,
                                  tokens=getattr(error, 'usage', None), reported_model=getattr(error, 'model', None), error=said))
             if wrong:
-                if chat is not None and not answered:
-                    chat.end()
                 if not correction:
                     correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + said +
                                   '. Send the whole decision again for this same state: one JSON object with "orders" '
@@ -948,7 +921,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
             break
         attempts.append(dict(latency_seconds=latency, tokens=usage, reported_model=actual_model))
         break
-    metadata = dict(engine=engine, model=args.model, reported_model=actual_model,
+    metadata = dict(engine='command' if args.command else args.engine, model=args.model, reported_model=actual_model,
                     tokens=usage, attempts=attempts, standing_plan=response.get('standing_plan'),
                     usage_reported=any(a['tokens'] is not None for a in attempts),
                     latency_seconds=sum(a['latency_seconds'] for a in attempts),
@@ -1058,8 +1031,7 @@ LOSS_GAP = 15  # Game seconds between repeated loss notifications in informed ma
 
 
 class LiveDecision:
-    """What the model decides in a live game: it answers in a thread of its own while the game goes on. A call that
-    outlasts the game is ended or left behind, so that a hanging one never holds up the result."""
+    """What the model decides in a live game: it answers in a thread of its own while the game goes on."""
     def __init__(self, decide):
         self.began, self.reply, self.error = time.monotonic(), None, None
         self.thread = threading.Thread(target=self.run, args=(decide,), name='decision', daemon=True)
@@ -1077,13 +1049,15 @@ class LiveDecision:
             raise self.error
         return self.reply
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        if self.thread.is_alive():
-            end_agent_processes()
-            self.thread.join(3)
+    def end(self, patience=0):
+        """The game is over: wait so many seconds for the answer, then end the call or leave it behind. Whether it was
+        done in time."""
+        self.thread.join(patience)
+        if not self.thread.is_alive():
+            return True
+        end_agent_processes()
+        self.thread.join(3)
+        return False
 
 
 def role(state):
@@ -1261,6 +1235,7 @@ def announce(game, orders, notes, item, length=300):
 
 
 RESULTS = dict(won='win', lost='loss', time_limit='draw')  # A hosted game's outcomes in a player's words.
+ENDINGS = dict(won='You won', lost='You lost', draw='A draw', time_limit='A draw: nobody had won when the time was up')
 CHAT_LINE = 96  # Characters of one line in the chat panel of a game somebody plays.
 
 
@@ -1288,7 +1263,8 @@ class Seat:
         self.turns = self.native_turns = self.agent_calls = self.automatic = self.rejected = self.reported_turns = 0
         self.reasons, self.tokens, self.latencies, self.throttled = Counter(), Counter(), [], 0.0
         self.delays = deque(maxlen=5)  # Live: game seconds from the last questions to their orders.
-        self.failure = None
+        self.asking = self.failure = None  # The question under way in a live game; why the model is no longer asked.
+        self.unusable = 0                  # Turns without one usable answer.
         self.log, self.report_file = game.results / 'model-turns.jsonl', game.results / 'report.md'
         self.log.write_text('')
         self.report_file.write_text('# Game management report\n\n')
@@ -1370,14 +1346,15 @@ class Seat:
             try:
                 if self.live:
                     segment, draft = self.window(state), standing.draft() if standing is not None else None
-                    with LiveDecision(functools.partial(self.ask, state, self.notes, draft, journal)) as decision:
-                        segment.think(decision)
+                    self.asking = LiveDecision(functools.partial(self.ask, state, self.notes, draft, journal))
+                    segment.think(self.asking)
                     now = segment.state
                     if now['done']:  # The game was over before the answer came.
                         self.followed(segment)
                         self.state = now
                         return
-                    orders, metadata = decision.result()
+                    orders, metadata = self.asking.result()
+                    self.asking = None
                     self.delays.append(now['seconds'] - state['seconds'])
                 else:
                     self.throttled += cadence.pace(args.min_decision_wall_seconds)
@@ -1446,6 +1423,7 @@ class Seat:
         with self.log.open('a') as log:
             log.write(line + '\n')
         self.turns += 1
+        self.unusable += metadata.get('unusable', False)
         self.latencies.append(metadata['latency_seconds'])
         self.reported_turns += self.spent(metadata.get('attempts', [metadata]))
         if metadata['reported_model']:
@@ -1526,13 +1504,16 @@ class Seat:
         return bool(counts)
 
     def close(self):
+        """Nothing is asked any more, and no program keeps anything of this game's chats."""
+        if self.asking is not None:
+            self.asking.end()
         if self.chat is not None:
             self.chat.close()
 
     def finish(self, interrupted=False):
         """End the game and write down how it went: score.json, last and whole. A game that went away ends with the last
         state seen."""
-        args, game, reporter, intel, journal = self.args, self.game, self.reporter, self.intel, self.journal
+        game, reporter, intel, journal = self.game, self.reporter, self.intel, self.journal
         final = game.state
         if not interrupted:
             try:
@@ -1542,8 +1523,9 @@ class Seat:
                 final['native_shutdown_failure'] = dict(message=str(error), returncode=game.process.returncode)
             except GameClosed:
                 interrupted = True
-        self.report(reporter.render(final, self.notes, self.standing.context() if self.standing is not None else [],
-                                    self.goals, final=True))
+        self.last_report = reporter.render(final, self.notes, self.standing.context() if self.standing is not None else [],
+                                           self.goals, final=True)
+        self.report(self.last_report)
         start, end, failure = self.initial['economy'], final['economy'], self.failure
         elapsed = final['seconds'] - self.initial['seconds']
         final['run'], final['agent_notes'] = self.setup, self.notes
@@ -1591,9 +1573,8 @@ class Seat:
             intel.section(final)
             final['decision_journal'] = journal.stats()
             result = 'reply_failure' if failure and failure.get('type') == 'DecisionFormatError' else final.get('outcome')
-            header = ((f'Round {args.round} of {args.total_rounds}. ' if args.round else '')
-                      + f"Outcome: {result} at {info.clock(final['seconds'])}. "
-                      + f'Final numbers: {info.metrics_text(intel.metrics)}.')
+            header = (f"Outcome: {result} at {info.clock(final['seconds'])}. "
+                      f'Final numbers: {info.metrics_text(intel.metrics)}.')
             if not failure and result == 'time_limit':
                 ranking = info.draw_standings(final, intel.catalog)
                 if ranking:
@@ -1605,8 +1586,7 @@ class Seat:
                           else dict(agent=intel.own_points))
             (game.results / 'benchmark.json').write_text(json.dumps(comparison, indent=2) + '\n', encoding='utf-8')
             if self.informed > 1:
-                heading = f'# Army combat in round {args.round}' if args.round else '# Army combat'
-                (game.results / 'combat.md').write_text(intel.combat_page(final, heading), encoding='utf-8')
+                (game.results / 'combat.md').write_text(intel.combat_page(final, '# Army combat'), encoding='utf-8')
         self.report(f"Execution: {final['execution_status']}; agent CLI calls {self.agent_calls}; decisions {turns}; "
                     f"tokens {self.tokens.get('total', 'unreported')}; producer idle "
                     f"{idle_seconds:.1f}/{available_seconds:.1f}s.")
@@ -1616,6 +1596,122 @@ class Seat:
         score.with_name('.score.json.tmp').write_text(json.dumps(final, indent=2) + '\n')
         os.replace(score.with_name('.score.json.tmp'), score)
         return final
+
+    def debrief(self, final):
+        """One last question, once the result is safe: see agent_seat_notes. Nothing that goes wrong with it matters to the
+        game. A model that has stopped answering is not asked, nor one that has hardly played."""
+        if (self.failure or self.critiques is None or not self.turns or
+                final['seconds'] - self.initial['seconds'] < game_notes.SHORTEST_GAME):
+            return
+        record = dict(status='no answer', late=[], attempts=[])
+        try:
+            with game_notes.held(self.args.game_notes) as earlier:
+                if self.settled(record):
+                    self.last_question(final, earlier, record)
+        except GameClosed:
+            record['status'] = 'stopped'
+            raise
+        except Exception as error:
+            record['error'] = f'{type(error).__name__}: {error}'
+        finally:
+            with suppress(OSError):
+                (self.game.results / 'debrief.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+            if self.hosted:
+                print(f"The question after the game: {record['status']}.", flush=True)
+
+    def settled(self, record):
+        """Wait for the question that was under way when a live game ended, or give it up. False when its call cannot be
+        ended: nothing is asked beside it."""
+        asking, self.asking = self.asking, None
+        if asking is None:
+            return True
+        if asking.end(min(self.args.agent_timeout, game_notes.SETTLE_SECONDS)):
+            if asking.reply is not None:
+                record['late'] = asking.reply[1]['attempts']
+            return True
+        if asking.thread.is_alive():
+            self.asking = asking
+            return False
+        AGENTS_ENDED.clear()
+        if self.chat is not None:
+            self.chat.end()  # Nobody knows what it has read.
+        return True
+
+    def last_question(self, final, earlier, record):
+        """Ask it, and keep the notes and the remarks about the interface. It is asked for again once when the reply cannot
+        be read, and once when a chat did not go on. Adds to the record."""
+        import agent_seat_informed as info
+        args, results = self.args, self.game.results
+        if self.chat is None and not args.command:
+            self.chat = Chat(args.engine, args.model, results, client=getattr(args, 'api_client', None))
+        chat = self.chat
+        pages = dict(management_report=self.last_report, **{
+            name: (results / file).read_text(encoding='utf-8')
+            for name, file in (('decision_summary', 'decision-summary.md'), ('combat', 'combat.md'))})
+        question = game_notes.question(
+            f"{ENDINGS.get(final['outcome'], 'It was stopped before it was decided')}, at {info.clock(final['seconds'])}.",
+            self.facts(final), final['game_id'], final['turn_id'], earlier=earlier,
+            reported=[row['obstacle'] for row in self.critiques.records])
+        whole = '\n\n'.join([*pages.values(), question])
+        wrong, name = '', 'debrief'
+
+        def command_input():
+            return json.dumps(dict(
+                game_id=final['game_id'], turn_id=final['turn_id'], seconds=final['seconds'], house=final['house'], done=True,
+                outcome=final['outcome'], **pages, decision_context=dict(
+                    instructions=question, play_knowledge=earlier or '', **(dict(format_correction=wrong) if wrong else {}))),
+                              separators=(',', ':'))
+
+        for number in range(3):
+            if chat is not None and chat.goes_on:  # One that began in the middle of the game needs the record of all of it.
+                system, prompt = chat.known['system'], chat.say(wrong or (question if chat.number == 1 else whole))
+            else:
+                system, prompt = game_notes.ALONE, whole + ('\n' + wrong if wrong else '')
+                if chat is not None:
+                    chat.begin(system)
+            attempt, started = dict(chat=None if chat is None else chat.number), time.monotonic()
+            record['attempts'].append(attempt)
+            try:
+                reply, attempt['tokens'], attempt['reported_model'], attempt['latency_seconds'] = exchange(
+                    args, chat, system, prompt, command_input, results, name, final, game_notes.ANSWER_SECONDS, attempt=number)
+                said = game_notes.answer(reply)
+                if said is None and not args.command:
+                    raise DecisionFormatError('it has neither "notes" nor "improvements"', attempt['tokens'],
+                                              attempt['reported_model'])
+                break
+            except GameClosed:
+                raise
+            except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                attempt.update(latency_seconds=time.monotonic() - started, error=str(error),
+                               tokens=getattr(error, 'usage', None), reported_model=getattr(error, 'model', None))
+                if isinstance(error, DecisionFormatError) and not wrong:
+                    wrong, name = game_notes.correction(error, earlier is not None), 'debrief.format-retry'
+                elif not isinstance(error, DecisionFormatError) and chat is not None and chat.failed(error):
+                    name += '.new-chat'
+                else:
+                    return
+        else:
+            return
+        notes, improvements = said or ('', [])
+        known = len(self.critiques.records)
+        for row in improvements:
+            self.critiques.add(row, turn=final['turn_id'], seconds=final['seconds'], last=True)
+        if notes and args.game_notes:
+            game_notes.save(args.game_notes, notes)
+        record.update(status='answered', notes=len(notes), improvements=len(self.critiques.records) - known)
+
+    def facts(self, final):
+        """What the model is told about the whole game beside its outcome."""
+        import agent_seat_informed as info
+        rows = [f'Final numbers: {info.metrics_text(self.intel.metrics)}.']
+        if self.rejected:
+            rows.append(f'The engine refused {self.rejected} of the orders: ' + '; '.join(
+                f'{count} x {reason}' for reason, count in self.reasons.most_common(5)) + '.')
+        if self.unusable:
+            rows.append(f'{self.unusable} of your {self.turns} replies had no usable orders.')
+        if self.benchmark is not None:
+            rows.append(f'Native QuantBot alone in this seat: {self.benchmark.outcome()}.')
+        return rows
 
 
 def build_parser():
@@ -1665,14 +1761,8 @@ def build_parser():
     parser.add_argument('--learning', choices=('on', 'off'), default='off',
                         help='ON injects the bounded curated playbook; both arms get automatic post-game review')
     parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
-    parser.add_argument('--prior-memory', type=Path,
-                        help='Frozen cross-round strategy memory text from earlier round(s) of an adaptive series')
-    parser.add_argument('--round', type=int, help='1-based round number in an adaptive multi-round series')
-    parser.add_argument('--total-rounds', type=int, help='Total rounds in an adaptive multi-round series')
-    parser.add_argument('--prior-rounds-json', type=Path,
-                        help='JSON summary of prior round outcomes in this adaptive series')
-    parser.add_argument('--multi-map', action='store_true',
-                        help='Adaptive series plays different maps across rounds (transferable cross-game learning)')
+    parser.add_argument('--game-notes', type=Path,
+                        help="The model's notes from its earlier games: this one starts with them, and its last answer replaces them")
     parser.add_argument('--benchmark-dir', type=Path,
                         help='Informed seat: native control results shown each turn as the benchmark')
     parser.add_argument('--fix-rounds', type=int, default=3,
@@ -1742,22 +1832,14 @@ def main():
     brief = read_analyst_brief(args.analyst_brief) if args.analyst_brief else None
     if args.playbook_dir and (args.recall_command or args.lesson_command):
         parser.error('Curated playbooks replace raw recall/lesson hooks; choose one mechanism')
-    if bool(args.round is not None) != bool(args.total_rounds is not None):
-        parser.error('--round and --total-rounds must be provided together')
-    if args.round is not None and not (1 <= args.round <= args.total_rounds):
-        parser.error('--round must satisfy 1 <= round <= total-rounds')
-    if args.prior_rounds_json and args.round is None:
-        parser.error('--prior-rounds-json requires --round and --total-rounds')
-    if args.prior_memory and (args.recall_command or args.playbook_dir):
-        parser.error('--prior-memory cannot be combined with --recall-command or --playbook-dir')
+    if args.game_notes and (args.recall_command or args.playbook_dir or args.informed != 2):
+        parser.error('--game-notes requires --informed 2 and goes without --recall-command and --playbook-dir')
     if args.benchmark_dir and not args.informed:
         parser.error('--benchmark-dir requires --informed')
     if not 0 <= args.fix_rounds <= 8:
         parser.error('--fix-rounds must be 0..8')
     if args.one_chat and args.informed != 2:
         parser.error('--chat requires --informed 2')
-    prior_memory_text = read_prior_memory(args.prior_memory) if args.prior_memory else ''
-    args.prior_rounds = json.loads(args.prior_rounds_json.read_text(encoding='utf-8')) if args.prior_rounds_json else None
     args.results.mkdir(parents=True, exist_ok=True)
     revision, benchmark = HARNESS_REVISION, None
     if args.informed:
@@ -1782,15 +1864,10 @@ def main():
                                  army_orders=['attack'] if args.informed > 1 else ['attack', 'retreat', 'auto'])
     setup['native_trace'] = 'turns.jsonl' if args.plain_trace else 'turns.jsonl.gz'
     setup['knowledge_treatment'] = (
-        'adaptive-round-memory-v1' if args.total_rounds else
+        'game-notes-v1' if args.game_notes else
         'playbook-plus-analyst-v1' if brief else
         'playbook-only' if args.learning == 'on' else 'off'
     )
-    if args.total_rounds:
-        setup['round'] = args.round
-        setup['total_rounds'] = args.total_rounds
-        if prior_memory_text:
-            setup['prior_memory_sha256'] = hashlib.sha256(prior_memory_text.encode('utf-8')).hexdigest()
     if brief:
         setup['analyst_brief'] = dict(file=str(args.analyst_brief), bytes=len(brief.encode()),
                                       sha256=hashlib.sha256(brief.encode()).hexdigest(), ranked=False)
@@ -1809,9 +1886,8 @@ def main():
             prepare_builder(args, game, benchmark)
             setup['informed'].update(brief_bytes=len(args.brief.encode('utf-8')), brief_sha256=args.brief_sha256)
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
-        if prior_memory_text:
-            knowledge = prior_memory_text
-            (args.results / 'prior-memory-input.txt').write_text(prior_memory_text, encoding='utf-8')
+        if args.game_notes:
+            knowledge = starting_notes(args)
         if args.playbook_dir and args.learning == 'on':
             from agent_seat_playbook import frozen_prompt, load_prompt
             knowledge = frozen_prompt(args.playbook_input) if args.playbook_input else load_prompt(args.playbook_dir, setup)
@@ -1823,6 +1899,7 @@ def main():
         try:
             seat.play()
             final, failure = seat.finish(), seat.failure
+            seat.debrief(final)
         finally:
             seat.close()
         if args.watch_page:
@@ -1840,14 +1917,24 @@ def main():
     return 1 if failure else 0
 
 
+def starting_notes(args):
+    """What the model remembers from its earlier games, also kept with this game's results."""
+    notes = game_notes.load(args.game_notes)
+    if notes:
+        (args.results / 'notes-before.txt').write_text(notes + '\n', encoding='utf-8')
+    return notes
+
+
 class Hangup:
-    """The game stops its agent with SIGTERM when it goes away. While the seat plays, that raises GameClosed in this
-    thread, as the end of the connection would. Afterwards it is ignored, so that the result is always written."""
+    """The game stops its agent with SIGTERM when it goes away. While the seat plays, and while it asks its last question,
+    that raises GameClosed in this thread, as the end of the connection would. In between it is ignored, so that the
+    result is always written."""
     def __init__(self):
-        self.armed = True
+        self.armed, self.stopped = True, False
         signal.signal(signal.SIGTERM, self.received)
 
     def received(self, *_):
+        self.stopped = True
         if self.armed:
             self.armed = False
             raise GameClosed('the game stopped the agent')
@@ -1855,8 +1942,8 @@ class Hangup:
 
 def play_hosted(args, game):
     """dunecity-agent play: one house of a game somebody plays, until that game ends or goes away. args are this script's
-    defaults with the profile's engine, model, effort, command, agent_timeout, api_client, profile and label; game is a
-    HostedGame. It is asked, and keeps its chat, as in the benchmark. Returns the final state."""
+    defaults with the profile's engine, model, effort, command, agent_timeout, api_client, game_notes, profile and label; game
+    is a HostedGame. It is asked, and keeps its chat, as in the benchmark. Returns the final state."""
     args.informed, args.one_chat, args.fix_rounds, args.max_turns = 2, True, 0, math.inf
     args.min_decision_seconds = args.seconds
     os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
@@ -1864,10 +1951,11 @@ def play_hosted(args, game):
     engine = 'command' if args.command else args.engine
     setup = dict(harness='dunecity-agent', harness_revision=CHAT_REVISION, hosted=True, game_id=game.game_id, house=args.house,
                  profile=args.profile, label=args.label, engine=engine, model=args.model, effort=args.effort,
+                 version=game.capabilities.get('version'), map=game.state['match'].get('map'),
                  speed=game.capabilities['realtime_speed'], game_speed_ms=game.capabilities.get('game_speed_ms'),
                  think_limit_seconds=args.agent_timeout, strategy=args.strategy, plan_refresh_turns=args.plan_refresh_turns,
                  brief_sha256=args.brief_sha256, loop_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
-    seat, hangup, interrupted = Seat(args, game, setup), Hangup(), False
+    seat, hangup, interrupted = Seat(args, game, setup, knowledge=starting_notes(args)), Hangup(), False
     try:
         try:
             seat.play()
@@ -1881,8 +1969,14 @@ def play_hosted(args, game):
                   flush=True)
             with suppress(ValueError, GameClosed):  # Only the chat line is lost.
                 game.announce(f'stopped after {MAX_UNUSABLE} failed replies; QuantBot plays on')
-        return seat.finish(interrupted)
+        final = seat.finish(interrupted)
+        with suppress(GameClosed):
+            hangup.armed = True
+            if not hangup.stopped:
+                seat.debrief(final)
+        return final
     finally:
+        hangup.armed = False
         seat.close()
 
 

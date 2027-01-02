@@ -635,6 +635,8 @@ def planned_concrete(build, out):
         reconcile_yard_edits(batch, game.state, game.state)
         reordered, = orders(game, *batch)
         replacement, = reordered['replacement_plans']
+        if replacement['plan_id'] != replacement['old_plan_id']:
+            raise AssertionError(f'A plan that stays first lost the work on it: {reordered}')
         snapshot = game.get_state()
         if editable_plan_ids(current(game, yard), snapshot) != [replacement['plan_id']]:
             raise AssertionError('The model needs the building ID without its linked slabs')
@@ -753,6 +755,10 @@ esac
     env['DUNECITY_AGENT_DIR'] = str(HERE)
     env['CLAUDE_CONFIG_DIR'], env['CODEX_HOME'] = str(profile / 'claude-home'), str(profile / 'codex-home')
     env['SCENARIO_OUT'] = str(out)
+    notes, remarks = profile / 'agent-notes' / 'scenario.txt', profile / 'agent-feedback'
+    if not opening:
+        notes.parent.mkdir()
+        notes.write_text('Spice first.\n')
     binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
     with (out / 'run.log').open('w') as log:
         subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env,
@@ -763,6 +769,10 @@ esac
     if len(reports) != 1:
         raise AssertionError(f'The hosted game left {len(reports)} agent reports, not one')
     results = reports[0].parent
+    # A game of two minutes or more has one last question for its AI, which outlives the game.
+    chats, deadline = profile / 'claude-home' / 'projects', time.monotonic() + 60
+    while (list(chats.glob('*')) or not opening and not list(remarks.glob('*.json'))) and time.monotonic() < deadline:
+        time.sleep(0.2)
     if 'Traceback' in (results / 'bridge.log').read_text(errors='replace'):
         raise AssertionError(f'The bridge failed: {results / "bridge.log"}')
     score = json.loads(reports[0].read_text())
@@ -770,7 +780,7 @@ esac
         raise AssertionError('The hosted seat ignored the reasoning level selected in Random Skirmish')
     if score['activation']['placed_buildings'] <= 0:
         raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
-    if list((profile / 'claude-home' / 'projects').glob('*')):
+    if list(chats.glob('*')):
         raise AssertionError('The chats of a finished game were not removed')
     # What the model has put together from a complete report and the changes since must be the game.
     trace, believed = ([json.loads(line) for line in path.read_text().splitlines()]
@@ -795,6 +805,10 @@ esac
         if first['results'][1].get('status') != 'queued':
             raise AssertionError('Hosted builder did not receive the informed seat attack order')
         return
+    said = [json.loads(path.read_text()) for path in remarks.glob('*.json')]
+    if (notes.read_text() != 'Spice first.\nThen an army,\nin two lines.\n' or len(said) != 1 or not said[0]['map'] or
+            [(row['suggestion'], row['after_game']) for row in said[0]['feedback']] != [('Add one', True)]):
+        raise AssertionError(f'After the game the AI noted {notes.read_text()!r} and said {said}')
     if '"reason":"too weak' not in (results / 'model-turns.jsonl').read_text():
         raise AssertionError('No attack was refused as too weak')
     if (profile / 'replay' / 'auto.rpl').exists():
@@ -1122,13 +1136,10 @@ def bench_log_budget(build, out):
     if expected_events <= 0 or trace_event_count != expected_events:
         raise AssertionError(f'Trace delta event count {trace_event_count} != final event count {expected_events}')
 
-    # 3. Downstream consumers (watch_data, quantbot_page, benchmark_series) all work without events.jsonl.
+    # 3. What reads these files (watch_data, benchmark_series) works without events.jsonl.
     watch = watch_data(out)
     if watch['cycle'] != final['cycle'] or watch['digest'] != final['digest'] or not watch['events']:
         raise AssertionError(f"watch_data mismatch: cycle={watch['cycle']} events={len(watch['events'])}")
-    qb_page = informed.quantbot_page(out, 1, final, revision=2)
-    if 'No QuantBot decision log' in qb_page or 'ground attacks 0' in qb_page:
-        raise AssertionError(f'quantbot_page did not populate from seat summary:\n{qb_page}')
     series = informed.benchmark_series(out)
     if not series.get('launches'):
         raise AssertionError(f'benchmark_series missed wave launches without events.jsonl: {series}')

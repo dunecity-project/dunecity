@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Draw the city road sheets: megadrive/city_roads.png at the Mega Drive art's own 32 px per tile, and
-classic_city/roads_{1,2,3}x.png at the 16, 32 and 48 px per tile of the Classic zoom levels.
+"""Draw the city road sheet megadrive/city_roads.png at the Mega Drive art's own 32 px per tile, and enlarge the
+hand-drawn classic_city/roads_1x.png (by Rhopunzel, 16 px per tile) to roads_2x.png and roads_3x.png.
 16 columns: connection mask (bit 0 north, 1 east, 2 south, 3 west).
 
 Also the cars that src/dunecity/CityTrafficView.cpp drives over them: city_cars.png and cars_{1,2,3}x.png.
 """
 import math
 from pathlib import Path
-from PIL import Image, ImageFilter
+from PIL import Image
 
 T = 32
 N, E, S, W = 1, 2, 4, 8
@@ -15,8 +15,6 @@ SPRITES = Path(__file__).resolve().parents[1] / "imported_sprites"
 ASPHALT, LINE, LINE_WORN = (58, 58, 62), (206, 198, 166), (138, 134, 116)
 KERB_LIGHT, KERB, GUTTER = (150, 142, 122), (112, 106, 92), (36, 36, 42)
 PAVING, JOINT, DRIFT = (118, 112, 98), (92, 86, 74), (104, 88, 60)
-CLASSIC = dict(ASPHALT=(66, 66, 70), LINE=(202, 190, 142), LINE_WORN=(134, 128, 104), KERB_LIGHT=(148, 144, 116),
-               KERB=(108, 104, 80), GUTTER=(38, 38, 40), PAVING=(108, 106, 90), JOINT=(82, 80, 64), DRIFT=(98, 92, 66))
 HEADINGS = 32
 # body, roof highlight
 CARS = [((176, 172, 160), (232, 228, 214)), ((150, 60, 40), (206, 104, 68)), ((60, 84, 140), (110, 140, 196)),
@@ -135,19 +133,14 @@ def draw():
 
 
 def main():
-    global T
     draw().convert("RGBA").save(SPRITES / "megadrive/city_roads.png")
     cars(T).save(SPRITES / "megadrive/city_cars.png")
-    globals().update(CLASSIC)
-    for T, zoom in ((48, 3), (32, 2)):
-        sheet = draw()
-        sheet.convert("RGBA").save(SPRITES / f"classic_city/roads_{zoom}x.png")
-        cars(T).save(SPRITES / f"classic_city/cars_{zoom}x.png")
-        if zoom == 3:                                     # the smallest level is the big one reduced
-            small = sheet.resize((16 * 16, 16), Image.BOX).filter(ImageFilter.UnsharpMask(.8, 60, 0))
-            small.convert("RGBA").save(SPRITES / "classic_city/roads_1x.png")
-            big = cars(T)
-            big.resize((big.width // 3, big.height // 3), Image.BOX).save(SPRITES / "classic_city/cars_1x.png")
+    roads = Image.open(SPRITES / "classic_city/roads_1x.png")
+    for zoom in (2, 3):
+        roads.resize((roads.width * zoom, roads.height * zoom), Image.NEAREST).save(SPRITES / f"classic_city/roads_{zoom}x.png")
+        cars(16 * zoom).save(SPRITES / f"classic_city/cars_{zoom}x.png")
+    big = cars(48)                                        # the smallest level is the big one reduced
+    big.resize((big.width // 3, big.height // 3), Image.BOX).save(SPRITES / "classic_city/cars_1x.png")
     print(f"Wrote the road and car sheets under {SPRITES}")
 
 

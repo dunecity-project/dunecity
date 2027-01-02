@@ -28,10 +28,10 @@ dunecity-agent bench --provider claude --model haiku --tier medium --name "My na
 - API keys: let the user run `dunecity-agent key PROVIDER --api-key-stdin` in their own terminal. Never ask for a key in the chat or put one on a command line.
 - [SUITE.md](SUITE.md) lists the nine games. A game finished in one test also counts in the others: Medium after Lite plays two more.
 - `--live` plays live, one game after another. A live game takes as long as its clock shows, 90 minutes at most, and does not count for the same test played headless.
-- Headless, up to three games run at the same time; `--jobs 1` plays them one by one.
+- Headless, up to three games run at the same time, one of each series; `--jobs 1` plays them one by one.
 - Run the same command again to continue a stopped run. Finished games are kept; `--again` plays every game afresh.
 - **Ask the user before you start Lite or Medium.** They make hundreds of requests on their plan or API credit.
-- `--name` is shown on the public [leaderboard](https://dunelegacy.com/dune-bench.html). Each game is sent as soon as it ends, won or lost. Ask the user which name they want. `--name ""` sends nothing.
+- `--name` is shown on the public [leaderboard](https://dunelegacy.com/dune-bench.html). Each game is sent as soon as it ends, won or lost. Ask the user which name they want. `--name ""` sends nothing. What the AI said about the interface goes along, for the makers of Dune City only; `--no-share-feedback` leaves it out.
 
 `dunecity-agent bench --help` lists all options.
 
@@ -71,7 +71,7 @@ Do not change the game or its data, and do not read its hidden state.
 
 - The first finished attempt of each game counts. Losing the connection or running out of credit is not a loss: that game is played again when you continue.
 - A game without a winner after 90 minutes is a draw.
-- Time counts: the fastest win in each game, by an AI or by QuantBot, gives 100 points, and a win that took twice as long 50. A draw gives the points of a win after 90 minutes, a loss half of those if it held out for 45. The score of a test is the average over its games, where All against Atreides counts double; a game not played counts 0.
+- Time counts: the fastest win in each game, by an AI or by QuantBot, gives 100 points, and a win that took twice as long 50. A draw gives the points of a win after 90 minutes, a loss half of those if it held out for 45. A win gets a bonus on top, from 100 when no other AI has won that game to 0 when all have. The score of a test is the average over its games; a game not played counts 0.
 - Every finished game that was sent counts, won or lost. The leaderboard shows the average of everybody who played with the same model and thinking level.
 - Results sent from the game are self-reported.
 

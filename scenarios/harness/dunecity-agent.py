@@ -3,7 +3,8 @@
 
 Every AI model added here is an entry in the game's AI player lists. When a game starts with one,
 the game runs this script's play command for that house: the model plans the house's buildings,
-production and research in real time while QuantBot moves its army.
+production and research in real time while QuantBot moves its army. After a game it writes short notes for its
+next one: agent-notes/ID.txt in the game's user directory, plain text you may read, change or delete.
 
   dunecity-agent providers                     where a model can come from, the saved keys and sign-ins
   dunecity-agent login PROVIDER                sign in to your Claude, ChatGPT or Antigravity plan, in your browser
@@ -13,7 +14,7 @@ production and research in real time while QuantBot moves its army.
   dunecity-agent list                          the models the game offers
   dunecity-agent test [ID ...]                 ask each for one trivial decision again
   dunecity-agent bench                         benchmark an AI and put the result on the leaderboard
-  dunecity-agent feedback                      read private AI feedback from finished benchmarks
+  dunecity-agent feedback                      read what the AIs said about the game's interface
   dunecity-agent remove ID                     remove one
   dunecity-agent key PROVIDER                  save or replace a provider's API key, or --remove it
 
@@ -402,6 +403,13 @@ class Profiles:
         """A [General] value as the game reads it, or None."""
         section = self.find('General')
         return ini_value(section[1][key]) if section is not None and key in section[1] else None
+
+    def set(self, key, value):
+        section = self.find('General')
+        if section is None:
+            section = ['General', {}]
+            self.sections.insert(0, section)
+        section[1][key] = ini_text(value)
 
     def values(self, pid):
         return next((values for name, values in self.sections if name[:6].lower() == 'agent ' and name[6:] == pid), None)
@@ -899,6 +907,10 @@ def remove(options):
     settings, _ = read_profile(options.id, values)
     profiles.remove(options.id)
     profiles.save()
+    notes = notes_file(profiles.path.parent, options.id)
+    for path in (notes, notes.with_name(f'.{notes.name}.lock')):
+        with contextlib.suppress(OSError):
+            path.unlink()
     server = settings['base_url'] if settings['provider'] == 'server' else None
     if server in keys.servers and not any(other['provider'] == 'server' and other['base_url'] == server
                                           for other, _ in profiles.read_all()):
@@ -1112,10 +1124,27 @@ def prune(results):
         shutil.rmtree(path, ignore_errors=True)
 
 
+def notes_file(directory, pid):
+    """What a model remembers from the normal games it has played."""
+    return directory / 'agent-notes' / f'{pid}.txt'
+
+
+def keep_feedback(directory, settings, final, results, started):
+    """What the model said about the interface in a normal game, apart from the results: of those only the newest stay."""
+    with contextlib.suppress(OSError, ValueError):
+        said = [json.loads(line) for line in (results / 'feedback.jsonl').read_text(encoding='utf-8').splitlines()]
+        setup = final['run']
+        report = dict(suite=None, version=setup['version'], cell='normal game', map=setup['map'],
+                      model=settings['model'] or settings['label'], effort=setup['effort'],
+                      reported_models=[setup['reported_model']] if setup.get('reported_model') else [],
+                      engine=settings['provider'], live=True, started_at=started, outcome=final['result'], feedback=said)
+        write_atomically(directory / 'agent-feedback' / f'{results.name}.json', json.dumps(report) + '\n', 0o644)
+
+
 def play(options):
     """The game ran this for one house of a game a player started: play it until the game ends or goes
     away. Startup problems go to standard error (the game's bridge.log) and exit 1."""
-    results = Path(options.results).resolve()
+    results, started = Path(options.results).resolve(), time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     try:
         results.mkdir(parents=True, exist_ok=True)
         prune(results)
@@ -1148,6 +1177,7 @@ def play(options):
     args.command = settings['command'] if provider.kind == 'command' else None
     args.agent_timeout, args.api_client = settings['think_seconds'], client
     args.house, args.profile, args.label = options.house, settings['id'], settings['label']
+    args.game_notes = notes_file(profiles.path.parent, settings['id'])
     print(f"{settings['label']} ({settings['id']}: {summary(settings)}) plays {options.house} in game "
           f'{options.game_id}', flush=True)
     try:
@@ -1162,6 +1192,7 @@ def play(options):
             with contextlib.suppress(Exception):
                 request()  # The house goes back to QuantBot now rather than when this process ends.
         return 1
+    keep_feedback(profiles.path.parent, settings, final, results, started)
     card = final['scorecard']
     print(json.dumps(dict(result=final['result'], outcome=final['outcome'], seconds=final['seconds'],
                           execution_status=final['execution_status'], decisions=card['turns'],
@@ -1405,9 +1436,11 @@ def bench_running(options, pid, tests):
 
 def bench_feedback(options):
     """Summarise the local reports, counting each category at most once per game."""
-    root = options.results or Path(options.config).parent / 'bench'
+    folder = Path(options.config).parent
+    places = ([(options.results, 'feedback/*.json'), (options.results, '*/feedback/*.json')] if options.results else
+              [(folder / 'bench', '*/feedback/*.json'), (folder / 'agent-feedback', '*.json')])
     games = []
-    for pattern in ('feedback/*.json', '*/feedback/*.json'):
+    for root, pattern in places:
         for path in root.glob(pattern):
             report = read_json(path)
             if isinstance(report, dict) and isinstance(report.get('feedback'), list):
@@ -1427,20 +1460,45 @@ def bench_feedback(options):
     for game in reports:
         mode = 'live' if game['live'] else 'headless'
         print(f"\n{game['started_at']}  {game['model']} ({game['effort']})  {game['cell']}  {mode}  "
-              f"{game['outcome']}  Dune City {game['version']} / Bench {game['suite']}")
+              f"{game['outcome']}  Dune City {game['version']}" + (f" / Bench {game['suite']}" if game['suite'] else f"  {game['map']}"))
         for item in game['feedback']:
             minutes, seconds = divmod(int(item['seconds']), 60)
             print(f"  {minutes}:{seconds:02d}  {item['category']} ({item['severity']})")
             print(f"    Wanted: {item['intent']}\n    Blocked by: {item['obstacle']}\n    Suggestion: {item['suggestion']}")
 
 
-def bench_submit(directory, name):
-    """Send the finished games of a result to the public leaderboard. Sending them twice is harmless."""
+def sharing(options):
+    """Whether what an AI says about the interface goes to the makers of the game together with its score. It does unless
+    the player has switched that off, which is kept."""
+    profiles = Profiles(options.config)
+    share = (profiles.setting('share_feedback') or 'yes').lower() not in ('no', 'off', 'false', '0')
+    if options.share_feedback not in (None, share):
+        share = options.share_feedback
+        profiles.set('share_feedback', 'yes' if share else 'no')
+        profiles.save()
+    return share
+
+
+def shared_feedback(directory, result):
+    """What the AI said about the interface in the games of this result, without this computer's folder names."""
+    bench_suite()  # It makes the benchmark's own modules importable.
+    from common import public_reason
+    games = {(cell['cell_id'], cell['attempts'][-1]['started_at']) for cell in result['cells']}
+    reports = [report for report in map(read_json, sorted((directory / 'feedback').glob('*.json')))
+               if report and report['feedback'] and (report['cell'], report['started_at']) in games]
+    return [dict(report, feedback=[{key: public_reason(value, directory) if isinstance(value, str) else value
+                                    for key, value in row.items()} for row in report['feedback']]) for report in reports]
+
+
+def bench_submit(directory, name, share):
+    """Send the finished games of a result to the public leaderboard. Sending them twice is harmless. share: what the AI
+    said about the interface goes along, which is never published."""
     result = read_json(directory / 'result.json')
     if only_reply_failures(result):
         raise Problem('every game ended in a reply failure — the AI did not return valid JSON orders, '
                       'so the result was not sent to the leaderboard')
-    body = json.dumps(dict(name=name, result=result)).encode()
+    body = json.dumps(dict(name=name, result=result,
+                           **(dict(feedback=shared_feedback(directory, result)) if share else {}))).encode()
     request = urllib.request.Request(os.environ.get('DUNE_BENCH_SUBMIT_URL', BENCH_SUBMIT), data=body,
                                      headers={'Content-Type': 'application/json', 'User-Agent': 'dune-bench'})
     try:
@@ -1468,7 +1526,8 @@ def bench_control(options):
         rows = usable(profiles, keys)
         statuses = {settings['id']: {test['id'] + ('-live' if live else ''): bench_status(options, settings['id'], test['id'], live)
                                      for test in tests for live in (False, True)} for settings, _ in rows}
-        print(json.dumps(dict(agents=[agent_json(*row) for row in rows], tests=tests, statuses=statuses)), flush=True)
+        print(json.dumps(dict(agents=[agent_json(*row) for row in rows], tests=tests, statuses=statuses,
+                              share_feedback=sharing(options))), flush=True)
         return 0
     if not options.agent:
         raise Problem('--stop and --background need --agent')
@@ -1492,6 +1551,7 @@ def bench_control(options):
             with open(directory / 'bench.log', 'a', encoding='utf-8') as log:
                 log.write(BENCH_STOPPED + '\n')
     if options.background and running != (options.tier, options.live):
+        sharing(options)  # Keep the choice for the program started here.
         profiles, keys = bench_files(options)
         found = next(((settings, problems) for settings, problems in usable(profiles, keys)
                       if settings['id'] == options.agent), None)
@@ -1550,7 +1610,7 @@ def bench(options):
     settings, problems = read_profile(pid, values)
     if problems:
         raise Problem(f"{pid}: {'; '.join(problems)}")
-    ranked = bench_test(options, tests) != 'smoke'
+    ranked, share = bench_test(options, tests) != 'smoke', sharing(options)
     name = options.name
     if name is None and ranked:
         name = ask('\nYour name on the public leaderboard (empty: do not submit): ') if sys.stdin.isatty() else ''
@@ -1607,13 +1667,13 @@ def bench(options):
                 if ranked and name and games > sent:  # Every finished game counts, also when the test is stopped later.
                     sent = games
                     with contextlib.suppress(Problem):
-                        bench_submit(directory, name)
+                        bench_submit(directory, name, share)
             if playing.returncode:
                 if playing.returncode == BENCH_WINDOW_CLOSED:
                     print(BENCH_STOPPED, flush=True)
                 return playing.returncode
         if ranked and name and not read_json(directory / 'submitted.json'):
-            bench_submit(directory, name)
+            bench_submit(directory, name, share)
     return 0
 
 
@@ -1654,7 +1714,8 @@ def parser():
     item = commands.add_parser('test', parents=[common], help='one trivial decision from each model (or the ones named)')
     item.add_argument('ids', nargs='*', metavar='ID')
     item.set_defaults(run=test)
-    item = commands.add_parser('feedback', parents=[common], help='read private AI feedback across finished Dune Bench games')
+    item = commands.add_parser('feedback', parents=[common], help="read what the AIs said about the game's interface, in "
+                                                                  'Dune Bench and in normal games')
     item.add_argument('--results', type=Path, help='a benchmark result directory or its parent (default: all installed runs)')
     item.set_defaults(run=bench_feedback)
     item = commands.add_parser('bench', parents=[common], help='benchmark an AI and put the result on the leaderboard')
@@ -1662,6 +1723,9 @@ def parser():
     item.add_argument('--provider', choices=PROVIDERS, metavar='PROVIDER', help='with --model: an AI not saved yet')
     item.add_argument('--model', help="the provider's model id")
     item.add_argument('--name', help='your name on the leaderboard; empty does not submit (default: asks)')
+    item.add_argument('--share-feedback', action=argparse.BooleanOptionalAction, default=None,
+                      help="with a name: also send what the AI says about the game's interface to its makers. It is not "
+                           'published (default: yes, or what you last chose)')
     item.add_argument('--tier', metavar='TEST', help='lite (default), medium, or one game such as penny-easy '
                                                      '(default: asks); smoke is a quick check')
     item.add_argument('--live', action='store_true', help='play live, in a window at normal speed: the game does not wait for '

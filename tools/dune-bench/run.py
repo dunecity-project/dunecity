@@ -27,6 +27,7 @@ PYTHON = [sys.executable, '-B', '-X', 'utf8']
 STOP = threading.Event()
 CLOSED = threading.Event()  # The person watching closed the game window: a stop, not a failure.
 WINDOW_CLOSED = 3  # This program's exit code after that.
+NOTES_FILE = 'game-notes.txt'  # In a cell's folder: what the model knows from the games before it, then what it takes along.
 INFORMED_FIX_ROUNDS = 3
 # Direct API / local / subscription providers reusing Dune City's built-in agent_seat_api & agent_seat_chatgpt.
 # Fields: (loop_engine, default_base_url, default_key_env, default_billing)
@@ -75,7 +76,8 @@ INFORMED = {  # informed cadence: (seat revision, harness description)
 ONE_CHAT = ('informed-v3',)
 LIVE = (' Live: the game runs in a window at normal speed and does not wait for the model; orders reach it when the reply does, '
         'and rejected ones come back with the next question.')
-REFLECTION = ' After each round the model writes the memory for the next one, from pages on its decisions, QuantBot and losses.'
+NOTES = (' The games form fixed series. After each game the model writes short notes, in the same chat, and the next game of '
+         'that series starts with them; a series starts with none.')
 
 
 def interrupted(_signal, _frame):
@@ -205,6 +207,13 @@ def accounting(directory, score, ledger):
                 models.add(attempt['reported_model'])
             usage = attempt.get('tokens')
             prices.append(usage.get('cost_usd') if isinstance(usage, dict) else None)
+    after = directory / 'debrief.json'  # The question after the game: one more call, which no order depends on.
+    if after.is_file():
+        row = load(after)
+        for attempt in row['late'] + row['attempts']:
+            calls, observed_calls = calls + 1, observed_calls + 1
+            usage = attempt.get('tokens')
+            prices.append(usage.get('cost_usd') if isinstance(usage, dict) else None)
     if not game_id and (directory / 'notes.json').exists():
         try:
             game_id = load(directory / 'notes.json').get('game_id')
@@ -226,7 +235,7 @@ def accounting(directory, score, ledger):
 def game_evidence(directory, results):
     return [evidence(directory / name, results) for name in
             ('score.json', 'failure.json', 'model-turns.jsonl', 'turns.jsonl', 'report.md',
-             'notes.json', 'command.json', 'process.json', 'brief.md', 'decision-journal.jsonl',
+             'notes.json', 'notes-before.txt', 'command.json', 'process.json', 'brief.md', 'decision-journal.jsonl',
              'decision-summary.md', 'benchmark.json') if (directory / name).is_file()]
 
 
@@ -286,7 +295,7 @@ def game_environment():
     return dict(environment, AGENT_SEAT_CONCURRENCY_LIMIT='1')
 
 
-def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None, benchmark_dir=None, multi_map=False):
+def loop_command(runtime, cell, directory, preset, args, *, game_notes=None, benchmark_dir=None):
     command = [*PYTHON, str(HERE / 'harness.py'), cell['cadence'],
                '--game', str(runtime['game']), '--build-sha', runtime['source_sha'] or runtime['version'],
                '--results', str(directory),
@@ -309,14 +318,8 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
             command += ['--command', args.command]
         if args.engine == 'minimax':
             command += ['--minimax-budget', str(args.spend_ledger)]
-        if 'round' in cell:
-            command += ['--round', str(cell['round']), '--total-rounds', str(cell['total_rounds'])]
-            if multi_map:
-                command.append('--multi-map')
-            if prior_rounds_path is not None:
-                command += ['--prior-rounds-json', str(prior_rounds_path)]
-            if prior_memory is not None:
-                command += ['--prior-memory', str(prior_memory)]
+        if game_notes is not None:
+            command += ['--game-notes', str(game_notes)]
         if cell['cadence'] in INFORMED:
             command += ['--informed', str(INFORMED[cell['cadence']][0]), '--fix-rounds', str(0 if args.watch else INFORMED_FIX_ROUNDS)]
             if cell['cadence'] in ONE_CHAT:
@@ -378,6 +381,8 @@ def harness_digest(cadence):
               if cadence == '5311' else [HARNESS_DIR / 'agent-seat-loop.py', HARNESS_DIR / 'agent-seat-omp.yml'])
     if cadence in INFORMED:
         paths += [HARNESS_DIR / 'agent_seat_informed.py', HARNESS_DIR / 'agent-seat-brief.md']
+        if INFORMED[cadence][0] > 1:
+            paths.append(HARNESS_DIR / 'agent_seat_notes.py')
     if cadence in ONE_CHAT:
         paths += [HARNESS_DIR / name for name in ('agent_seat_chat.py', 'agent_seat_api.py', 'agent_seat_chatgpt.py')]
     labels = {}
@@ -421,7 +426,7 @@ def save_feedback(cell, directory, attempt, args, runtime):
     """Keep a small private report across --again. Only a newly finished game writes one, never a reused cell."""
     if INFORMED.get(cell['cadence'], (0,))[0] < 2:
         return
-    from agent_seat_informed import MAX_FEEDBACK
+    from agent_seat_informed import MAX_FEEDBACK, MAX_LAST_FEEDBACK
     try:
         path = directory / 'feedback.jsonl'
         feedback = []
@@ -429,7 +434,7 @@ def save_feedback(cell, directory, attempt, args, runtime):
             with path.open(encoding='utf-8') as records:
                 for line in records:
                     feedback.append(json.loads(line))
-                    if len(feedback) == MAX_FEEDBACK:
+                    if len(feedback) == MAX_FEEDBACK + MAX_LAST_FEEDBACK:
                         break
         game = dict(suite=args.suite_version, version=runtime['version'], cell=cell['id'],
                     map=cell['map'].get('name', cell['id']), model=args.model, effort=args.effort,
@@ -441,7 +446,36 @@ def save_feedback(cell, directory, attempt, args, runtime):
         print(f"{cell['id']}: could not save private feedback ({type(error).__name__})", file=sys.stderr)
 
 
-def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None, multi_map=False):
+def keeps_notes(cell):
+    """Whether the model can take notes from this game to the next: the first informed seat does not ask for them."""
+    return INFORMED.get(cell['cadence'], (0,))[0] > 1
+
+
+def play_series(series, runtime, args, results, environment, adaptive, stop_on_win):
+    """Play these cells one after the other: (cell, its row) for each, None for one that did not finish. In an adaptive tier
+    they are a series, and each game starts with the notes the model wrote after the one before."""
+    before = won = None
+    for cell in series:
+        if won:
+            yield cell, dict(cell_id=cell['id'], series_id=cell['series_id'], round=cell['round'],
+                             won_round=won['round'], won_cell_id=won['id'])
+            continue
+        notes = None
+        if adaptive and keeps_notes(cell):
+            notes = results / 'cells' / cell['id'] / NOTES_FILE
+            if not notes.exists():  # Else this game has begun already.
+                notes.parent.mkdir(parents=True, exist_ok=True)
+                notes.write_bytes(before.read_bytes() if before else b'')
+        row = play_cell(cell, runtime, args, results, environment, game_notes=notes)
+        yield cell, row
+        if row is None:
+            return
+        before = notes
+        if stop_on_win and row['outcome'] == 'won':
+            won = cell
+
+
+def play_cell(cell, runtime, args, results, environment, *, game_notes=None):
     if STOP.is_set():
         return None
     cell_dir = results / 'cells' / cell['id']
@@ -463,9 +497,8 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
             if not stopped:
                 directory.mkdir()
                 atomic_json(directory / 'started.json', {'started_at': now()})
-                command = loop_command(runtime, cell, directory, 'builder', args,
-                                       prior_memory=prior_memory, prior_rounds_path=prior_rounds_path,
-                                       benchmark_dir=benchmark_dir, multi_map=multi_map)
+                command = loop_command(runtime, cell, directory, 'builder', args, game_notes=game_notes,
+                                       benchmark_dir=benchmark_dir)
                 launched = time.monotonic()
                 try:
                     process = subprocess_game(command, directory, environment)
@@ -506,83 +539,6 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
             if _ < args.infrastructure_retries:
                 time.sleep(args.retry_delay)
         return None
-
-
-def reflection_evidence(directory, results):
-    return [evidence(directory / name, results) for name in
-            ('reflection-input.json', 'reflection.json', 'memory-after.txt', 'command.json', 'process.json')
-            if (directory / name).is_file()]
-
-
-def reflect_round(cell, row, args, results, environment, prior_memory, prior_rounds_path, prior_attempt_dirs=(), *, multi_map=False):
-    """Run (or resume) the same model's post-round self-assessment and memory update."""
-    cell_dir = results / 'cells' / cell['id']
-    reflection_dir = cell_dir / 'reflection'
-    reflection_dir.mkdir(parents=True, exist_ok=True)
-    receipt_path = reflection_dir / 'reflection.json'
-    memory_path = reflection_dir / 'memory-after.txt'
-    if not (receipt_path.is_file() and memory_path.is_file()):
-        attempts = load(cell_dir / 'attempts.json')
-        resolved = first_resolved(attempts)
-        attempt_dir = (results / resolved['score_path']).parent
-        loop_engine, base_url, api_key_env = _resolve_engine_call(args)
-        reflect_engine = 'command' if args.engine == 'command' else loop_engine
-        command = [
-            *PYTHON, str(HARNESS_DIR / 'agent_seat_reflection.py'),
-            '--attempt-dir', str(attempt_dir),
-            '--output-dir', str(reflection_dir),
-            '--round', str(cell['round']),
-            '--total-rounds', str(cell['total_rounds']),
-            '--deadline-seconds', str(cell['time_limit_seconds']),
-            '--prior-rounds-json', str(prior_rounds_path),
-            '--engine', reflect_engine,
-            '--model', args.model,
-            '--effort', args.effort,
-            '--billing', args.billing,
-            '--agent-timeout', str(args.agent_timeout),
-        ]
-        if base_url:
-            command += ['--base-url', base_url]
-        if api_key_env:
-            command += ['--api-key-env', api_key_env]
-        if multi_map:
-            command.append('--multi-map')
-        for prior_r, prior_dir in prior_attempt_dirs:
-            command += ['--prior-attempt-dir', f'{prior_r}={prior_dir}']
-        if prior_memory is not None:
-            command += ['--prior-memory', str(prior_memory)]
-        if args.engine == 'command':
-            command += ['--command', args.command]
-        if args.engine == 'minimax':
-            command += ['--minimax-budget', str(args.spend_ledger)]
-        if cell['cadence'] in INFORMED:
-            command += ['--informed', str(INFORMED[cell['cadence']][0])]
-        for retry in range(args.infrastructure_retries + 1):
-            try:
-                process = subprocess_game(command, reflection_dir, environment)
-            except InterruptedError:
-                return None, None
-            if process['returncode'] == 0 and receipt_path.is_file() and memory_path.is_file():
-                break
-            print(f"{cell['id']}: reflection attempt {retry + 1} failed (rc={process['returncode']}); retaining logs",
-                  file=sys.stderr, flush=True)
-            if STOP.is_set() or retry >= args.infrastructure_retries:
-                return None, None
-            time.sleep(args.retry_delay)
-    data = load(receipt_path)
-    cost = data['cost_usd'] if args.billing == 'pay_per_use' else None
-    block = dict(
-        status=data['status'],
-        diagnosis=data['diagnosis'],
-        memory_sha256=data['memory_sha256'],
-        model_calls=data['model_calls'],
-        reply_failures=data['reply_failures'],
-        cost_usd=cost,
-        evidence=reflection_evidence(reflection_dir, results),
-    )
-    reported = sorted(set(row['reported_model_ids']) | set(data.get('reported_model_ids', [])))
-    row['reported_model_ids'] = reported
-    return block, memory_path
 
 
 def reuse_finished(folders, cells, identity, results):
@@ -683,10 +639,7 @@ def harness_metadata(args, cells, tier_definition=None):
                          wake_policy='all', management_report=True, describe_match='new-cells-only',
                          billing=args.billing)
     if adaptive:
-        configuration['adaptive_rounds'] = True
-        configuration['reflection_sha256'] = sha256(HARNESS_DIR / 'agent_seat_reflection.py')
-        if not tier_definition.get('stop_on_win'):
-            configuration['multi_map'] = True
+        configuration.update(adaptive_rounds=True, game_notes=all(keeps_notes(cell) for cell in cells))
     if args.base_url:
         # The address of someone's own server is theirs; results are public.
         configuration['base_url'] = 'custom' if args.engine in ('server', 'ollama', 'lmstudio') else args.base_url
@@ -704,21 +657,16 @@ def harness_metadata(args, cells, tier_definition=None):
         if not isinstance(external, dict):
             raise ValueError('External harness configuration must be a JSON object')
         configuration['external'] = external
-        if adaptive and not metadata.get('learns_across_games'):
-            raise ValueError('Adaptive multi-round tiers require learns_across_games=true in --harness-file')
+        metadata['learns_across_games'] = bool(adaptive or metadata.get('learns_across_games'))  # By the notes of a series.
         # Validate the complete public block after adding runner-owned fields below.
     else:
         description = (
-            'Shipped reference prompt, visible native state, management report, finite standing plans, '
-            'and self-contained post-round reflection memory across sequential rounds (same model/engine/effort; '
-            'no external memory server or hints). Observer route, cadence-v2, with reply-format correctness patch1.'
-            if adaptive else
             'Shipped reference prompt, visible native state, management report and finite standing plans; '
             'no external tools, cross-game memory, coaching or post-game review. Observer route, frozen5311/core '
             'or cadence-v2/new cells, with reply-format correctness patch1.'
         )
         if informed:
-            description = INFORMED[informed[-1]][1] + (REFLECTION if adaptive else '') + (LIVE if args.watch else '')
+            description = INFORMED[informed[-1]][1] + (NOTES if adaptive else '') + (LIVE if args.watch else '')
         name = 'agent-seat-informed' if informed else 'agent-seat-reference'
         if args.engine == 'command':
             name, description = 'own-program', "A player's own program, given what the reference seat shows a model."
@@ -772,7 +720,9 @@ def main():
     parser.add_argument('--game', type=Path, help='The Dune City program to play on (default: the installed one)')
     parser.add_argument('--restart-changed', action='store_true',
                         help='Start over when the results directory holds a run of another game version, model or effort')
-    parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use 1')
+    parser.add_argument('--jobs', type=int, default=1,
+                        help='Games at the same time. The games of a series always follow each other; a program of your own '
+                             'that learns across games by itself must use 1')
     parser.add_argument('--watch', metavar='NAME',
                         help='Play live, a category of its own: in a window at normal speed, without waiting for the '
                              'model, one game at a time, with this name for the AI')
@@ -885,9 +835,12 @@ def main():
     tier_definition = manifest['tiers'][args.tier]
     cells = [cell for cell in manifest['cells'] if every_game or args.tier in cell['tiers']]
     filled = filled_elsewhere(args.fill_gaps, cells, harness_metadata(args, cells, tier_definition)) if args.fill_gaps else []
-    if tier_definition.get('adaptive_rounds') and filled and len(filled) != len(cells):
-        raise ValueError('Adaptive multi-round tiers cannot be partially gap-filled; run the full series')
-    cells = [cell for cell in cells if cell['id'] not in {row['cell_id'] for row in filled}]
+    resolved = {row['cell_id'] for row in filled}
+    adaptive, stop_on_win = (bool(tier_definition.get(key)) for key in ('adaptive_rounds', 'stop_on_win'))
+    if adaptive and filled and {cell['series_id'] for cell in cells if cell['id'] in resolved} & {
+            cell['series_id'] for cell in cells if cell['id'] not in resolved}:
+        raise ValueError('A series of games cannot be filled in part: play all of it')
+    cells = [cell for cell in cells if cell['id'] not in resolved]
     if args.fill_gaps:
         print(f"Filling gaps: {len(filled)} cells already resolved elsewhere, {len(cells)} to play", flush=True)
     cache_root = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'dune-bench'
@@ -900,8 +853,8 @@ def main():
     if args.references_only:
         return record_references(cells, runtime, args)
     metadata = harness_metadata(args, cells, tier_definition)
-    if metadata['learns_across_games'] and args.jobs != 1:
-        parser.error('Cross-game learning requires serial declared game order (--jobs 1)')
+    if args.harness_file and load(args.harness_file).get('learns_across_games') and args.jobs != 1:
+        parser.error('A program that learns across games by itself requires the declared game order (--jobs 1)')
     validate_manifest(manifest)
     environment = game_environment()
     environment.update(agent_env)
@@ -967,98 +920,36 @@ def main():
             validate_result(result, manifest)
             atomic_json(args.results / 'result.json', result)
         save()
-        futures = {}
-        if tier_definition.get('adaptive_rounds'):
-            won_in = {}
-            prior_memory = {}
-            prior_rounds = {}
-            prior_attempts = {}
-            stop_on_win = bool(tier_definition.get('stop_on_win'))
-            multi_map = not stop_on_win
-            for cell in cells:
-                series_id = cell['series_id']
-                if stop_on_win and series_id in won_in:
-                    won_round, won_cell_id = won_in[series_id]
-                    skipped_after_win.append(dict(
-                        cell_id=cell['id'], series_id=series_id, round=cell['round'],
-                        won_round=won_round, won_cell_id=won_cell_id))
-                    print(f"{cell['id']:<48} skipped (won in Round {won_round})", flush=True)
-                    save()
-                    continue
-                history = prior_rounds.setdefault(series_id, [])
-                attempt_history = prior_attempts.setdefault(series_id, [])
-                cell_dir = args.results / 'cells' / cell['id']
-                cell_dir.mkdir(parents=True, exist_ok=True)
-                prior_rounds_path = cell_dir / 'prior-rounds.json'
-                atomic_json(prior_rounds_path, history)
-                row = play_cell(cell, runtime, args, args.results, environment,
-                                prior_memory=prior_memory.get(series_id),
-                                prior_rounds_path=prior_rounds_path,
-                                multi_map=multi_map)
-                if row is None:
-                    STOP.set()
-                    save()
-                    break
-                completed[cell['id']] = row
-                resolved_attempt = first_resolved(load(cell_dir / 'attempts.json'))
-                resolved_dir = (args.results / resolved_attempt['score_path']).parent
-                hist_entry = dict(round=cell['round'], outcome=row['outcome'],
-                                  simulated_seconds=row['simulated_seconds'])
-                if multi_map:
-                    hist_entry.update(map=cell['map']['name'], house=cell['house'], difficulty=cell['difficulty'])
-                history.append(hist_entry)
-                print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
-                save()
-                if stop_on_win and row['outcome'] == 'won':
-                    won_in[series_id] = (cell['round'], cell['id'])
-                    continue
-                if cell['round'] < cell['total_rounds']:
-                    after_rounds_path = cell_dir / 'rounds-after.json'
-                    atomic_json(after_rounds_path, history)
-                    reflection_block, memory_path = reflect_round(
-                        cell, row, args, args.results, environment,
-                        prior_memory.get(series_id), after_rounds_path,
-                        prior_attempt_dirs=list(attempt_history),
-                        multi_map=multi_map)
-                    if reflection_block is None:
+        series, saving = {}, threading.Lock()
+        for cell in cells:
+            series.setdefault(cell['series_id'] if adaptive else cell['id'], []).append(cell)
+
+        def play(games):
+            for cell, row in play_series(games, runtime, args, args.results, environment, adaptive, stop_on_win):
+                with saving:
+                    if row is None:
                         STOP.set()
-                        save()
-                        break
-                    row['reflection'] = reflection_block
-                    prior_memory[series_id] = memory_path
-                    print(f"{cell['id']:<48} reflection={reflection_block['status']} calls={reflection_block['model_calls']}", flush=True)
+                    elif 'won_cell_id' in row:
+                        skipped_after_win.append(row)
+                        print(f"{cell['id']:<48} skipped (won in Round {row['won_round']})", flush=True)
+                    else:
+                        completed[cell['id']] = row
+                        print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
                     save()
-                attempt_history.append((cell['round'], resolved_dir))
-        else:
-            try:
-                with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-                    futures = {pool.submit(play_cell, cell, runtime, args, args.results, environment): cell for cell in cells}
+
+        try:
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                futures = [pool.submit(play, games) for games in series.values()]
+                try:
                     for future in as_completed(futures):
-                        cell = futures[future]
-                        try:
-                            row = future.result()
-                        except BaseException:
-                            STOP.set()
-                            for pending in futures:
-                                pending.cancel()
-                            raise
-                        if row:
-                            completed[cell['id']] = row
-                            print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
-                        else:
-                            STOP.set()
-                            for pending in futures:
-                                pending.cancel()
-                        save()
-                        if row is None:
-                            break
-            finally:
-                for future, cell in futures.items():
-                    if future.done() and not future.cancelled() and future.exception() is None:
-                        row = future.result()
-                        if row:
-                            completed[cell['id']] = row
-                save()
+                        future.result()
+                except BaseException:
+                    STOP.set()
+                    for future in futures:
+                        future.cancel()
+                    raise
+        finally:
+            save()
         print('\nResult: ' + str(args.results / 'result.json'))
         print(f"Resolved {result['summary']['resolved']}/{len(cells)}: {wld(cell['outcome'] for cell in result['cells'])}")
         print('Native on the same games: ' + wld(cell['control']['outcome'] for cell in result['cells'] if cell['control']['outcome']))

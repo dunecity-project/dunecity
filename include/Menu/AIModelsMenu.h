@@ -27,6 +27,7 @@
     Leaving the screen stops a command that is still running.
 */
 
+#include <GUI/Checkbox.h>
 #include <GUI/DropDownBox.h>
 #include <GUI/Label.h>
 #include <GUI/ListBox.h>
@@ -282,6 +283,7 @@ private:
     Label           nameLabel;
     TextBox         nameTextBox;
     TextView        nameHint;
+    Checkbox        shareCheckbox;      ///< the AI's remarks go along with its games
     TextView        statusText;
     TextButton      runButton;
 

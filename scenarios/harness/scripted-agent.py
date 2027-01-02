@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The hosted scenario's Claude and Codex program: a model that knows only what its chat has told it. It answers with a single
 deployment plan, or with the scripted builds and, as Fighter, an attack on the first enemy building, plus a few broken
-orders the seat has to survive. What it believes about the game goes to believed.jsonl, for the scenario to check."""
+orders the seat has to survive. What it believes about the game goes to believed.jsonl, for the scenario to check. Asked
+after the game, it adds a line to its notes."""
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from agent_seat_chat import row_name
 from builder_policy import scripted_orders
 
 CODEX_READS = 40_000  # Tokens in one reading of a chat.
+KNOWN, LEARNED = 'Spice first.', 'Then an army,\nin two lines.'  # Its notes from an earlier game, and from this one.
 
 
 def decision(state):
@@ -36,6 +38,15 @@ def decision(state):
                                              dict(op='plan', item=10, at=refinery)])]
     malformed = [dict(builder=1), dict(op='repair', builder=[1, 2]), dict(op='deploy', unit=[3])]
     return dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=orders + malformed, standing_plan=plans)
+
+
+def looking_back(message, state):
+    """The answer to the last question, with the first try broken: the game has to ask again."""
+    if 'FORMAT CORRECTION' not in message:
+        return 'Good game!'
+    return json.dumps(dict(game_id=state['game_id'], turn_id=state['turn_id'], notes=state['remembered'] + LEARNED,
+                           improvements=[dict(category='orders', severity='significant', intent='Hold the army back',
+                                              obstacle='No order does that', suggestion='Add one')])).replace('\\n', '\n')
 
 
 def changed(state, news):
@@ -79,25 +90,30 @@ def main():
             lost.touch()
             raise SystemExit(f'No conversation found with session ID: {session}')
         assert '\nSTATE:\n' not in message, 'A later message of a chat holds the whole state'
-        state = changed(state, json.loads(message.partition('\nSTATE, changes:\n')[2]))
+        if 'THE GAME IS OVER' in message:
+            state['remembered'] = (message.partition('\n<<<\n')[2].partition('\n>>>')[0] + '\n').lstrip()
+        elif 'FORMAT CORRECTION' not in message:
+            state = changed(state, json.loads(message.partition('\nSTATE, changes:\n')[2]))
     else:
         state = json.loads(message.partition('\nSTATE:\n')[2])
         assert 'free_army' in state or 'INTELLIGENCE' in message and 'FULL MAP' in message
+        assert 'SCENARIO_OPENING' in os.environ or KNOWN in message, 'It does not know its notes'
         chat.parent.mkdir(parents=True, exist_ok=True)
     readings += 1 if resumed else 3
     chat.write_text(json.dumps([state, readings]))
+    answer = looking_back(message, state) if 'remembered' in state else json.dumps(decision(state))
     with (home / 'believed.jsonl').open('a') as out:
         out.write(json.dumps(dict(state, resumed=resumed)) + '\n')
     if codex:
         # It calls a tool twice before the first answer of a chat, and says so. Each time it reads the chat again. Codex
         # counts all of that, for the whole chat.
-        said = [*(() if resumed else ('I look at my tools first.',)), json.dumps(decision(state))]
+        said = [*(() if resumed else ('I look at my tools first.',)), answer]
         for event in (dict(type='thread.started', thread_id=session),
                       *(dict(type='item.completed', item=dict(type='agent_message', text=text)) for text in said),
                       dict(type='turn.completed', usage=dict(input_tokens=CODEX_READS * readings, output_tokens=100 * readings))):
             print(json.dumps(event))
         return
-    print(json.dumps(dict(type='result', is_error=False, session_id=session, result=json.dumps(decision(state)),
+    print(json.dumps(dict(type='result', is_error=False, session_id=session, result=answer,
                           usage=dict(input_tokens=1000, output_tokens=100))))
 
 

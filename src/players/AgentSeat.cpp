@@ -2,6 +2,7 @@
 // game hosts it for llmAgent players. It reads QuantBot's, the game's and the buildings' private
 // state through AgentSeat::Access, which those classes befriend.
 #include <players/AgentSeat.h>
+#include <config.h>
 #include <players/AgentJson.h>
 #include <players/AgentSeatFleet.h>
 #include <players/AgentSeatMatch.h>
@@ -1051,10 +1052,22 @@ class Access::Session : private SeatAudit {
         const auto& fleet=DuneCityAudit::fleet.houses[house.getHouseID()];
         metricTrips=fleet.trips; metricTripCycles=fleet.tripCycles;
     }
-    bool plotSite(const ConstructionYard* yard, Uint32 item, Coord p) const {
-        if(!yard || !yard->mayReserveItem(item) || yard->checkReservationPlot(item,p.x,p.y)!=PlacementReservation::Verdict::Valid) return false;
-        return !partner || !partner->rocketTurretRangeBans(p,getStructureSize(item),item);
+    // Why this item cannot be planned there, for the model to act on; null when it can.
+    static const char* plotProblem(PlacementReservation::Verdict verdict, bool turretBan) {
+        switch(verdict) {
+            case PlacementReservation::Verdict::Blocked: return "invalid site: a building, the terrain or the map edge is in the way, "
+                "or a Refinery there would have no free sand beside it";
+            case PlacementReservation::Verdict::Overlap: return "invalid site: it overlaps one of your plans";
+            case PlacementReservation::Verdict::OutOfRange: return "invalid site: too far from your buildings and plans";
+            case PlacementReservation::Verdict::Valid: break;
+        }
+        return turretBan ? "invalid site: in range of an enemy Rocket Turret (your own Rocket Turret may stand in range of one)" : nullptr;
     }
+    const char* siteProblem(const ConstructionYard* yard, Uint32 item, Coord p) const {
+        if(!yard || !yard->mayReserveItem(item)) return "this yard cannot build that item now: see its options";
+        return plotProblem(yard->checkReservationPlot(item,p.x,p.y), partner && partner->rocketTurretRangeBans(p,getStructureSize(item),item));
+    }
+    bool plotSite(const ConstructionYard* yard, Uint32 item, Coord p) const { return !siteProblem(yard,item,p); }
     // House::placeStructure refuses an AI house's Refinery without a city side while the city
     // simulation runs, and a planned one then waits finished at its yard for good. Real-time seats
     // plan by the same rule, ignoring units as a planner does; replacing is a plan being moved.
@@ -1796,6 +1809,7 @@ class Access::Session : private SeatAudit {
         if(seatOptions.hosted) {
             match["deadline_seconds"]=Json(); match["remaining_seconds"]=Json(); match["hosted"]=true;
             match["realtime_speed"]=GAMESPEED_DEFAULT/double(game.getGameSpeed());
+            match["map"]=getBasename(game.getGameInitSettings().getFilename(),true);
             match["objective"]=objective();
             Json opponents=Json::array(), allies=Json::array();
             for(const House* other:playingHouses(game)) if(other!=&house) {
@@ -2273,21 +2287,33 @@ class Access::Session : private SeatAudit {
         for(const auto& p:plans) {
             Coord at(p.plotX,p.plotY), size=getStructureSize(p.itemID);
             const auto plot=ConstructionYard::plannedPlot(p.itemID,at.x,at.y);
-            if(!yard->isAvailableToBuild(p.itemID) || !ConstructionYard::plotTilesUsable(p.itemID,at.x,at.y)
-               || (partner && partner->rocketTurretRangeBans(at,size,p.itemID))
-               || PlacementReservation::validate(plot,true,
-                   [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE)!=PlacementReservation::Verdict::Valid)
-                throw std::runtime_error("edited plan has invalid terrain, range, overlap or Rocket Turret coverage");
+            const std::string edited="plan "+std::to_string(p.reservationID)+": ";
+            if(!yard->isAvailableToBuild(p.itemID)) throw std::runtime_error(edited+"this yard cannot build that item now");
+            if(const char* problem=plotProblem(PlacementReservation::validate(plot,ConstructionYard::plotTilesUsable(p.itemID,at.x,at.y),
+                   [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE),
+                   partner && partner->rocketTurretRangeBans(at,size,p.itemID))) throw std::runtime_error(edited+problem);
             if(p.reservationID==movedID && !cityFrontage(p.itemID,at,movedFrom)) throw std::runtime_error(noCitySide);
             reserved.push_back(plot);
         }
         // There is no engine move/reorder wire command. Explicitly cancel/replan through the
-        // same native commands, including refund and restart of any work already funded.
-        std::vector<Uint32> oldIDs;
-        for(const auto& p:yard->getProductionQueue()) oldIDs.push_back(p.reservationID);
+        // same native commands, including refund and restart of any work already funded. Plans that stay first
+        // in the queue, unmoved, are left alone with their concrete, and so is the work on the first of them.
+        std::vector<Uint32> oldIDs; size_t kept=0;
+        bool keeping=true;
+        for(const auto& p:yard->getProductionQueue()) {
+            oldIDs.push_back(p.reservationID);
+            if(!keeping || concrete.count(p.reservationID)) continue;
+            keeping=kept<plans.size() && plans[kept].reservationID==p.reservationID && p.reservationID!=movedID;
+            if(keeping) { ++kept; oldIDs.clear(); }
+        }
         for(Uint32 id:oldIDs) Command(issuerID(),CMD_BUILDER_CANCEL_RESERVATION,yard->getObjectID(),id).executeCommand();
         Json result=Json::array();
         for(const auto& p:plans) {
+            if(kept>0) {
+                --kept;
+                Json same=Json::object(); same["old_plan_id"]=p.reservationID; same["plan_id"]=p.reservationID; result.push(std::move(same));
+                continue;
+            }
             size_t before=yard->getProductionQueue().size();
             Command(issuerID(),CMD_BUILDER_RESERVE_PLACEMENT,yard->getObjectID(),p.itemID,Uint32(p.plotX),Uint32(p.plotY)).executeCommand();
             if(yard->getProductionQueue().size()<before+1) throw std::runtime_error("engine refused replan after refund");
@@ -2561,7 +2587,8 @@ class Access::Session : private SeatAudit {
                     int item=o.at("item").integer();
                     const auto& xy=o.at("at").items(); if(xy.size()!=2) throw std::runtime_error("at needs x,y");
                     Coord at(xy[0].integer(),xy[1].integer());
-                    if(item<ItemID_FirstID || item>=Num_ItemID || !plotSite(yard,item,at)) throw std::runtime_error("invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage");
+                    if(item<ItemID_FirstID || item>=Num_ItemID) throw std::runtime_error("unknown item");
+                    if(const char* problem=siteProblem(yard,Uint32(item),at)) throw std::runtime_error(problem);
                     if(!cityFrontage(Uint32(item),at)) throw std::runtime_error(noCitySide);
                     size_t before=yard->getProductionQueue().size();
                     Command(issuerID(),CMD_BUILDER_RESERVE_PLACEMENT,b->getObjectID(),Uint32(item),Uint32(at.x),Uint32(at.y)).executeCommand();
@@ -3002,7 +3029,7 @@ public:
             if(fighterPartner) response["unit_orders"]=Json::Array{"move","return","deploy_at"};
             response["game_id"]=gameID; response["turn_id"]=turn;
             if(versus) { response["mode"]="versus"; response["orders_per_seat_max"]=64; }
-            if(seatOptions.hosted) { response["hosted"]=true; response["game_speed_ms"]=game.getGameSpeed(); }
+            if(seatOptions.hosted) { response["hosted"]=true; response["game_speed_ms"]=game.getGameSpeed(); response["version"]=VERSION; }
             if(realtime>0) response["realtime_speed"]=seatOptions.hosted ? GAMESPEED_DEFAULT/double(game.getGameSpeed()) : realtime;
             return response;
         }
@@ -3465,12 +3492,13 @@ struct Bridge {
 };
 static std::vector<std::unique_ptr<Bridge>> bridges;
 
-// Close the connection; the bridge gets 10 seconds to finish its report, then its process group
-// is asked to stop and after 30 seconds killed (Windows: its job, killed after 30 seconds).
+// Close the connection. The bridge writes its report and then asks its AI one last question, for its notes
+// and its remarks about the interface (agent_seat_notes.py): up to twelve minutes when every answer takes as
+// long as it may. Then its process group is asked to stop, and a minute later killed (Windows: its job).
 static void release(Bridge& bridge) {
     bridge.session.reset();  // QuantBot builds for the house again.
     bridge.channel.reset();
-    bridge.process.stopLater(10000,30000);
+    bridge.process.stopLater(13*60*1000,14*60*1000);
 }
 
 static void startSeat(Game& game, House& house, const Profile& profile, const std::string& effort) {
