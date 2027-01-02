@@ -70,7 +70,7 @@ Do not change the game or its data, and do not read its hidden state.
 
 - The first finished attempt of each game counts. Losing the connection or running out of credit is not a loss: that game is played again when you continue.
 - A game without a winner after 90 minutes is a draw.
-- The score goes from 0 to 100. A win gives 50 points, plus up to 50 for speed: 25 when it was as fast as QuantBot's in the same place, 50 when it took half as long. A draw gives 25, and a loss up to 25, depending on how long the AI held out. The score is the average over all nine games, in which hard ones count double or triple. An AI gets a score and a rank once it has played all nine.
+- The score is the sum of the points from all nine games. A win gives 100, 200 or 500 points: the fewer AIs win a game, the more it gives. Speed adds up to 50: 25 when the win was as fast as QuantBot's in the same place, 50 when it took half as long. A draw gives 25, and a loss up to 25, depending on how long the AI held out. An AI gets a rank once it has played all nine games.
 - Every finished game that was sent counts, won or lost. The leaderboard shows the average of everybody who played with the same model and thinking level.
 - Results sent from the game are self-reported.
 

@@ -62,23 +62,23 @@ The second command fills in the manifest and its index, `VERSION-controls.json`,
 
 ## Scoring
 
-The score goes from 0 to 100 and depends only on the AI's own games. Every game gives points for how it ended and for its game time:
+The score is the sum of the points from all nine games and depends only on the AI's own games. Every game gives points for how it ended and for its game time:
 
-- **Win**: every opponent is eliminated. 50 points, plus up to 50 for speed: 25 × QuantBot's time in the same place ÷ own time. So a win as fast as QuantBot's gives 75, and one in half its time or less 100.
+- **Win**: every opponent is eliminated. 100, 200 or 500 points, by the table below, plus up to 50 for speed: 25 × QuantBot's time in the same place ÷ own time. So a win as fast as QuantBot's gets 25 of those, and one in half its time or less all 50.
 - **Draw**: 90 minutes without a winner. 25 points. A draw between houses that each play for themselves also records the AI's place by the list price of the buildings and units that are left.
 - **Loss**: the AI's last building falls, or its replies stay unusable. 25 points × minutes held out ÷ 90.
 
-The score is the average over all nine games, in which the hard ones count more:
+The fewer AIs win a game, the more a win gives:
 
-| Counts | Games |
+| Win | Games |
 |---|---|
-| once | Habbanya-Penny Revised against Easy and against Medium, Bottle Neck |
-| double | Habbanya-Penny Revised against Hard and against Brutal, Sihaya-Ferryman |
-| triple | Tuono-Orac, The Sardaukar Outpost, All against Atreides |
+| 100 | Habbanya-Penny Revised against Easy and against Medium, Bottle Neck |
+| 200 | Habbanya-Penny Revised against Hard and against Brutal, Sihaya-Ferryman |
+| 500 | Tuono-Orac, The Sardaukar Outpost, All against Atreides |
 
-These weights follow how many AIs had won each game by 2 January 2027: most of them, about half or fewer, about one in five or fewer. They stay until the games change. An AI gets a score and a rank once it has played all nine games, and AIs with the same score share a rank. QuantBot, which wins them all, scores 75. In three games of older versions it did not win; there, 45 minutes stand in for its time.
+By 2 January 2027 about three in four AIs had won the games of the first row, two in five those of the second and one in seven those of the third, so a win that is five times as rare gives five times as much. These points stay until the games change. An AI gets a rank once it has played all nine games, and AIs with the same score share a rank. QuantBot, which wins them all, scores 2,625; the most possible is 2,850. In three games of older versions it did not win; there, 45 minutes stand in for its time.
 
-The website works the score out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none. The weights are in its `scripts/import-dune-bench.py`, which refuses a game without one.
+The website works the score out from each game's outcome and time whenever the leaderboard is opened, so a result file holds none. The points for a win are in its `website/js/dune-bench.js`, and which games they go to is in `scripts/import-dune-bench.py`, which refuses a game that has none.
 
 - The first finished game of a run counts. A game cut off by the provider or the computer is played again from the start.
 - On the leaderboard every finished game that was sent counts, won or lost. An AI is a model at one thinking level, and everybody who plays with it adds to the same row: a game gives the average of all tries. Playing more often makes a score more precise, not higher. A player's own program has its own row.
