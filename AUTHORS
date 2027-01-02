@@ -3,6 +3,7 @@ Dune Legacy, DuneCity, and Dune2R are developed and maintained by the Dune Legac
 Graphics, Sound and other data:
 Most of the graphics and sounds are loaded from the Dune II pak files (which are not part of Dune Legacy) during the start of the game.
 Some of the shipped icons (mostly those used in the map editor) are from the tango icon theme which is public domain.
+The road tiles of the Classic graphics are by Rhopunzel.
 All other graphics are contributions to Dune Legacy and are under the same license as Dune Legacy.
 The only exception are the maps which are under CC-BY-SA.
 

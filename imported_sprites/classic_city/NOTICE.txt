@@ -2,5 +2,6 @@ City art of the Classic graphics style at 16, 32 and 48 pixels per tile (*_1x, *
 
 Redrawn from the Micropolis sprites in ../micropolis (GPL-3.0+; see ../micropolis/NOTICE.txt), keeping their
 layout and frame order (include/dunecity/CitySpritePolicy.h), and distributed under the same licence.
-roads_*.png and cars_*.png are drawn by scripts/draw-city-roads.py.
+roads_*.png are original art by Rhopunzel; scripts/draw-city-roads.py enlarges roads_1x.png to the other two.
+cars_*.png are drawn by scripts/draw-city-roads.py.
 flag_*.png is the owner's flag: 8-bit, cloth in the Harkonnen palette ramp (144-150), four frames.
