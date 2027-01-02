@@ -247,7 +247,7 @@ static const Coord objPicTiles[] {
     { NUM_TERRAIN_TILES_X, NUM_TERRAIN_TILES_Y },  // ObjPic_Terrain_WhiteSpice
     { 14, 1 },  // ObjPic_DestroyedStructure
     { 6, 1 },   // ObjPic_RockDamage
-    { 3, 1 },   // ObjPic_SandDamage
+    { 6, 1 },   // ObjPic_SandDamage
     { 16, 1 },  // ObjPic_Terrain_Hidden
     { 16, 1 },  // ObjPic_Terrain_HiddenFog
     { 8, 1 },   // ObjPic_Terrain_Tracks

@@ -529,7 +529,7 @@ def main() -> None:
     # Groups 3..5 are unused / house-beacon markers rather than DOS sand-damage/dead/tracks.
     for fname, tids in [
         ("rock_damage.png", groups[1][:6]),
-        ("sand_damage.png", groups[2][:3]),
+        ("sand_damage.png", groups[2][:6]),
     ]:
         strip = new_indexed(len(tids) * 32, 32)
         for i, mid in enumerate(tids):

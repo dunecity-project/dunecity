@@ -3,6 +3,7 @@
 #define RAZORMISSIONRULES_H
 
 #include <SDL2/SDL_stdinc.h>
+#include <DataTypes.h>
 #include <players/DeviationReward.h>
 #include <fixmath/FixPoint.h>
 #include <string>
@@ -61,6 +62,10 @@ int scaleUnitDamage(int damage, Uint32 bulletID, Uint32 sourceItemID, const Unit
 /// (MegaDriveRules::WreckBlast). Razor's Devastator keeps DuneCity's own.
 bool wreckBlows(int itemID);
 void blowUpWreck(const UnitBase& wreck, const DeviationReward::Provenance& provenance);
+
+/// A Saboteur's charge (0x6236) also hurts every unit within a tile of it, its own side's too. Sandworms and the
+/// Frigate are spared. What he sabotaged is not this function's business.
+void blastUnits(const UnitBase& source, const ObjectBase* sabotaged, const Coord& at);
 
 /// Whether a Deviator's gas can turn \a target at all, and how likely one cloud does (ROM 0x1D664, table 0x252D6).
 /// Razor turns a computer's unit nearly always and a human's one time in three. Games without its unit rules

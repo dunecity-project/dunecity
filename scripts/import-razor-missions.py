@@ -1009,7 +1009,7 @@ def export_world_art(rom: Rom, out: Path, art: Art, palette: list[int] | None = 
 
     strip("wall", [33 + frame for frame in base.wall_frame_indices()], 25, False)
     strip("rock_damage", range(1, 7), 6, True)
-    strip("sand_damage", range(7, 10), 3, True)
+    strip("sand_damage", range(7, 13), 6, True)
     strip("destroyed_structure", (357, 357, 354, 354, 340, 340, 342, 343, 344, 340, 356, 354, 340, 356), 14, True)
     strip("rocket_turret", (337, 337, *range(284, 292)), 10, False)
     strip("gun_turret", (337, 337, *range(276, 284)), 10, False)

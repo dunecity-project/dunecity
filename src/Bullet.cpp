@@ -1098,8 +1098,12 @@ case Bullet_LargeRocket: {
             }
         } break;
 
+        case Bullet_SonicTrike: {
+            // The Sonic Trike's wave leaves a crater where it was aimed; the Sonic Tank's does not.
+            if(currentGame->usesRazorUnitRules()) currentGameMap->leaveCrater(destination/TILESIZE);
+        } break;
+
         case Bullet_Sonic:
-        case Bullet_SonicTrike:
         case Bullet_Sandworm:
         default: {
             // do nothing

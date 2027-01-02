@@ -425,19 +425,21 @@ void Palace::doLaunchDeathhand(int x, int y) {
         return;
     }
 
-    // Dynasty scatters by up to ten tiles, rejects out-of-map scatter, then
-    // encodes the chosen tile (so the final destination is its centre).
-    int radius = currentGame->randomGen.rand(0, 255);
-    while(radius > 160) radius /= 2;
-    const int direction = currentGame->randomGen.rand(0, 255);
     Coord centerPoint = getCenterPoint();
     Coord dest(x*TILESIZE+TILESIZE/2, y*TILESIZE+TILESIZE/2);
-    const Coord scattered = dest + Coord(
-        (DynastyProjectile::k_stepX[direction]*radius/128)*4,
-        -(DynastyProjectile::k_stepY[direction]*radius/128)*4);
-    if(scattered.x >= 0 && scattered.y >= 0 && scattered.x < currentGameMap->getSizeX()*TILESIZE
-       && scattered.y < currentGameMap->getSizeY()*TILESIZE) {
-        dest = Coord(scattered.x/TILESIZE*TILESIZE+TILESIZE/2, scattered.y/TILESIZE*TILESIZE+TILESIZE/2);
+    if(!ModManager::instance().isMegaDriveContentActive() || currentGame->megaDriveRules().deathHandScatters) {
+        // Dynasty scatters by up to ten tiles, rejects out-of-map scatter, then
+        // encodes the chosen tile (so the final destination is its centre).
+        int radius = currentGame->randomGen.rand(0, 255);
+        while(radius > 160) radius /= 2;
+        const int direction = currentGame->randomGen.rand(0, 255);
+        const Coord scattered = dest + Coord(
+            (DynastyProjectile::k_stepX[direction]*radius/128)*4,
+            -(DynastyProjectile::k_stepY[direction]*radius/128)*4);
+        if(scattered.x >= 0 && scattered.y >= 0 && scattered.x < currentGameMap->getSizeX()*TILESIZE
+           && scattered.y < currentGameMap->getSizeY()*TILESIZE) {
+            dest = Coord(scattered.x/TILESIZE*TILESIZE+TILESIZE/2, scattered.y/TILESIZE*TILESIZE+TILESIZE/2);
+        }
     }
 
     AITelemetry::log().write(currentGame->getGameCycleCount(), owner->getHouseID(), -1, "palace_missile_launched",
@@ -724,9 +726,20 @@ bool Palace::spawnSaboteur() {
     // A released Saboteur goes for the nearest enemy building or vehicle on its own, whoever
     // owns the Palace (Saboteur::findTarget()). A human owner can still order it somewhere else. With
     // the match rule off (the rule up to 1.0.876) only an AI house's Saboteur hunts.
+    // In the Mega Drive hacks a player's goes for the target the Palace was given, or waits for orders.
+    const bool waits = !getOwner()->isAI() && currentGame->usesRazorUnitRules();
     const bool hunts = getOwner()->isAI()
-        || currentGame->getGameInitSettings().getGameOptions().saboteurHunt;
+        || (!waits && currentGame->getGameInitSettings().getGameOptions().saboteurHunt);
     if(hunts) saboteur->doSetAttackMode(HUNT);
+    if(waits) {
+        saboteur->doSetAttackMode(GUARD);
+        if(const Coord aim = getDestination(); currentGameMap->tileExists(aim)) {
+            const Tile* tile = currentGameMap->getTile(aim);
+            const ObjectBase* aimedAt = tile->hasAGroundObject() ? tile->getGroundObject() : nullptr;
+            if(aimedAt != nullptr && saboteur->canAttack(aimedAt)) saboteur->doAttackObject(aimedAt, true);
+            else saboteur->doMove2Pos(aim, true);
+        }
+    }
     saboteur->markReleased();
     SDL_Log("SABOTEUR_RELEASED: house=%d object=%u ai=%d cycle=%u", getOwner()->getHouseID(),
             saboteur->getObjectID(), getOwner()->isAI() ? 1 : 0, currentGame->getGameCycleCount());

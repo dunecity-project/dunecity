@@ -31,7 +31,7 @@
 */
 class UnitOrders : public StaticContainer {
 public:
-    enum Order { Move, Attack, Patrol, Paths, Range, Drop, Capture, Return, Deploy, Destruct, Bloom, Heal, Repair, kOrders };
+    enum Order { Move, Attack, Patrol, Paths, Range, Drop, Capture, Sabotage, Return, Deploy, Destruct, Bloom, Heal, Repair, kOrders };
     static constexpr int kStances = 8;
 
     explicit UnitOrders(int availableHeight) : availableHeight(availableHeight) {
@@ -49,6 +49,7 @@ public:
         orders[Range].setToggleButton(true);
         cursorOrder(Drop, Icon::Drop, _("Airlift"), UnitCommandTooltips::carryallDrop(), Game::CursorMode_CarryallDrop);
         cursorOrder(Capture, Icon::Capture, _("Capture"), UnitCommandTooltips::capture(ZoneStructure::garrisonsEnabled()), Game::CursorMode_Capture);
+        cursorOrder(Sabotage, Icon::Destruct, _("Sabotage"), UnitCommandTooltips::sabotageBuilding(), Game::CursorMode_Capture);
         addOrder(Return, Icon::Return, _("Return"), UnitCommandTooltips::returnHarvester(), []() {
             forEachSelected([](ObjectBase* object) { if(isHarvesterLikeObject(object)) harvesterHandleReturnClick(object); });
         });
@@ -96,6 +97,7 @@ public:
         orders[Patrol].setToggleState(cursor == Game::CursorMode_Patrol);
         orders[Drop].setToggleState(cursor == Game::CursorMode_CarryallDrop);
         orders[Capture].setToggleState(cursor == Game::CursorMode_Capture);
+        orders[Sabotage].setToggleState(cursor == Game::CursorMode_Capture);
         orders[Bloom].setToggleState(cursor == Game::CursorMode_SpiceBloom);
         orders[Heal].setToggleState(cursor == Game::CursorMode_Heal);
         orders[Paths].setToggleState(settings.general.showMovementPaths);
@@ -117,6 +119,7 @@ public:
             ++units;
             const bool captor = unit->canCaptureStructures();
             captors |= captor;
+            can[Sabotage] |= unit->getItemID() == Unit_Saboteur;
             for(int i = 0; i < kStances; ++i)
                 if(kStanceModes[i] != SABOTAGE || captor) shared[i] = shared[i] && unit->getAttackMode() == kStanceModes[i];
             ownGroundUnits += unit->getOwner() == pLocalHouse && FormationOrders::eligible(unit);

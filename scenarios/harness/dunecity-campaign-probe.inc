@@ -42,6 +42,7 @@
 #include "razor-round3-air.inc"
 #include "razor-stats.inc"
 #include "razor-round3-ui.inc"
+#include "razor-round4.inc"
 
 #include <algorithm>
 #include <array>
@@ -1384,6 +1385,7 @@ int runDuneCityCampaignProbe() {
         RazorAirProbe::check();
         RazorStatsProbe::check();
         RazorRound3UIProbe::check();
+        RazorRound4Probe::check();
 
         // A Sega campaign starts on the Mega Drive graphics, whatever the player uses elsewhere.
         {

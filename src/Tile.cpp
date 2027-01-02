@@ -50,6 +50,12 @@
 
 namespace {
 
+/// One crater of a strip of square cells. A strip shorter than the six sizes shows its largest for the rest.
+SDL_Rect craterCell(SDL_Texture* strip, int crater) {
+    const int width = getWidth(strip), size = std::max(1, getHeight(strip));
+    return { std::clamp(crater, 0, std::max(1, width / size) - 1) * size, 0, size, size };
+}
+
 // A tile lists an object once. A unit stepping onto its own tile (an infantry sub-position
 // change) is assigned there again; a second entry made one destroy() free the node that
 // squash() was about to visit.
@@ -848,14 +854,12 @@ void Tile::blitGround(int xPos, int yPos) {
 
         if (damageItem.damageType == Terrain_RockDamage) {
             SDL_Texture* pRockDmg = pGFXManager->getZoomedObjPic(ObjPic_RockDamage, currentZoomlevel);
-            const int cellW = std::max(1, getWidth(pRockDmg) / 6);
-            SDL_Rect dmgSrc = { damageItem.tile * cellW, 0, cellW, getHeight(pRockDmg) };
+            const SDL_Rect dmgSrc = craterCell(pRockDmg, damageItem.tile);
             SDL_RenderCopy(renderer, pRockDmg, &dmgSrc, &dest);
         }
         else {
             SDL_Texture* pSandDmg = pGFXManager->getZoomedObjPic(ObjPic_SandDamage, currentZoomlevel);
-            const int cellW = std::max(1, getWidth(pSandDmg) / 3);
-            SDL_Rect dmgSrc = { damageItem.tile * cellW, 0, cellW, getHeight(pSandDmg) };
+            const SDL_Rect dmgSrc = craterCell(pSandDmg, damageItem.tile);
             SDL_RenderCopy(renderer, pSandDmg, &dmgSrc, &drawLocation);
         }
     }
@@ -1182,12 +1186,10 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.rockDamage.empty()) {
         SDL_Texture* pRockDamage = pGFXManager->getZoomedObjPic(ObjPic_RockDamage, currentZoomlevel);
-        const int rdCellW = std::max(1, getWidth(pRockDamage) / 6);
-        const int rdCellH = std::max(1, getHeight(pRockDamage));
         for(const auto& entry : lists.rockDamage) {
             for(const auto& damageItem : entry.tile->damage) {
                 if(damageItem.damageType != Terrain_RockDamage) continue;
-                SDL_Rect source = { damageItem.tile * rdCellW, 0, rdCellW, rdCellH };
+                const SDL_Rect source = craterCell(pRockDamage, damageItem.tile);
                 SDL_Rect dest = {
                     screenborder->world2screenX(damageItem.realPos.x) - drawnTileSize / 2,
                     screenborder->world2screenY(damageItem.realPos.y) - drawnTileSize / 2,
@@ -1200,13 +1202,11 @@ void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing
 
     if(!lists.sandDamage.empty()) {
         SDL_Texture* pSandDamage = pGFXManager->getZoomedObjPic(ObjPic_SandDamage, currentZoomlevel);
-        const int sdCellW = std::max(1, getWidth(pSandDamage) / 3);
-        const int sdCellH = std::max(1, getHeight(pSandDamage));
         for(const auto& entry : lists.sandDamage) {
             SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
             for(const auto& damageItem : entry.tile->damage) {
                 if(damageItem.damageType == Terrain_RockDamage) continue;
-                SDL_Rect source = { damageItem.tile * sdCellW, 0, sdCellW, sdCellH };
+                const SDL_Rect source = craterCell(pSandDamage, damageItem.tile);
                 SDL_RenderCopy(renderer, pSandDamage, &source, &drawLocation);
             }
         }

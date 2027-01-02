@@ -31,6 +31,7 @@
 #include <Explosion.h>
 #include <SoundPlayer.h>
 #include <misc/draw_util.h>
+#include <misc/RazorMissionRules.h>
 #include <structures/ZoneStructure.h>
 #include <mmath.h>
 #include <sand.h>
@@ -246,6 +247,8 @@ bool Saboteur::update() {
                     }
 
                     ObjectBase* pObject = target.getObjPointer();
+                    if(currentGame->usesRazorUnitRules())
+                        RazorMissionRules::blastUnits(*this, pObject, closestPoint*TILESIZE + Coord(TILESIZE/2, TILESIZE/2));
                     if(keepsOwnHunt()) {
                         showTargetToOwner(closestPoint);    // its owner sees what went up
                     }
@@ -321,6 +324,14 @@ void Saboteur::blitToScreen() {
     renderDrawRect(renderer, x - half + 3, y - half + 3, x + half - 3, y + half - 3, COLOR_BLACK);
 }
 
+void Saboteur::handleCaptureClick(int xPos, int yPos) {
+    if(!respondable || !currentGameMap->tileExists(xPos, yPos) || !currentGameMap->getTile(xPos, yPos)->hasAStructure()) return;
+    const ObjectBase* building = currentGameMap->getTile(xPos, yPos)->getNonInfantryGroundObject();
+    if(canAttack(building))
+        currentGame->getCommandManager().addCommand(
+            Command(pLocalPlayer->getPlayerID(), CMD_UNIT_ATTACKOBJECT, objectID, building->getObjectID()));
+}
+
 void Saboteur::deploy(const Coord& newLocation) {
     UnitBase::deploy(newLocation);
 
@@ -361,7 +372,9 @@ const ObjectBase* Saboteur::findTargetForTeam(int team) const {
     // way (takeNearerTargetWhenSeen).
     const ObjectBase* pick = searchOwn(team);
     // On guard one with a gun (Razor mod) fires at enemy units nearby, but does not spend itself on a building unasked.
-    if(pick != nullptr && numWeapons > 0 && attackMode == GUARD && pick->isAStructure()) pick = nullptr;
+    // A player's without one, in the other Mega Drive hacks, waits for an order altogether.
+    if(pick != nullptr && attackMode == GUARD
+       && (numWeapons > 0 ? pick->isAStructure() : currentGame->usesRazorUnitRules() && !getOwner()->isAI())) pick = nullptr;
     ownPick = pick != nullptr ? pick->getObjectID() : NONE_ID;
     return pick;
 }
@@ -502,6 +515,10 @@ void Saboteur::destroy()
         // medium blast was the same small flash as any light unit dying, and could not be told
         // from one (Stefan, 2026-11-27: the blast was not to be seen). Same random draw as before.
         explosionID = explosionID == Explosion_Medium1 ? Explosion_Large1 : Explosion_Large2;
+    }
+    if(!detonated && currentGame->usesRazorUnitRules() && currentGameMap->tileExists(location)) {
+        RazorMissionRules::blastUnits(*this, nullptr, realPos);
+        currentGameMap->leaveCrater(location);
     }
     if(!fallsWhenDestroyed()) {
         currentGame->getExplosionList().push_back(new Explosion(explosionID, realPos, owner->getHouseID()));

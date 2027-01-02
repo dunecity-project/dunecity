@@ -61,6 +61,9 @@ public:
     void rebuildActiveDeadUnitTiles();
     size_t getActiveDeadUnitTileCount() const noexcept { return activeDeadUnitTiles.size(); }
 
+    /// What a shot does to open ground in the Mega Drive hacks (0x16E00): a new crater, or the one there grows.
+    void leaveCrater(const Coord& pos);
+
     /**
         \param  provenance  who to credit for everything this impact removes, snapshotted when
                             the shot was fired. Leave unknown to decide from the live damager.

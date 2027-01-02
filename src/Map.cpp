@@ -41,6 +41,7 @@
 #include <misc/FullVersionTerrainRomData.h>
 #include <misc/SegaOriginalTerrainRomData.h>
 #include <misc/TournamentEditionTerrainRomData.h>
+#include <units/HarvesterHelpers.h>
 #include <units/InfantryBase.h>
 #include <units/AirUnit.h>
 #include <units/SandWorm.h>
@@ -343,6 +344,27 @@ void Map::loadMegaDriveMetatiles(const INIFile& inifile) {
     }
 }
 
+void Map::leaveCrater(const Coord& pos) {
+    Tile* tile = getTile_internal(pos.x, pos.y);
+    if(tile == nullptr || tile->hasAStructure()) return;
+    if(tile->getType() == Terrain_Slab) {
+        // The hack puts bare rock where the slab was.
+        tile->setType(Terrain_Rock);
+        tile->setOwner(NONE_ID);
+        return;
+    }
+    if(tile->getDestroyedStructureTile() == DestroyedStructure_Wall) {
+        tile->setDestroyedStructureTile(DestroyedStructure_None);
+        return;
+    }
+    const bool rock = tile->getType() == Terrain_Rock;
+    if(!rock && tile->getType() != Terrain_Sand && !tile->isDunes() && !tile->isSpice()) return;
+    // Dark craters on rock, the light ones on everything that has sand in it, rock edges included.
+    const auto kind = rock && isBuildableRock(pos.x, pos.y) ? Tile::Terrain_RockDamage : Tile::Terrain_SandDamage;
+    if(!tile->growCrater(kind))
+        tile->addDamage(kind, currentGame->randomGen.rand(0, 1), pos * TILESIZE + Coord(TILESIZE/2, TILESIZE/2));
+}
+
 void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Uint32 bulletID, FixPoint damage, int damageRadius, bool air, bool affectTerrain, Uint32 interceptedAirUnit,
                  const DeviationReward::Provenance& provenance, const QuantBotMissionAuthority::Origin& captureOrigin) {
     const bool dynastyBlast = DynastyProjectile::parameters(bulletID).step != 0
@@ -589,13 +611,11 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                 && (!pTile->hasAGroundObject() || !pTile->getGroundObject()->isAStructure()) )
             {
                 const auto type = pTile->getType();
-                const bool smallCrater = bulletID == Bullet_SmallRocket
-                    || (tankShell && !(razorRules && bulletID == Bullet_ShellLarge));
+                const bool smallCrater = bulletID == Bullet_SmallRocket || tankShell;
 
-                if(type == Terrain_Slab && razorRules) {
-                    // The hack puts bare rock where the slab was.
-                    pTile->setType(Terrain_Rock);
-                    pTile->setOwner(NONE_ID);
+                if(razorRules) {
+                    // An Ornithopter's rockets leave none.
+                    if(damageSourceItemID == NONE_ID || !isOrnithopterUnit(damageSourceItemID)) leaveCrater(location);
                 } else if(((type == Terrain_Rock) && (pTile->getTerrainTile() == Tile::TerrainTile_RockFull)) || (type == Terrain_Slab)) {
                     if(type == Terrain_Slab) {
                         pTile->setType(Terrain_Rock);
@@ -991,6 +1011,32 @@ void Map::removeObjectFromMap(Uint32 objectID) {
     }
 }
 
+/// A selection box round combat units leaves out the harvesters and MCVs among them; a box round only those takes them.
+static void leaveWorkersOutOfBox(const std::set<Uint32>& selectedBefore, ObjectBase*& lastSelectedObject) {
+    const auto isWorker = [](const ObjectBase* object) {
+        return isHarvesterLikeUnit(object->getItemID()) || object->getItemID() == Unit_MCV;
+    };
+    const auto& objects = currentGame->getObjectManager();
+    auto& selection = currentGame->getSelectedList();
+    ObjectBase* fighter = nullptr;
+    for(const Uint32 id : selection) {
+        ObjectBase* object = objects.getObject(id);
+        if(object != nullptr && object->isAUnit() && object->canAttack() && !isWorker(object)) fighter = object;
+    }
+    if(fighter == nullptr) return;
+    for(auto it = selection.begin(); it != selection.end();) {
+        ObjectBase* object = objects.getObject(*it);
+        if(object == nullptr || !isWorker(object) || selectedBefore.count(*it) != 0) {
+            ++it;
+            continue;
+        }
+        object->setSelected(false);
+        it = selection.erase(it);
+        currentGame->selectionChanged();
+        if(lastSelectedObject == object) lastSelectedObject = fighter;
+    }
+}
+
 void Map::selectObjects(const House* pHouse, int x1, int y1, int x2, int y2, int realX, int realY, bool objectARGMode) {
 
     ObjectBase *lastCheckedObject = nullptr;
@@ -1002,6 +1048,9 @@ void Map::selectObjects(const House* pHouse, int x1, int y1, int x2, int y2, int
     // confers no control: Game::setCursorMode and the order paths refuse an observer, and the
     // detached view identity holds a controller id no command can be authorized against.
     const bool observing = currentGame->isObserving();
+
+    // What a Shift box adds to stays selected, whatever it is.
+    const std::set<Uint32> selectedBefore = objectARGMode ? currentGame->getSelectedList() : std::set<Uint32>();
 
     //if selection rectangle is checking only one tile and has shift selected we want to add/ remove that unit from the selected group of units
     if(!objectARGMode) {
@@ -1085,6 +1134,7 @@ void Map::selectObjects(const House* pHouse, int x1, int y1, int x2, int y2, int
                 }
             }
         }
+        if(!observing) leaveWorkersOutOfBox(selectedBefore, lastSelectedObject);
     }
 
     //select an enemy unit if none of your units found

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <set>
 
 namespace RazorMissionRules {
 
@@ -353,6 +354,34 @@ void blowUpWreck(const UnitBase& wreck, const DeviationReward::Provenance& prove
     if(wreck.isVisible(owner->getTeamID())) {
         screenborder->shakeScreen(18);
         soundPlayer->playSoundAt(Sound_ExplosionLarge, wreck.getLocation());
+    }
+}
+
+void blastUnits(const UnitBase& source, const ObjectBase* sabotaged, const Coord& at) {
+    constexpr int razorCharge = 5000;      // 0x25DB2; the rules' 0 only says that no building stands it
+    const int charge = currentGame->megaDriveRules().commandoBlast > 0 ? currentGame->megaDriveRules().commandoBlast : razorCharge;
+    const bool wide = currentGame->ordinaryDamageMode() == OrdinaryDamagePolicy::Mode::Razor;
+    const auto provenance = DeviationReward::liveProvenance(&source, source.getOwner());
+    House* owner = currentGame->getHouse(source.getOwner()->getHouseID());
+    std::set<Uint32> near;
+    const Coord middle = at/TILESIZE;
+    for(int y = middle.y - 2; y <= middle.y + 2; ++y) {
+        for(int x = middle.x - 2; x <= middle.x + 2; ++x) {
+            if(!currentGameMap->tileExists(x, y)) continue;
+            const Tile* tile = currentGameMap->getTile(x, y);
+            near.insert(tile->getAirUnitList().begin(), tile->getAirUnitList().end());
+            near.insert(tile->getInfantryList().begin(), tile->getInfantryList().end());
+            near.insert(tile->getNonInfantryGroundObjectList().begin(), tile->getNonInfantryGroundObjectList().end());
+        }
+    }
+    for(const Uint32 id : near) {
+        auto* unit = dynamic_cast<UnitBase*>(currentGame->getObjectManager().getObject(id));
+        if(unit == nullptr || unit == &source || unit == sabotaged || unit->getHealth() <= 0
+           || isSandwormUnit(unit->getItemID()) || unit->getItemID() == Unit_Frigate) continue;
+        const int distance = OrdinaryDamagePolicy::distance(unit->getCenterPoint(), at);
+        if(!OrdinaryDamagePolicy::withinBlast(distance)) continue;
+        const int damage = charge >> (wide ? OrdinaryDamagePolicy::razorBand(distance) : OrdinaryDamagePolicy::band(distance));
+        unit->handleDamage(damage, source.getObjectID(), owner, provenance);
     }
 }
 

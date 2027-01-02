@@ -943,6 +943,15 @@ int Sandworm::getCurrentAttackAngle() const {
     return targetAngle;
 }
 
+// The worm answers in its own voice, not a soldier's.
+void Sandworm::playConfirmSound() {
+    soundPlayer->playSound(Sound_WormAttack);
+}
+
+void Sandworm::playSelectSound() {
+    soundPlayer->playSound(Sound_WormAttack);
+}
+
 void Sandworm::playAttackSound() {
     soundPlayer->playSoundAt(Sound_WormAttack,location);
 }

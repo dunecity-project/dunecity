@@ -152,10 +152,7 @@ UnitBase* Refinery::getContainedHarvester() {
 }
 
 const UnitBase* Refinery::getContainedHarvester() const {
-    if(!(ModManager::instance().isTornieFamilyContentActive())) {
-        // Legacy refineries retain their historical pointer after deployment.
-        return harvesters[0].getUnitPointer();
-    }
+    // A bay keeps its pointer after the harvester has left, so only a busy bay holds one.
     for(int index = 0; index < getNumBays(); ++index) {
         if(extractingSpice[index]) {
             if(auto* unit = harvesters[index].getUnitPointer()) return unit;

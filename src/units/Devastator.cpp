@@ -201,6 +201,8 @@ void Devastator::destroy()
             }
         }
 
+        if(currentGame->usesRazorUnitRules()) currentGameMap->leaveCrater(location);
+
         if(isVisible(getOwner()->getTeamID())) {
             screenborder->shakeScreen(18);
             soundPlayer->playSoundAt(Sound_ExplosionLarge,location);

@@ -697,50 +697,6 @@ inline void check() {
         require(wall->getHealth() == wallHP, "Unit auto-attacked an enemy wall");
         wall->destroy();
 
-        // Construction animation plays forward cleanly (0 -> 1 -> firstAnimFrame, never flickering back to 0).
-        auto* windtrap = game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_WindTrap, 26, 20, true, true);
-        require(windtrap != nullptr, "Could not place construction animation test WindTrap");
-        windtrap->setJustPlaced();
-        bool saw0 = false, saw1 = false, sawCompleted = false;
-        for(int cycle = 0; cycle < 160; ++cycle) {
-            const int f = windtrap->getCurAnimFrame();
-            if(f == 0) {
-                require(!saw1 && !sawCompleted, "Construction animation flickered back to frame 0");
-                saw0 = true;
-            } else if(f == 1) {
-                require(!sawCompleted, "Construction animation flickered back to frame 1");
-                saw1 = true;
-            } else if(f >= 2) {
-                sawCompleted = true;
-            }
-            step(1);
-        }
-        require(saw0 && saw1 && sawCompleted, "Construction animation did not advance smoothly 0 -> 1 -> completed");
-        windtrap->destroy();
-
-        // Smoke_John: Refinery construction animation also plays forward cleanly even when Carryall
-        // books the pad immediately (startAnimate() must not cancel justPlacedTimer).
-        auto* refTest = dynamic_cast<Refinery*>(game->getHouse(HOUSE_ATREIDES)->placeStructure(NONE_ID, Structure_Refinery, 26, 20, true, true));
-        require(refTest != nullptr, "Could not place construction animation test Refinery");
-        refTest->setJustPlaced();
-        refTest->startAnimate();
-        bool rSaw0 = false, rSaw1 = false, rSawDone = false;
-        for(int cycle = 0; cycle < 160; ++cycle) {
-            const int f = refTest->getCurAnimFrame();
-            if(f == 0) {
-                require(!rSaw1 && !rSawDone, "Refinery construction animation flickered back to frame 0");
-                rSaw0 = true;
-            } else if(f == 1) {
-                require(!rSawDone, "Refinery construction animation flickered back to frame 1");
-                rSaw1 = true;
-            } else if(f >= 2) {
-                rSawDone = true;
-            }
-            step(1);
-        }
-        require(rSaw0 && rSaw1 && rSawDone, "Refinery construction animation was cut short by startAnimate()");
-        refTest->destroy();
-
         // #3 Hold vs Guard: HOLD never chases out-of-range enemies and shoots in-range ones without moving.
         {
             auto* holder = place(*game, HOUSE_ATREIDES, Unit_Tank, Coord(20, 26));

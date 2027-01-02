@@ -90,6 +90,9 @@ inline std::string capture(bool zones = false) {
         ? _("take over an enemy building or zone; attack enemy garrisons first; on your own R/C/I zone, garrison it (soldiers fire out from inside); Shift queues")
         : _("take over a building; Shift queues"));
 }
+inline std::string sabotageBuilding() {
+    return withHotkey(_("Sabotage"), Hotkeys::Action::Capture, _("blow up an enemy building; Shift queues"));
+}
 inline std::string returnHarvester() {
     return withHotkey(_("Return harvester"), Hotkeys::Action::Hold, _("deliver spice to a refinery; Shift queues"));
 }

@@ -548,8 +548,7 @@ public:
     int getDestroyedStructureTile() const noexcept { return  destroyedStructureTile; };
     bool hasLargeCrater() const noexcept {
         return std::any_of(damage.begin(), damage.end(), [](const DAMAGETYPE& mark) {
-            return (mark.damageType == Terrain_SandDamage && mark.tile >= SandDamage3)
-                || (mark.damageType == Terrain_RockDamage && mark.tile >= RockDamage2);
+            return mark.tile >= 2;      // both strips hold two small craters first
         });
     }
 
@@ -593,6 +592,19 @@ public:
         newDamage.realPos = realPos;
 
         damage.push_back(newDamage);
+    }
+
+    /// The Mega Drive hacks keep one crater per tile, in the middle of it. Every further hit draws it one size larger
+    /// (0x16FB0). \return false, and the tile is cleared of other marks, if it has no crater of this kind yet
+    bool growCrater(Uint32 damageType) {
+        if(damage.empty() || damage.front().damageType != damageType) {
+            damage.clear();
+            return false;
+        }
+        damage.erase(damage.begin() + 1, damage.end());
+        if(damage.front().tile < 4) damage.front().tile += 2;
+        damage.front().realPos = location * TILESIZE + Coord(TILESIZE/2, TILESIZE/2);
+        return true;
     }
 
     void refreshTerrainSprite();

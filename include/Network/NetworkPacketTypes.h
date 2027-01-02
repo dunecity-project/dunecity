@@ -792,7 +792,11 @@
 //      mission's own sites. Other mods play as before. No save change.
 // 277: Mega Drive hacks: a Saboteur blows up however he dies, a shot that clears spice thins the thick spice beside it,
 //      and the campaign AI builds over units and walls on its sites. Other mods play as before. No save change.
-#define NETWORK_PROTOCOL_VERSION            277
+// 278: Mega Drive hacks: one crater per tile that grows, dark or light; a Saboteur's blast hurts what stands near him and a
+//      player's waits at the Palace for orders; Razor's and Full Version's Death Hand lands where it is aimed, Razor's with
+//      the ROM's damage; construction lasts as long as on the console. Every mod: a Refinery no longer counts a harvester
+//      that has left as still inside. No save change.
+#define NETWORK_PROTOCOL_VERSION            278
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

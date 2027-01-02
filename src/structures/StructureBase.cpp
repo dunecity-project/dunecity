@@ -864,8 +864,13 @@ void StructureBase::setDestination(int newX, int newY) {
     }
 }
 
+/// The Mega Drive's construction script, the same for every building and turret (0x83AAA): the scaffold for 90 video
+/// frames, then the finished building and the scaffold by turns, five frames each, four times over.
+static constexpr int kScaffoldFrames = 90, kFlickerFrames = 5, kConstructionFrames = 125;
+static constexpr int kConstructionCycles = kConstructionFrames*1000/(60*GAMESPEED_DEFAULT);
+
 void StructureBase::setJustPlaced() {
-    justPlacedTimer = 2;
+    justPlacedTimer = ModManager::instance().isMegaDriveContentActive() ? kConstructionCycles : 2;
     curAnimFrame = 0;
     animationCounter = 0;
     enhancedPlacementStartMs = currentGame != nullptr
@@ -966,8 +971,17 @@ bool StructureBase::update() {
     }
 
     // update animations
-    animationCounter++;
-    if(animationCounter > STRUCTURE_ANIMATIONTIMER) {
+    if(justPlacedTimer > 0 && ModManager::instance().isMegaDriveContentActive()) {
+        --justPlacedTimer;
+        animationCounter = 0;
+        const int frame = (kConstructionCycles - justPlacedTimer)*GAMESPEED_DEFAULT*60/1000;
+        if(justPlacedTimer > 0 && frame < kScaffoldFrames) {
+            curAnimFrame = frame < kScaffoldFrames/2 ? 0 : 1;
+        } else {
+            const bool scaffold = justPlacedTimer > 0 && (frame - kScaffoldFrames)/kFlickerFrames % 2 != 0;
+            curAnimFrame = scaffold ? 1 : firstAnimFrame;
+        }
+    } else if(++animationCounter > STRUCTURE_ANIMATIONTIMER) {
         animationCounter = 0;
         if(justPlacedTimer > 0) {
             justPlacedTimer--;
@@ -1116,7 +1130,8 @@ void StructureBase::destroy() {
         }
     }
 
-    if(currentGame->isObserving() || (pLocalHouse && isVisible(pLocalHouse->getTeamID())))
+    // A wall falls without the sound of a building.
+    if(itemID != Structure_Wall && (currentGame->isObserving() || (pLocalHouse && isVisible(pLocalHouse->getTeamID()))))
         soundPlayer->playSoundAt(Sound_ExplosionStructure, location);
 
 

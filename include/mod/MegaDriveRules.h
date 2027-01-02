@@ -28,6 +28,7 @@ struct MegaDriveRules {
     bool wideBlast;             ///< 0x25BFA: a blast is as strong up to 13/16 of a tile as at its centre; else Dune II's quarters
 
     int deathHandCentre, deathHandOthers;   ///< damage of its first blast and of the other sixteen (0x25DD4)
+    bool deathHandScatters;     ///< it comes down up to ten tiles from where it was aimed, as in Dune II; else on the spot
     int commandoBlast;          ///< damage of the sabotage; 0: it destroys whatever it is
 
     /// The blast of a Devastator that dies (0x1AD52, 0x25DB4): one in the middle and several around it. None if count is 0.
@@ -63,7 +64,7 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
         {
             {96, 0, 8}, {144, 4, 7}, {144, 32, 60}, {144, 20, 3}, {240, 8, 15},
             16, 192, 16, false, true,
-            5000, 5000, 0,
+            2000, 600, false, 0,
             {0, 0, 0, 0, 0, 0, 0},
             4, 0, 0,
             {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0},
@@ -76,7 +77,7 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
         {
             {112, 8, 8}, {144, 20, 7}, {160, 32, 60}, {176, 20, 3}, {112, 8, 50},
             32, 208, 20, false, false,
-            500, 450, 3000,
+            500, 450, false, 3000,
             {19000, 20000, 9, 15000, 17000, 72, 240},
             2, 50, 86,
             {600, 240, 150, 180, 600}, {180, 180, 180, 180, 190},
@@ -89,7 +90,7 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
         {
             {192, 8, 8}, {192, 8, 7}, {160, 32, 60}, {176, 20, 3}, {240, 8, 15},
             16, 192, 16, true, false,
-            600, 300, 1900,
+            600, 300, true, 1900,
             {255, 255, 8, 255, 255, 128, 192},
             3, 0, 0,
             {600, 480, 400, 600, 400}, {600, 480, 400, 600, 400},
@@ -105,7 +106,7 @@ inline const MegaDriveRules& megaDriveRulesOf(MegaDriveHack hack) {
         {
             {192, 8, 8}, {192, 8, 7}, {160, 32, 60}, {176, 20, 3}, {240, 8, 15},
             16, 192, 16, true, false,
-            200, 200, 500,
+            200, 200, true, 500,
             {25, 50, 7, 10, 130, 48, 160},
             3, 0, 0,
             {400, 50, 125, 300, 600}, {1, 1, 1, 1, 1},

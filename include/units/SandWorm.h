@@ -38,6 +38,8 @@ public:
     bool attack() override;
     void blitToScreen() override;
     void blitJawsToScreen() const;
+    void playConfirmSound() override;
+    void playSelectSound() override;
     void checkPos() override;
 
     inline void setLocation(const Coord& location) { setLocation(location.x, location.y); }

@@ -132,6 +132,7 @@ std::mutex Game::performanceLogMutex;
 #include <units/RazorMovement.h>
 #include <units/UnitBase.h>
 #include <units/SandWorm.h>
+#include <units/Saboteur.h>
 #include <structures/BuilderBase.h>
 #include <structures/RepairYard.h>
 #include <structures/Palace.h>
@@ -8009,9 +8010,29 @@ bool Game::handleSelectedObjectsRequestCarryallDropClick(int xPos, int yPos) {
 
 
 
-bool Game::handleSelectedObjectsCaptureClick(int xPos, int yPos) {
-    if(isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()) return false;
+bool Game::orderSabotage(const StructureBase* building) {
+    if(building == nullptr || pLocalHouse == nullptr) return false;
+    const bool queued = (SDL_GetModState() & KMOD_SHIFT) != 0;
+    Saboteur* responder = nullptr;
+    for(const Uint32 objectID : selectedList) {
+        auto* saboteur = dynamic_cast<Saboteur*>(objectManager.getObject(objectID));
+        if(saboteur == nullptr || !canControlHouse(saboteur->getOwner()) || !saboteur->isRespondable()
+           || !saboteur->canAttack(building)) continue;
+        responder = saboteur;
+        if(queued) {
+            cmdManager.addCommand(Command(pLocalPlayer->getPlayerID(), CMD_UNIT_QUEUEORDER, objectID,
+                static_cast<Uint32>(UnitOrderType::AttackObject), building->getObjectID(), 0));
+        } else {
+            saboteur->handleCaptureClick(building->getLocation().x, building->getLocation().y);
+        }
+    }
+    if(responder == nullptr) return false;
+    if(!queued) setCursorMode(CursorMode_Normal);
+    responder->playConfirmSound();
+    return true;
+}
 
+bool Game::handleSelectedObjectsCaptureClick(int xPos, int yPos) {
     Tile* pTile = currentGameMap->getTile(xPos, yPos);
 
     if(pTile == nullptr) {
@@ -8019,6 +8040,8 @@ bool Game::handleSelectedObjectsCaptureClick(int xPos, int yPos) {
     }
 
     StructureBase* pStructure = dynamic_cast<StructureBase*>(pTile->getGroundObject());
+    const bool sabotages = orderSabotage(pStructure);
+    if(isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()) return sabotages;
     // Zone Garrisons: the local house's own zones take the capture order too (to occupy them).
     const auto* pZone = dynamic_cast<const ZoneStructure*>(pStructure);
     const bool ownZone = pLocalHouse && pZone != nullptr && ZoneStructure::garrisonsEnabled()
@@ -8030,7 +8053,7 @@ bool Game::handleSelectedObjectsCaptureClick(int xPos, int yPos) {
 
         for(Uint32 objectID : selectedList) {
             ObjectBase* pObject = objectManager.getObject(objectID);
-            if(pObject->isInfantry() && canControlHouse(pObject->getOwner()) && pObject->isRespondable()) {
+            if(pObject->isInfantry() && pObject->getItemID() != Unit_Saboteur && canControlHouse(pObject->getOwner()) && pObject->isRespondable()) {
                 if(pZone != nullptr && pZone->heldAgainst(static_cast<const UnitBase*>(pObject))) {
                     blockedByGarrison = true;
                     continue;
@@ -8047,27 +8070,31 @@ bool Game::handleSelectedObjectsCaptureClick(int xPos, int yPos) {
 
         if(pResponder) {
             if(!queued) setCursorMode(CursorMode_Normal);
-            pResponder->playConfirmSound();
+            if(!sabotages) pResponder->playConfirmSound();
             return true;
         } else {
             if(blockedByGarrison) {
                 addToNewsTicker(_("Attack the enemy garrison before capturing this zone."));
                 soundPlayer->playSound(Sound_InvalidAction);
             }
-            return false;
+            return sabotages;
         }
     }
 
-    return false;
+    return sabotages;
 }
 
 CursorAppearance::Action Game::orderCursorAction(int mode, int x, int y) const {
     using Action = CursorAppearance::Action;
     const Action symbol = Action::Capture;
-    if(mode == CursorMode_Capture && isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()) return Action::Pointer;
     if(pLocalHouse == nullptr || currentGameMap == nullptr || !currentGameMap->tileExists(x, y)) return Action::Pointer;
     const auto* structure = dynamic_cast<const StructureBase*>(currentGameMap->getTile(x, y)->getGroundObject());
     if(structure == nullptr) return Action::Pointer;
+    if(mode == CursorMode_Capture && std::any_of(selectedList.begin(), selectedList.end(), [&](Uint32 objectID) {
+           const auto* saboteur = dynamic_cast<const Saboteur*>(objectManager.getObject(objectID));
+           return saboteur != nullptr && canControlHouse(saboteur->getOwner()) && saboteur->canAttack(structure);
+       })) return symbol;
+    if(mode == CursorMode_Capture && isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()) return Action::Pointer;
     const bool enemy = structure->getOwner()->getTeamID() != pLocalHouse->getTeamID();
     const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
     if(zone != nullptr && ZoneStructure::garrisonsEnabled()) {

@@ -934,6 +934,9 @@ private:
         \return true if capture is possible
     */
     bool handleSelectedObjectsCaptureClick(int xPos, int yPos);
+
+    /// Sends the selected Saboteurs at this enemy building. \return false if none of them can go
+    bool orderSabotage(const StructureBase* building);
     /**
         Handles a city zone placement click.
         \param  xPos    x-coordinate in map coordinates

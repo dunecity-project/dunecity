@@ -38,6 +38,9 @@ public:
 
     void deploy(const Coord& newLocation) override;
 
+    /// The Sabotage order: sends it at the enemy building there (Game::CursorMode_Capture).
+    void handleCaptureClick(int xPos, int yPos) override;
+
     /**
         Draws the Saboteur. A spectator (Game::isObserving) also gets a pulsing ring in its
         owner's colour round it and a line to what it is going for: drawn as an infantry sprite
