@@ -27,8 +27,10 @@ def rows(text, marker):
             for line in text.splitlines() if marker + ':' in line]
 
 
-def campaign(build, out, *arguments, audit=False):
+def campaign(build, out, *arguments, audit=False, harvester_limit=None):
     env = dict(os.environ)
+    if harvester_limit is not None:
+        env['BALANCE_HARVESTER_LIMIT'] = str(harvester_limit)
     if audit:
         env['BALANCE_DUNECITY_AUDIT'] = '1'
     subprocess.run([sys.executable, str(HERE / 'run-campaign-balance.py'),
@@ -115,6 +117,20 @@ def idle_money_builds_factories(build, out, *arguments):
     state = {house: dict(factories=int(row['factories']), credits=int(row['credits'])) for house, row in last.items()}
     if len(state) != 2 or sum(house['factories'] for house in state.values()) < 8:
         raise AssertionError(f'Rich AI houses never added factories: {state}')
+
+
+def harvester_override(build, out):
+    """Game Options "Override max. number of harvesters" decides the AI fleet: with 0 (unlimited) two Medium houses
+    grow past their difficulty's 15, and with 6 they stop there."""
+    for limit in (0, 6):
+        text, _ = campaign(build, out / str(limit), '--scenario', '--local-spectator', '--minutes', '16', '--seed', '1',
+                           '--scenario-sides', '0:1:qBotMedium,1:2:qBotMedium', '--custom-map',
+                           str(ROOT / 'data/maps/skirmish/Classic/4P - 128x128 - Snake Pass.ini'), harvester_limit=limit)
+        peak = {}
+        for row in rows(text, 'ELIMINATION_SAMPLE'):
+            peak[int(row['house'])] = max(peak.get(int(row['house']), 0), int(row['harvesters']))
+        if len(peak) != 2 or not all(count > 15 if limit == 0 else 0 < count <= limit for count in peak.values()):
+            raise AssertionError(f'AI houses ignored the harvester override {limit}: most harvesters {peak}')
 
 
 def turret_upkeep(build, out):
@@ -1232,6 +1248,7 @@ def main():
         inland_refinery(build, out / 'inland')
         losing_houses_rebuild(build, out / 'rebuild')
         idle_money_builds_factories(build, out / 'factories')
+        harvester_override(build, out / 'harvester_override')
     elif args.scenario == 'dunecity_4ai_skirmish':
         four_ai(build, out, 'dunecity')
     elif args.scenario == 'determinism_same_seed':

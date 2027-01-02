@@ -249,6 +249,9 @@ public:
     /// True when the lobby selected an explicit "Maximum Number of Units Override"
     /// (0 = unlimited, positive = that many). -1 leaves the map/ObjectData default.
     bool hasExplicitUnitCountOverride() const;
+    /// True when the lobby selected an explicit "Maximum Number of Harvesters Override"
+    /// (0 = unlimited, positive = that many). It replaces the difficulty's own harvester limit.
+    bool hasExplicitHarvesterOverride() const;
     /// Hard keeps its authored behaviour. Brutal only ignores the count ceiling while
     /// no explicit override exists; with one it honours the engine limit, which an
     /// override of 0 reports as unlimited anyway.
@@ -269,7 +272,8 @@ public:
     bool isAlliedWithHuman() const;
     int harvesterCountCeiling() const;
     /// The difficulty's configured harvester limit for this map's size class (HarvesterLimit*Map)
-    /// in a custom game the house plays itself; 0 elsewhere (no ceiling from the config).
+    /// in a custom game the house plays itself; 0 elsewhere and under an explicit Game Options
+    /// override (no ceiling from the config).
     int configuredCustomHarvesterLimit() const;
     /// OpeningCombatBudget: reserve a small start's first full combat wave before growing the fleet
     /// and optional yard capacity. Uses saved start counts and the existing first-wave marker.

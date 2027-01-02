@@ -795,7 +795,8 @@
 // 278: Mega Drive hacks: one crater per tile that grows, dark or light; a Saboteur's blast hurts what stands near him and a
 //      player's waits at the Palace for orders; Razor's and Full Version's Death Hand lands where it is aimed, Razor's with
 //      the ROM's damage; construction lasts as long as on the console. Every mod: a Refinery no longer counts a harvester
-//      that has left as still inside. No save change.
+//      that has left as still inside, and a harvester override in Game Options replaces QuantBot's own limit for its
+//      difficulty. No save change.
 #define NETWORK_PROTOCOL_VERSION            278
 
 // Mod transfer limits

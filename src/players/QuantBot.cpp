@@ -194,6 +194,11 @@ bool QuantBot::hasExplicitUnitCountOverride() const {
         && currentGame->getGameInitSettings().getGameOptions().maximumNumberOfUnitsOverride >= 0;
 }
 
+bool QuantBot::hasExplicitHarvesterOverride() const {
+    return currentGame != nullptr
+        && currentGame->getGameInitSettings().getGameOptions().maximumNumberOfHarvestersOverride >= 0;
+}
+
 bool QuantBot::ignoresUnitCountLimit() const {
     // A partner switched off imposes nothing on its house.
     if (switchedOff()) return false;
@@ -235,6 +240,10 @@ int QuantBot::configuredCustomHarvesterLimit() const {
     // would starve every custom economy on a 64x64 map; there the spice budget alone decides, as before.
     const int mapsize = currentGameMap->getSizeX() * currentGameMap->getSizeY();
     if (mapsize <= 4096) return 0;
+    // The player's Game Options override replaces the difficulty's limit: 0 leaves the spice budget alone, a
+    // number is applied through House::getMaxHarvesters(). The opening's four workers are an order of
+    // building, not a fleet size.
+    if (hasExplicitHarvesterOverride()) return openingCombatBudgetActive() ? 4 : 0;
     const auto& settings = botConfig().getSettings(static_cast<int>(difficulty));
     int configured = mapsize <= 16384 ? settings.harvesterLimitCustomLargeMap : settings.harvesterLimitCustomHugeMap;
     if (easiestCustom()) configured = EasiestPolicy::harvesterCeiling(configured);

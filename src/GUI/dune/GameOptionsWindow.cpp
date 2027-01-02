@@ -147,7 +147,7 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxLeft.addWidget(VSpacer::create(ruleGap));
 
     maxHarvestersOverrideCheckbox.setText(_("Override max. number of harvesters"));
-    maxHarvestersOverrideCheckbox.setTooltipText(_("Limit harvesters per house. Unchecked or 0 means unlimited; each AI chooses its own economic target."));
+    maxHarvestersOverrideCheckbox.setTooltipText(_("Limit harvesters per house, AI included. 0 means unlimited. Unchecked, each AI keeps the limit of its difficulty."));
     maxHarvestersOverrideCheckbox.setChecked(gameOptions.maximumNumberOfHarvestersOverride >= 0);
     maxHarvestersOverrideCheckbox.setOnClick([this]() { maxHarvestersOverrideTextBox.setVisible(maxHarvestersOverrideCheckbox.isChecked()); });
     maxHarvestersOverrideHBox.addWidget(&maxHarvestersOverrideCheckbox);

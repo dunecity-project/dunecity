@@ -2261,8 +2261,8 @@ msgid "Override max. number of harvesters"
 msgstr "하베스터 최대 수 덮어쓰기"
 
 #: src/GUI/dune/GameOptionsWindow.cpp:150
-msgid "Limit harvesters per house. Unchecked or 0 means unlimited; each AI chooses its own economic target."
-msgstr "하우스당 하베스터 수를 제한합니다. 끄거나 0이면 무제한이며, AI는 각자 경제 목표를 정합니다."
+msgid "Limit harvesters per house, AI included. 0 means unlimited. Unchecked, each AI keeps the limit of its difficulty."
+msgstr "AI를 포함해 하우스당 하베스터 수를 제한합니다. 0이면 무제한입니다. 끄면 AI는 각자 난이도의 제한을 따릅니다."
 
 #: src/GUI/dune/GameOptionsWindow.cpp:161
 msgid "Limit construction yards per house"

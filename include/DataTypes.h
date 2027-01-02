@@ -468,7 +468,7 @@ public:
         bool        killedSandwormsDropSpice;
         bool        manualCarryallDrops;
         int         maximumNumberOfUnitsOverride;
-        int         maximumNumberOfHarvestersOverride; // -1 (unchecked) or 0: unlimited; see harvesterCeiling()
+        int         maximumNumberOfHarvestersOverride; // 0: unlimited; -1 (unchecked): unlimited, but each AI keeps its difficulty's limit
         int         maximumNumberOfConstructionYardsOverride; // -1 or 0: unlimited
         bool        immortalHumanPlayer;
         bool        cityEffects;        ///< DuneCity: enable pollution/land-value/crime/zone-growth pipeline
@@ -630,8 +630,9 @@ public:
         bool        chaosMode = false;
         bool        sellingBuildings = true;
 
-        /// The lobby's per-house harvester ceiling, or 0 for none. Unchecked (-1) and 0 both mean
-        /// unlimited, as the Game Options tooltip says: each AI then chooses its own economic target.
+        /// The lobby's per-house harvester ceiling, or 0 for none. Unchecked (-1) and 0 both mean no
+        /// ceiling for the house; only unchecked leaves each AI its difficulty's own limit
+        /// (QuantBot::configuredCustomHarvesterLimit).
         /// Every engine and AI reader goes through this, so no reader can take 0 as "zero harvesters".
         int harvesterCeiling() const {
             return maximumNumberOfHarvestersOverride > 0 ? maximumNumberOfHarvestersOverride : 0;

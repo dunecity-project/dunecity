@@ -2257,8 +2257,8 @@ msgid "Override max. number of harvesters"
 msgstr "Задать макс. число харвестеров"
 
 #: src/GUI/dune/GameOptionsWindow.cpp:150
-msgid "Limit harvesters per house. Unchecked or 0 means unlimited; each AI chooses its own economic target."
-msgstr "Ограничить число харвестеров на дом. Выключено или 0 — без ограничений; каждый ИИ сам выбирает экономическую цель."
+msgid "Limit harvesters per house, AI included. 0 means unlimited. Unchecked, each AI keeps the limit of its difficulty."
+msgstr "Ограничить число харвестеров на дом, включая ИИ. 0 — без ограничений. Если выключено, каждый ИИ соблюдает предел своей сложности."
 
 #: src/GUI/dune/GameOptionsWindow.cpp:161
 msgid "Limit construction yards per house"
